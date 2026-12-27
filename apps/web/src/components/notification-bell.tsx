@@ -24,7 +24,10 @@ import {
   BellIcon,
   BellOffIcon,
   CircleAlertIcon,
+  CircleCheckIcon,
+  CircleOffIcon,
   FileCheckIcon,
+  InboxIcon,
   LaptopIcon,
   MegaphoneIcon,
   MessageSquareIcon,
@@ -48,6 +51,7 @@ import { openEntityInInspector } from "@/components/chat/entity-open";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { UserIdentityAvatar } from "@/components/user-avatar";
+import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -440,6 +444,9 @@ const NOTIFICATION_MARK = {
   [NOTIFICATION_KIND.CHAT_COMMENT]: { icon: MessageSquareIcon, tone: null },
   [NOTIFICATION_KIND.CHAT_SHARED]: { icon: UsersIcon, tone: null },
   [NOTIFICATION_KIND.TASK_ASSIGNED]: { icon: SquareCheckIcon, tone: null },
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: { icon: InboxIcon, tone: null },
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: { icon: CircleCheckIcon, tone: null },
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: { icon: CircleOffIcon, tone: null },
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: {
     icon: FileCheckIcon,
     tone: null,
@@ -471,7 +478,10 @@ const notificationActor = ({ kind, metadata }: Notification): string | null => {
     kind !== NOTIFICATION_KIND.COMMENT &&
     kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
     kind !== NOTIFICATION_KIND.CHAT_SHARED &&
-    kind !== NOTIFICATION_KIND.TASK_ASSIGNED
+    kind !== NOTIFICATION_KIND.TASK_ASSIGNED &&
+    kind !== NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON &&
+    kind !== NOTIFICATION_KIND.REQUEST_ACCEPTED &&
+    kind !== NOTIFICATION_KIND.REQUEST_DECLINED
   ) {
     return null;
   }
@@ -513,13 +523,15 @@ type NotificationTarget =
       entityType: typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD;
       workspaceId: string | null;
     }
+  | { entityType: typeof NOTIFICATION_ENTITY_TYPE.SIGNAL }
   | {
       /** The comment to show, where a document was opened for one. */
       documentComment: Notification["documentComment"];
       entityId: string;
       entityType: Exclude<
         NotificationEntityType,
-        typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD
+        | typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD
+        | typeof NOTIFICATION_ENTITY_TYPE.SIGNAL
       >;
       workspaceId: string;
     };
@@ -530,7 +542,8 @@ type NotificationTarget =
  * its matter. Every matter target route is
  * `/workspaces/$workspaceId/...`, so all three parts are required — a row
  * missing any of them renders as text rather than as a link that dead-ends.
- * A chat opens by its id alone, inside or outside a matter.
+ * A chat opens by its id alone, inside or outside a matter, and an item of the
+ * Inbox opens there.
  */
 const notificationTarget = ({
   commentId,
@@ -549,6 +562,9 @@ const notificationTarget = ({
   }
   if (entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return { commentId, entityId, entityType, workspaceId };
+  }
+  if (entityType === NOTIFICATION_ENTITY_TYPE.SIGNAL) {
+    return { entityType };
   }
   return workspaceId === null
     ? null
@@ -581,6 +597,7 @@ const NotificationLink = ({
   target,
 }: NotificationLinkProps) => {
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
+  const inboxEnabled = useInboxPreviewEnabled();
   const openTask = useInspectorTabsStore((state) => state.openTask);
   const requestCommentFocus = useInspectorCommandStore(
     (state) => state.requestCommentFocus,
@@ -602,6 +619,18 @@ const NotificationLink = ({
             })}
           />
         }
+      >
+        {children}
+      </PopoverClose>
+    );
+  }
+  if (target.entityType === NOTIFICATION_ENTITY_TYPE.SIGNAL) {
+    if (!inboxEnabled) {
+      return <span className={className}>{children}</span>;
+    }
+    return (
+      <PopoverClose
+        render={<Link className={className} onClick={onRead} to="/inbox" />}
       >
         {children}
       </PopoverClose>
@@ -740,6 +769,10 @@ const NOTIFICATION_MESSAGE_KEY = {
   [NOTIFICATION_KIND.CHAT_COMMENT]: "notifications.kind.chatComment",
   [NOTIFICATION_KIND.CHAT_SHARED]: "notifications.kind.chatShared",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "notifications.kind.taskAssigned",
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]:
+    "notifications.kind.inboxItemPassedOn",
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: "notifications.kind.requestAccepted",
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: "notifications.kind.requestDeclined",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]:
     "notifications.kind.reportExportSucceeded",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]:
@@ -818,6 +851,21 @@ const NotificationMessage = ({
       });
     case NOTIFICATION_KIND.TASK_ASSIGNED:
       return t.rich("notifications.kind.taskAssigned", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
+      return t.rich("notifications.kind.inboxItemPassedOn", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_ACCEPTED:
+      return t.rich("notifications.kind.requestAccepted", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_DECLINED:
+      return t.rich("notifications.kind.requestDeclined", {
         actorName: parameter(metadata, "actorName"),
         bdi,
       });

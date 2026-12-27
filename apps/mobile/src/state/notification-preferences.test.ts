@@ -52,6 +52,9 @@ const matrix = (
   [NOTIFICATION_KIND.CHAT_COMMENT]: ALL_ON,
   [NOTIFICATION_KIND.CHAT_SHARED]: ALL_ON,
   [NOTIFICATION_KIND.TASK_ASSIGNED]: ALL_ON,
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: ALL_ON,
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: ALL_ON,
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: ALL_ON,
   [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: ALL_ON,
@@ -124,11 +127,14 @@ describe("how each notification reaches the person", () => {
     expect(read.isErr()).toBe(true);
   });
 
-  test("reads an answer from a server that predates comments, leaving out their rows", async () => {
+  test("reads an answer from a server that predates comments and the Inbox, leaving out their rows", async () => {
     const {
       [NOTIFICATION_KIND.COMMENT]: _comment,
       [NOTIFICATION_KIND.CHAT_COMMENT]: _chatComment,
       [NOTIFICATION_KIND.CHAT_SHARED]: _chatShared,
+      [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: _passedOn,
+      [NOTIFICATION_KIND.REQUEST_ACCEPTED]: _accepted,
+      [NOTIFICATION_KIND.REQUEST_DECLINED]: _declined,
       ...older
     } = matrix();
     const { fetch, source } = phoneAnswering({
@@ -143,7 +149,10 @@ describe("how each notification reaches the person", () => {
         (kind) =>
           kind !== NOTIFICATION_KIND.COMMENT &&
           kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
-          kind !== NOTIFICATION_KIND.CHAT_SHARED,
+          kind !== NOTIFICATION_KIND.CHAT_SHARED &&
+          kind !== NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON &&
+          kind !== NOTIFICATION_KIND.REQUEST_ACCEPTED &&
+          kind !== NOTIFICATION_KIND.REQUEST_DECLINED,
       ),
     );
   });

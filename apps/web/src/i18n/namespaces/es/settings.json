@@ -93,10 +93,13 @@
       "flowRunAwaitingApproval": "El flujo de trabajo <bdi>{flowName}</bdi> espera tu aprobación",
       "flowRunCompleted": "El flujo de trabajo <bdi>{flowName}</bdi> ha finalizado",
       "flowRunFailed": "El flujo de trabajo <bdi>{flowName}</bdi> ha fallado",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
       "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
       "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
       "reportExportFailed": "Error al exportar tu informe",
       "reportExportSucceeded": "Tu informe está listo",
+      "requestAccepted": "<bdi>{actorName}</bdi> ha aceptado tu solicitud",
+      "requestDeclined": "<bdi>{actorName}</bdi> ha rechazado tu solicitud",
       "taskAssigned": "<bdi>{actorName}</bdi> te ha asignado una tarea"
     },
     "loadOlder": "Cargar anteriores",
@@ -141,6 +144,10 @@
           "description": "Cuando falla un flujo de trabajo que iniciaste.",
           "title": "Flujos de trabajo fallidos"
         },
+        "inboxItemPassedOn": {
+          "description": "Cuando alguien te pasa un elemento.",
+          "title": "Elementos que te han pasado"
+        },
         "localRunLimitReset": {
           "description": "Cuando el agente de programación de tu computadora puede continuar un chat por el que preguntaste.",
           "title": "El agente puede continuar"
@@ -156,6 +163,14 @@
         "reportExportSucceeded": {
           "description": "Cuando está lista una exportación de informe que iniciaste.",
           "title": "Exportaciones de informes listas"
+        },
+        "requestAccepted": {
+          "description": "Cuando alguien acepta una solicitud tuya.",
+          "title": "Solicitudes aceptadas"
+        },
+        "requestDeclined": {
+          "description": "Cuando alguien rechaza una solicitud tuya.",
+          "title": "Solicitudes rechazadas"
         },
         "taskAssigned": {
           "description": "Cuando alguien te asigna una tarea.",

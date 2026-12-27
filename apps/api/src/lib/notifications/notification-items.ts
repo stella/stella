@@ -1,5 +1,14 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 
 import {
@@ -8,20 +17,25 @@ import {
 } from "@stll/api-contract/notifications";
 import type { NotificationEntityType } from "@stll/api-contract/notifications";
 
+import { member } from "@/api/db/auth-schema";
+import { SETTING_USER_ID } from "@/api/db/rls";
 import {
   chatThreads,
   entities,
   flowRuns,
   notifications,
   reportExports,
+  signals,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { rolesGranting } from "@/api/lib/permission-authorization";
 import {
   brandPersistedChatThreadId,
   brandPersistedEntityId,
   brandPersistedFlowRunId,
   brandPersistedReportExportId,
+  brandPersistedSignalId,
 } from "@/api/lib/safe-id-boundaries";
 
 /**
@@ -182,6 +196,41 @@ const findItems = async (
         })
         .from(reportExports)
         .where(inArray(reportExports.id, ids.map(brandPersistedReportExportId)))
+        .limit(ids.length);
+    // Unnamed: what it says stays in the Inbox. Outside a matter it opens for
+    // those who may triage; whoever only asked for it reads the news alone.
+    case NOTIFICATION_ENTITY_TYPE.SIGNAL:
+      return await tx
+        .select({
+          id: signals.id,
+          name: sql<null>`null`,
+          workspaceId: signals.workspaceId,
+        })
+        .from(signals)
+        .where(
+          and(
+            inArray(signals.id, ids.map(brandPersistedSignalId)),
+            // sql-perf-allow: bounded by the ids of one page of notifications
+            or(
+              isNotNull(signals.workspaceId),
+              exists(
+                tx
+                  .select({ id: member.id })
+                  .from(member)
+                  .where(
+                    and(
+                      eq(member.organizationId, signals.organizationId),
+                      sql`${member.userId} = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`,
+                      inArray(
+                        member.role,
+                        rolesGranting({ signal: ["triage"] }),
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+        )
         .limit(ids.length);
     default:
       entityType satisfies never;

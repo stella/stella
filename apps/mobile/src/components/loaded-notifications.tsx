@@ -362,6 +362,21 @@ const useNotificationMessage = ({
       return t.rich("chatShared", { actorName: parameter("actorName"), bdi });
     case NOTIFICATION_KIND.TASK_ASSIGNED:
       return t.rich("taskAssigned", { actorName: parameter("actorName"), bdi });
+    case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
+      return t.rich("inboxItemPassedOn", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_ACCEPTED:
+      return t.rich("requestAccepted", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_DECLINED:
+      return t.rich("requestDeclined", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
     case NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED:
       return t("reportExportSucceeded");
     case NOTIFICATION_KIND.REPORT_EXPORT_FAILED:

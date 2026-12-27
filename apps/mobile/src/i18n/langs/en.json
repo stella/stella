@@ -1107,10 +1107,13 @@
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
       "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> finished",
       "flowRunFailed": "Workflow <bdi>{flowName}</bdi> failed",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
       "localRunLimitReset": "The coding agent on your computer can continue your chat",
       "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
       "reportExportFailed": "Your report export failed",
       "reportExportSucceeded": "Your report is ready",
+      "requestAccepted": "<bdi>{actorName}</bdi> accepted your request",
+      "requestDeclined": "<bdi>{actorName}</bdi> declined your request",
       "taskAssigned": "<bdi>{actorName}</bdi> assigned you a task"
     },
     "loadFailed": "Your notifications could not be loaded.",
@@ -1157,6 +1160,10 @@
           "description": "When a workflow you started fails.",
           "title": "Failed workflows"
         },
+        "inboxItemPassedOn": {
+          "description": "When someone passes an item on to you.",
+          "title": "Items passed on to you"
+        },
         "localRunLimitReset": {
           "description": "When the coding agent on your computer can continue a chat you asked about.",
           "title": "Agent can continue"
@@ -1172,6 +1179,14 @@
         "reportExportSucceeded": {
           "description": "When a report export you started is ready.",
           "title": "Report exports ready"
+        },
+        "requestAccepted": {
+          "description": "When someone accepts a request you made.",
+          "title": "Accepted requests"
+        },
+        "requestDeclined": {
+          "description": "When someone declines a request you made.",
+          "title": "Declined requests"
         },
         "taskAssigned": {
           "description": "When someone assigns a task to you.",

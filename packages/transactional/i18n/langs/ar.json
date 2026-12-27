@@ -68,6 +68,7 @@
       "flowRunAwaitingApproval": "افتح stella لمراجعة الخطوة والموافقة عليها.",
       "flowRunCompleted": "افتح stella لعرض النتيجة.",
       "flowRunFailed": "افتح stella لمعرفة ما الخطأ الذي حدث.",
+      "inboxItem": "افتح stella لعرض التفاصيل.",
       "localRunLimitReset": "افتح stella لمتابعة الدردشة.",
       "mention": "افتح stella لقراءة التعليق.",
       "taskAssigned": "افتح stella لعرض المهمة."
@@ -101,8 +102,11 @@
     "flowRunAwaitingApproval": "مسار عمل بانتظار موافقتك",
     "flowRunCompleted": "اكتمل مسار عمل",
     "flowRunFailed": "فشل مسار عمل",
+    "inboxItemPassedOn": "تمت إحالة عنصر إليك",
     "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
     "mention": "تمت الإشارة إليك في تعليق",
+    "requestAccepted": "تم قبول طلبك",
+    "requestDeclined": "تم رفض طلبك",
     "taskAssigned": "تم إسناد مهمة إليك"
   },
   "reportExportStatus": {
