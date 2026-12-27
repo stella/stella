@@ -332,6 +332,44 @@ const endSupersededSession = async ({
   }
 };
 
+type OwnSession =
+  | { type: "none" }
+  | { type: "superseded"; endedSessionId: SafeId<"desktopEditSession"> }
+  | {
+      type: "open";
+      session: ExistingOpenDesktopEditSession;
+      versions: SessionVersions;
+    };
+
+/** The person's own edit to continue, once those that cannot go on ended. */
+const takeUpOwnSession = async (
+  params: Parameters<typeof expireStaleOwnDesktopEditSessions>[0],
+): Promise<OwnSession> => {
+  const { entityId, now, propertyId, recordAuditEvent, tx } = params;
+  await expireStaleOwnDesktopEditSessions(params);
+  const session = await readExistingOpenDesktopEditSession({
+    entityId,
+    now: new Date(),
+    propertyId,
+    tx,
+    userId: params.userId,
+    workspaceId: params.workspaceId,
+  });
+  if (session === null) {
+    return { type: "none" };
+  }
+  const versions = await readSessionVersions(tx, session);
+  if (
+    session.checkpointUpdatedAt !== null ||
+    versions === undefined ||
+    versions.newerVersionNumber === null
+  ) {
+    return { type: "open", session, versions };
+  }
+  await endSupersededSession({ tx, session, now, recordAuditEvent });
+  return { type: "superseded", endedSessionId: session.id };
+};
+
 const buildExistingOpenDesktopEditSessionResponse = async ({
   existingSession,
   versions,
@@ -615,7 +653,7 @@ export const openDesktopEditSessionHandler = async function* ({
 
       const { rooms } = locked;
       const now = new Date();
-      await expireStaleOwnDesktopEditSessions({
+      const own = await takeUpOwnSession({
         entityId,
         now,
         organizationId,
@@ -626,32 +664,10 @@ export const openDesktopEditSessionHandler = async function* ({
         workspaceId,
       });
 
-      const existingSession = await readExistingOpenDesktopEditSession({
-        entityId,
-        now: new Date(),
-        propertyId,
-        tx,
-        userId,
-        workspaceId,
-      });
-
-      const versions = existingSession
-        ? await readSessionVersions(tx, existingSession)
-        : undefined;
-      const isSuperseded =
-        existingSession?.checkpointUpdatedAt === null &&
-        versions !== undefined &&
-        versions.newerVersionNumber !== null;
-
-      if (existingSession && isSuperseded) {
-        await endSupersededSession({
-          tx,
-          session: existingSession,
-          now,
-          recordAuditEvent,
-        });
-        endedSessionIds.push(existingSession.id);
-      } else if (existingSession) {
+      if (own.type === "superseded") {
+        endedSessionIds.push(own.endedSessionId);
+      } else if (own.type === "open") {
+        const { session: existingSession, versions } = own;
         // While a session is live nobody types in the shared edit. Once it
         // lapsed they may, and that text is theirs to save first.
         const refusal =
