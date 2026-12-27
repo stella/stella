@@ -12,6 +12,7 @@ import { CorpusDocumentLanguageUndeclaredError } from "@stll/legal-morphology/co
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -1886,7 +1887,7 @@ const US_DECISION = {
 } as const satisfies CaseLawProjectionInput;
 
 test("a generation writes a passage kind, a copy epoch and an identifier exactly where its mapping holds them", () => {
-  const ownOfV13 = ["passage_kind", "epoch"];
+  const ownOfV13 = ["passage_kind", "epoch", "text_sha256"];
   const leftOutOfV13 = ["case_number", "ecli"];
   const written = [...ownOfV13, ...leftOutOfV13];
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
@@ -1963,6 +1964,7 @@ test("case_law_v13 writes what v11 writes for the decision, beside its own field
         [PROJECTION_GENERATION_FIELD]: "case_law_v13",
         passage_kind: document.is_opening ? "opening" : "body",
         epoch: 3,
+        text_sha256: sha256Hex(document.text),
       }),
     ),
   );
@@ -2181,4 +2183,70 @@ test("a publisher label appears in the title only, never the number field", () =
   for (const document of documents) {
     expect(document).not.toHaveProperty("case_number");
   }
+});
+
+test("passage and apparatus words survive stale block, cell and edition caches", () => {
+  const [heading, paragraph] = SUMMARY_AST.blocks;
+  const ast = {
+    ...SUMMARY_AST,
+    blocks: [
+      {
+        ...heading,
+        plainText: "av čl. III",
+        inlines: [
+          { type: "text", text: "a v čl. III" },
+          { type: "line-break" },
+          { type: "text", text: "R O Z S U D E K" },
+        ],
+      },
+      {
+        type: "table",
+        id: "table",
+        anchorId: "table",
+        plainText: "old table",
+        rows: [
+          [
+            {
+              plainText: "old cell",
+              inlines: [
+                { type: "text", text: "i v těchto případech" },
+                {
+                  type: "link",
+                  href: "#b2",
+                  children: [{ type: "text", text: "5" }],
+                },
+              ],
+            },
+          ],
+        ],
+      },
+      {
+        ...paragraph,
+        plainText: "old note",
+        note: { type: "footnote", label: "5", noteId: "5" },
+      },
+    ],
+    furtherEditions: [
+      {
+        sourceRowId: "22",
+        blocks: [
+          { ...paragraph, id: "b3", anchorId: "b3", plainText: "old printing" },
+        ],
+      },
+    ],
+  } satisfies DocumentAst;
+  const original = structuredClone(ast);
+  const documents = buildCaseLawProjectionDocuments({
+    input: CASE_LAW_INPUT,
+    manifest: CORPUS_INDEX_MANIFESTS.case_law_v11,
+    payload: { text: "old fulltext", ast },
+    revision: REVISION,
+    projectionEpoch: 1n,
+  });
+  expect(ast).toEqual(original);
+  expect(documents.map(({ text }) => text)).toEqual([
+    "a v čl. III\nROZSUDEK\n\ni v těchto případech[5]\n\nOdůvodnění",
+    "Odůvodnění",
+  ]);
+  expect(documents.at(0)?.headnote).toBe("a v čl. III\nROZSUDEK");
 });

@@ -6,11 +6,7 @@ import {
   isLegislationDocumentStatus,
   type LegislationDocumentStatus,
 } from "@stll/api-contract/legislation-status";
-import {
-  type DocumentAst,
-  documentParts,
-  hasUsableAst,
-} from "@stll/legal-ast/document-ast";
+import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
   type CorpusDocumentLanguageUndeclaredError,
   corpusDocumentStemLanguage,
@@ -18,6 +14,7 @@ import {
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { PROVISION_KEYS_MAX_COUNT } from "@/api/lib/case-law/provision-keys";
@@ -29,10 +26,10 @@ import {
 import {
   caseLawIndexedPassageText,
   ChunkBudgetError,
-  chunkDocument,
   chunkLegislationDocument,
 } from "@/api/lib/corpus-index/chunking";
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
+import { caseLawIndexText } from "@/api/lib/legal-search/case-law-index-text";
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
   COPY_EPOCH_FIELD,
@@ -105,6 +102,7 @@ type SharedProjectionDocument = {
 
 type CaseLawProjectionDocument = SharedProjectionDocument & {
   [PROJECTION_GENERATION_FIELD]?: string;
+  text_sha256?: string;
   chunk_id?: string;
   anchor_id?: string;
   case_number?: string;
@@ -250,25 +248,6 @@ const publisherProjection = (
   }
 };
 
-/**
- * The texts of the decision this build is given, one per edition. Provision
- * keys are read from each of them: a section any edition cites is one the
- * decision cites. The primary edition comes first, then the others in stored
- * order: past the bound on citations, the first ones read are kept.
- */
-const decisionTexts = (
-  text: string,
-  ast: DocumentAst | null,
-): readonly string[] => [
-  text,
-  ...(ast === null
-    ? []
-    : documentParts(ast).editions.map(({ blocks }) =>
-        // Joined as the stored text of the primary edition is.
-        blocks.map(({ plainText }) => plainText).join("\n\n"),
-      )),
-];
-
 const provisionKeyFields = (
   documentId: string,
   keys: readonly string[],
@@ -301,8 +280,8 @@ type GroupContractProjection = {
  * decision that cites none writes none, rather than an empty array.
  */
 const groupContractProjection = (
-  { manifest, input, payload }: BuildCaseLawOptions,
-  ast: DocumentAst | null,
+  { manifest, input }: BuildCaseLawOptions,
+  editionTexts: () => string[],
 ): GroupContractProjection => {
   const contract = corpusIndexGroupContractForJurisdiction(
     manifest,
@@ -328,7 +307,7 @@ const groupContractProjection = (
             usProvisionKeys: null,
           };
         case "us_code_reader": {
-          const read = usProvisionKeysOfTexts(decisionTexts(payload.text, ast));
+          const read = usProvisionKeysOfTexts(editionTexts());
           return {
             fields: provisionKeyFields(input.documentId, read.keys),
             usProvisionKeys: read,
@@ -626,8 +605,8 @@ export const buildCaseLawProjection = (
       ({ name }) => name,
     ),
   );
-  const ast = hasUsableAst(payload.ast) ? payload.ast : null;
-  const groupContract = groupContractProjection(options, ast);
+  const { chunks, publisherAst, editionTexts } = caseLawIndexText(payload);
+  const groupContract = groupContractProjection(options, editionTexts);
   const shared = {
     ...sharedFields(input, revision),
     ...(generationField === null
@@ -646,7 +625,7 @@ export const buildCaseLawProjection = (
   const decisionYear =
     input.decisionDate === null ? null : Number(input.decisionDate.slice(0, 4));
   const publisher = publisherProjection(corpusIndexPublisherFields(manifest), {
-    documentAst: ast,
+    documentAst: publisherAst,
     metadata: input.metadata,
     courtSentences: input.courtSentences,
   });
@@ -655,7 +634,6 @@ export const buildCaseLawProjection = (
     stemmed === null || publisher.summary === null
       ? null
       : stemCorpusText(publisher.summary.value, stemmed.language);
-  const chunks = chunkDocument({ ast, fallbackText: payload.text });
   const signals = rankingSignalFields(
     manifest,
     input,
@@ -684,6 +662,9 @@ export const buildCaseLawProjection = (
         ? { chunk_id: `${input.documentId}:${chunk.seq}` }
         : {}),
       text,
+      ...(manifest.generation === "case_law_v13"
+        ? { text_sha256: sha256Hex(text) }
+        : {}),
       is_opening: chunk.seq === 0,
       ...(passageKind === null
         ? {}

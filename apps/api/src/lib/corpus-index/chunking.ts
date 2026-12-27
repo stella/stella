@@ -301,7 +301,9 @@ const isChunkableBlockType = (type: string): type is Block["type"] =>
 
 const chunkBlocks = (
   ast: DocumentAst,
-  projection = corpusBlockTextProjection,
+  projection: (
+    blocks: readonly Block[],
+  ) => (block: Block) => string = corpusBlockTextProjection,
 ): CorpusChunk[] => {
   const { primary, editions } = documentParts(ast);
   const chunks: CorpusChunk[] = [];
@@ -418,10 +420,10 @@ const assertChunkBlockLimit = (ast: DocumentAst | null): void => {
  * nothing would drop it out of filtered searches entirely while the indexer
  * still recorded it as indexed.
  */
-export const chunkDocument = ({
-  ast,
-  fallbackText,
-}: ChunkDocumentInput): CorpusChunk[] => {
+export const chunkDocument = (
+  { ast, fallbackText }: ChunkDocumentInput,
+  projection?: Parameters<typeof chunkBlocks>[1],
+): CorpusChunk[] => {
   assertChunkBlockLimit(ast);
   // A single non-conforming block condemns the whole AST rather than being
   // skipped: the canonical text is complete, so degrading to it keeps every
@@ -432,7 +434,7 @@ export const chunkDocument = ({
     documentParts(ast).editions.every(({ blocks }) =>
       blocks.every(isChunkableBlock),
     )
-      ? chunkBlocks(ast)
+      ? chunkBlocks(ast, projection)
       : [];
   if (fromAst.length > 0) {
     return fromAst;
