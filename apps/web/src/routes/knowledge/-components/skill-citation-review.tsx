@@ -269,7 +269,7 @@ export const SkillCitationReview = ({
             <XIcon />
           </Button>
         </div>
-        <ScrollArea key={active?.key} className="h-auto">
+        <ScrollArea axis="vertical" key={active?.key} className="h-auto">
           {side}
         </ScrollArea>
       </aside>

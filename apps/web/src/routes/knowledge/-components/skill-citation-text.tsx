@@ -105,7 +105,7 @@ export const SkillCitationText = ({
     return () => observer.disconnect();
   }, [offset, sentence, content, phone]);
   return (
-    <ScrollArea viewportRef={paper} className="min-w-0 flex-1">
+    <ScrollArea axis="vertical" viewportRef={paper} className="min-w-0 flex-1">
       <div className={cn("mx-auto py-10", SKILL_EDITOR_WIDTH_CLASS)}>
         <MarkdownPreview
           key={offset}
