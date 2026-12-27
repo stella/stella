@@ -11,7 +11,6 @@ import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
-  bufferObjectCleanupIntents,
   cellMetadata,
   desktopEditSessions,
   entities,
@@ -33,6 +32,7 @@ import {
   cleanupObjectAfterWriter,
   lockObjectCleanupIntentsForWriter,
   reserveObjectCleanupIntent,
+  retireDeletedObjectCleanupIntentsInTransaction,
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -95,7 +95,7 @@ import {
   writeOrganizationFile,
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
-import { createFileKey } from "@/api/lib/files/utils";
+import { createFileKey, isDelayedByLegalHold } from "@/api/lib/files/utils";
 import {
   decideFolioCollabRoomsOnReplace,
   lockDocumentFolioCollabRooms,
@@ -111,7 +111,6 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import {
-  getS3,
   OBJECT_READ_TIMEOUT_MS,
   readS3ObjectBounded,
   S3_OBJECT_WRITE_CERTAINTY,
@@ -119,7 +118,7 @@ import {
 } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { buildDesktopEditCheckpointCleanupIntents } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
+import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import {
   processExtraction,
   requestNativeExtractionRun,
@@ -348,27 +347,36 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   const deleteCheckpointKey = async (checkpointKey: string) => {
     const result = Result.flatten(
       await Result.tryPromise({
-        try: async () => {
-          if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-            return await deleteOrganizationFileWithSignal(
-              checkpointKey,
-              AbortSignal.timeout(10_000),
-            );
-          }
-          await getS3().delete(checkpointKey);
-          return Result.ok(undefined);
-        },
+        try: async () =>
+          await deleteOrganizationFileWithSignal(
+            checkpointKey,
+            AbortSignal.timeout(10_000),
+          ),
         catch: (error: unknown) => error,
       }),
     );
     if (Result.isError(result)) {
-      captureError(
-        result.error,
-        handlerErrorContext("entities.deleteCheckpointKey.result_error", {
-          checkpointKey,
-          sessionId,
-        }),
-      );
+      // A hold only delays it: the intent the close left deletes it later.
+      if (!isDelayedByLegalHold(result.error)) {
+        captureError(
+          result.error,
+          handlerErrorContext("entities.deleteCheckpointKey.result_error", {
+            checkpointKey,
+            sessionId,
+          }),
+        );
+      }
+      return;
+    }
+    const retired = await safeDb(async (tx) => {
+      await retireDeletedObjectCleanupIntentsInTransaction({
+        tx,
+        objectKey: checkpointKey,
+        workspaceId: authorizedSession.value.workspaceId,
+      });
+    });
+    if (Result.isError(retired)) {
+      observeFailure(retired.error, { sink: cleanupFailure });
     }
   };
 
@@ -382,16 +390,11 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   const deleteUploadedKey = async (uploadedKey: string) => {
     const result = Result.flatten(
       await Result.tryPromise({
-        try: async () => {
-          if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-            return await deleteOrganizationFileWithSignal(
-              uploadedKey,
-              AbortSignal.timeout(10_000),
-            );
-          }
-          await getS3().delete(uploadedKey);
-          return Result.ok(undefined);
-        },
+        try: async () =>
+          await deleteOrganizationFileWithSignal(
+            uploadedKey,
+            AbortSignal.timeout(10_000),
+          ),
         catch: (error: unknown) => error,
       }),
     );
@@ -514,6 +517,10 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     Awaited<ReturnType<typeof lockFinalization>>,
     { rooms: unknown }
   >["editSession"];
+  type ClosedCheckpointSession = Pick<
+    LockedEditSession,
+    "checkpointFileId" | "checkpointSizeBytes" | "fileType"
+  >;
 
   /** The version the draft was opened on, and its file in that version. */
   const readBase = async (
@@ -546,6 +553,26 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     return { baseVersion, baseFileTarget };
   };
 
+  /** The proof that deletes a closed session's checkpoint if nothing else can. */
+  const leaveCheckpointCleanup = async (
+    tx: Transaction,
+    session: ClosedCheckpointSession,
+    now: Date,
+  ) => {
+    await scheduleDesktopEditCheckpointCleanup(tx, {
+      now,
+      sessions: [
+        {
+          checkpointFileId: session.checkpointFileId,
+          checkpointSizeBytes: session.checkpointSizeBytes,
+          fileType: session.fileType,
+          organizationId: authorizedSession.value.organizationId,
+          workspaceId: authorizedSession.value.workspaceId,
+        },
+      ],
+    });
+  };
+
   /** Ends the locked session without a version, for the audited reason. */
   const cancelSession = async (
     tx: Transaction,
@@ -553,14 +580,11 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       session,
       closedAt,
       reason,
-      cleanupIntents = [],
     }: {
-      session: Pick<LockedEditSession, "id" | "status">;
+      session: ClosedCheckpointSession &
+        Pick<LockedEditSession, "id" | "status">;
       closedAt: Date;
       reason: string;
-      cleanupIntents?: ReturnType<
-        typeof buildDesktopEditCheckpointCleanupIntents
-      >;
     },
   ): Promise<void> => {
     const closed = await transition({
@@ -573,11 +597,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         set: { closedAt },
       },
       recordTransitionAuditEvent: async (auditTx) => {
-        if (cleanupIntents.length > 0) {
-          await auditTx
-            .insert(bufferObjectCleanupIntents)
-            .values(cleanupIntents);
-        }
+        await leaveCheckpointCleanup(auditTx, session, closedAt);
         await recordAuditEvent(auditTx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
@@ -709,18 +729,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
             conflict === "discard"
               ? "divergent_draft_discarded"
               : DIVERGED_BY[sharedEdit].closeReason,
-          cleanupIntents: buildDesktopEditCheckpointCleanupIntents({
-            now: closedAt,
-            sessions: [
-              {
-                checkpointFileId: editSession.checkpointFileId,
-                checkpointSizeBytes: editSession.checkpointSizeBytes,
-                fileType: editSession.fileType,
-                organizationId: authorizedSession.value.organizationId,
-                workspaceId: authorizedSession.value.workspaceId,
-              },
-            ],
-          }),
         });
         if (conflict === "discard") {
           checkpointKeyToDelete = checkpointKey;
@@ -1103,6 +1111,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         tx,
         intentIds: [intentId],
       });
+      await leaveCheckpointCleanup(tx, editSession, new Date());
       checkpointKeyToDelete = checkpointKey;
 
       return {
