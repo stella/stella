@@ -36,6 +36,8 @@ import { TEMP_UPLOAD_TAGGING } from "@/api/lib/s3";
 import { copyObject } from "@/api/lib/s3-presign";
 import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import { DECLARED_SCHEDULER_JOBS } from "@/api/lib/scheduler/jobs";
+import { runJob } from "@/api/lib/scheduler/runner";
 import {
   BACKFILL_HELD_UPLOADS_TASK,
   createHeldUploadBackfill,
@@ -628,13 +630,13 @@ const holdPlacedBefore = async (
   });
 };
 
-/** Runs the backfill as the scheduler does, until its job retires. */
-const runBackfill = async () => {
-  const clock = createTestClock();
-  const db = executeRowsDatabase(testDb);
-  const task = createHeldUploadBackfill({
+const backfillTask = (
+  clock: ReturnType<typeof createTestClock>,
+  verdict: "normal" | "stop",
+) =>
+  createHeldUploadBackfill({
     pageRows: 2,
-    readVerdict: async () => ({ kind: "normal", signals: [] }),
+    readVerdict: async () => ({ kind: verdict, signals: [] }),
     observeStatus: () => {},
     clock: () => clock.now(),
     // PGlite has one session and cannot exercise PostgreSQL advisory locks.
@@ -646,6 +648,12 @@ const runBackfill = async () => {
         }),
       ),
   });
+
+/** Runs the backfill as the scheduler does, until its job retires. */
+const runBackfill = async () => {
+  const clock = createTestClock();
+  const db = executeRowsDatabase(testDb);
+  const task = backfillTask(clock, "normal");
   await testDb.insert(schedulerJobs).values({
     id: SCHEDULER_BACKFILL_IDS.heldUploads,
     task: BACKFILL_HELD_UPLOADS_TASK,
@@ -729,6 +737,51 @@ test("a hold and an upload from before keep the file past the expiry", async () 
   await runOwed();
   expect(store.tags.get(id)).toBe(HELD_TAGGING);
   expect(store.objects.has(id)).toBe(true);
+});
+
+test("a pass held for load is due again within minutes", async () => {
+  await stage({ age: 20 });
+  await holdPlacedBefore(ids.orgA, ids.wsA1);
+  const clock = createTestClock();
+  const { schedule } =
+    DECLARED_SCHEDULER_JOBS.find(
+      ({ id }) => id === SCHEDULER_BACKFILL_IDS.heldUploads,
+    ) ?? panic("The backfill is not declared");
+  const [job = panic("Missing fixture job")] = await testDb
+    .insert(schedulerJobs)
+    .values({
+      id: SCHEDULER_BACKFILL_IDS.heldUploads,
+      task: BACKFILL_HELD_UPLOADS_TASK,
+      description: "Held upload backfill fixture",
+      ...heldSchedulerLease("test-lease"),
+      nextRunAt: new Date(clock.now()),
+      schedule,
+    })
+    .returning();
+  const outcome = await runJob({
+    db: executeRowsDatabase(testDb),
+    heartbeatIntervalMs: 1000,
+    job,
+    leaseMs: 60_000,
+    maxRuntimeMs: 60_000,
+    registry: new Map([
+      [BACKFILL_HELD_UPLOADS_TASK, backfillTask(clock, "stop")],
+    ]),
+    runnerId: "test-runner",
+    signal: undefined,
+  });
+  expect(outcome).toBe("success");
+  expect(await owedUploads()).toEqual([]);
+
+  const [after = panic("Missing fixture job")] = await testDb
+    .select()
+    .from(schedulerJobs)
+    .where(eq(schedulerJobs.id, SCHEDULER_BACKFILL_IDS.heldUploads));
+  expect(after.enabled).toBe(true);
+  expect(
+    after.nextRunAt.getTime() -
+      (after.lastSuccessAt ?? panic("The run was not recorded")).getTime(),
+  ).toBeLessThanOrEqual(5 * 60 * 1000);
 });
 
 test("an organization whose holds are all released owes nothing", async () => {

@@ -2,7 +2,7 @@
  * Uploads that were open in a held matter before servers owed their keeping
  * (`oweHeldUploads`) get that work, by the same statement, in one pass.
  *
- * The job's first run comes one interval after the first server that knows it
+ * The job's first run comes two hours after the first server that knows it
  * registers it, when the servers of the release before have stopped, so what
  * they reserved is covered too. Holds and uploads of later servers owe their
  * own work beside it. Work already owed stays as it is, so a repeated batch
@@ -26,7 +26,8 @@ export const BACKFILL_HELD_UPLOADS_TASK =
   "uploads.backfillHeldUploads" as const;
 
 /**
- * Far longer than a rollout, which takes minutes. The bucket expires objects
+ * How long the first run waits; a run held for load is tried again within
+ * minutes. Far longer than a rollout, which takes minutes. The bucket expires objects
  * at midnight in UTC, so a release in the two hours before it can lose what
  * would have expired that night.
  */
@@ -80,7 +81,7 @@ const oweNextPage = async (
       and(
         eq(pendingUploads.organizationId, organizationId),
         // The bucket has expired whatever an older upload staged.
-        sql`${pendingUploads.createdAt} > now() - interval '2 days'`,
+        sql`${pendingUploads.createdAt} > now() - interval '48 hours'`,
         at !== null &&
           at.lastUploadId !== "" &&
           at.organizationId === organizationId

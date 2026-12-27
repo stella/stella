@@ -156,18 +156,26 @@ type SchedulerJobDefinition = {
    * When a job's row is first created. `after-interval` (the default) waits
    * one full interval; `on-registration` is due at once, for a job whose
    * output readers depend on (a snapshot) and which must not leave a fresh
-   * deployment without it for a whole interval. Either way the runner's claim
-   * decides which replica runs it, so only one does.
+   * deployment without it for a whole interval; `afterMs` waits that long, for
+   * a job that must outwait a rollout. Either way the runner's claim decides
+   * which replica runs it, so only one does.
    */
-  firstRun?: "after-interval" | "on-registration";
+  firstRun?: "after-interval" | "on-registration" | { afterMs: number };
 };
 
 /** The `nextRunAt` a job row is created with. */
 export const initialNextRunAt = (
-  { firstRun = "after-interval", schedule }: SchedulerJobDefinition,
+  {
+    firstRun = "after-interval",
+    schedule,
+  }: Pick<SchedulerJobDefinition, "firstRun" | "schedule">,
   now: Date,
-): Date =>
-  firstRun === "on-registration" ? now : computeNextRunAt(schedule, now);
+): Date => {
+  if (typeof firstRun === "object") {
+    return new Date(now.getTime() + firstRun.afterMs);
+  }
+  return firstRun === "on-registration" ? now : computeNextRunAt(schedule, now);
+};
 
 /**
  * Ends every pause beyond the 72-hour maximum at the maximum and clears a
@@ -276,7 +284,7 @@ export const reconcileCommittedFlowSchedule = async (
 
 type OneShotSchedulerJob = Pick<
   SchedulerJobDefinition,
-  "description" | "id" | "payload" | "schedule"
+  "description" | "firstRun" | "id" | "payload" | "schedule"
 > & { task: string; replaces?: readonly string[] };
 
 /**
@@ -288,6 +296,7 @@ type OneShotSchedulerJob = Pick<
  */
 export const ensureOneShotSchedulerJob = async ({
   description,
+  firstRun,
   id,
   payload = null,
   replaces,
@@ -298,7 +307,10 @@ export const ensureOneShotSchedulerJob = async ({
     description,
     enabled: true,
     id,
-    nextRunAt: computeNextRunAt(schedule),
+    nextRunAt: initialNextRunAt(
+      { schedule, ...(firstRun !== undefined && { firstRun }) },
+      new Date(),
+    ),
     payload,
     schedule,
     task,
@@ -908,7 +920,8 @@ export const DECLARED_SCHEDULER_JOBS = [
     id: SCHEDULER_BACKFILL_IDS.heldUploads,
     mode: "oneShot",
     payloadUpdate: "preserve",
-    schedule: { type: "interval", everyMs: HELD_UPLOAD_BACKFILL_DELAY_MS },
+    firstRun: { afterMs: HELD_UPLOAD_BACKFILL_DELAY_MS },
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: BACKFILL_HELD_UPLOADS_TASK,
     reads: "load-governed",
   },

@@ -51,8 +51,12 @@ type HeldUploads = { organizationId: SafeId<"organization"> } & (
 
 /**
  * Owe the keeping of what a hold retains of a matter's staged uploads, in the
- * transaction that places the hold or reserves the upload. The caller has the
- * organization's hold fence, so whichever commits second sees the first.
+ * transaction that places the hold or reserves the upload. Both have the
+ * organization's hold fence, so whichever commits second sees the first. The
+ * pass over earlier uploads (`BACKFILL_HELD_UPLOADS_TASK`) needs no fence: a
+ * hold or upload that commits beside it owes its own work, work owed twice is
+ * kept once, and the work reads under the fence whether a hold still keeps
+ * the upload.
  *
  * The work is due once no file can arrive any more, at once for an upload past
  * that: a PUT to the signed URL brings the expiring tag back. That is well
