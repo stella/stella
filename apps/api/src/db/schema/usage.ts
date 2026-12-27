@@ -753,7 +753,7 @@ export const usageEvents = p.pgTable(
     organizationId: safeOrganizationId("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    formerMatterUse: p.boolean("former_matter_use").notNull().default(false),
+    formerMatterGroup: p.text("former_matter_group"),
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
       {

@@ -294,6 +294,57 @@ if (!databaseUrl || !runPostgres) {
             await tx
               .insert(usageEvents)
               .values(extra.map(({ id }) => ({ ...event, workspaceId: id })));
+            const removed = [0, 1].map((index) => ({
+              id: createSafeId<"workspace">(),
+              organizationId,
+              name: "Example",
+              reference: `REM${index}`,
+              visibility: "all_members" as const,
+            }));
+            await tx.insert(workspaces).values(removed);
+            for (const [index, matter] of removed.entries()) {
+              const people = [userId, ...peers].slice(index * 2, index * 2 + 3);
+              await tx
+                .insert(usageEvents)
+                .values(
+                  people.map((id) => ({
+                    ...event,
+                    workspaceId: matter.id,
+                    userId: id,
+                    createdAt: new Date("2026-01-10T12:00:00Z"),
+                    modelProvider: "openai" as const,
+                    modelId: "sample",
+                    inputTokens: 10,
+                    outputTokens: 20,
+                  })),
+                );
+            }
+            const january = {
+              ...firm,
+              month: Temporal.PlainYearMonth.from("2026-01"),
+              activeWorkspaceIds: removed.map((row) => row.id),
+            };
+            for (const matter of removed) {
+              expect(await readMonthlyActivity(tx, january)).toEqual({
+                type: "withheld",
+              });
+              expect(await readMonthlyModels(tx, january)).toEqual({
+                type: "withheld",
+              });
+              await tx.delete(workspaces).where(eq(workspaces.id, matter.id));
+            }
+            expect(await readMonthlyActivity(tx, january)).toEqual({
+              type: "withheld",
+            });
+            expect(await readMonthlyModels(tx, january)).toEqual({
+              type: "withheld",
+            });
+            expect(
+              await readMonthlyActivity(tx, {
+                ...january,
+                audience: open.audience,
+              }),
+            ).toMatchObject({ uses: 6, otherUses: 6, contributors: 5 });
             const many = await readMonthlyActivity(tx, {
               ...own,
               activeWorkspaceIds: [base, ...extra.map(({ id }) => id)],

@@ -24,16 +24,15 @@ export const monthlyActivityQuery = (
 ) => {
   const events = usageEvents;
   const scope = visibleActivity(reader);
-  const oneMatter = sql`count(${events.workspaceId}) = count(*)
-        and min(${events.workspaceId}::text) = max(${events.workspaceId}::text)`;
+  const matterKey = sql`coalesce(${events.workspaceId}::text,${events.formerMatterGroup})`;
+  const oneMatter = sql`min(${matterKey}) = max(${matterKey})`;
   const actions = tx
     .select({
       contributor: events.userId,
       // Never pick a matter for a phase spanning multiple work contexts.
-      matter: sql<string | null>`case
-        when count(${events.workspaceId}) = 0 and bool_and(${events.formerMatterUse}) then 'deleted'
-        when ${oneMatter}
-        then min(${events.workspaceId}::text) end`.as("matter_id"),
+      matter: sql<
+        string | null
+      >`case when ${oneMatter} then min(${matterKey}) end`.as("matter_id"),
       name: sql<string | null>`case when ${oneMatter}
         then min(${workspaces.name}) end`.as("matter_name"),
       purpose:

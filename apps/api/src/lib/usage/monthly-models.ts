@@ -74,7 +74,13 @@ export const monthlyModelQuery = (
     .from(events)
     .leftJoin(workspaces, scope.matter)
     .where(scope.where)
-    .groupBy(events.modelProvider, model, events.isByok, events.workspaceId)
+    .groupBy(
+      events.modelProvider,
+      model,
+      events.isByok,
+      events.workspaceId,
+      events.formerMatterGroup,
+    )
     .as("per_matter");
   // A change in access can remove a whole matter from a later read. Each
   // contributing matter must independently clear the threshold.

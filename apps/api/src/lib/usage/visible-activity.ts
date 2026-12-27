@@ -61,7 +61,7 @@ export const visibleActivity = ({
       // A firm counts linked work even when the matter itself is not visible.
       // Only a successful authorized join can supply a name. Personal reads
       // still require a visible matter as well as the caller's own user id.
-      or(isNotNull(events.workspaceId), eq(events.formerMatterUse, true)),
+      or(isNotNull(events.workspaceId), isNotNull(events.formerMatterGroup)),
       audience.type === "self"
         ? and(eq(events.userId, audience.userId), isNotNull(workspaces.id))
         : undefined,
