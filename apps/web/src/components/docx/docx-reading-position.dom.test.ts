@@ -199,3 +199,21 @@ test("a reused editor keeps its place through a narrower fit", async () => {
   expect(root.scrollTop).toBe(60);
   stop?.();
 });
+
+test("a shorter save retires the missing page for the tab and the next editor", () => {
+  const { container, root, show } = reader();
+  const reports: unknown[] = [];
+  const place = createDocxReadingPlace(container);
+  show([400]);
+  const release = place.attach(
+    "file",
+    { page: 1, fraction: 0.25 },
+    true,
+    (value) => reports.push(value),
+  );
+  show([400, 300, 450]);
+  place.mounted();
+  expect(root.scrollTop).toBe(0);
+  expect(reports).toEqual([0]);
+  release();
+});

@@ -118,6 +118,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
           ? current.initialPosition
           : undefined),
       (current.scaleOffset ?? 0) === 0,
+      current.bindings.onScrollTopChange,
     );
   }, [container, hostKey, place, setAttachedSlot, slot, target]);
 

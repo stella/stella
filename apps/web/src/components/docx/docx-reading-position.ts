@@ -94,7 +94,10 @@ export const restoreDocxPosition = (
   container: HTMLElement,
   fieldId: string,
   position: DocxReadingPosition | undefined,
-  fitToWidth = true,
+  {
+    fitToWidth = true,
+    onMissingPage,
+  }: { fitToWidth?: boolean; onMissingPage?: () => void } = {},
 ) => {
   if (position === undefined) {
     return undefined;
@@ -129,6 +132,7 @@ export const restoreDocxPosition = (
       if (!page?.matches(pageSelector)) {
         // A visible layout has all page shells, even when virtualized.
         root.scrollTop = 0;
+        onMissingPage?.();
         return true;
       }
       const rect = page.getBoundingClientRect();
@@ -184,8 +188,7 @@ export const restoreDocxPosition = (
 // the same slot. A successful passage jump ends this opening before the store
 // clears its command. A miss releases the waiting return instead.
 export const createDocxReadingPlace = (container: HTMLElement) => {
-  let field: string | undefined;
-  let fitToWidth = true;
+  let reopen: (() => ReturnType<typeof restoreDocxPosition>) | undefined;
   let last: DocxReadingPosition | undefined;
   let stop: (() => void) | undefined;
   const cancel = () => {
@@ -194,23 +197,29 @@ export const createDocxReadingPlace = (container: HTMLElement) => {
   };
   const mounted = () => {
     cancel();
-    if (field !== undefined) {
-      stop = restoreDocxPosition(container, field, last, fitToWidth);
-    }
+    stop = reopen?.();
   };
   return {
     attach: (
       fieldId: string,
       position: DocxReadingPosition | undefined,
       fit = true,
+      report?: (position: DocxReadingPosition) => void,
     ) => {
-      fitToWidth = fit;
-      field = fieldId;
       last = position;
+      reopen = () =>
+        restoreDocxPosition(container, fieldId, last, {
+          fitToWidth: fit,
+          onMissingPage: () => {
+            // Starting at zero produces no scroll event to replace the saved page.
+            last = 0;
+            report?.(0);
+          },
+        });
       mounted();
       return () => {
         cancel();
-        field = undefined;
+        reopen = undefined;
       };
     },
     remember: (position: DocxReadingPosition) => {
