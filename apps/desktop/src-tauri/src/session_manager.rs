@@ -604,6 +604,20 @@ fn did_remote_checkpoint_advance(
   remote > local
 }
 
+/// Whether the edit stella sent goes on in this copy.
+fn goes_on_with(
+  copy: &PersistedDesktopSession,
+  remote: &OpenFileRemoteSession,
+) -> bool {
+  copy.id == remote.session_id
+    && copy.file_type == remote.file_type
+    && Path::new(&copy.file_path).exists()
+    && !did_remote_checkpoint_advance(
+      &copy.last_checkpoint_at,
+      &remote.last_checkpoint_at,
+    )
+}
+
 fn is_microsoft_office_lock_file_for(candidate: &str, file_name: &str) -> bool {
   let Some(candidate_suffix) = candidate.strip_prefix(MICROSOFT_OFFICE_LOCK_PREFIX)
   else {
@@ -1372,7 +1386,8 @@ impl SessionManager {
       .unconfirmed_sessions
       .values()
       .filter(|session| match reopened {
-        Some(remote) => session.id == remote.session_id,
+        // With the token, a copy behind the edit's last save would replace it.
+        Some(remote) => goes_on_with(session, remote),
         None => session.key == key,
       })
       .map(|session| session.id.clone())
@@ -1430,21 +1445,10 @@ impl SessionManager {
 
     // Check for reusable existing session
     let existing_id = self.session_ids_by_key.get(&key).cloned();
-    let can_reuse = if let Some(ref eid) = existing_id {
-      if let Some(existing) = self.sessions.get(eid) {
-        existing.id == remote.session_id
-          && existing.file_type == file_type
-          && Path::new(&existing.file_path).exists()
-          && !did_remote_checkpoint_advance(
-            &existing.last_checkpoint_at,
-            &remote.last_checkpoint_at,
-          )
-      } else {
-        false
-      }
-    } else {
-      false
-    };
+    let can_reuse = existing_id
+      .as_ref()
+      .and_then(|eid| self.sessions.get(eid))
+      .is_some_and(|existing| goes_on_with(&existing.to_persisted(), remote));
 
     if can_reuse {
       let eid = existing_id.unwrap();

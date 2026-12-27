@@ -319,14 +319,16 @@ async fn an_answer_about_an_earlier_opening_does_not_end_the_edit() {
   open(&mut manager, request).await.unwrap();
 
   let revoked = RemoteEnd::PermissionRevoked;
-  manager
+  let stale = manager
     .accept_probed_end(EARLIER_ID, "earlier-token", revoked)
     .await;
+  assert!(stale == RemoteClose::Outdated, "the listener goes on");
   assert!(manager.sessions.contains_key(EARLIER_ID));
 
-  manager
+  let current = manager
     .accept_probed_end(EARLIER_ID, "next-token", revoked)
     .await;
+  assert!(current == RemoteClose::Closed);
   assert!(!manager.sessions.contains_key(EARLIER_ID));
   std::fs::remove_dir_all(sandbox).unwrap();
 }
@@ -479,26 +481,55 @@ async fn a_copy_that_returns_after_its_editors_save_is_not_replaced() {
 
 #[tokio::test]
 async fn a_failed_opening_leaves_an_unconfirmed_copy_as_it_was() {
-  let Earlier {
-    mut manager,
-    sandbox,
-    path,
-    stored,
-  } = earlier(LOCAL_EDIT, EditorState::Closed).await;
-  manager
-    .unconfirmed_sessions
-    .insert(EARLIER_ID.into(), stored);
-  let mut request = reopened_request();
-  // No file system takes a name this long.
-  request.remote_session.file_name = format!("{}.docx", "a".repeat(400));
-  assert!(open(&mut manager, request).await.is_err());
-  assert!(
-    manager.sessions.is_empty(),
-    "no edit goes on without a token"
-  );
-  assert!(manager.unconfirmed_sessions.contains_key(EARLIER_ID));
-  assert_eq!(std::fs::read(path).unwrap(), LOCAL_EDIT);
-  std::fs::remove_dir_all(sandbox).unwrap();
+  // The same edit may hold a newer save, which the copy must not replace.
+  for session_id in [NEXT_ID, EARLIER_ID] {
+    let Earlier {
+      mut manager,
+      sandbox,
+      path,
+      stored,
+    } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+    manager
+      .unconfirmed_sessions
+      .insert(EARLIER_ID.into(), stored);
+    let mut request = reopened_request();
+    request.remote_session.session_id = session_id.into();
+    request.remote_session.last_checkpoint_at = Some("2026-01-02T00:00:00Z".into());
+    // No file system takes a name this long.
+    request.remote_session.file_name = format!("{}.docx", "a".repeat(400));
+    assert!(open(&mut manager, request).await.is_err());
+    assert!(
+      manager.sessions.is_empty(),
+      "{session_id}: the copy may not be uploaded"
+    );
+    assert!(manager.unconfirmed_sessions.contains_key(EARLIER_ID));
+    assert_eq!(std::fs::read(path).unwrap(), LOCAL_EDIT);
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+}
+
+#[tokio::test]
+async fn an_edit_from_an_older_version_says_which_one_is_current() {
+  for (session_id, already_open) in [(EARLIER_ID, true), (NEXT_ID, false)] {
+    let Earlier {
+      mut manager,
+      sandbox,
+      stored,
+      ..
+    } = earlier(DOWNLOAD, EditorState::Closed).await;
+    go_on_with(&mut manager, stored);
+    let mut request = reopened_request();
+    request.remote_session.session_id = session_id.into();
+    request.remote_session.newer_version_number = Some(3);
+    let opened = open(&mut manager, request).await.unwrap();
+    assert_eq!(opened.already_open, already_open);
+    let notices = manager.notices.lock().unwrap().clone();
+    let named = notices
+      .iter()
+      .filter(|(_, body)| body.contains("version 3 is now current"));
+    assert_eq!(named.count(), 1, "{notices:?}");
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
 }
 
 #[tokio::test]
