@@ -2020,7 +2020,7 @@ if (!databaseUrl || !runPostgresTests) {
             organizationId: fixture.organizationId,
             userId: fixture.people.colleague,
             memberId,
-            actor: { type: "user", userId: fixture.people.owner },
+            actor: { type: "user", userId: fixture.people.colleague },
           });
         });
         expect(await sharesOf(fixture, thread)).toEqual([]);

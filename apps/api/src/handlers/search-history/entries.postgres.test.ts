@@ -33,6 +33,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { sweepReviewOrganization } from "@/api/lib/review-organization/reset-scope";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { letRemovedMemberReturn } from "@/api/tests/helpers/removed-member-return";
 import {
   historyAuditRecorder,
   type HistoryFixture,
@@ -1590,6 +1591,7 @@ if (!databaseUrl || !enabled) {
           ),
         ).toBe(0);
         const joinedAt = new Date("2026-01-02T03:04:05.000Z");
+        await letRemovedMemberReturn(fixture.db, fixture);
         await fixture.db.insert(member).values({
           id: Bun.randomUUIDv7(),
           organizationId: fixture.organizationId,

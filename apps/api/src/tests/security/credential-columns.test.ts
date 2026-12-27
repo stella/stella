@@ -23,7 +23,11 @@ import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 import { agentDelegation } from "@/api/db/agent-auth-schema";
 import { oauthConsent } from "@/api/db/auth-schema";
 import { bytea } from "@/api/db/columns";
-import { matterInboundAddresses, searchHistoryEntries } from "@/api/db/schema";
+import {
+  matterInboundAddresses,
+  searchHistoryEntries,
+  searchHistoryTombstones,
+} from "@/api/db/schema";
 import { ACCOUNT_DELETION_MANUAL_TABLES } from "@/api/lib/account-deletion-steps";
 import {
   ORGANIZATION_MEMBER_CLEANUP_COLUMNS,
@@ -344,13 +348,23 @@ const handledMemberTables = async (omittedDelete?: PgTable) => {
     }
     return { rows: query.startsWith("select count(*)") ? [[0]] : [] };
   });
+  const omitting =
+    (run: (table: PgTable) => unknown) =>
+    (table: PgTable): unknown =>
+      table === omittedDelete ? { where: async () => [] } : run(table);
   const script = new Proxy(database, {
     get: (target, property, receiver) => {
       if (property === "delete") {
-        return (table: PgTable) =>
-          table === omittedDelete
-            ? { where: async () => [] }
-            : target.delete(table);
+        return omitting((table) => target.delete(table));
+      }
+      if (property === "with") {
+        return (...queries: Parameters<typeof target.with>) => {
+          const joined = target.with(...queries);
+          return {
+            ...joined,
+            delete: omitting((table) => joined.delete(table)),
+          };
+        };
       }
       return Reflect.get(target, property, receiver) as unknown;
     },
@@ -599,7 +613,11 @@ describe("stored credential column classifications", () => {
     const missing = missingCleanupTables(
       await handledMemberTables(searchHistoryEntries),
     );
-    expect(missing).toEqual([getTableConfig(searchHistoryEntries).name]);
+    // One statement clears the entries and their tombstones.
+    expect(missing).toEqual([
+      getTableConfig(searchHistoryEntries).name,
+      getTableConfig(searchHistoryTombstones).name,
+    ]);
   });
 
   test("every cleanup table remains required when a disposition is removed", async () => {

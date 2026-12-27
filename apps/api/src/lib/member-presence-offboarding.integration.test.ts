@@ -20,6 +20,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { letRemovedMemberReturn } from "@/api/tests/helpers/removed-member-return";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -195,6 +196,7 @@ test("organization removal clears only the departing member's presence and rejoi
         eq(desktopPresence.organizationId, otherOrganizationId),
       ),
     ).toBe(1);
+    await letRemovedMemberReturn(db, { organizationId, userId });
     await db.insert(member).values({
       id: Bun.randomUUIDv7(),
       organizationId,

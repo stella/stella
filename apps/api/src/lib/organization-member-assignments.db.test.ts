@@ -35,6 +35,7 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
+import { letRemovedMemberReturn } from "@/api/tests/helpers/removed-member-return";
 
 const stateClock = createTestClock();
 
@@ -497,6 +498,10 @@ test("a re-invited member returns without credentials, matters or approvals", as
     }),
   );
   expect(removed.status).toBe(200);
+  await letRemovedMemberReturn(db, {
+    organizationId: org.id,
+    userId: leaver.userId,
+  });
   const reinvited = await auth.api.addMember({
     body: { organizationId: org.id, userId: leaver.userId, role: "member" },
     headers: owner.headers(),
