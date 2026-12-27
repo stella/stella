@@ -1,6 +1,6 @@
 import { panic } from "better-result";
-import { and, eq, getColumnTable, sql } from "drizzle-orm";
-import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { and, eq, getColumnTable, getTableName, sql } from "drizzle-orm";
+import type { AnyPgTable, PgColumn } from "drizzle-orm/pg-core";
 
 import {
   OBSERVATION_DETAIL,
@@ -55,7 +55,9 @@ import {
   storeDecisionIdentifiersInMetadata,
 } from "@/api/lib/legal-search/decision-identifier-metadata";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
+import { isRecord } from "@/api/lib/type-guards";
 
+import { DOCUMENT_SUPPLEMENTS_METADATA_KEY } from "./ingestion/supplement-composition";
 import { getCaseLawIngestionMetadata } from "./metadata";
 
 /**
@@ -74,14 +76,14 @@ const withdrawalFilters = {
   "quoted-or-generated": sql`(${generated} OR evidence_quote IS NOT NULL)`,
 };
 
-const copies = (
-  owner: PgColumn,
+const copies = <Owner extends PgColumn>(
+  owner: Owner,
   withdrawal: keyof typeof withdrawalFilters = "remove",
 ) =>
   ({
     type: "copies",
     owner,
-    table: getColumnTable<PgTable>(owner),
+    table: getColumnTable<AnyPgTable<{ name: Owner["_"]["tableName"] }>>(owner),
     withdrawal,
   }) as const;
 
@@ -378,6 +380,19 @@ const retainedMetadata = (
     first && identifiers ? [first, ...identifiers.slice(1)] : undefined,
   );
   if (event === "withdrawal") {
+    // A second removal must still find this holder until its rebuild commits.
+    // Only the publisher IDs participate in discovery, never the source URLs.
+    const composed = metadata[DOCUMENT_SUPPLEMENTS_METADATA_KEY];
+    if (Array.isArray(composed)) {
+      const members = composed.flatMap((entry: unknown) =>
+        isRecord(entry) && typeof entry["sourceDocumentId"] === "string"
+          ? [{ sourceDocumentId: entry["sourceDocumentId"] }]
+          : [],
+      );
+      if (members.length > 0) {
+        retained[DOCUMENT_SUPPLEMENTS_METADATA_KEY] = members;
+      }
+    }
     const absorption = readDecisionAbsorption(
       metadata[ABSORBED_INTO_METADATA_KEY],
     );
@@ -447,6 +462,30 @@ export const removeCaseLawDerivedRowsTx = async (
   event: Removal | "removal" = "removal",
 ) => {
   await lockCaseLawSearchDocument(tx, decisionId);
+  // Keep the targets visible to the deletion census inside the graph transaction.
+  const deleteFrom = {
+    [getTableName(caseLawDecisionAnchorRedirects)]:
+      sql`DELETE FROM ${caseLawDecisionAnchorRedirects}`,
+    [getTableName(caseLawDecisionJudges)]:
+      sql`DELETE FROM ${caseLawDecisionJudges}`,
+    [getTableName(caseLawDecisionMassime)]:
+      sql`DELETE FROM ${caseLawDecisionMassime}`,
+    [getTableName(caseLawStatuteCitationMemberships)]:
+      sql`DELETE FROM ${caseLawStatuteCitationMemberships}`,
+    [getTableName(caseLawProvisionCitations)]:
+      sql`DELETE FROM ${caseLawProvisionCitations}`,
+    [getTableName(caseLawSearchDocumentPreviewPassages)]:
+      sql`DELETE FROM ${caseLawSearchDocumentPreviewPassages}`,
+    [getTableName(caseLawSearchDocuments)]:
+      sql`DELETE FROM ${caseLawSearchDocuments}`,
+    [getTableName(caseLawCitationReviews)]:
+      sql`DELETE FROM ${caseLawCitationReviews}`,
+    [getTableName(caseLawCitationDoctrineReviews)]:
+      sql`DELETE FROM ${caseLawCitationDoctrineReviews}`,
+    [getTableName(caseLawCitations)]: sql`DELETE FROM ${caseLawCitations}`,
+    [getTableName(caseLawDecisionReviews)]:
+      sql`DELETE FROM ${caseLawDecisionReviews}`,
+  };
   let total = 0;
   for (const store of Object.values(CASE_LAW_REMOVAL_STORES)) {
     if (event === "removal" && "erase" in store) {
@@ -465,7 +504,7 @@ export const removeCaseLawDerivedRowsTx = async (
       const rows = executedRows(
         // db-await-in-loop: each page removes its own continuation.
         await tx.execute(sql`
-        DELETE FROM ${store.table} WHERE ctid IN (
+        ${deleteFrom[getTableName(store.table)]} WHERE ${store.table}.ctid IN (
           SELECT ctid FROM ${store.table}
           WHERE ${owner} = ${decisionId} AND ${predicate}
           LIMIT ${REMOVAL_PAGE}

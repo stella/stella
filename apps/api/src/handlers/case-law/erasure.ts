@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
+import { PL_COURTS_RULING_DECISION_TYPES } from "@stll/case-law-adapters/pl-courts";
 import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 import { Temporal } from "@stll/time";
 
@@ -755,7 +756,9 @@ const fenceRedactionTx = async (
       slug: null,
       documentUrl: null,
       sourceUrl: null,
-      decisionType: null,
+      // Both supplement adapters match returning reasons by ruling type.
+      // Keep only their closed vocabulary, never free-form publisher text.
+      decisionType: sql`CASE WHEN ${inArray(caseLawDecisions.decisionType, PL_COURTS_RULING_DECISION_TYPES)} THEN ${caseLawDecisions.decisionType} END`,
       nssRegistryReferralDate: null,
       nssKeywordSearchCode: null,
       sharedTextRuleVersions: null,

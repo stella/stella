@@ -118,9 +118,11 @@ import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-pro
 import {
   interruptedScopedDb,
   testTransaction,
-  transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 import {
   DOCUMENT_REMOVAL,
@@ -138,7 +140,7 @@ let fake: FakeS3;
 beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);
-  scopedDb = transactionScopedDb(db);
+  scopedDb = createIngestionRoleScopedDb(db);
 }, 120_000);
 
 afterAll(async () => {
