@@ -45,6 +45,25 @@ export const ViewChromeBar = ({
   />
 );
 
+const ViewToolbarStrip = ({
+  className,
+  ref,
+  ...props
+}: ComponentProps<"div">) => {
+  const stripRef = useComposedRefs(fadeScrollEdges, ref);
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 [scrollbar-width:none] flex-nowrap items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
+        SCROLL_EDGE_FADE_CLASS,
+        className,
+      )}
+      ref={stripRef}
+      {...props}
+    />
+  );
+};
+
 /**
  * Shared view controls, placed at the end of a `ViewChromeBar`. They stay on
  * one line and scroll horizontally once they outgrow half the row on a phone,
@@ -55,22 +74,16 @@ export const ViewChromeBar = ({
  */
 export const ViewToolbarChrome = ({
   className,
-  ref,
   ...props
-}: ComponentProps<"div">) => {
-  const stripRef = useComposedRefs(fadeScrollEdges, ref);
-  return (
-    <div
-      className={cn(
-        "ms-auto flex max-w-1/2 min-w-0 shrink-0 [scrollbar-width:none] flex-nowrap items-center gap-1 overflow-x-auto px-2 py-1 [-ms-overflow-style:none] md:max-w-2/3 [&::-webkit-scrollbar]:hidden",
-        SCROLL_EDGE_FADE_CLASS,
-        className,
-      )}
-      ref={stripRef}
-      {...props}
-    />
-  );
-};
+}: ComponentProps<"div">) => (
+  <ViewToolbarStrip
+    className={cn(
+      "ms-auto max-w-1/2 shrink-0 px-2 py-1 md:max-w-2/3",
+      className,
+    )}
+    {...props}
+  />
+);
 
 /**
  * What narrows, orders and groups the rows now, in words, before the
@@ -82,17 +95,14 @@ export const ViewToolbarChips = ({
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className" | "ref">) => (
-  <div
+  <ViewToolbarStrip
     {...props}
-    className={cn(
-      "flex max-w-3/10 min-w-0 shrink [scrollbar-width:none] flex-nowrap items-center gap-1 overflow-x-auto ps-1 [-ms-overflow-style:none] @max-[60rem]/view-chrome:order-last @max-[60rem]/view-chrome:max-w-none @max-[60rem]/view-chrome:basis-full @max-[60rem]/view-chrome:border-t @max-[60rem]/view-chrome:px-3 @max-[60rem]/view-chrome:py-1 [&::-webkit-scrollbar]:hidden",
-      SCROLL_EDGE_FADE_CLASS,
-    )}
-    ref={fadeScrollEdges}
+    className="max-w-3/10 shrink ps-1 @max-[60rem]/view-chrome:order-last @max-[60rem]/view-chrome:max-w-none @max-[60rem]/view-chrome:basis-full @max-[60rem]/view-chrome:border-t @max-[60rem]/view-chrome:px-3 @max-[60rem]/view-chrome:py-1"
+    ref={null}
     data-slot="view-toolbar-chips"
   >
     {children}
-  </div>
+  </ViewToolbarStrip>
 );
 
 /** The face of `ViewFilterButton` (./view-toolbar.tsx), for a loading view. */

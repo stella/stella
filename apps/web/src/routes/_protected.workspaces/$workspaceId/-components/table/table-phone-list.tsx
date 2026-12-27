@@ -218,7 +218,7 @@ const PhoneRow = ({
       !field ||
       field.content.type === "file" ||
       propertyAiCellState(field).type !== "done" ||
-      getFieldValue(field).trim() === ""
+      (getFieldValue(field) ?? "").trim() === ""
     ) {
       continue;
     }
