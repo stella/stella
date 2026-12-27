@@ -1,8 +1,7 @@
 {
   "id": "no-document-redirect",
   "rules": ["no-document-redirect/no-document-redirect"],
-  "type": "changed-lines",
-  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",

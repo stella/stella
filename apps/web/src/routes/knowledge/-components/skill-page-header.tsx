@@ -25,18 +25,10 @@ import {
   EyeIcon,
   HistoryIcon,
   PencilIcon,
-  PlayIcon,
   PowerIcon,
   UndoIcon,
 } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
 import {
@@ -140,58 +132,13 @@ type SkillPageHeaderProps = Pick<
   fullScreen: ComponentProps<typeof FullScreenToggle> | null;
   /** Null where the skill cannot be switched on, or is on already. */
   onEnable: (() => void) | null;
-  onPreview: () => void;
   /** Null where the name cannot be changed. */
   onRename: (() => void) | null;
-  onSelectView: (view: string) => void;
   onShow: (state: SkillState) => void;
   review: SkillBodyReview;
   /** The page still saves something: publishing waits for it. */
   saving: boolean;
   shown: SkillState;
-  /** The view of the skill on screen, one of `views`. */
-  view: string;
-  views: readonly { label: string; value: string }[];
-};
-
-type SkillViewSelectProps = Pick<
-  SkillPageHeaderProps,
-  "onSelectView" | "view" | "views"
->;
-
-const SkillViewSelect = ({
-  onSelectView,
-  view,
-  views,
-}: SkillViewSelectProps) => {
-  const t = useTranslations();
-  return (
-    <Select
-      onValueChange={(next) => {
-        if (next !== null) {
-          onSelectView(next);
-        }
-      }}
-      value={view}
-    >
-      <SelectTrigger
-        aria-label={t("organization.aiConfig.configure")}
-        className="w-fit min-w-0"
-        size="sm"
-      >
-        <SelectValue>
-          {views.find(({ value }) => value === view)?.label}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectPopup>
-        {views.map(({ label, value }) => (
-          <SelectItem key={value} value={value}>
-            {label}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
-  );
 };
 
 type EnableSkillButtonProps = {
@@ -221,8 +168,6 @@ type SkillHeaderActionsOptions = Pick<
 > & {
   draftSwitch: ReturnType<typeof draftSwitchOf>;
   isPhone: boolean;
-  /** Null while the page is one file. */
-  onPreview: (() => void) | null;
   room: HeaderRoom;
 };
 
@@ -231,7 +176,6 @@ const useSkillHeaderActions = ({
   draftSwitch,
   isPhone,
   onEnable,
-  onPreview,
   onRename,
   onShow,
   room,
@@ -239,13 +183,6 @@ const useSkillHeaderActions = ({
 }: SkillHeaderActionsOptions): EntityAction[] => {
   const t = useTranslations();
   const actions: EntityAction[] = [];
-  if (onPreview !== null && room === "narrow") {
-    actions.push({
-      icon: <PlayIcon />,
-      label: t("common.preview"),
-      onClick: onPreview,
-    });
-  }
   // A reader's row has no room for the switch beside the views on a phone.
   if (draftSwitch !== null && room === "narrow") {
     actions.push({
@@ -276,10 +213,9 @@ const useSkillHeaderActions = ({
 /**
  * Everything about the skill in one row, whichever view of it is on screen:
  * where it stands between its draft and what everyone else uses, which opens
- * its history, its views, a chat to try it in, the step that publishes it,
- * and the rest in the "…" menu. It stands in the breadcrumb's row, or on a
- * phone in a row of its own. While the page is one file, the views stand
- * aside for the way back.
+ * its history, the step that publishes it, and the rest in the "…" menu. It
+ * stands in the breadcrumb's row, or on a phone in a row of its own. While the
+ * page is one file, its proposals and the way back stand here too.
  */
 export const SkillPageHeader = ({
   access,
@@ -287,24 +223,19 @@ export const SkillPageHeader = ({
   detail,
   fullScreen,
   onEnable,
-  onPreview,
   onRename,
-  onSelectView,
   onShow,
   review,
   saving,
   shown,
-  view,
   text,
   typed,
-  views,
 }: SkillPageHeaderProps) => {
   const t = useTranslations();
   const isPhone = useIsMobile();
   const [row, setRow] = useState<HTMLElement | null>(null);
   const measured = useObservedValue(row, observeRoom, [], "wide");
   const room = isPhone ? "narrow" : measured;
-  const showsViews = fullScreen === null;
   const navigate = useNavigate();
   const [discarding, setDiscarding] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -345,7 +276,6 @@ export const SkillPageHeader = ({
     draftSwitch,
     isPhone,
     onEnable,
-    onPreview: showsViews ? onPreview : null,
     onRename,
     onShow,
     room,
@@ -390,21 +320,8 @@ export const SkillPageHeader = ({
             {t(draftSwitch.label)}
           </Button>
         )}
-        {!isPhone && (
+        {!isPhone && fullScreen !== null && (
           <SkillReviewMenu compact={room !== "wide"} review={review} />
-        )}
-        {showsViews && (
-          <SkillViewSelect
-            onSelectView={onSelectView}
-            view={view}
-            views={views}
-          />
-        )}
-        {showsViews && room !== "narrow" && (
-          <Button onClick={onPreview} size="sm" variant="outline">
-            <PlayIcon className="size-3.5" />
-            {t("common.preview")}
-          </Button>
         )}
         {onEnable !== null && !isPhone && (
           <EnableSkillButton onEnable={onEnable} saving={saving} />

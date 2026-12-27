@@ -1813,6 +1813,7 @@ const SEEDS = {
   agent_skills_bound_client_fk: skillBindingNoRowSeed(
     "agent_skills_bound_client_fk",
   ),
+  agent_skills_icon_check: skillBindingNoRowSeed("agent_skills_icon_check"),
   agent_skills_publication_check: skillBindingNoRowSeed(
     "agent_skills_publication_check",
   ),

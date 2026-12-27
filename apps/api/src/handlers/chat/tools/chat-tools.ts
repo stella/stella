@@ -63,6 +63,8 @@ import {
   buildChatCodeModeTools,
   type ChatCodeModeToolMap,
   type ChatScriptCallTools,
+  type ChatScriptReadRunner,
+  createChatScriptReadRunner,
 } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import type { ProjectedDirectReadToolName } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import type { LoadedExternalMcpTools } from "@/api/handlers/chat/tools/external-mcp-tools";
@@ -95,7 +97,9 @@ import { createSecretTools } from "@/api/handlers/chat/tools/secret-tools";
 import {
   createShowAppTool,
   createTurnAppLedger,
+  readForApp,
   SHOW_APP_DEPLOYMENT_FEATURE,
+  storedTurnApps,
 } from "@/api/handlers/chat/tools/show-app-tool";
 import type { TurnAppLedger } from "@/api/handlers/chat/tools/show-app-tool";
 import { createShowVisualTools } from "@/api/handlers/chat/tools/show-visual-tools";
@@ -146,6 +150,7 @@ import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { HAND_WRITTEN_CHAT_TOOLS } from "@/api/lib/ai-execution/local-run-backlog";
 import type { CLOUD_ONLY_CHAT_TOOL } from "@/api/lib/ai-execution/local-run-backlog";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -521,7 +526,11 @@ type BuiltInChatToolPolicyName =
  * an origin that stores the turn's answer, a turn offers neither.
  */
 const turnAppTools = (
-  appTools: Pick<Parameters<typeof createShowAppTool>[0], "origin"> | undefined,
+  {
+    appTools,
+    storedAnswer,
+  }: Pick<GetChatToolsProps, "appTools" | "storedAnswer">,
+  runRead: ChatScriptReadRunner,
 ): {
   codeMode: { recordAppRead?: TurnAppLedger["record"] };
   tools: Partial<ShowAppTools>;
@@ -532,7 +541,10 @@ const turnAppTools = (
   ) {
     return { codeMode: {}, tools: {} };
   }
-  const ledger = createTurnAppLedger();
+  const ledger = createTurnAppLedger({
+    stored: storedTurnApps(arrayOrEmpty(storedAnswer?.parts)),
+    readAgain: async (read) => await readForApp(read, runRead),
+  });
   return {
     codeMode: { recordAppRead: ledger.record },
     tools: createShowAppTool({ ledger, origin: appTools.origin }),
@@ -1537,16 +1549,13 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     directTools: [],
     unavailableReasons: new Map(),
   };
-  const turnApps = turnAppTools(props.appTools);
-  const executionTools = buildChatCodeModeTools({
-    ...turnApps.codeMode,
+  const scriptReadProps = {
     sourceScopes,
     mentionedEntities,
     subagentDocumentScope: props.subagentDocumentScope,
     subagentReads: props.subagentReads,
     featureAccessSnapshot,
     testDependencies,
-    documentedReads: skillDeclarations.documentedChatReads,
     memberRole,
     organizationId,
     recordAuditEvent,
@@ -1556,12 +1565,21 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       : { resolveCurrentExecutionContext }),
     safeDb,
     scopedDb,
-    scriptCallTools: () => scriptCallTools,
     toolDefectMemo,
     toolWorkspaceIds,
     userId,
     userEmail,
     workspaceStatusById,
+  };
+  const turnApps = turnAppTools(
+    props,
+    createChatScriptReadRunner(scriptReadProps),
+  );
+  const executionTools = buildChatCodeModeTools({
+    ...scriptReadProps,
+    ...turnApps.codeMode,
+    documentedReads: skillDeclarations.documentedChatReads,
+    scriptCallTools: () => scriptCallTools,
   });
   const editSnapshot = toActiveEditableSkillContext(activeSkillContext);
   const skillTools = createSkillTools({
@@ -1583,9 +1601,13 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     forValidation,
   });
   const skillPackageTools = createSkillPackageTools({
-    onSaved: async (skillId) => {
+    onSaved: async (skillId, copyVersion) => {
       if (skillBuild.buildThread !== null) {
-        await linkSavedSkillToBuild({ ...skillBuild.buildThread, skillId });
+        await linkSavedSkillToBuild({
+          ...skillBuild.buildThread,
+          skillId,
+          copyVersion,
+        });
       }
     },
     editSnapshot,

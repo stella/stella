@@ -15,11 +15,12 @@ import type {
   NotificationChannelSet,
   NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
-import { NOTIFICATION_KIND_ORDER } from "@stll/api-contract/notifications";
+import { listedNotificationKinds } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { GridRow, RowsGrid, RowsSection } from "@stll/ui/rows";
 import type { RowsGridColumn } from "@stll/ui/rows";
 
+import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
@@ -115,9 +116,10 @@ const ChannelGrid = ({
         : undefined,
   });
   const [inApp, push, email] = NOTIFICATION_CHANNELS;
+  const inbox = useInboxPreviewEnabled();
   return (
     <RowsGrid columns={[column(inApp), column(push), column(email)]}>
-      {NOTIFICATION_KIND_ORDER.map((kind) => (
+      {listedNotificationKinds({ inbox }).map((kind) => (
         <KindRow channels={preferences[kind]} key={kind} kind={kind} />
       ))}
     </RowsGrid>

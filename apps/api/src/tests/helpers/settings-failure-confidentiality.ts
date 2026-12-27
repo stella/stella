@@ -307,6 +307,7 @@ const assertReturnedAllowlist = (returned: unknown): void => {
           "stack",
           "status",
           "stepUp",
+          "unsavedText",
           "usage",
           "workspaceId",
         ].toSorted(compareKeys),

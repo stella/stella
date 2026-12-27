@@ -5,6 +5,7 @@ import type {
   agentSkillRevisions,
   agentSkills,
 } from "@/api/db/schema";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -27,6 +28,7 @@ type AgentSkillResponseRow = Pick<
   | "enabled"
   | "publication"
   | "invocation"
+  | "icon"
   | "body"
   | "command"
   | "boundClientId"
@@ -59,6 +61,7 @@ export const toAgentSkillResponse = (
   enabled: skill.enabled,
   publication: skill.publication,
   invocation: skill.invocation,
+  icon: skillIconOf(skill),
   body: skill.body,
   command: skill.command,
   boundClientId: skill.boundClientId,
@@ -155,6 +158,10 @@ const UNPROJECTED_AGENT_SKILL_COLUMNS = [
   "updatedBy",
   // A read answers with the opaque `copyVersion` this count is part of.
   "copyWrites",
+  // Only the citation summary reads these. A prior hash stays private.
+  "citationsCheckedBuildId",
+  "citationsCheckedAt",
+  "citationsCheckedHash",
 ] as const satisfies readonly (keyof AgentSkillProjectionRow)[];
 
 // Totality guard, bidirectional: every schema column must be projected onto

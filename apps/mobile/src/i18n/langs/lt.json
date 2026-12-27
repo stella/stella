@@ -1114,10 +1114,13 @@
       "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",
       "flowRunCompleted": "Darbo eiga <bdi>{flowName}</bdi> baigta",
       "flowRunFailed": "Darbo eiga <bdi>{flowName}</bdi> nepavyko",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> perdavė jums elementą",
       "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
       "mention": "<bdi>{actorName}</bdi> paminėjo jus komentare",
       "reportExportFailed": "Nepavyko eksportuoti ataskaitos",
       "reportExportSucceeded": "Jūsų ataskaita paruošta",
+      "requestAccepted": "<bdi>{actorName}</bdi> priėmė jūsų prašymą",
+      "requestDeclined": "<bdi>{actorName}</bdi> atmetė jūsų prašymą",
       "taskAssigned": "<bdi>{actorName}</bdi> jums priskyrė užduotį"
     },
     "loadFailed": "Nepavyko įkelti jūsų pranešimų.",
@@ -1164,6 +1167,10 @@
           "description": "Kai jūsų paleista darbo eiga nepavyksta.",
           "title": "Nepavykusios darbo eigos"
         },
+        "inboxItemPassedOn": {
+          "description": "Kai kas nors jums perduoda elementą.",
+          "title": "Jums perduoti elementai"
+        },
         "localRunLimitReset": {
           "description": "Kai programavimo agentas jūsų kompiuteryje gali tęsti pokalbį, apie kurį klausėte.",
           "title": "Agentas gali tęsti"
@@ -1179,6 +1186,14 @@
         "reportExportSucceeded": {
           "description": "Kai jūsų pradėtas ataskaitos eksportas paruoštas.",
           "title": "Paruošti ataskaitų eksportai"
+        },
+        "requestAccepted": {
+          "description": "Kai kas nors priima jūsų prašymą.",
+          "title": "Priimti prašymai"
+        },
+        "requestDeclined": {
+          "description": "Kai kas nors atmeta jūsų prašymą.",
+          "title": "Atmesti prašymai"
         },
         "taskAssigned": {
           "description": "Kai kas nors jums priskiria užduotį.",

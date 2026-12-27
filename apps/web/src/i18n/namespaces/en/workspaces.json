@@ -698,6 +698,7 @@
       "moveOption": "Move (delete original)",
       "moved": "Moved to Matter",
       "noOtherMatters": "No other Matters available",
+      "notMovedCount": "{count, plural, one {# item was not moved} other {# items were not moved}}",
       "operation": "Operation",
       "rootFolder": "(Root folder)",
       "sourceChanged": "The item changed while it was being moved. Try again.",
@@ -705,10 +706,16 @@
       "sourceInUse": "The item is currently in use. Finish processing, editing, collaboration, or signing, then try again.",
       "sourceListItem": "This item belongs to a list and cannot be copied or moved. Create it in the list where you need it.",
       "sourceReferenced": "This item is linked to time entries or expenses and cannot be moved.",
+      "sourceUnavailable": "This item cannot be moved now. You can copy it instead.",
       "sourceVersionLimit": "This item has too many versions or field values to move.",
       "targetFolder": "Target folder (optional)",
       "targetMatter": "Target Matter",
-      "title": "Copy to Matter"
+      "title": "Copy to Matter",
+      "unsavedColleagueDraft": "{editorName} has edits in \"{documentName}\" that are not saved as a version. Ask them to save or discard the edits, then move it again.",
+      "unsavedOwnDesktopEdit": "Your edits in \"{documentName}\" from the stella desktop app are not saved as a version. Finish editing in the app. If you cannot, upload the copy from your computer as a new version and move the document later.",
+      "unsavedOwnDraft": "You have edits in \"{documentName}\" that are not saved as a version. Open the document, save or discard them, then move it again.",
+      "unsavedRecoveryDraft": "\"{documentName}\" keeps a saved draft in the column \"{columnName}\", which the other matter does not have. Add that file column there, then move it again.",
+      "unsavedSharedEdit": "\"{documentName}\" has shared edits that are not saved as a version. Open the document, save them as a version, then move it again."
     },
     "create": {
       "matterName": "Matter name",
@@ -779,6 +786,8 @@
         "title": "Remove Word template links?",
         "unknownLocation": "Template location: an address stella cannot verify"
       },
+      "changedElsewhere": "Someone else changed this file while you were editing. Your text was not saved and is still here. Copy it before you close or reload.",
+      "changedMeanwhile": "Someone else saved this file while you were editing. Your text is kept and shown against the new version. Save again to replace it.",
       "checkingFiles": "Checking files…",
       "desktopEdit": {
         "accountRequiredTitle": "Connect stella desktop to your account",

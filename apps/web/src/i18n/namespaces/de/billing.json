@@ -105,6 +105,13 @@
     },
     "deleteSelected": "Auswahl löschen",
     "duration": "Dauer",
+    "durationField": {
+      "hint": "Zum Beispiel 1:30, 1,5 oder 90 Min.",
+      "notWhole": "Das ergibt keine ganzen Minuten.",
+      "pick": "Stunden und Minuten wählen",
+      "tooLong": "Ein Eintrag kann höchstens 24 Stunden umfassen.",
+      "unclear": "Geben Sie eine Dauer wie 1:30, 1,5 oder 90 Min. ein."
+    },
     "editEntry": "Eintrag bearbeiten",
     "elapsed": "Abgelaufen",
     "enterNarrative": "Geben Sie zuerst eine Beschreibung ein.",

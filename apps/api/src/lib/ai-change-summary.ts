@@ -1,4 +1,6 @@
 import * as v from "valibot";
+
+import type { SafeDb } from "@/api/db/safe-db-types";
 /**
  * AI summary of the changes between two document versions. Shared by
  * the template Studio history and the entity (.docx file) version
@@ -6,8 +8,6 @@ import * as v from "valibot";
  * computed diff text here. Uses the same structured-output plumbing
  * as `suggest-template-fields` (generateTanStackObjectForTask).
  */
-
-import type { SafeDb } from "@/api/db/safe-db-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
@@ -19,6 +19,7 @@ import {
 import type { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import { type DocumentPrompt, documentPrompt } from "@/api/lib/prompt-safety";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -92,7 +93,8 @@ export const summarizeVersionDiff = async ({
         scopeKey: organizationId,
       }),
       system: SYSTEM_PROMPT,
-      prompt: `Diff between the previous and the new version ("+ " added, "- " removed, "@@" unchanged lines elided):\n\n${diffText}`,
+      prompt:
+        documentPrompt`Diff between the previous and the new version ("+ " added, "- " removed, "@@" unchanged lines elided):\n\n${diffText}` satisfies DocumentPrompt,
       outputSchema: changeSummarySchema,
       serviceTier: "standard",
       deadlineMs: SUMMARY_TIMEOUT_MS,

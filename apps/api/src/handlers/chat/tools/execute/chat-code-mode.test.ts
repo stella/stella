@@ -608,6 +608,13 @@ describe("the chat read script policy", () => {
     );
   });
 
+  test("the tools that start scripts are no script functions", () => {
+    const names: readonly string[] = scriptEligibleReadToolNames();
+    expect(names.length).toBeGreaterThan(0);
+    expect(names).not.toContain("execute_typescript");
+    expect(names).not.toContain("spawn_subagents");
+  });
+
   test("direct-only reads are neither advertised nor discoverable in a chat script", async () => {
     const codeMode = buildChatCodeMode(buildProps(selectScopedDb([])));
     const discover =

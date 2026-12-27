@@ -20,6 +20,7 @@ import type {
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { STELLA_REPO_URL } from "@/features/knowledge/public/tools/tool-detail.logic";
+import { suggestSkillIcons } from "@/lib/knowledge/skill-icon-suggestions";
 
 /** Where the skill's content lives relative to this repository. */
 type SkillSource = "github" | "in-tree";
@@ -194,6 +195,7 @@ export const buildSkillManifest = (
   const manifest: Record<string, unknown> = {
     $schema: MANIFEST_SCHEMA_REF,
     kind: "skill",
+    skillIcon: suggestSkillIcons(form).at(0) ?? "checklist",
     source: form.source,
     slug: form.slug,
     displayName: form.name,

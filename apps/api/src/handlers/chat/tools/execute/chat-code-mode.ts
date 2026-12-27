@@ -22,6 +22,7 @@ import type { ChatSourceScope } from "@stll/api-contract";
 import {
   CHAT_STEP_LEDGER_KEY,
   chatStepLedgerSchema,
+  toChatStepAppRead,
 } from "@stll/api-contract/chat-step-ledger";
 import { listSkillMetadata } from "@stll/skills";
 import { readDocumentedChatReads } from "@stll/skills/frontmatter";
@@ -499,16 +500,12 @@ export const chatScriptCallCatalog = ({
   };
 };
 
-type BuildChatCodeModeProps = Omit<
+type ChatScriptReadRunnerProps = Omit<
   ChatRegistryContextDeps,
   "pinServerValidatedWorkspaceId"
 > & {
-  /** Documented reads of the active skill (`ActiveChatSkillContext`). */
-  documentedReads: readonly RegistryReadToolName[];
   refRegistry: ChatRefRegistry;
   toolDefectMemo: ChatToolDefectMemo;
-  /** Read when a script runs, after the turn's tool set is complete. */
-  scriptCallTools: () => ChatScriptCallTools;
   /** The turn's source chips; every script read is held to them. */
   sourceScopes?: readonly ChatSourceScope[] | undefined;
   /**
@@ -522,26 +519,31 @@ type BuildChatCodeModeProps = Omit<
   subagentReads?: SubagentReadSink | undefined;
   /** Rebuild live authority before each registry read in a delayed script. */
   resolveCurrentExecutionContext?: ResolveCurrentChatExecutionContext;
-  /** Keeps the reads a chat app presents for the turn's `show_app`. */
-  recordAppRead?: RunRegistryReadToolProps["recordAppRead"];
 };
 
-export const buildChatCodeMode = (
-  props: BuildChatCodeModeProps,
-): CreateCodeModeResult => {
-  const {
-    sourceScopes = [],
-    mentionedEntities = [],
-    subagentDocumentScope = SUBAGENT_ALL_DOCUMENTS,
-    subagentReads,
-    documentedReads,
-    recordAppRead,
-    refRegistry,
-    resolveCurrentExecutionContext,
-    scriptCallTools,
-    toolDefectMemo,
-    ...contextDeps
-  } = props;
+type ChatScriptRead = Pick<
+  RunRegistryReadToolProps,
+  "args" | "onAnswered" | "recordAppRead" | "toolName"
+>;
+
+export type ChatScriptReadRunner = (
+  read: ChatScriptRead,
+) => ReturnType<typeof runRegistryReadTool>;
+
+/**
+ * Runs one read as a script of the turn does: under the member's access as
+ * it is now, and within the turn's sources, mentions and documents.
+ */
+export const createChatScriptReadRunner = ({
+  sourceScopes = [],
+  mentionedEntities = [],
+  subagentDocumentScope = SUBAGENT_ALL_DOCUMENTS,
+  subagentReads,
+  refRegistry,
+  resolveCurrentExecutionContext,
+  toolDefectMemo,
+  ...contextDeps
+}: ChatScriptReadRunnerProps): ChatScriptReadRunner => {
   const context = buildMcpContextFromChat(contextDeps);
   const resolveReadContext = async () => {
     if (resolveCurrentExecutionContext === undefined) {
@@ -555,69 +557,110 @@ export const buildChatCodeMode = (
     ).map(buildMcpContextFromChat);
   };
 
+  return async ({ toolName, args: toolArgs, onAnswered, recordAppRead }) =>
+    await runChatScriptRead({
+      toolName,
+      args: toolArgs,
+      toolDefectMemo,
+      read: async () => {
+        const currentContext = await resolveReadContext();
+        if (Result.isError(currentContext)) {
+          return Result.err(currentContext.error);
+        }
+        return await runRegistryReadTool({
+          toolName,
+          args: toolArgs,
+          context: currentContext.value,
+          refRegistry,
+          recordAppRead,
+          onAnswered,
+          onReadTargets:
+            subagentReads === undefined
+              ? undefined
+              : (targets) =>
+                  recordSubagentRegistryRead({
+                    toolName,
+                    targets,
+                    reads: subagentReads,
+                  }),
+          scopeArgs: async (args) => {
+            const corpusScoped = await scopeCorpusRead({
+              scopes: sourceScopes,
+              toolName,
+              args,
+              resolveCountries: corpusResourceCountries,
+            });
+            if (Result.isError(corpusScoped)) {
+              return corpusScoped;
+            }
+            const documentScoped = holdReadToSubagentDocuments({
+              toolName,
+              args: corpusScoped.value,
+              scope: subagentDocumentScope,
+              refRegistry,
+            });
+            if (Result.isError(documentScoped)) {
+              return documentScoped;
+            }
+            return await holdReadToMentionedEntities({
+              toolName,
+              args: documentScoped.value,
+              mentionedEntities,
+              refRegistry,
+              entityNameOf: entityNameLookupOf(currentContext.value),
+            });
+          },
+        });
+      },
+    });
+};
+
+type BuildChatCodeModeProps = ChatScriptReadRunnerProps & {
+  /** Documented reads of the active skill (`ActiveChatSkillContext`). */
+  documentedReads: readonly RegistryReadToolName[];
+  /** Read when a script runs, after the turn's tool set is complete. */
+  scriptCallTools: () => ChatScriptCallTools;
+  /** Keeps the reads a chat app presents for the turn's `show_app`. */
+  recordAppRead?: RunRegistryReadToolProps["recordAppRead"];
+};
+
+export const buildChatCodeMode = (
+  props: BuildChatCodeModeProps,
+): CreateCodeModeResult => {
+  const { documentedReads, recordAppRead, scriptCallTools, ...readProps } =
+    props;
+  const { refRegistry } = readProps;
+  const runRead = createChatScriptReadRunner(readProps);
+
   return createChatCodeModeSurface({
-    featureAccessContext: context,
-    concurrencyKey: contextDeps.userId,
+    featureAccessContext: buildMcpContextFromChat(readProps),
+    concurrencyKey: readProps.userId,
     documentedReads,
     stepLedgerScope: chatStepRefScope({
       refRegistry,
-      workspaceIds: contextDeps.toolWorkspaceIds,
+      workspaceIds: readProps.toolWorkspaceIds,
     }),
-    runReadTool: async (toolName, toolArgs, step) =>
-      await runChatScriptRead({
+    runReadTool: async (toolName, args, step) =>
+      await runRead({
         toolName,
-        args: toolArgs,
-        toolDefectMemo,
-        read: async () => {
-          const currentContext = await resolveReadContext();
-          if (Result.isError(currentContext)) {
-            return Result.err(currentContext.error);
-          }
-          return await runRegistryReadTool({
-            toolName,
-            args: toolArgs,
-            context: currentContext.value,
-            refRegistry,
-            recordAppRead,
-            onAnswered: step.answered,
-            onReadTargets:
-              subagentReads === undefined
-                ? undefined
-                : (targets) =>
-                    recordSubagentRegistryRead({
-                      toolName,
-                      targets,
-                      reads: subagentReads,
+        args,
+        onAnswered: step.answered,
+        recordAppRead:
+          recordAppRead === undefined
+            ? undefined
+            : (read) => {
+                const appId = recordAppRead(read);
+                if (appId !== undefined) {
+                  step.keptForApp(
+                    toChatStepAppRead({
+                      appId,
+                      tool: read.toolName,
+                      input: read.call.input,
                     }),
-            scopeArgs: async (args) => {
-              const corpusScoped = await scopeCorpusRead({
-                scopes: sourceScopes,
-                toolName,
-                args,
-                resolveCountries: corpusResourceCountries,
-              });
-              if (Result.isError(corpusScoped)) {
-                return corpusScoped;
-              }
-              const documentScoped = holdReadToSubagentDocuments({
-                toolName,
-                args: corpusScoped.value,
-                scope: subagentDocumentScope,
-                refRegistry,
-              });
-              if (Result.isError(documentScoped)) {
-                return documentScoped;
-              }
-              return await holdReadToMentionedEntities({
-                toolName,
-                args: documentScoped.value,
-                mentionedEntities,
-                refRegistry,
-                entityNameOf: entityNameLookupOf(currentContext.value),
-              });
-            },
-          });
-        },
+                  );
+                }
+                return appId;
+              },
       }),
     // A script that calls a direct tool, an unprefixed read or a tool this
     // chat does not offer is told the call to make instead.

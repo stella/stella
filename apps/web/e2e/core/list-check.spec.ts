@@ -103,7 +103,9 @@ test(
       await signInWithEmailOtp(api, fixture.email);
       const active = await api.post(
         `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
-        { data: { organizationId: fixture.organizationId } },
+        {
+          data: { organizationId: fixture.organizationId },
+        },
       );
       expect(active.ok(), await active.text()).toBe(true);
 
@@ -236,6 +238,7 @@ test(
         await apiUploadDocxVersion(api, {
           workspaceId: workspace.id,
           entityId: uploaded.entityId,
+          expectedFieldId: uploaded.fieldId,
           file: {
             name: "claim-statement.docx",
             mimeType: DOCX_MIME_TYPE,

@@ -1114,10 +1114,13 @@
       "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",
       "flowRunCompleted": "Pracovní postup <bdi>{flowName}</bdi> byl dokončen",
       "flowRunFailed": "Pracovní postup <bdi>{flowName}</bdi> selhal",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: předaná položka pro vás",
       "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
       "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
       "reportExportFailed": "Export vaší zprávy se nezdařil",
       "reportExportSucceeded": "Vaše zpráva je připravena",
+      "requestAccepted": "<bdi>{actorName}</bdi>: vaše žádost byla přijata",
+      "requestDeclined": "<bdi>{actorName}</bdi>: vaše žádost byla zamítnuta",
       "taskAssigned": "<bdi>{actorName}</bdi>: nový úkol pro vás"
     },
     "loadFailed": "Vaše oznámení se nepodařilo načíst.",
@@ -1164,6 +1167,10 @@
           "description": "Když workflow, které jste spustili, selže.",
           "title": "Neúspěšná workflow"
         },
+        "inboxItemPassedOn": {
+          "description": "Když vám někdo předá položku.",
+          "title": "Položky předané vám"
+        },
         "localRunLimitReset": {
           "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
           "title": "Agent může pokračovat"
@@ -1179,6 +1186,14 @@
         "reportExportSucceeded": {
           "description": "Když je export reportu, který jste spustili, připravený.",
           "title": "Hotové exporty reportů"
+        },
+        "requestAccepted": {
+          "description": "Když někdo přijme vaši žádost.",
+          "title": "Přijaté žádosti"
+        },
+        "requestDeclined": {
+          "description": "Když někdo zamítne vaši žádost.",
+          "title": "Zamítnuté žádosti"
         },
         "taskAssigned": {
           "description": "Když vám někdo přidělí úkol.",

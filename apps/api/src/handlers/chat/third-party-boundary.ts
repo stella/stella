@@ -1,4 +1,8 @@
-import type { AnyServerTool, MCPToolSource } from "@tanstack/ai";
+import type {
+  AnyServerTool,
+  MCPToolSource,
+  RunAgentResumeItem,
+} from "@tanstack/ai";
 import { panic, Result } from "better-result";
 
 import { createPipelineContext } from "@stll/anonymize";
@@ -324,17 +328,43 @@ const encodeLateLiteralPlaceholders = (
   return rewritePlaceholders(text, replacements);
 };
 
+type BoundarySources = {
+  boundary: ChatThirdPartyBoundary;
+  messages?: readonly ChatMessage[] | undefined;
+  resume?: readonly RunAgentResumeItem[] | undefined;
+  texts?: readonly string[] | undefined;
+  tools?: readonly (ChatToolMap | undefined)[] | undefined;
+};
+
+/**
+ * Take the placeholder-like tokens written in a request's sources as text: no
+ * value is numbered with one of them. Every source is named; of a message it is
+ * the parts, whole, since a provider can be sent any of their fields, and not
+ * the metadata the server keeps beside them.
+ */
 export const reserveThirdPartyBoundarySourcePlaceholders = ({
   boundary,
-  value,
-}: {
-  boundary: ChatThirdPartyBoundary;
-  value: unknown;
-}) => {
+  messages,
+  resume,
+  texts,
+  tools,
+}: BoundarySources) => {
   if (boundary.type === "raw") {
     return;
   }
+  reservePlaceholdersWithin(boundary, [
+    arrayOrEmpty(messages).map(({ parts }) => parts),
+    resume,
+    texts,
+    tools,
+  ]);
+};
 
+/** The same for every string within `value`, its keys included. */
+const reservePlaceholdersWithin = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  value: unknown,
+) => {
   const pending: unknown[] = [value];
   const seen = new WeakSet<object>();
   while (pending.length > 0) {
@@ -430,13 +460,35 @@ const protectBoundaryPlaceholders = (
     values: [...boundary.redactionMap.keys()],
   });
 
+/** The next number under `label` that names nothing yet: no value of this
+ *  thread or batch, and no text of its sources. */
+const allocatePlaceholder = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  { batch, label }: { batch: ReadonlyMap<string, string>; label: string },
+): string => {
+  let index = boundary.placeholderOffsets.get(label) ?? 0;
+  let placeholder: string;
+  do {
+    index += 1;
+    if (!Number.isSafeInteger(index)) {
+      panic("placeholder index exceeds the safe integer range");
+    }
+    placeholder = `[${label}_${String(index)}]`;
+  } while (
+    boundary.sourcePlaceholders.has(placeholder) ||
+    boundary.redactionMap.has(placeholder) ||
+    batch.has(placeholder)
+  );
+  boundary.placeholderOffsets.set(label, index);
+  return placeholder;
+};
+
 const rewriteBoundaryPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   result: AnonymizedTextFieldsResult,
 ): AnonymizedTextFieldsResult => {
   const replacements = new Map<string, string>();
   const redactionMap = new Map<string, string>();
-  const nextIndexByLabel = new Map<string, number>();
 
   for (const [placeholder, original] of result.redactionMap) {
     const parsed = parseIndexedPlaceholder(placeholder);
@@ -456,28 +508,12 @@ const rewriteBoundaryPlaceholders = (
       continue;
     }
 
-    let nextIndex =
-      nextIndexByLabel.get(parsed.label) ??
-      (boundary.placeholderOffsets.get(parsed.label) ?? 0) + 1;
-    let nextPlaceholder = `[${parsed.label}_${String(nextIndex)}]`;
-    while (
-      boundary.sourcePlaceholders.has(nextPlaceholder) ||
-      boundary.redactionMap.has(nextPlaceholder) ||
-      redactionMap.has(nextPlaceholder)
-    ) {
-      nextIndex += 1;
-      if (!Number.isSafeInteger(nextIndex)) {
-        panic("placeholder index exceeds the safe integer range");
-      }
-      nextPlaceholder = `[${parsed.label}_${String(nextIndex)}]`;
-    }
+    const nextPlaceholder = allocatePlaceholder(boundary, {
+      batch: redactionMap,
+      label: parsed.label,
+    });
     replacements.set(placeholder, nextPlaceholder);
     redactionMap.set(nextPlaceholder, original);
-    nextIndexByLabel.set(parsed.label, nextIndex + 1);
-  }
-
-  for (const [label, nextIndex] of nextIndexByLabel) {
-    boundary.placeholderOffsets.set(label, nextIndex - 1);
   }
 
   return {
@@ -904,6 +940,9 @@ export const prepareTextForThirdParty = async ({
   return Result.ok(prepared);
 };
 
+type EarlierMapping =
+  { type: "named"; placeholder: string } | { type: "unnamed"; label: string };
+
 const PLACEHOLDER_TOKEN_SPLIT = /(\[[A-Z][A-Z0-9_]*\])/u;
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
@@ -911,28 +950,37 @@ const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
  * The placeholder each value mapped earlier on this boundary (this request's
  * batches, then the thread's stored turns) is sent under. A placeholder that
  * also appears literally in the source is only reused once it has an alias,
- * the same rule `findExistingPlaceholder` applies to new redactions.
+ * the same rule `findExistingPlaceholder` applies to new redactions; until
+ * then its value is listed with the label it gets a new number under.
  */
 const earlierMappingsByOriginal = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   batchRedactionMap: ReadonlyMap<string, string>,
-): Map<string, string> => {
+): Map<string, EarlierMapping> => {
   const aliased = new Set(boundary.literalPlaceholderAliases.values());
-  const byOriginal = new Map<string, string>();
+  const byOriginal = new Map<string, EarlierMapping>();
   for (const [placeholder, original] of [
     ...batchRedactionMap,
     ...boundary.redactionMap,
     ...boundary.historicalRedactionMap,
   ]) {
     if (
-      byOriginal.has(original) ||
-      !HAS_LETTER_OR_DIGIT.test(original) ||
-      (boundary.sourcePlaceholders.has(placeholder) &&
-        !aliased.has(placeholder))
+      byOriginal.get(original)?.type === "named" ||
+      !HAS_LETTER_OR_DIGIT.test(original)
     ) {
       continue;
     }
-    byOriginal.set(original, placeholder);
+    if (
+      !boundary.sourcePlaceholders.has(placeholder) ||
+      aliased.has(placeholder)
+    ) {
+      byOriginal.set(original, { type: "named", placeholder });
+      continue;
+    }
+    const parsed = parseIndexedPlaceholder(placeholder);
+    if (parsed !== null && !byOriginal.has(original)) {
+      byOriginal.set(original, { type: "unnamed", label: parsed.label });
+    }
   }
   return byOriginal;
 };
@@ -967,10 +1015,18 @@ const applyEarlierMappings = (
   );
   const replaceOriginals = (segment: string) =>
     segment.replaceAll(pattern, (original) => {
-      const placeholder = byOriginal.get(original);
-      if (placeholder === undefined) {
+      const mapping = byOriginal.get(original);
+      if (mapping === undefined) {
         return original;
       }
+      const placeholder =
+        mapping.type === "named"
+          ? mapping.placeholder
+          : allocatePlaceholder(boundary, {
+              batch: batchRedactionMap,
+              label: mapping.label,
+            });
+      byOriginal.set(original, { type: "named", placeholder });
       used.set(placeholder, original);
       return placeholder;
     });
@@ -1495,7 +1551,7 @@ export const prepareMessagesForThirdParty = async ({
 
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary,
-    value: providerVisibleMessages,
+    messages: providerVisibleMessages,
   });
 
   return await Result.gen(async function* () {
@@ -1701,7 +1757,7 @@ export const prepareUnknownForThirdParty = async ({
     return Result.ok(value);
   }
 
-  reserveThirdPartyBoundarySourcePlaceholders({ boundary, value });
+  reservePlaceholdersWithin(boundary, value);
 
   const replacements: TextReplacement[] = [];
   let preparedValue: unknown;
@@ -2039,7 +2095,7 @@ export const prepareToolsForThirdParty = ({
   boundary: ChatThirdPartyBoundary;
   tools: ChatToolMap;
 }): ChatToolMap => {
-  reserveThirdPartyBoundarySourcePlaceholders({ boundary, value: tools });
+  reserveThirdPartyBoundarySourcePlaceholders({ boundary, tools: [tools] });
   const hasExternalTool = Object.values(tools).some(
     (toolDefinition) =>
       toolDefinition !== undefined &&
@@ -2320,7 +2376,7 @@ const prepareMcpServerToolForThirdParty = async (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   tool: AnyServerTool,
 ): Promise<Result<AnyServerTool, BoundaryRefusal>> => {
-  reserveThirdPartyBoundarySourcePlaceholders({ boundary, value: tool });
+  reservePlaceholdersWithin(boundary, tool);
   const prepared = { ...tool };
   const providerName: unknown = Reflect.get(prepared, "name");
   if (typeof providerName === "string") {
@@ -2378,10 +2434,7 @@ const anonymizeToolOutputForThirdParty = async ({
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   outputValue: unknown;
 }): Promise<Result<unknown, BoundaryRefusal>> => {
-  reserveThirdPartyBoundarySourcePlaceholders({
-    boundary,
-    value: outputValue,
-  });
+  reservePlaceholdersWithin(boundary, outputValue);
   const replacements: TextReplacement[] = [];
   let preparedOutput: unknown;
   const anonymizedOutput = anonymizeUnknownStrings({

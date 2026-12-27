@@ -68,6 +68,7 @@
       "flowRunAwaitingApproval": "Ava stella, et samm üle vaadata ja kinnitada.",
       "flowRunCompleted": "Ava stella, et tulemust näha.",
       "flowRunFailed": "Ava stella, et näha, mis valesti läks.",
+      "inboxItem": "Ava stella, et üksikasju näha.",
       "localRunLimitReset": "Ava stella, et vestlust jätkata.",
       "mention": "Ava stella, et kommentaari lugeda.",
       "taskAssigned": "Ava stella, et ülesannet näha."
@@ -101,8 +102,11 @@
     "flowRunAwaitingApproval": "Töövoog ootab teie kinnitust",
     "flowRunCompleted": "Töövoog on lõpetatud",
     "flowRunFailed": "Töövoog ebaõnnestus",
+    "inboxItemPassedOn": "Teile anti üksus edasi",
     "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
     "mention": "Teid mainiti kommentaaris",
+    "requestAccepted": "Teie taotlus võeti vastu",
+    "requestDeclined": "Teie taotlus lükati tagasi",
     "taskAssigned": "Teile määrati ülesanne"
   },
   "reportExportStatus": {

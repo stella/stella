@@ -93,10 +93,13 @@
       "flowRunAwaitingApproval": "O fluxo de trabalho <bdi>{flowName}</bdi> aguarda sua aprovação",
       "flowRunCompleted": "O fluxo de trabalho <bdi>{flowName}</bdi> foi concluído",
       "flowRunFailed": "O fluxo de trabalho <bdi>{flowName}</bdi> falhou",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
       "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
       "reportExportFailed": "Falha ao exportar seu relatório",
       "reportExportSucceeded": "Seu relatório está pronto",
+      "requestAccepted": "<bdi>{actorName}</bdi> aceitou sua solicitação",
+      "requestDeclined": "<bdi>{actorName}</bdi> recusou sua solicitação",
       "taskAssigned": "<bdi>{actorName}</bdi> atribuiu uma tarefa a você"
     },
     "loadOlder": "Carregar mais antigas",
@@ -141,6 +144,10 @@
           "description": "Quando um fluxo de trabalho que você iniciou falha.",
           "title": "Fluxos de trabalho com falha"
         },
+        "inboxItemPassedOn": {
+          "description": "Quando alguém repassa um item a você.",
+          "title": "Itens repassados a você"
+        },
         "localRunLimitReset": {
           "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
           "title": "O agente pode continuar"
@@ -156,6 +163,14 @@
         "reportExportSucceeded": {
           "description": "Quando uma exportação de relatório que você iniciou fica pronta.",
           "title": "Exportações de relatório prontas"
+        },
+        "requestAccepted": {
+          "description": "Quando alguém aceita uma solicitação sua.",
+          "title": "Solicitações aceitas"
+        },
+        "requestDeclined": {
+          "description": "Quando alguém recusa uma solicitação sua.",
+          "title": "Solicitações recusadas"
         },
         "taskAssigned": {
           "description": "Quando alguém atribui uma tarefa a você.",

@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/entities/recovery-drafts/transfer.ts",
+  "delta": 2,
+  "reason": "Each recovery draft gets its own document, column, version and file in the other matter, and its file keeps its own end date. A document has at most a handful of drafts."
+}

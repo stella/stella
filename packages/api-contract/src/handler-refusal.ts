@@ -119,6 +119,22 @@ export type HandlerErrorAttachment = {
   fileName: string;
 };
 
+/**
+ * Stored text of a document that no version holds, so a client can say whose
+ * it is and what to do about it in its own language.
+ */
+export type HandlerErrorUnsavedText = {
+  entityId: string;
+  /** Names the document inside a folder the caller asked about. */
+  documentName: string;
+} & (
+  | { kind: "own-draft" | "own-desktop-edit" | "shared-edit" }
+  /** `editorName` is null when the editor is no longer a member. */
+  | { kind: "colleague-draft"; editorName: string | null }
+  /** `columnName` is the file column the other matter lacks. */
+  | { kind: "recovery-draft"; columnName: string }
+);
+
 /** A rejected input and its field path. */
 export type HandlerErrorValidationIssue = {
   path: string;
@@ -188,6 +204,9 @@ export type SafeErrorBody = {
   /** The files a request must choose between (see HandlerErrorAttachment).
    *  Optional everywhere. */
   attachments?: HandlerErrorAttachment[];
+  /** The text a request would have removed (see HandlerErrorUnsavedText).
+   *  Optional everywhere. */
+  unsavedText?: HandlerErrorUnsavedText;
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

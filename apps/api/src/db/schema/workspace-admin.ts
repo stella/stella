@@ -251,6 +251,7 @@ export const OWED_WORK_KINDS = [
   "chat_comment",
   "chat_shared",
   "document_comment_mention",
+  "signal_event",
 ] as const;
 export type OwedWorkKind = (typeof OWED_WORK_KINDS)[number];
 

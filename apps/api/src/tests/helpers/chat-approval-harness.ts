@@ -101,6 +101,7 @@ import type {
   OracleViolation,
 } from "@/api/tests/helpers/chat-oracles";
 import { createRefStabilityLedger } from "@/api/tests/helpers/chat-ref-stability";
+import { dispatchChatRequest } from "@/api/tests/helpers/chat-request";
 import { createTornDownRequest } from "@/api/tests/helpers/chat-request-teardown";
 import type { TornDownRequest } from "@/api/tests/helpers/chat-request-teardown";
 import { drainResponse } from "@/api/tests/helpers/chat-round-trip";
@@ -841,7 +842,10 @@ export const createApprovalHarness = ({
       const body =
         bodyByContext.get(ctx) ??
         panic("Send contexts come from this harness's contextFromBody");
-      const result = await sendMessageOf(body.threadId).handler(ctx);
+      const result = await dispatchChatRequest(
+        sendMessageOf(body.threadId),
+        ctx,
+      );
       requestOf(ctx).tearDown();
       notifyTurnSettlement(body.threadId);
       return result;
@@ -1063,7 +1067,8 @@ export const createApprovalHarness = ({
     turnId: string;
   }): Promise<Response> => {
     const set = { headers: {}, status: 200 };
-    const answer: unknown = await cancelTurn.handler(
+    const answer: unknown = await dispatchChatRequest(
+      cancelTurn,
       asTestRaw<CancelTurnCtx>({
         memberRole: sessionMemberRole("owner"),
         params: {
@@ -1812,7 +1817,8 @@ export const createApprovalHarness = ({
     try {
       const answer: unknown =
         setting === undefined
-          ? await updateThreadModel.handler(
+          ? await dispatchChatRequest(
+              updateThreadModel,
               asTestRaw<Parameters<typeof updateThreadModel.handler>[0]>({
                 ...context,
                 body: v.parse(updateThreadModel.config.body, body),
@@ -1820,7 +1826,8 @@ export const createApprovalHarness = ({
                   "/v1/chat/threads/:threadId/model" satisfies ApiRoutePath,
               }),
             )
-          : await updateThread.handler(
+          : await dispatchChatRequest(
+              updateThread,
               asTestRaw<Parameters<typeof updateThread.handler>[0]>({
                 ...context,
                 body: v.parse(updateThread.config.body, body),
@@ -1869,7 +1876,8 @@ export const createApprovalHarness = ({
       const delivery = resume["delivery"] === "join" ? "join" : "resume";
       const handler = delivery === "join" ? joinChatTurn : probeChatTurn;
       const set = { headers: {}, status: 200 };
-      const answer: unknown = await handler.handler(
+      const answer: unknown = await dispatchChatRequest(
+        handler,
         asTestRaw<Parameters<typeof handler.handler>[0]>({
           memberRole: sessionMemberRole("owner"),
           getWorkspaceAccess: async () => await Promise.resolve(null),
@@ -1899,7 +1907,8 @@ export const createApprovalHarness = ({
     const read = CHAT_THREAD_MESSAGES_PATH.exec(url.pathname)?.groups;
     if (read?.["threadId"] !== undefined && (init?.method ?? "GET") === "GET") {
       const set = { headers: {}, status: 200 };
-      const answer: unknown = await getMessages.handler(
+      const answer: unknown = await dispatchChatRequest(
+        getMessages,
         asTestRaw<Parameters<typeof getMessages.handler>[0]>({
           getWorkspaceAccess: async () => await Promise.resolve(null),
           getOrgAISettings: createTestOrgAISettingsGetter({
@@ -1926,7 +1935,8 @@ export const createApprovalHarness = ({
       (init?.method ?? "GET") === "GET"
     ) {
       const set = { headers: {}, status: 200 };
-      const answer: unknown = await readToolGrantCoverage.handler(
+      const answer: unknown = await dispatchChatRequest(
+        readToolGrantCoverage,
         asTestRaw<Parameters<typeof readToolGrantCoverage.handler>[0]>({
           memberRole: sessionMemberRole("owner"),
           query: v.parse(
