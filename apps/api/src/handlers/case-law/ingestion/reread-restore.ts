@@ -6,7 +6,7 @@ import { CitationDocument } from "@stll/legal-ast/document-ast";
 import {
   caseLawDecisionReviews,
   caseLawDecisions as d,
-  caseLawDecisionSupplements as supplements,
+  caseLawDecisionSupplements,
   caseLawRereadItems as items,
   systemAuditRuns as audits,
 } from "@/api/db/schema";
@@ -91,16 +91,16 @@ async function restoreSupplements(
   const links = sql`nullif(${prior.decisionState}::text::jsonb->'supplements','null'::jsonb)`;
   // audit: skip — restore only the original associations, never a reassigned supplement.
   const linked = await tx
-    .update(supplements)
+    .update(caseLawDecisionSupplements)
     .set({ decisionId, mergedSourceHash: sql`link.value` })
     .from(sql`jsonb_each_text(${links}) link`)
     .where(
       and(
-        eq(supplements.sourceId, sourceId),
-        sql`${supplements.sourceDocumentId}=link.key and ${supplements.decisionId} is null`,
+        eq(caseLawDecisionSupplements.sourceId, sourceId),
+        sql`${caseLawDecisionSupplements.sourceDocumentId}=link.key and ${caseLawDecisionSupplements.decisionId} is null`,
       ),
     )
-    .returning({ id: supplements.sourceDocumentId });
+    .returning({ id: caseLawDecisionSupplements.sourceDocumentId });
   const [complete] = await tx
     .select({ ok: sql<boolean>`count(*)=${linked.length}` })
     .from(sql`jsonb_each_text(${links})`);

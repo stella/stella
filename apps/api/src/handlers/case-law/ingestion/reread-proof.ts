@@ -5,7 +5,7 @@ import {
   caseLawCitations as citations,
   caseLawDecisionReviews as reviews,
   caseLawDecisions as d,
-  caseLawDecisionSupplements as supplements,
+  caseLawDecisionSupplements,
   caseLawRereadItems as items,
   systemAuditRuns,
 } from "@/api/db/schema";
@@ -51,7 +51,7 @@ export const graphDigest = digest(sql`jsonb_build_array(
 export const state = sql`(${decisionStateSql(restoredColumns)}::text::jsonb || jsonb_build_object(
   'graph', ${graphDigest}, 'id',${d.id},
   'supplements',(select jsonb_object_agg(s.source_document_id,s.merged_source_hash)
-    from ${supplements} s where s.decision_id=${d.id})))::text`;
+    from ${caseLawDecisionSupplements} s where s.decision_id=${d.id})))::text`;
 export const savedProof = sql`${items.priorSnapshot}->>${proofKey}::text`;
 
 // Settlement may only certify the exact replacement that reserved the upload.
