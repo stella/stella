@@ -1082,6 +1082,25 @@
     "offline": "Võrguühenduseta · muudatused sünkroonitakse ühenduse taastumisel"
   },
   "notifications": {
+    "cannotOpen": "Seda üksust ei saa enam avada",
+    "empty": "Teavitusi veel pole",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> kommenteeris vestluses",
+      "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
+      "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
+      "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",
+      "flowRunCompleted": "Töövoog <bdi>{flowName}</bdi> on lõpetatud",
+      "flowRunFailed": "Töövoog <bdi>{flowName}</bdi> ebaõnnestus",
+      "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
+      "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
+      "reportExportFailed": "Aruande eksportimine ebaõnnestus",
+      "reportExportSucceeded": "Teie aruanne on valmis",
+      "taskAssigned": "<bdi>{actorName}</bdi> määras teile ülesande"
+    },
+    "loadFailed": "Teie teavitusi ei õnnestunud laadida.",
+    "markAllRead": "Märgi kõik loetuks",
+    "newCount": "{count, plural, one {# uus} other {# uut}}",
     "preferences": {
       "channel": {
         "email": "E-post",
@@ -1144,7 +1163,8 @@
       "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
       "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
     },
-    "title": "Teavitused"
+    "title": "Teavitused",
+    "unreadLabel": "{count, plural, one {# lugemata teavitus} other {# lugemata teavitust}}"
   },
   "palette": {
     "noResults": "Päringule „{query}” ei vasta midagi",

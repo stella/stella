@@ -223,6 +223,7 @@
     "deleteVersion": "Usuń wersję",
     "descriptionPlaceholder": "Dodaj notatkę o tej wersji…",
     "displayFailed": "Nie udało się wyświetlić tego pliku.",
+    "documentActions": "Działania na dokumencie",
     "downloadRedline": "Pobierz redline",
     "dropToUploadVersion": "Upuść, aby przesłać jako nową wersję",
     "editLatestVersionDescription": "To nie jest bieżąca wersja. Aby edytować ją w przeglądarce, ustaw ją najpierw jako najnowszą wersję, a następnie odblokuj do edycji.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "Brak pliku w tej wersji",
     "noFullScreenPreview": "Ten typ pliku nie ma podglądu pełnoekranowego.",
     "noLabel": "Brak oznaczenia",
+    "peopleInDocument": "{count, plural, one {# osoba w dokumencie} few {# osoby w dokumencie} many {# osób w dokumencie} other {# osoby w dokumencie}}",
     "recoveryDraftExpiry": "Kopię można pobrać do {expiresAt}.",
     "recoveryDrafts": "Zapisane wersje robocze",
     "recoveryDraftsFailed": "Nie udało się wczytać zapisanych wersji roboczych.",
@@ -414,7 +416,6 @@
       "partial": "Nie udało się zaimportować {failed, number} z {total, plural, one {# pliku} few {# plików} many {# plików} other {# pliku}}.",
       "progress": "Zaimportowano {done, number} z {total, number}",
       "unchanged": "Już aktualny",
-      "unconfirmed": "Niepotwierdzone",
       "unconfirmedCount": "{count, plural, one {# plik nie został potwierdzony; zaimportuj go ponownie.} few {# pliki nie zostały potwierdzone; zaimportuj je ponownie.} many {# plików nie zostało potwierdzonych; zaimportuj je ponownie.} other {# pliku nie potwierdzono; zaimportuj je ponownie.}}",
       "unconfirmedReason": "Import zatrzymał się przed potwierdzeniem tego pliku. Zaimportuj go ponownie.",
       "versioned": "Nowa wersja"

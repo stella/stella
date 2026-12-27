@@ -223,6 +223,7 @@
     "deleteVersion": "Dzēst versiju",
     "descriptionPlaceholder": "Pievienot piezīmi par šo versiju…",
     "displayFailed": "Šo failu neizdevās parādīt.",
+    "documentActions": "Darbības ar dokumentu",
     "downloadRedline": "Lejupielādēt redline",
     "dropToUploadVersion": "Nometiet, lai augšupielādētu kā jaunu versiju",
     "editLatestVersionDescription": "Šī nav pašreizējā versija. Lai to rediģētu pārlūkā, vispirms padariet to par jaunāko versiju, pēc tam atbloķējiet rediģēšanai.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "Šajā versijā nav faila",
     "noFullScreenPreview": "Šī tipa failam nav pilnekrāna priekšskatījuma.",
     "noLabel": "Nav apzīmējuma",
+    "peopleInDocument": "{count, plural, zero {Dokumentā ir # cilvēku} one {Dokumentā ir # cilvēks} other {Dokumentā ir # cilvēki}}",
     "recoveryDraftExpiry": "Kopiju var lejupielādēt līdz {expiresAt}.",
     "recoveryDrafts": "Saglabātie melnraksti",
     "recoveryDraftsFailed": "Neizdevās ielādēt saglabātos melnrakstus.",
@@ -414,7 +416,6 @@
       "partial": "Neizdevās importēt {failed, number} no {total, plural, zero {# failu} one {# faila} other {# failu}}.",
       "progress": "Importēti {done, number} no {total, number}",
       "unchanged": "Jau aktuāls",
-      "unconfirmed": "Nav apstiprināts",
       "unconfirmedCount": "{count, plural, zero {# failu nav apstiprināts; importējiet tos vēlreiz.} one {# fails nav apstiprināts; importējiet to vēlreiz.} other {# faili nav apstiprināti; importējiet tos vēlreiz.}}",
       "unconfirmedReason": "Importēšana apstājās, pirms šis fails tika apstiprināts. Importējiet to vēlreiz.",
       "versioned": "Jauna versija"

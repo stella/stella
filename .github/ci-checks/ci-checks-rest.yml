@@ -1087,12 +1087,14 @@ checks:
     # install above; a workflow-only PR skips both.
     run: bun test scripts/publish-manifest.test.ts
 
-  - name: Test journey checks
+  - name: Test scheduled read journeys
     env:
       CI_CHECK_KIND: STATIC
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_069
-    if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test journey checks')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_069 != 'true') }}
+    if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test scheduled read journeys')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_069 != 'true') }}
+    # The journey tests import @stll/test-kit. The plan installs
+    # for every change to the scripts and workflows they cover.
     run: |
       bun test scripts/check-journeys.test.ts
       bun test scripts/check-published-versions.test.ts

@@ -1082,6 +1082,25 @@
     "offline": "Offline · le modifiche si sincronizzeranno online"
   },
   "notifications": {
+    "cannotOpen": "Questo elemento non si può più aprire",
+    "empty": "Nessuna notifica",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> ha commentato in una chat",
+      "chatShared": "<bdi>{actorName}</bdi> ha condiviso una chat con te",
+      "comment": "<bdi>{actorName}</bdi> ha commentato un’attività",
+      "flowRunAwaitingApproval": "Il flusso di lavoro <bdi>{flowName}</bdi> attende la tua approvazione",
+      "flowRunCompleted": "Il flusso di lavoro <bdi>{flowName}</bdi> è terminato",
+      "flowRunFailed": "Il flusso di lavoro <bdi>{flowName}</bdi> non è riuscito",
+      "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
+      "mention": "<bdi>{actorName}</bdi> ti ha menzionato in un commento",
+      "reportExportFailed": "L’esportazione del report non è riuscita",
+      "reportExportSucceeded": "Il tuo report è pronto",
+      "taskAssigned": "<bdi>{actorName}</bdi> ti ha assegnato un’attività"
+    },
+    "loadFailed": "Non è stato possibile caricare le tue notifiche.",
+    "markAllRead": "Segna tutte come lette",
+    "newCount": "{count, plural, one {# nuova} many {# nuove} other {# nuove}}",
     "preferences": {
       "channel": {
         "email": "Email",
@@ -1144,7 +1163,8 @@
       "saveFailed": "Non è stato possibile salvare questa impostazione. Riprova.",
       "saveUnconfirmed": "Il server non ha risposto, quindi questa impostazione potrebbe non essere stata salvata. Ricarica per vedere cosa è stato salvato."
     },
-    "title": "Notifiche"
+    "title": "Notifiche",
+    "unreadLabel": "{count, plural, one {# notifica non letta} many {# notifiche non lette} other {# notifiche non lette}}"
   },
   "palette": {
     "noResults": "Nessuna corrispondenza per «{query}»",

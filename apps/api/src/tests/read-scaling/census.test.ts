@@ -101,6 +101,7 @@ import { mobileClientMetadataScalingScenario } from "./mobile-client-metadata";
 import { mobileUpdateScalingScenario } from "./mobile-updates";
 import { myLawSuggestionsScalingScenario } from "./my-law-suggestions";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
+import { notificationsScalingScenario } from "./notifications";
 import { organizationAuditExportScalingScenario } from "./organization-audit-export";
 import { organizationCreateScalingScenario } from "./organization-create";
 import { organizationGroupScalingScenarios } from "./organization-groups";
@@ -258,6 +259,7 @@ const measuredApiScenarios = [
   memberCandidatesScalingScenario,
   taskCommentsScalingScenario,
   taskPeopleScalingScenario,
+  notificationsScalingScenario,
   hiddenTextScalingScenario,
   mobileUpdateScalingScenario,
   pinSyncScalingScenario,

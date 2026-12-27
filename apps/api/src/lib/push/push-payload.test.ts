@@ -142,6 +142,7 @@ describe("mobile push payload", () => {
       workspaceId: null,
       entityType: null,
       entityId: null,
+      commentId: null,
     });
   });
 

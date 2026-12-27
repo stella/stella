@@ -161,8 +161,9 @@ const useRunsStream = (
     [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: () => {
       changed("lawSuggestions");
     },
-    // The app hears of notifications through push.
-    [USER_EVENT_READ.NOTIFICATIONS]: () => undefined,
+    [USER_EVENT_READ.NOTIFICATIONS]: () => {
+      changed("notifications");
+    },
     // An open chat reads its own background count again.
     [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => {
       changed("chatBackgroundTasks");

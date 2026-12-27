@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -16,11 +17,7 @@ import {
   SSR_SLOT_OVERDUE_MS,
   ssrAdmissionLimitsFor,
 } from "./ssr-admission";
-import type {
-  HoldRenderWork,
-  ScheduleTimeout,
-  SsrRenderReport,
-} from "./ssr-admission";
+import type { HoldRenderWork, SsrRenderReport } from "./ssr-admission";
 import { SSR_BUSY_CAUSE, SSR_BUSY_CAUSE_HEADER } from "./ssr-busy";
 import { createSharedRenderRefusalLog } from "./ssr-single-flight";
 

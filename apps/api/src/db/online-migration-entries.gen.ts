@@ -237,6 +237,7 @@ export { default as indexes_library_usage_events_uncounted_idx } from "./online-
 export { default as indexes_monitoring_session_indexes } from "./online-migration-entries/indexes-monitoring-session-indexes";
 export { default as indexes_monthly_invoice_reports } from "./online-migration-entries/indexes-monthly-invoice-reports";
 export { default as indexes_notifications_comment_idx } from "./online-migration-entries/indexes-notifications-comment-idx";
+export { default as indexes_notifications_item_idx } from "./online-migration-entries/indexes-notifications-item-idx";
 export { default as indexes_number_series_allocations_invoice_idx } from "./online-migration-entries/indexes-number-series-allocations-invoice-idx";
 export { default as indexes_organization_file_objects_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-active-reconcile-idx";
 export { default as indexes_organization_file_objects_org_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-org-active-reconcile-idx";

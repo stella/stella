@@ -426,8 +426,10 @@
     "noType": "Tüüp puudub",
     "noVersions": "Versiooniajalogu pole",
     "none": "Puudub",
+    "notConfirmed": "Kinnitamata",
     "notConnected": "Pole ühendatud",
     "notNow": "Mitte praegu",
+    "notSaved": "Salvestamata",
     "notStated": "Pole märgitud",
     "note": "Märkus",
     "notes": "Märkused",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "Malli salvestamine ebaõnnestus",
     "failedToStartWorkflow": "Töövoo käivitamine ebaõnnestus",
     "matterNotFound": "Toimikut ei leitud",
+    "printFailed": "Dokumendi printimine ebaõnnestus",
     "uploadFailed": "Üleslaadimine ebaõnnestus"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "Kaust loodud",
     "invitationCanceled": "Kutse tühistatud",
     "invitationResent": "Kutse uuesti saadetud",
-    "invitationSent": "Kutse saadetud",
     "matterNumberingUpdated": "Toimikute nummerdamine uuendatud",
     "memberAdded": "Liige lisatud",
     "memberRemoved": "Liige eemaldatud",

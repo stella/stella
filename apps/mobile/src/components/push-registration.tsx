@@ -5,27 +5,39 @@ import { useRouter } from "expo-router";
 import { AppState } from "react-native";
 import { useLocale } from "use-intl";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { useSettleNotificationRead } from "@/components/settle-notification-read";
+import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { PUSH_NOTIFICATIONS } from "@/env";
 import { getPhonePush, pushRegistrationFor } from "@/native/push-device";
-import { routeForPush } from "@/state/push-route";
+import { markNotificationRead } from "@/state/notifications";
+import { openedPush } from "@/state/push-route";
 
 /**
  * Signed in, registers this phone for the person's notifications, which
  * asks their leave the first time, and tries again whenever the app comes
  * back to the front until that worked; and opens what a tapped notification
- * points at, from a cold start too. Renders nothing; a build without push
+ * points at, from a cold start too, marking it read. Renders nothing; a build without push
  * skips it all.
  */
 export const PushRegistration = () => {
   const { state } = useSession();
   const locale = useLocale();
   const router = useRouter();
+  const settle = useSettleNotificationRead();
   const source = state.status === "signed-in" ? state.source : null;
   const response = Notifications.useLastNotificationResponse();
   const opened = useRef<string | null>(null);
+  const markRead = useLatestCallback(
+    async (reader: AccessTokenSource, notificationId: string) => {
+      await settle(
+        reader,
+        markNotificationRead({ fetch, notificationId, source: reader }),
+      );
+    },
+  );
 
   useExternalSyncEffect(() => {
     const registration = source === null ? null : pushRegistrationFor(source);
@@ -63,8 +75,14 @@ export const PushRegistration = () => {
       return;
     }
     opened.current = id;
-    router.push(routeForPush(response.notification.request.content.data));
-  }, [response, router, source]);
+    const { href, notificationId } = openedPush(
+      response.notification.request.content.data,
+    );
+    router.push(href);
+    if (notificationId !== null) {
+      void markRead(source, notificationId);
+    }
+  }, [markRead, response, router, source]);
 
   return null;
 };

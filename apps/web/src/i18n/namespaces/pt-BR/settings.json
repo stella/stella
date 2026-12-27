@@ -82,6 +82,7 @@
     "title": "Escrever no seu computador sugestões quando a lei muda"
   },
   "notifications": {
+    "cannotOpen": "Este item não pode mais ser aberto",
     "empty": "Nenhuma notificação ainda",
     "emptyUnread": "Nenhuma notificação não lida",
     "kind": {
@@ -100,6 +101,7 @@
     },
     "loadOlder": "Carregar mais antigas",
     "markAllRead": "Marcar todas como lidas",
+    "newCount": "{count, plural, one {# nova} many {# novas} other {# novas}}",
     "preferences": {
       "channel": {
         "inApp": "No app",
@@ -345,25 +347,39 @@
       "tokenHelp": "Marcadores: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Um marcador sem valor é omitido com o separador."
     },
     "invitations": {
+      "alreadyInvited": "Já tem convite",
+      "alreadyListed": "Já está na lista: {value}",
+      "alreadyMember": "Já é membro",
       "cancelConfirmDescription": "O link do convite enviado para {email} deixará de funcionar. Para convidar essa pessoa novamente, envie um novo convite.",
       "cancelInvitation": "Cancelar convite",
-      "emailAddressLabel": "Endereço de e-mail",
-      "emailAddressPlaceholder": "usuário@exemplo.com",
+      "checkThese": "Verifique estes convites",
+      "editAddress": "Editar {email}",
+      "emailAddressesLabel": "Endereços de e-mail",
       "expires": "Expira",
-      "inviteMember": "Convidar membro",
-      "inviteMemberDescription": "Envie um convite para ingressar na sua organização",
+      "external": "Externo",
+      "invitePeople": "Convidar pessoas",
+      "invitePeopleDescription": "Convide colegas ou outras pessoas para a sua organização.",
       "invited": "Convidado",
       "keepInvitation": "Manter convite",
       "noInvitationsFound": "Nenhum convite encontrado",
+      "nobodyToInvite": "Insira o endereço de alguém que ainda não seja membro.",
+      "outcomeInvited": "Convite criado",
+      "outcomeNotSent": "Ainda não enviado",
+      "outcomeRefused": "Não convidado(a)",
+      "peopleInvited": "{count, plural, one {# pessoa convidada} many {# pessoas convidadas} other {# pessoas convidadas}}",
+      "removeAddress": "Remover {email}",
       "resendInvitation": "Reenviar convite",
-      "sendInvitation": "Enviar convite",
+      "retryAddresses": "{count, plural, one {Tentar # endereço de novo} many {Tentar # endereços de novo} other {Tentar # endereços de novo}}",
+      "roleForAll": "Função para todas as pessoas da lista",
+      "sendInvitations": "{count, plural, one {Enviar convite} many {Enviar # convites} other {Enviar # convites}}",
       "statuses": {
         "accepted": "Aceito",
         "canceled": "Cancelado",
         "expired": "Expirado",
         "pending": "Pendente",
         "rejected": "Rejeitado"
-      }
+      },
+      "unconfirmedReason": "O servidor não respondeu. Tentar de novo não enviará um segundo e-mail."
     },
     "matterNumber": {
       "nextPreview": "Próxima referência",

@@ -1082,6 +1082,25 @@
     "offline": "Offline · changes will sync when back online"
   },
   "notifications": {
+    "cannotOpen": "You can no longer open this",
+    "empty": "No notifications yet",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> commented in a chat",
+      "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
+      "comment": "<bdi>{actorName}</bdi> commented on a task",
+      "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
+      "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> finished",
+      "flowRunFailed": "Workflow <bdi>{flowName}</bdi> failed",
+      "localRunLimitReset": "The coding agent on your computer can continue your chat",
+      "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
+      "reportExportFailed": "Your report export failed",
+      "reportExportSucceeded": "Your report is ready",
+      "taskAssigned": "<bdi>{actorName}</bdi> assigned you a task"
+    },
+    "loadFailed": "Your notifications could not be loaded.",
+    "markAllRead": "Mark all as read",
+    "newCount": "{count, plural, one {# new} other {# new}}",
     "preferences": {
       "channel": {
         "email": "Email",
@@ -1144,7 +1163,8 @@
       "saveFailed": "This setting could not be saved. Try again.",
       "saveUnconfirmed": "Your server did not answer, so this setting may not be saved. Reload to see what was saved."
     },
-    "title": "Notifications"
+    "title": "Notifications",
+    "unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}"
   },
   "palette": {
     "noResults": "Nothing matches “{query}”",

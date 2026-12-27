@@ -422,7 +422,6 @@
       "unreadParts": "{count, plural, one {Dokumendi # osa ei õnnestunud lugeda, seega selle väiteid ei kontrollitud.} other {Dokumendi # osa ei õnnestunud lugeda, seega nende väiteid ei kontrollitud.}}"
     },
     "save": {
-      "failed": "Salvestamata",
       "failedTitle": "Teie muudatust ei salvestatud"
     },
     "scope": {

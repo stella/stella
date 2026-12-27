@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
 /**
  * DocxBrowserEditor — wrapper that manages the edit session lifecycle
  * and renders the Folio DocxEditor.
@@ -7,7 +7,6 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
-import type { Awareness } from "y-protocols/awareness";
 
 import { FolioUIProvider, FormattingBar } from "@stll/folio-react";
 import type {
@@ -26,18 +25,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import { CheckCircle2Icon, EyeIcon, PenLineIcon, XIcon } from "@stll/ui/icons";
-import { Loader } from "@stll/ui/loader";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
-import {
-  Select as StSelect,
-  SelectItem as StSelectItem,
-  SelectPopup as StSelectPopup,
-  SelectTrigger as StSelectTrigger,
-  SelectValue as StSelectValue,
-} from "@stll/ui/select";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
-import { cn } from "@stll/ui/utils";
 import "@stll/folio-react/editor.css";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
@@ -56,19 +44,15 @@ import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { StatusMessage } from "@/components/route-components";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
-import { UserIdentityAvatar } from "@/components/user-avatar";
 import type { SharepointDocumentRef } from "@/features/sharepoint/sharepoint-queries";
 import { SharepointEditorNotice } from "@/features/sharepoint/sync/sharepoint-conflict-dialog";
 import {
   type SharepointPublishSync,
   useSharepointPushAfterPublish,
 } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
-import { detached } from "@/lib/detached";
 import { folioUIComponents } from "@/lib/folio-ui-components";
 import { downloadFile } from "@/lib/utils";
 import "@/components/pdf/peek/peek-docx.css";
-
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { CommentedDocxEditor } from "./commented-docx-editor";
 import type { DocumentCommentHolder } from "./document-comment-mentions";
@@ -82,15 +66,13 @@ import type {
   OptimisticPreviewFile,
   PreservedLoadedBuffer,
 } from "./docx-browser-editor.logic";
+import { useReportDocxDocument } from "./docx-document-status-store";
+import { resolveDocxDocumentStatus } from "./docx-document-status.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
-import type {
-  FolioCollaborationRoom,
-  FolioCollaborationRoomState,
-} from "./folio-collaboration-lifecycle";
+import { docxEditorHostKey } from "./docx-editor-host.logic";
 import { KeptDocumentNotice } from "./kept-document-notice";
 import { useActiveDocxRegistration } from "./use-active-docx-registration";
 import { useDocxBrowserCollaboration } from "./use-docx-browser-collaboration";
-import { useDocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import { useDocxCheckpointAutosave } from "./use-docx-checkpoint-autosave";
 import { useDocxCompatibility } from "./use-docx-compatibility";
@@ -104,9 +86,8 @@ import {
 import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 import { useDocxOpenTiming } from "./use-docx-open-timing";
 import { useDocxPreviewFile } from "./use-docx-preview-file";
-import { useDocxSessionEvents } from "./use-docx-session-events";
+import { useDocxSessionEnding } from "./use-docx-session-ending";
 import { useDocxEditSession } from "./use-docx-session-finish";
-import { useDocxSessionLeave } from "./use-docx-session-leave";
 import type { DocxSessionLeave } from "./use-docx-session-leave";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import { useDraftHistory } from "./use-draft-history";
@@ -121,6 +102,9 @@ import { useRetainedStylePickerLabel } from "./use-retained-style-picker-label";
 import { useShownDocument } from "./use-shown-document";
 
 const noop = () => undefined;
+
+/** The switch as the editor first shows it; the loading bar takes no press. */
+const LOADING_TRACKING_MODE = { isSuggesting: false, onSuggestingChange: noop };
 
 type DocxBrowserEditorBaseProps = {
   workspaceId: string;
@@ -221,9 +205,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     evidenceReferencesDialogState,
     fieldId,
     propertyId,
-    actionsKey,
-    actionsMapRef,
-    actionsRef,
     actionBarControls,
     canUnlock,
     collaboration,
@@ -258,7 +239,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       surface,
     });
   const { isPlaceholderData: isPreviewPlaceholderData, previewFile } =
-    useDocxPreviewFile({ fieldId, optimisticPreviewRef, workspaceId });
+    useDocxPreviewFile({
+      fieldId,
+      optimisticPreviewRef,
+      workspaceId,
+    });
   const { compatibility, handleCompatibilityChange, resetCompatibility } =
     useDocxCompatibility({
       editTargetKey,
@@ -325,7 +310,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
   /* oxlint-enable react/refs */
   const { documentLoad, editorKey, noteDocumentLoaded, noteEditorError } =
-    useShownDocument({ collaborationSession, editorBuffer, previewFile });
+    useShownDocument({
+      collaborationSession,
+      editorBuffer,
+      previewFile,
+    });
 
   const opening = useDocxEditOpening({
     canUnlock,
@@ -397,53 +386,40 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
-  const { handleFinalize, ...leaving } = useDocxSessionLeave({
-    finishAfterCheckpoints: autosave.finishAfterCheckpoints,
+  const { handleFinalize, ...leaving } = useDocxSessionEnding({
+    autosave,
     collaboration: collaborationRuntime,
     editSession,
     editorRef,
-    entityId,
-    fieldId,
     finalizedBufferRef,
     hasSessionChangesRef,
+    host: props,
     lastEditingBufferRef,
-    onClose,
     optimisticPreviewRef,
     preservedLoadedBufferRef,
     previewFile,
+    requestEditMode,
     setAutosaveStatus,
   });
 
-  useDocxSessionEvents(editSession, handleFinalize);
-  useDocxBrowserEditorActions({
-    hostActionsRef: props.hostActionsRef,
-    actionsKey,
-    actionsMapRef,
-    actionsRef,
-    editSession,
-    editorRef,
-    flushPendingChanges: autosave.flushPendingChanges,
-    handleFinalize,
-    isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
-    requestEditMode,
+  const toolbarExtra = docxEditorToolbarExtra({
+    controls: actionBarControls,
+    evidence,
+    isAlwaysShown: showActionBar,
   });
-
-  const toolbarExtra = (
-    <DocxEditorToolbarExtra
-      isLoadingDraft={opening.isLoadingDraft}
-      actionBarControls={actionBarControls}
-      autosaveStatus={autosaveStatus}
-      showAutosave={isUnlocked && !collaborationRuntime.isCollaborativeEditing}
-      collaborationState={collaborationState}
-      evidence={evidence}
-      onClose={handleFinalize}
-      showActionBar={showActionBar}
-    />
-  );
 
   const blockingError = getDocxEditorBlockingError({
     collaborationState,
     state,
+  });
+  useReportEditorDocument({
+    autosaveStatus,
+    collaborationState,
+    hostKey: docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
+    isBlocked: blockingError !== null,
+    leave: handleFinalize,
+    opening,
+    surface,
   });
   const editorShown =
     blockingError === null &&
@@ -599,88 +575,66 @@ const resolveAndPreserveDocxEditorBuffer = ({
   return editorBuffer;
 };
 
-type DocxEditorToolbarExtraProps = {
-  isLoadingDraft: boolean;
-  autosaveStatus: AutosaveStatus;
-  showAutosave: boolean;
-  actionBarControls: ReactNode;
-  collaborationState: FolioCollaborationRoomState;
+type ReportEditorDocumentOptions = Pick<
+  Parameters<typeof useReportDocxDocument>[0],
+  "hostKey" | "leave" | "surface"
+> &
+  Pick<
+    Parameters<typeof resolveDocxDocumentStatus>[0],
+    "autosaveStatus" | "collaborationState"
+  > & {
+    /** The error that stands in the document's place says it all. */
+    isBlocked: boolean;
+    opening: Pick<
+      Parameters<typeof resolveDocxDocumentStatus>[0],
+      "isLoadingDraft" | "isUnlocked"
+    >;
+  };
+
+const useReportEditorDocument = ({
+  autosaveStatus,
+  collaborationState,
+  isBlocked,
+  opening: { isLoadingDraft, isUnlocked },
+  ...report
+}: ReportEditorDocumentOptions) =>
+  useReportDocxDocument({
+    ...report,
+    awareness: collaborationState.room?.awareness ?? null,
+    status: isBlocked
+      ? null
+      : resolveDocxDocumentStatus({
+          autosaveStatus,
+          collaborationState,
+          isLoadingDraft,
+          isUnlocked,
+        }),
+  });
+
+type DocxEditorToolbarExtraOptions = {
+  controls: ReactNode;
   evidence: Pick<
     EvidenceReferenceInsertion,
     "canInsert" | "hasReferences" | "onClick"
   >;
-  onClose: () => Promise<boolean>;
-  showActionBar: boolean;
+  isAlwaysShown: boolean;
 };
 
-const DocxEditorToolbarExtra = ({
-  isLoadingDraft,
-  autosaveStatus,
-  showAutosave,
-  actionBarControls,
-  collaborationState,
+const docxEditorToolbarExtra = ({
+  controls,
   evidence,
-  onClose,
-  showActionBar,
-}: DocxEditorToolbarExtraProps) => (
-  <>
-    {isLoadingDraft && <DocxDraftLoadingStatus />}
-    {showAutosave && <DocxAutosaveStatus status={autosaveStatus} />}
-    {!showActionBar && collaborationState.room !== null && (
-      <CollaborationStatusIndicator status={collaborationState.status} />
-    )}
-    {(showActionBar || actionBarControls !== undefined) && (
-      <>
-        {actionBarControls}
-        <EvidenceReferencesButton
-          canInsert={evidence.canInsert}
-          hasReferences={evidence.hasReferences}
-          onClick={evidence.onClick}
-        />
-        {showActionBar && collaborationState.room !== null && (
-          <DocxCollaborationToolbarControls
-            collaborationState={collaborationState}
-            onClose={onClose}
-          />
-        )}
-      </>
-    )}
-  </>
-);
-
-type DocxCollaborationToolbarControlsProps = {
-  collaborationState: Extract<
-    FolioCollaborationRoomState,
-    { room: FolioCollaborationRoom }
-  >;
-  onClose: () => Promise<boolean>;
-};
-
-const DocxCollaborationToolbarControls = ({
-  collaborationState,
-  onClose,
-}: DocxCollaborationToolbarControlsProps) => {
-  const t = useTranslations();
-  return (
+  isAlwaysShown,
+}: DocxEditorToolbarExtraOptions) =>
+  isAlwaysShown || controls !== undefined ? (
     <>
-      <CollaborationStatusIndicator status={collaborationState.status} />
-      <CollaborationPresence awareness={collaborationState.room.awareness} />
-      <Button
-        aria-label={t("common.close")}
-        className="min-h-11 px-3"
-        onClick={() => {
-          detached(onClose(), "docx-browser-editor.close");
-        }}
-        size="sm"
-        tooltip={t("common.close")}
-        variant="ghost"
-      >
-        <XIcon />
-        <span>{t("common.close")}</span>
-      </Button>
+      {controls}
+      <EvidenceReferencesButton
+        canInsert={evidence.canInsert}
+        hasReferences={evidence.hasReferences}
+        onClick={evidence.onClick}
+      />
     </>
-  );
-};
+  ) : undefined;
 
 type DocxEditorBlockingErrorMessageProps = {
   error: DocxEditorBlockingError;
@@ -730,192 +684,6 @@ const DocxEditorBlockingErrorMessage = ({
       description={description}
       title={title}
     />
-  );
-};
-
-const DocxDraftLoadingStatus = () => {
-  const t = useTranslations();
-  return (
-    <span className="text-foreground-muted px-2 text-xs" role="status">
-      {t("folio.loadingDocument")}
-    </span>
-  );
-};
-
-const DocxAutosaveStatus = ({ status }: { status: AutosaveStatus }) => {
-  const t = useTranslations();
-  const labels = {
-    pending: t("folio.savingDocument"),
-    syncing: t("folio.savingDocument"),
-    synced: t("folio.synced"),
-    failed: t("folio.saveCheckpointFailedTitle"),
-  } satisfies Record<AutosaveStatus, string>;
-  return (
-    <span
-      className={cn(
-        "px-2 text-xs",
-        status === "failed" ? "text-destructive" : "text-foreground-muted",
-      )}
-      role={status === "failed" ? "alert" : "status"}
-    >
-      {labels[status]}
-    </span>
-  );
-};
-
-const CollaborationStatusIndicator = ({
-  status,
-}: {
-  status: Extract<
-    FolioCollaborationRoomState,
-    { room: FolioCollaborationRoom }
-  >["status"];
-}) => {
-  const t = useTranslations();
-  const label = (() => {
-    switch (status) {
-      case "kept":
-      case "readOnly":
-        return t("folio.viewOnly");
-      case "reconnecting":
-        return t("common.reconnecting");
-      case "synced":
-        return t("folio.synced");
-      default: {
-        status satisfies never;
-        return panic(`Unhandled status: ${String(status)}`);
-      }
-    }
-  })();
-  const icon = (() => {
-    switch (status) {
-      case "synced":
-        return <CheckCircle2Icon className="size-3.5" />;
-      case "kept":
-      case "readOnly":
-        return <EyeIcon className="size-3.5" />;
-      case "reconnecting":
-        return <Loader className="size-3.5" size="sm" variant="decorative" />;
-      default: {
-        status satisfies never;
-        return panic(`Unhandled status: ${String(status)}`);
-      }
-    }
-  })();
-
-  return (
-    <span
-      className="text-foreground-muted inline-flex min-h-11 items-center gap-1.5 px-2 text-xs"
-      role="status"
-    >
-      {icon}
-      <span>{label}</span>
-    </span>
-  );
-};
-
-type CollaborationPresenceUser = {
-  id: string;
-  image: string | null;
-  name: string;
-};
-
-const readCollaborationPresenceUser = (
-  value: unknown,
-): CollaborationPresenceUser | null => {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  if (!("user" in value)) {
-    return null;
-  }
-  const user = value.user;
-  if (user === null || typeof user !== "object" || Array.isArray(user)) {
-    return null;
-  }
-  if (!("id" in user) || !("image" in user) || !("name" in user)) {
-    return null;
-  }
-  const { id, image, name } = user;
-  if (
-    typeof id !== "string" ||
-    typeof name !== "string" ||
-    (image !== null && typeof image !== "string")
-  ) {
-    return null;
-  }
-  return { id, image, name };
-};
-
-const readCollaborationPresence = (awareness: Awareness) => {
-  const users = new Map<string, CollaborationPresenceUser>();
-  for (const state of awareness.getStates().values()) {
-    const user = readCollaborationPresenceUser(state);
-    if (user !== null) {
-      users.set(user.id, user);
-    }
-  }
-  return [...users.values()];
-};
-
-const hasSameCollaborationPresence = (
-  previous: CollaborationPresenceUser[],
-  next: CollaborationPresenceUser[],
-) =>
-  previous.length === next.length &&
-  previous.every((user, index) => {
-    const nextUser = next.at(index);
-    return (
-      nextUser !== undefined &&
-      user.id === nextUser.id &&
-      user.image === nextUser.image &&
-      user.name === nextUser.name
-    );
-  });
-
-// The last presence list read per awareness: a snapshot that keeps its
-// identity until someone joins, leaves or changes their name or picture.
-const presenceSnapshots = new WeakMap<Awareness, CollaborationPresenceUser[]>();
-
-const readPresenceSnapshot = (awareness: Awareness) => {
-  const previous = presenceSnapshots.get(awareness);
-  const next = readCollaborationPresence(awareness);
-  if (previous !== undefined && hasSameCollaborationPresence(previous, next)) {
-    return previous;
-  }
-  presenceSnapshots.set(awareness, next);
-  return next;
-};
-
-const CollaborationPresence = ({ awareness }: { awareness: Awareness }) => {
-  // The awareness is the store: its `change` event notifies, and the list is
-  // read from it in the render that shows it.
-  const subscribe = (onChange: () => void) => {
-    awareness.on("change", onChange);
-    return () => {
-      awareness.off("change", onChange);
-    };
-  };
-  const readPresence = () => readPresenceSnapshot(awareness);
-  const users = useSyncExternalStore(subscribe, readPresence, readPresence);
-
-  return (
-    <ul className="overlap-stack min-h-11 px-2">
-      {users.map((user) => (
-        <Tooltip key={user.id}>
-          <TooltipTrigger
-            render={<li aria-label={user.name} className="rounded-full" />}
-          >
-            <UserIdentityAvatar
-              className="text-3xs size-7"
-              image={user.image}
-              name={user.name}
-            />
-          </TooltipTrigger>
-          <TooltipPopup>{user.name}</TooltipPopup>
-        </Tooltip>
-      ))}
-    </ul>
   );
 };
 
@@ -999,7 +767,10 @@ const DocxLoadingToolbar = ({
   }
 
   return (
-    <div className="pointer-events-none z-50 flex shrink-0 flex-col gap-0 bg-[var(--doc-page)] [&_[data-slot=select-trigger]:focus-visible]:ring-0 [&_[data-slot=select-trigger]:hover]:!bg-transparent [&_[data-slot=select-trigger][data-pressed]]:!bg-transparent [&_button:active]:!bg-transparent [&_button:focus-visible]:ring-0 [&_button:hover]:!bg-transparent [&_button[data-pressed]]:!bg-transparent [&_button[data-pressed]]:shadow-none">
+    <div
+      className="pointer-events-none z-50 shrink-0 p-2 [&_[data-slot=select-trigger]:focus-visible]:ring-0 [&_[data-slot=select-trigger]:hover]:!bg-transparent [&_[data-slot=select-trigger][data-pressed]]:!bg-transparent [&_button:active]:!bg-transparent [&_button:focus-visible]:ring-0 [&_button:hover]:!bg-transparent [&_button[data-pressed]]:!bg-transparent [&_button[data-pressed]]:shadow-none"
+      style={{ background: "var(--doc-canvas-surface)" }}
+    >
       <FolioUIProvider components={folioUIComponents}>
         <FormattingBar
           canRedo={false}
@@ -1008,60 +779,13 @@ const DocxLoadingToolbar = ({
           onFormat={noop}
           onRedo={noop}
           onUndo={noop}
-          priorityExtra={<DocxLoadingPriorityExtra />}
           stylePickerLabel={stylePickerLabel}
           stylePickerLabelStyle={stylePickerLabelStyle}
+          trackingMode={LOADING_TRACKING_MODE}
         >
           {toolbarExtra}
         </FormattingBar>
       </FolioUIProvider>
-    </div>
-  );
-};
-
-const DocxLoadingPriorityExtra = () => {
-  const t = useTranslations("folio");
-  const tFileDetail = useTranslations("fileDetail");
-
-  return (
-    <div className="flex shrink-0 items-center gap-1">
-      <Button
-        onClick={noop}
-        onMouseDown={(e) => e.preventDefault()}
-        aria-pressed={false}
-        aria-label={t("toggleTrackChanges")}
-        className="h-8 min-w-[140px] justify-start gap-1.5 rounded-md border-transparent px-2 text-[var(--doc-text-muted)] shadow-none hover:border-[var(--doc-border)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]"
-        size="xs"
-        title={t("toggleTrackChanges")}
-        variant="ghost"
-      >
-        <PenLineIcon className="size-3.5" />
-        <TruncatedText>{t("trackingOff")}</TruncatedText>
-      </Button>
-      <StSelect value="all-markup" onValueChange={noop}>
-        <StSelectTrigger
-          aria-label={tFileDetail("redlinePreview")}
-          size="sm"
-          className="h-8 min-h-0 w-[132px] min-w-0 shrink-0 border-transparent bg-transparent text-xs text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
-        >
-          <EyeIcon size={14} className="shrink-0" />
-          <StSelectValue />
-        </StSelectTrigger>
-        <StSelectPopup>
-          <StSelectItem value="all-markup">
-            {t("markupView.allMarkup")}
-          </StSelectItem>
-          <StSelectItem value="simple-markup">
-            {t("markupView.simple")}
-          </StSelectItem>
-          <StSelectItem value="no-markup">
-            {t("markupView.noMarkup")}
-          </StSelectItem>
-          <StSelectItem value="original">
-            {t("markupView.original")}
-          </StSelectItem>
-        </StSelectPopup>
-      </StSelect>
     </div>
   );
 };

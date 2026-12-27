@@ -867,6 +867,8 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // The member's own previews; what they may use, the matters navigation and
   // their computers included, is read again.
   changeFeatureEnrolment: { resources: [RESOURCE_TYPE.USER] },
+  // Who was invited to the organization, listed with its members.
+  inviteMembers: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   // Turning SharePoint on may also let members save files to it.
   setSharepointEnablement: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   // A file of a skill, edited in its editor or where the billing drafts

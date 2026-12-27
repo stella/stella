@@ -16,6 +16,7 @@ import {
   knownReasoningEfforts,
   networkAllowsApprovals,
 } from "@stll/api-contract/desktop-runner";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -43,7 +44,6 @@ import {
   limitsNetwork,
   networkPolicyRefusal,
 } from "../adapter";
-import type { CoalesceSchedule } from "../chunk-coalescer";
 import {
   type HarnessBoundary,
   type HarnessContinuation,
@@ -145,7 +145,7 @@ export type ClaudeCodeHarnessAdapterOptions = {
   /** See `HarnessProcessDeadlines.startupRequestMs`. */
   startupRequestTimeoutMs?: number;
   /** See `HarnessProcessDeadlines.schedule`. */
-  scheduleRequestTimeout?: CoalesceSchedule;
+  scheduleRequestTimeout?: ScheduleTimeout;
   /** Receives failures of background work, such as a process shutdown. */
   onBackgroundError: DetachedRejectionSink;
   /** Where the CLI's protocol lines go, redacted. */

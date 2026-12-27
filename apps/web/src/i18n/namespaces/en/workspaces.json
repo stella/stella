@@ -223,6 +223,7 @@
     "deleteVersion": "Delete version",
     "descriptionPlaceholder": "Add a note about this version…",
     "displayFailed": "This file couldn't be displayed.",
+    "documentActions": "Document actions",
     "downloadRedline": "Download redline",
     "dropToUploadVersion": "Drop to upload as new version",
     "editLatestVersionDescription": "This is not the current version. To edit it in the browser, first make it the latest version, then unlock it for editing.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "No file in this version",
     "noFullScreenPreview": "This file type has no full-screen preview.",
     "noLabel": "No label",
+    "peopleInDocument": "{count, plural, one {# person in the document} other {# people in the document}}",
     "recoveryDraftExpiry": "Download a copy by {expiresAt}.",
     "recoveryDrafts": "Saved drafts",
     "recoveryDraftsFailed": "Could not load saved drafts.",
@@ -414,7 +416,6 @@
       "partial": "{failed, number} of {total, plural, one {# file} other {# files}} could not be imported.",
       "progress": "Imported {done, number} of {total, number}",
       "unchanged": "Already up to date",
-      "unconfirmed": "Not confirmed",
       "unconfirmedCount": "{count, plural, one {# file was not confirmed; import it again.} other {# files were not confirmed; import them again.}}",
       "unconfirmedReason": "The import stopped before this file was confirmed. Import it again.",
       "versioned": "New version"

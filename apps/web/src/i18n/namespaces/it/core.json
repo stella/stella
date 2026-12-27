@@ -426,8 +426,10 @@
     "noType": "Nessun tipo",
     "noVersions": "Nessuna cronologia versioni",
     "none": "Nessuno",
+    "notConfirmed": "Non confermato",
     "notConnected": "Non connesso",
     "notNow": "Non ora",
+    "notSaved": "Non salvato",
     "notStated": "Non indicato",
     "note": "Nota",
     "notes": "Note",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "Impossibile salvare il modello",
     "failedToStartWorkflow": "Impossibile avviare il flusso di lavoro",
     "matterNotFound": "Pratica non trovata",
+    "printFailed": "Impossibile stampare il documento",
     "uploadFailed": "Caricamento non riuscito"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "Cartella creata",
     "invitationCanceled": "Invito annullato",
     "invitationResent": "Invito inviato di nuovo",
-    "invitationSent": "Invito inviato",
     "matterNumberingUpdated": "Numerazione delle pratiche aggiornata",
     "memberAdded": "Membro aggiunto",
     "memberRemoved": "Membro rimosso",

@@ -426,8 +426,10 @@
     "noType": "Bez typu",
     "noVersions": "Žádná historie verzí",
     "none": "Žádné",
+    "notConfirmed": "Nepotvrzeno",
     "notConnected": "Nepřipojeno",
     "notNow": "Teď ne",
+    "notSaved": "Neuloženo",
     "notStated": "Neuvedeno",
     "note": "Poznámka",
     "notes": "Poznámky",
@@ -818,6 +820,7 @@
     "failedToSaveTemplate": "Nepodařilo se uložit vzor",
     "failedToStartWorkflow": "Nepodařilo se spustit pracovní postup",
     "matterNotFound": "Spis nenalezen",
+    "printFailed": "Dokument se nepodařilo vytisknout",
     "uploadFailed": "Nahrávání selhalo"
   },
   "feedback": {
@@ -1093,7 +1096,6 @@
     "folderCreated": "Složka vytvořena",
     "invitationCanceled": "Pozvánka zrušena",
     "invitationResent": "Pozvánka znovu odeslána",
-    "invitationSent": "Pozvánka odeslána",
     "matterNumberingUpdated": "Číslování spisů aktualizováno",
     "memberAdded": "Člen přidán",
     "memberRemoved": "Člen odebrán",

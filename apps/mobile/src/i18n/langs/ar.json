@@ -1082,6 +1082,25 @@
     "offline": "دون اتصال · ستتزامن التغييرات عند عودة الاتصال"
   },
   "notifications": {
+    "cannotOpen": "لم يعد من الممكن فتح هذا العنصر",
+    "empty": "لا توجد إشعارات بعد",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: تعليق جديد في دردشة",
+      "chatShared": "<bdi>{actorName}</bdi>: مشاركة دردشة معك",
+      "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
+      "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
+      "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
+      "flowRunFailed": "فشل مسار العمل <bdi>{flowName}</bdi>",
+      "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
+      "mention": "<bdi>{actorName}</bdi>: إشارة إليك في تعليق",
+      "reportExportFailed": "فشل تصدير تقريرك",
+      "reportExportSucceeded": "تقريرك جاهز",
+      "taskAssigned": "<bdi>{actorName}</bdi>: مهمة جديدة لك"
+    },
+    "loadFailed": "تعذّر تحميل إشعاراتك.",
+    "markAllRead": "تعليم الكل كمقروء",
+    "newCount": "{count, plural, zero {# جديد} one {# جديد} two {# جديد} few {# جديدة} many {# جديدًا} other {# جديد}}",
     "preferences": {
       "channel": {
         "email": "البريد الإلكتروني",
@@ -1144,7 +1163,8 @@
       "saveFailed": "تعذّر حفظ هذا الإعداد. حاول مرة أخرى.",
       "saveUnconfirmed": "لم يصل رد من الخادم، لذلك ربما لم يُحفظ هذا الإعداد. أعد التحميل لترى ما حُفظ."
     },
-    "title": "الإشعارات"
+    "title": "الإشعارات",
+    "unreadLabel": "{count, plural, zero {لا إشعارات غير مقروءة} one {إشعار واحد غير مقروء} two {إشعاران غير مقروءين} few {# إشعارات غير مقروءة} many {# إشعارًا غير مقروء} other {# إشعار غير مقروء}}"
   },
   "palette": {
     "noResults": "لا شيء يطابق «{query}»",

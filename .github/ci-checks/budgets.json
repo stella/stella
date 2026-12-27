@@ -909,7 +909,7 @@
       "fullRangeSeconds": 1,
       "peakRssMiB": 48
     },
-    "Test journey checks": {
+    "Test scheduled read journeys": {
       "minutes": 5,
       "samples": 5,
       "p95Seconds": 40,

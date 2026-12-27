@@ -44,6 +44,7 @@ import {
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { retainOutlinePageNumbers } from "@/components/docx/folio-outline-items.logic";
+import { FolioPopupContext } from "@/components/docx/folio-popup-context";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 
@@ -139,7 +140,11 @@ const FolioPopoverPopup = ({
   createElement(
     PopoverPopup,
     { ...props, layer: "popup", padding: "none" },
-    createElement("div", { className }, children),
+    createElement(
+      FolioPopupContext,
+      { value: true },
+      createElement("div", { className }, children),
+    ),
   );
 
 /**

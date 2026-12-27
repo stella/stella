@@ -82,6 +82,7 @@
     "title": "Pisz na Twoim komputerze sugestie przy zmianie prawa"
   },
   "notifications": {
+    "cannotOpen": "Tego elementu nie można już otworzyć",
     "empty": "Brak powiadomień",
     "emptyUnread": "Brak nieprzeczytanych powiadomień",
     "kind": {
@@ -100,6 +101,7 @@
     },
     "loadOlder": "Wczytaj starsze",
     "markAllRead": "Oznacz wszystkie jako przeczytane",
+    "newCount": "{count, plural, one {# nowe} few {# nowe} many {# nowych} other {# nowego}}",
     "preferences": {
       "channel": {
         "inApp": "W aplikacji",
@@ -345,25 +347,39 @@
       "tokenHelp": "Znaczniki: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Znacznik bez wartości jest pomijany wraz z separatorem."
     },
     "invitations": {
+      "alreadyInvited": "Już zaproszono",
+      "alreadyListed": "Już na liście: {value}",
+      "alreadyMember": "Już należy do organizacji",
       "cancelConfirmDescription": "Link z zaproszenia wysłanego na adres {email} przestanie działać. Aby ponownie zaprosić tę osobę, wyślij nowe zaproszenie.",
       "cancelInvitation": "Anuluj zaproszenie",
-      "emailAddressLabel": "Adres e-mail",
-      "emailAddressPlaceholder": "uzytkownik@example.com",
+      "checkThese": "Sprawdź te zaproszenia",
+      "editAddress": "Edytuj {email}",
+      "emailAddressesLabel": "Adresy e-mail",
       "expires": "Wygasa",
-      "inviteMember": "Zaproś członka",
-      "inviteMemberDescription": "Wyślij zaproszenie do organizacji",
+      "external": "Zewnętrzny",
+      "invitePeople": "Zaproś osoby",
+      "invitePeopleDescription": "Zaproś współpracowników lub inne osoby do swojej organizacji.",
       "invited": "Zaproszony",
       "keepInvitation": "Zachowaj zaproszenie",
       "noInvitationsFound": "Nie znaleziono zaproszeń",
+      "nobodyToInvite": "Podaj adres osoby, która jeszcze nie należy do organizacji.",
+      "outcomeInvited": "Zaproszono",
+      "outcomeNotSent": "Jeszcze nie wysłano",
+      "outcomeRefused": "Nie zaproszono",
+      "peopleInvited": "{count, plural, one {Zaproszono # osobę} few {Zaproszono # osoby} many {Zaproszono # osób} other {Zaproszono # osoby}}",
+      "removeAddress": "Usuń {email}",
       "resendInvitation": "Wyślij ponownie zaproszenie",
-      "sendInvitation": "Wyślij zaproszenie",
+      "retryAddresses": "{count, plural, one {Ponów dla # adresu} few {Ponów dla # adresów} many {Ponów dla # adresów} other {Ponów dla # adresu}}",
+      "roleForAll": "Rola dla wszystkich z listy",
+      "sendInvitations": "{count, plural, one {Wyślij zaproszenie} few {Wyślij # zaproszenia} many {Wyślij # zaproszeń} other {Wyślij # zaproszenia}}",
       "statuses": {
         "accepted": "Zaakceptowane",
         "canceled": "Anulowane",
         "expired": "Wygasłe",
         "pending": "Oczekujące",
         "rejected": "Odrzucone"
-      }
+      },
+      "unconfirmedReason": "Serwer nie odpowiedział. Ponowna próba nie wyśle drugiego e-maila."
     },
     "matterNumber": {
       "nextPreview": "Następny numer referencyjny",

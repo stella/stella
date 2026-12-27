@@ -15,6 +15,7 @@ import {
 } from "@/lib/errors/native-fetch-failure";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { organizationKeys } from "@/lib/organization/queries";
+import { invitationsMutation } from "@/lib/organization/send-invitations";
 
 // Better Auth exposes native fetch rejections. An interrupted reply can
 // follow a committed membership change, so reconcile without replaying it.
@@ -76,9 +77,8 @@ type InviteMemberVars = {
   resend?: boolean;
 };
 
-// The dialog chooses inline feedback or a toast against the submitted draft.
-// Resends have no field to own an error.
-export const useInviteMember = (errorOwner: "dialog" | "toast" = "toast") => {
+/** Sends one person's invitation again. */
+export const useInviteMember = () => {
   const analytics = useAnalytics();
   const onSettled = useDirectorySettlement();
 
@@ -102,10 +102,37 @@ export const useInviteMember = (errorOwner: "dialog" | "toast" = "toast") => {
         fingerprintKey: "useInviteMember:failure",
         scope: { type: "handler", handlerId: "useInviteMember:failure" },
       });
-      if (errorOwner === "toast") {
-        notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
-      }
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
+  });
+};
+
+type SendInvitationsVars = Omit<
+  Parameters<ReturnType<typeof invitationsMutation>>[0],
+  "onError"
+>;
+
+/** Invites a list of people. What became of each address is the result, so
+ *  the mutation itself only fails on a fault of ours. */
+export const useSendInvitations = () => {
+  const analytics = useAnalytics();
+  const sendInvitations = invitationsMutation(useQueryClient());
+
+  return useMutation({
+    // Offline the list ends at once instead of going out unseen later.
+    networkMode: "always",
+    mutationFn: async (vars: SendInvitationsVars) =>
+      await sendInvitations({
+        ...vars,
+        onError: (error) =>
+          analytics.captureError(error, {
+            fingerprintKey: "useSendInvitations:failure",
+            scope: {
+              type: "handler",
+              handlerId: "useSendInvitations:failure",
+            },
+          }),
+      }),
   });
 };
 

@@ -469,7 +469,7 @@ const filed = async (fixture: Fixture) => {
     .toSorted();
 };
 
-/** What the person's own inbox shows. */
+/** What the person's own inbox shows: one row per chat, by what it tells of. */
 const inbox = async (fixture: Fixture, person: Person) => {
   const answer = await call(
     listNotifications,
@@ -766,7 +766,14 @@ describe("comments in a chat", () => {
         await write(fixture, "owner", thread, naming(fixture, "colleague")),
       );
       await runOwed(fixture);
-      expect(await inbox(fixture, "colleague")).toHaveLength(2);
+      expect(await filed(fixture)).toEqual([
+        "colleague:chat_shared",
+        "colleague:mention",
+      ]);
+      expect(await rowsSeen(fixture, "colleague")).toMatchObject({
+        notifications: 2,
+      });
+      expect(await inbox(fixture, "colleague")).toEqual(["mention"]);
       written(await write(fixture, "colleague", thread, plain("Podívám se.")));
 
       // Named again, and the share ends before the news goes out.

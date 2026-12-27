@@ -82,6 +82,7 @@
     "title": "Javaslatok írása az Ön számítógépén jogszabályváltozáskor"
   },
   "notifications": {
+    "cannotOpen": "Ez az elem már nem nyitható meg",
     "empty": "Még nincsenek értesítések",
     "emptyUnread": "Nincsenek olvasatlan értesítések",
     "kind": {
@@ -100,6 +101,7 @@
     },
     "loadOlder": "Régebbiek betöltése",
     "markAllRead": "Összes megjelölése olvasottként",
+    "newCount": "{count, plural, one {# új} other {# új}}",
     "preferences": {
       "channel": {
         "inApp": "Az appban",
@@ -345,25 +347,39 @@
       "tokenHelp": "Jelölők: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Az érték nélküli jelölő az elválasztójával együtt kimarad."
     },
     "invitations": {
+      "alreadyInvited": "Már meghívták",
+      "alreadyListed": "Már a listán van: {value}",
+      "alreadyMember": "Már tag",
       "cancelConfirmDescription": "A(z) {email} címre küldött meghívólink nem fog tovább működni. A személy ismételt meghívásához küldjön új meghívót.",
       "cancelInvitation": "Meghívó visszavonása",
-      "emailAddressLabel": "E-mail cím",
-      "emailAddressPlaceholder": "felhasznalo@example.com",
+      "checkThese": "Ellenőrizze ezeket a meghívókat",
+      "editAddress": "{email} szerkesztése",
+      "emailAddressesLabel": "E-mail címek",
       "expires": "Lejár",
-      "inviteMember": "Tag meghívása",
-      "inviteMemberDescription": "Meghívó küldése a szervezetébe",
+      "external": "Külső",
+      "invitePeople": "Emberek meghívása",
+      "invitePeopleDescription": "Hívjon meg kollégákat vagy másokat a szervezetébe.",
       "invited": "Meghívva",
       "keepInvitation": "Meghívó megtartása",
       "noInvitationsFound": "Nincsenek meghívók",
+      "nobodyToInvite": "Adja meg olyan személy címét, aki még nem tag.",
+      "outcomeInvited": "Meghívva",
+      "outcomeNotSent": "Még nincs elküldve",
+      "outcomeRefused": "Nincs meghívva",
+      "peopleInvited": "{count, plural, one {# személy meghívva} other {# személy meghívva}}",
+      "removeAddress": "{email} eltávolítása",
       "resendInvitation": "Meghívó újraküldése",
-      "sendInvitation": "Meghívó küldése",
+      "retryAddresses": "{count, plural, one {# cím újrapróbálása} other {# cím újrapróbálása}}",
+      "roleForAll": "Szerepkör a listán szereplő mindenkinek",
+      "sendInvitations": "{count, plural, one {Meghívó küldése} other {# meghívó küldése}}",
       "statuses": {
         "accepted": "Elfogadva",
         "canceled": "Visszavonva",
         "expired": "Lejárt",
         "pending": "Függőben",
         "rejected": "Elutasítva"
-      }
+      },
+      "unconfirmedReason": "A szerver nem válaszolt. Az újrapróbálás nem küld második e-mailt."
     },
     "matterNumber": {
       "nextPreview": "Következő hivatkozási szám",
