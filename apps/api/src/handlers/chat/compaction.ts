@@ -707,7 +707,7 @@ export const compactModelMessages = async ({
 type CompactChatMessagesForModelOptions = PlanChatCompactionOptions & {
   summaryDeadlineMs?: number | undefined;
   abortSignal: AbortSignal;
-  aiAnalytics?: TanStackCompactionAIAnalytics | undefined;
+  aiAnalytics: TanStackCompactionAIAnalytics;
   boundary: ChatThirdPartyBoundary;
   modelId?: string | undefined;
   onSummaryError?: ((error: HandlerError<422 | 500>) => void) | undefined;
@@ -725,7 +725,7 @@ type CompactChatMessagesForModelOptions = PlanChatCompactionOptions & {
 type CompactModelMessagesForModelOptions = {
   summaryDeadlineMs?: number | undefined;
   abortSignal: AbortSignal;
-  aiAnalytics?: TanStackCompactionAIAnalytics | undefined;
+  aiAnalytics: TanStackCompactionAIAnalytics;
   modelId?: string | undefined;
   messages: ModelMessage[];
   onSummaryError?: ((error: HandlerError<500>) => void) | undefined;
@@ -806,7 +806,7 @@ export const compactChatMessagesForModel = async ({
             tenantWorkspaceIds,
           }),
         catch: (error) => {
-          aiAnalytics?.captureError(error);
+          aiAnalytics.captureError(error);
           return error;
         },
       });
@@ -882,7 +882,7 @@ export const compactModelMessagesForModel = async ({
             tenantWorkspaceIds,
           }),
         catch: (error) => {
-          aiAnalytics?.captureError(error);
+          aiAnalytics.captureError(error);
           return error;
         },
       });

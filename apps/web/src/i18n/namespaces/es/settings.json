@@ -67,7 +67,7 @@
     "changeInSettings": "Inicia sesión en stella para cambiar la configuración de correo.",
     "confirmAction": "Desactivar estos correos",
     "confirmAllAction": "Desactivar todos los correos",
-    "confirmBody": "Desactiva los correos de este tipo de notificación o todos los correos de notificaciones de stella. Puedes volver a activarlos en tu configuración.",
+    "confirmBody": "Dejarás de recibir correos de este tipo de notificación. Puedes volver a activarlos en tu configuración.",
     "confirmTitle": "¿Dejar de recibir estos correos?",
     "doneAllBody": "Ya no recibirás correos de notificaciones de stella. Puedes volver a activarlos en tu configuración.",
     "doneKindBody": "Ya no recibirás correos de: {kind}. Puedes volver a activarlos en tu configuración de stella.",

@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saņemtā piekļuve",
-    "accessReadSearch": "Lasīšanas un meklēšanas piekļuve",
     "approve": "Apstiprināt",
     "codeLabel": "Ievadiet kodu, ko rāda jūsu aģents",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lasīšana un meklēšana",
     "connectedDescription": "Lai turpinātu, atgriezieties pie sava aģenta.",
     "connectedTitle": "Jūsu aģents ir savienots",
-    "description": "Mākslīgā intelekta aģents jūsu vārdā pieprasa piekļuvi jūsu stella darbvietai. Apstipriniet tikai tad, ja to sākāt jūs.",
+    "description": "stella nezina šīs lietotnes nosaukumu. Apstipriniet tikai kodu, kuru pieprasījāt jūs.",
     "error": "Kaut kas nogāja greizi. Lūdzu, mēģiniet vēlreiz.",
     "errorExpired": "Šis pieprasījums ir beidzies. Sāciet savienojumu no jauna no sava aģenta.",
     "errorInvalid": "Šis kods neizskatās pareizs. Pārbaudiet to un mēģiniet vēlreiz.",

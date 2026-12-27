@@ -27,6 +27,7 @@ import {
 } from "@stll/api-contract/chat";
 
 import { arrayOrEmpty } from "@/api/lib/array";
+import { blankAnswerTextMiddleware } from "@/api/lib/chat/answer-text";
 import { TRUNCATED_AT_OUTPUT_CEILING_CODE } from "@/api/lib/chat/provider-stream-contract";
 import { stepLedgerProviderMiddleware } from "@/api/lib/chat/step-ledger-provider-copy";
 import { failureLabel } from "@/api/lib/observability/failure";
@@ -412,8 +413,8 @@ export const streamChatChunks = async function* (
       }
     },
   });
-  // Last, so it reads the provider copy every middleware before it settled.
-  middleware.push(stepLedgerProviderMiddleware);
+  // Last, so they read the provider copy every middleware before them settled.
+  middleware.push(blankAnswerTextMiddleware, stepLedgerProviderMiddleware);
   for await (const chunk of chat({
     ...options,
     ...ENGINE_OPTIONS,

@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accès qu'il obtiendra",
-    "accessReadSearch": "Accès en lecture et recherche",
     "approve": "Approuver",
     "codeLabel": "Saisissez le code affiché par votre agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lecture et recherche",
     "connectedDescription": "Retournez à votre agent pour continuer.",
     "connectedTitle": "Votre agent est connecté",
-    "description": "Un agent IA demande l'accès à votre espace de travail stella en votre nom. N'approuvez que si vous en êtes à l'origine.",
+    "description": "stella ne connaît pas le nom de cette application. N’approuvez qu’un code que vous avez demandé vous-même.",
     "error": "Une erreur s'est produite. Veuillez réessayer.",
     "errorExpired": "Cette demande a expiré. Relancez la connexion depuis votre agent.",
     "errorInvalid": "Ce code ne semble pas correct. Vérifiez-le et réessayez.",

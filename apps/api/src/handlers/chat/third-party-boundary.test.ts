@@ -1454,7 +1454,8 @@ describe("chat third-party anonymization boundary", () => {
     });
     reserveThirdPartyBoundarySourcePlaceholders({
       boundary,
-      value: ["System prompt", tools],
+      texts: ["System prompt"],
+      tools: [tools],
     });
 
     const prepared = await prepareTextForThirdParty({
@@ -2035,7 +2036,7 @@ describe("chat third-party anonymization boundary", () => {
     const boundary = createBoundary();
     reserveThirdPartyBoundarySourcePlaceholders({
       boundary,
-      value: ["Jan Novák", "Keep [PERSON_1] literal"],
+      texts: ["Jan Novák", "Keep [PERSON_1] literal"],
     });
 
     const first = await prepareTextForThirdParty({
@@ -2535,6 +2536,307 @@ describe("anonymization placeholders across a thread's requests", () => {
           }
           for (const originals of named.values()) {
             expect(originals.size).toBe(1);
+          }
+        },
+      ),
+      { numRuns: 200, seed: propertySeed() },
+    );
+  });
+});
+
+// Numbers the values it finds over all fields, and past the numbers written in
+// them, as the pipeline does; finds none when `recognises` is false.
+const anonymizeWhen =
+  (recognises: boolean): typeof anonymizeInOrderOfAppearance =>
+  async ({ fields }) => {
+    const redactionMap = new Map<string, string>();
+    let anonymized = fields;
+    let index = 0;
+    for (const person of recognises ? PEOPLE : []) {
+      if (!anonymized.some((field) => field.includes(person))) {
+        continue;
+      }
+      let placeholder: string;
+      do {
+        index += 1;
+        placeholder = `[PERSON_${String(index)}]`;
+      } while (fields.some((field) => field.includes(placeholder)));
+      redactionMap.set(placeholder, person);
+      anonymized = anonymized.map((field) =>
+        field.replaceAll(person, () => placeholder),
+      );
+    }
+    return await Promise.resolve(
+      Result.ok({
+        entityCount: redactionMap.size,
+        fields: anonymized,
+        redactionMap,
+      }),
+    );
+  };
+
+describe("the sources of a request", () => {
+  const STORED = { placeholder: "[PERSON_1]", original: "Alice" };
+
+  const messageOf = (
+    id: string,
+    parts: ChatMessage["parts"],
+    pairs: readonly { original: string; placeholder: string }[] = [],
+  ): ChatMessage => ({
+    id,
+    role: "user",
+    parts,
+    metadata: { anonRestorations: { pairs: [...pairs] } },
+  });
+
+  const anonymizedBoundary = (
+    restorations: readonly { original: string; placeholder: string }[],
+    recognises = true,
+  ) => {
+    const boundary = createThreadBoundary(restorations);
+    if (boundary.type !== "anonymized") {
+      throw new TypeError("Expected an anonymized boundary");
+    }
+    return { ...boundary, anonymizeFields: anonymizeWhen(recognises) };
+  };
+
+  test("are a message's parts, not the metadata beside them", async () => {
+    const boundary = anonymizedBoundary([STORED]);
+    const messages = [
+      messageOf(
+        "answer",
+        [{ type: "text", content: "Alice signed." }],
+        [STORED],
+      ),
+    ];
+    reserveThirdPartyBoundarySourcePlaceholders({ boundary, messages });
+
+    expect(boundary.sourcePlaceholders.size).toBe(0);
+    const prepared = await prepareMessagesForThirdParty({ boundary, messages });
+    expect(prepared.unwrap().at(0)?.parts).toEqual([
+      { type: "text", content: "[PERSON_1] signed." },
+    ]);
+  });
+
+  /** The same messages with their files' contents as text. */
+  const readable = (messages: readonly ChatMessage[]): unknown =>
+    JSON.parse(
+      JSON.stringify(messages).replaceAll(
+        /base64,(?<bytes>[A-Za-z0-9+/=]+)/gu,
+        (_match, bytes: string) =>
+          Buffer.from(bytes, "base64").toString("utf-8"),
+      ),
+    );
+
+  const written = "Keep [PERSON_1] as it is";
+  test.each([
+    {
+      place: "a message",
+      part: { type: "text", content: written },
+    },
+    {
+      place: "a document",
+      part: createChatAttachmentPart({
+        filename: "note.txt",
+        mimeType: "text/plain",
+        url: toDataUrl(Buffer.from(written, "utf-8"), "text/plain"),
+      }),
+    },
+    {
+      place: "a file name",
+      part: createChatAttachmentPart({
+        filename: `${written}.txt`,
+        mimeType: "text/plain",
+        url: toDataUrl(Buffer.from("Empty", "utf-8"), "text/plain"),
+      }),
+    },
+    {
+      place: "a tool result",
+      part: {
+        type: "tool-result",
+        toolCallId: "call-1",
+        content: JSON.stringify({ note: written }),
+        state: "complete",
+      },
+    },
+    {
+      place: "a tool call",
+      part: {
+        type: "tool-call",
+        id: "call-1",
+        name: "list_templates",
+        arguments: JSON.stringify({ note: written }),
+        state: "input-complete",
+      },
+    },
+  ] as const satisfies readonly {
+    place: string;
+    part: ChatMessage["parts"][number];
+  }[])("keep a placeholder written in $place as text", async ({ part }) => {
+    const boundary = anonymizedBoundary([STORED]);
+    const messages = [
+      messageOf("written", [part]),
+      messageOf("named", [{ type: "text", content: "Alice signed." }]),
+    ];
+    reserveThirdPartyBoundarySourcePlaceholders({ boundary, messages });
+    const prepared = (
+      await prepareMessagesForThirdParty({ boundary, messages })
+    ).unwrap();
+
+    expect(prepared.at(1)?.parts).toEqual([
+      { type: "text", content: "[PERSON_1] signed." },
+    ]);
+    const [alias] = boundary.literalPlaceholderAliases.keys();
+    expect(
+      deanonymizeFromBoundary({
+        boundary,
+        text: `${alias ?? ""} and [PERSON_1]`,
+      }),
+    ).toBe("[PERSON_1] and Alice");
+    expect(
+      deanonymizeUnknownStringsFromBoundary(boundary, readable(prepared)),
+    ).toEqual(readable(messages.map(({ metadata: _, ...rest }) => rest)));
+  });
+
+  test("include what a part's own metadata holds", () => {
+    const boundary = anonymizedBoundary([STORED]);
+    reserveThirdPartyBoundarySourcePlaceholders({
+      boundary,
+      messages: [
+        messageOf("called", [
+          {
+            type: "tool-call",
+            id: "call-1",
+            name: "list_templates",
+            arguments: "{}",
+            state: "input-complete",
+            metadata: { result: "See [PERSON_2]" },
+          },
+        ]),
+      ],
+    });
+
+    expect([...boundary.sourcePlaceholders]).toEqual(["[PERSON_2]"]);
+  });
+
+  test.each([{ recognises: true }, { recognises: false }])(
+    "number a value anew while its placeholder stands in them as text (recognised: $recognises)",
+    async ({ recognises }) => {
+      const boundary = anonymizedBoundary([STORED], recognises);
+      reserveThirdPartyBoundarySourcePlaceholders({
+        boundary,
+        texts: ["Write names as [PERSON_1]."],
+      });
+
+      const prepared = await prepareTextForThirdParty({
+        boundary,
+        text: "Alice met Alice.",
+      });
+
+      expect(prepared.unwrap()).toBe("[PERSON_2] met [PERSON_2].");
+      expect(
+        deanonymizeFromBoundary({ boundary, text: "[PERSON_2], [PERSON_1]" }),
+      ).toBe("Alice, [PERSON_1]");
+    },
+  );
+
+  test("use the first stored placeholder of a value stored under two", async () => {
+    const second = { placeholder: "[PERSON_2]", original: "Alice" };
+    const boundary = anonymizedBoundary([STORED, second]);
+    const messages = [
+      messageOf(
+        "answer",
+        [{ type: "text", content: "Alice met Bob." }],
+        [STORED, second],
+      ),
+    ];
+    reserveThirdPartyBoundarySourcePlaceholders({ boundary, messages });
+    const prepared = await prepareMessagesForThirdParty({ boundary, messages });
+
+    expect(prepared.unwrap().at(0)?.parts).toEqual([
+      { type: "text", content: "[PERSON_1] met [PERSON_3]." },
+    ]);
+    expect(
+      deanonymizeFromBoundary({ boundary, text: "[PERSON_1] met [PERSON_3]" }),
+    ).toBe("Alice met Bob");
+  });
+
+  test("a thread's values and placeholders map one to one", async () => {
+    await assertProperty(
+      "a thread's values and placeholders map one to one",
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            people: fc.shuffledSubarray([...PEOPLE]),
+            recognises: fc.boolean(),
+            typed: fc.shuffledSubarray([1, 2, 3, 4]),
+          }),
+          { minLength: 1, maxLength: 5 },
+        ),
+        async (turns) => {
+          const pairs: { original: string; placeholder: string }[] = [];
+          const history: ChatMessage[] = [];
+          for (const [
+            index,
+            { people, recognises, typed },
+          ] of turns.entries()) {
+            const known = new Set(pairs.map(({ original }) => original));
+            // A value no request has named yet is the detector's to find.
+            const recognised =
+              recognises || people.some((person) => !known.has(person));
+            const boundary = anonymizedBoundary(pairs, recognised);
+            history.push(
+              messageOf(`message-${String(index)}`, [
+                {
+                  type: "text",
+                  content: [
+                    ...typed.map((number) => `[PERSON_${String(number)}]`),
+                    ...people,
+                  ].join(" met "),
+                },
+              ]),
+            );
+            reserveThirdPartyBoundarySourcePlaceholders({
+              boundary,
+              messages: history,
+            });
+            const prepared = (
+              await prepareMessagesForThirdParty({
+                boundary,
+                messages: history,
+              })
+            ).unwrap();
+
+            const sent = JSON.stringify(prepared);
+            for (const person of PEOPLE) {
+              expect(sent).not.toContain(person);
+            }
+            expect(
+              deanonymizeUnknownStringsFromBoundary(boundary, prepared),
+            ).toEqual(history.map(({ metadata: _, ...message }) => message));
+
+            // What the turn stores beside its message, and the next one reads.
+            const stored = [...boundary.redactionMap].map(
+              ([placeholder, original]) => ({ original, placeholder }),
+            );
+            pairs.push(...stored);
+            history.push(
+              messageOf(
+                `answer-${String(index)}`,
+                [{ type: "text", content: "Noted." }],
+                stored,
+              ),
+            );
+          }
+          const originals = new Map(
+            pairs.map(({ original, placeholder }) => [placeholder, original]),
+          );
+          const placeholders = new Map(
+            pairs.map(({ original, placeholder }) => [original, placeholder]),
+          );
+          for (const { original, placeholder } of pairs) {
+            expect(originals.get(placeholder)).toBe(original);
+            expect(placeholders.get(original)).toBe(placeholder);
           }
         },
       ),

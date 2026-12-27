@@ -1,3 +1,4 @@
+import { BYOK_MODEL_OPTIONS } from "@stll/ai-catalog";
 import type {
   DecisionModelProvider,
   OrganizationAIProvider,
@@ -6,7 +7,7 @@ import type {
 /** Who served a metered model call: a text or decision provider, or the one
  *  transcription provider reached without a gateway. */
 export type UsageModelProvider =
-  OrganizationAIProvider | DecisionModelProvider | "elevenlabs";
+  OrganizationAIProvider | DecisionModelProvider | "elevenlabs" | "desktop";
 
 /** The provider named no such count. Stored as null, and never as 0. */
 export const TOKENS_NOT_REPORTED = "not_reported";
@@ -96,6 +97,17 @@ const keptAnsweredModelId = ({
 const storedTokenCount = (count: ReportedTokenCount): number | null =>
   count === TOKENS_NOT_REPORTED ? null : count;
 
+// A desktop reports its own model names. Retain only catalog identifiers
+// and the fixed aliases offered by the harnesses, even on a reroute.
+const desktopModels = new Set<string>([
+  ...Object.values(BYOK_MODEL_OPTIONS).flat(),
+  "sonnet",
+  "opus",
+  "haiku",
+]);
+const desktopModel = (id: string | undefined) =>
+  id !== undefined && desktopModels.has(id) ? id : null;
+
 /** The `usage_events` columns of a model call. */
 export const usageModelCallColumns = ({
   provider,
@@ -103,12 +115,16 @@ export const usageModelCallColumns = ({
   answeredModelId,
   tokens,
 }: UsageModelCall) => {
+  const requested =
+    provider === "desktop" ? desktopModel(requestedModelId) : requestedModelId;
   const modelId =
-    keptAnsweredModelId({ answeredModelId, provider }) ?? requestedModelId;
+    provider === "desktop"
+      ? desktopModel(answeredModelId ?? requestedModelId)
+      : (keptAnsweredModelId({ answeredModelId, provider }) ?? requested);
   return {
     modelProvider: provider,
     modelId,
-    requestedModelId: modelId === requestedModelId ? null : requestedModelId,
+    requestedModelId: modelId === requested ? null : requested,
     inputTokens: storedTokenCount(tokens.input),
     outputTokens: storedTokenCount(tokens.output),
     cacheReadTokens: storedTokenCount(tokens.cacheRead),

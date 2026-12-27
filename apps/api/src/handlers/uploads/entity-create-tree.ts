@@ -48,12 +48,14 @@ import {
   type EntityCreateWriteFailureStatus,
 } from "@/api/lib/uploads/entity-create";
 import { documentUploadFileFields } from "@/api/lib/uploads/file-metadata-schema";
+import { oweHeldUploads } from "@/api/lib/uploads/held-upload-work";
 import {
   PRESIGN_URL_EXPIRY_SECONDS,
   tmpUploadKey,
   type UploadTimeline,
   uploadTimeline,
 } from "@/api/lib/uploads/runtime";
+import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 
 const TREE_KEY_MAX_LENGTH = 512;
 
@@ -528,6 +530,11 @@ const createPendingRows = async ({
     // audit: skip — presigned URL bookkeeping; entity audit lands on finalize.
     await tx.insert(pendingUploads).values(batch);
   });
+  await oweHeldUploads(tx, {
+    organizationId,
+    workspaceId,
+    uploadIds: createdFiles.map(({ uploadId }) => uploadId),
+  });
 
   return Result.ok(createdFiles);
 };
@@ -590,6 +597,12 @@ const entityCreateTree = createSafeHandler(
     const refused = (status: TreeWriteFailureStatus) => Result.err(status);
 
     const treeWrite = await resultTx(safeDb, async (tx) => {
+      // A hold placed meanwhile either sees these uploads or is seen by them.
+      await lockLegalHoldOrganization({
+        tx,
+        organizationId: session.activeOrganizationId,
+        mode: "share",
+      });
       const entityCount =
         preparedTree.directories.length + preparedTree.files.length;
       const capacityResult = await checkEntityCreateCapacityForInsert({

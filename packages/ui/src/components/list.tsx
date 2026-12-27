@@ -78,14 +78,18 @@ const LIST_ITEM_LAYOUT_CLASS = {
  *   whole row answers the pointer as a `render`ed row does.
  * - `current`: the row whose details are open.
  * - `chosen`: a row picked for later, not the current one.
+ * - `unavailable`: a row that cannot be pressed for now. A plain button does
+ *   not dim when it is disabled, so the row says it.
  */
-type ListItemSurface = "plain" | "pressable" | "current" | "chosen";
+type ListItemSurface =
+  "plain" | "pressable" | "current" | "chosen" | "unavailable";
 
 const LIST_ITEM_SURFACE_CLASS = {
   plain: "",
   pressable: "hover:bg-muted/50",
   current: "bg-accent",
   chosen: "bg-accent/20",
+  unavailable: "opacity-64",
 } as const satisfies Record<ListItemSurface, string>;
 
 /**

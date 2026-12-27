@@ -51,6 +51,7 @@ import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
@@ -237,7 +238,7 @@ export const createSuggestSkillImprovements = (
           safeDb,
           serviceTier: "flex",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "skills.suggest_improvements",
         modelTask: "short-text",

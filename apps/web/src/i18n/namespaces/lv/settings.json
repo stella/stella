@@ -67,7 +67,7 @@
     "changeInSettings": "Piesakieties lietotnē stella, lai mainītu e-pasta iestatījumus.",
     "confirmAction": "Izslēgt šos e-pastus",
     "confirmAllAction": "Izslēgt visus e-pastus",
-    "confirmBody": "Izslēdziet e-pastus šāda veida paziņojumiem vai visus stella paziņojumu e-pastus. Tos var atkal ieslēgt iestatījumos.",
+    "confirmBody": "Šāda veida paziņojumu e-pasti vairs netiks sūtīti. Tos var atkal ieslēgt iestatījumos.",
     "confirmTitle": "Pārtraukt šos e-pastus?",
     "doneAllBody": "Jūs vairs nesaņemsiet stella paziņojumu e-pastus. Tos var atkal ieslēgt iestatījumos.",
     "doneKindBody": "Jūs vairs nesaņemsiet e-pastus par: {kind}. Tos var atkal ieslēgt stella iestatījumos.",

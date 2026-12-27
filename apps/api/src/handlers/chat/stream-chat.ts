@@ -152,6 +152,7 @@ import {
 import {
   CUT_SHORT_OUTCOME,
   findHandedOutInteraction,
+  isFailedCall,
   isStoppedOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { CutShortOutcome } from "@/api/handlers/chat/chat-turn-settlement";
@@ -399,7 +400,9 @@ import {
   safeTokenUsageFromTerminalChunk,
   tokenUsageFromTerminalChunk,
 } from "@/api/lib/tanstack-ai-usage";
+import { recordDesktopUsage } from "@/api/lib/usage/desktop-usage";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { projectVisualPreviewStream } from "@/api/lib/visual-preview-stream";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -1057,14 +1060,13 @@ export const streamChat = async ({
   const systemSafeText = chatSafePromptText(systemSafe);
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary: thirdPartyBoundary,
-    value: [
-      systemSafeText,
-      systemUntrusted,
-      messages,
-      resume,
+    messages,
+    resume,
+    texts: [systemSafeText, systemUntrusted],
+    tools: [
       offer.tools,
       offer.connectors?.tools,
-      browserTool,
+      { [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     ],
   });
   const preparedUntrusted = await prepareTextForThirdParty({
@@ -2238,7 +2240,7 @@ const createChatAttemptAnalytics = ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId,
+      workspaceId: workspaceId ?? noMatter("unscoped_chat"),
     },
     feature,
     modelTask,
@@ -2433,6 +2435,14 @@ const runConsultChatAttempt = async function* ({
     consultPlan.synthesizer.kind === "local";
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
+        metering: {
+          organizationId,
+          safeDb,
+          userId,
+          workspaceId: workspaceId ?? noMatter("unscoped_chat"),
+          serviceTier: "standard",
+          actionType: "chat",
+        },
         owner: { organizationId, userId },
         ...(participants.attachments === undefined
           ? {}
@@ -2465,7 +2475,7 @@ const runConsultChatAttempt = async function* ({
             userId,
             workspaceId,
             sessionId: threadId,
-            traceId: runId,
+            traceId: Bun.randomUUIDv7(),
           }),
     localDeps,
     baseSystemChars: surfaces.system.length,
@@ -2581,6 +2591,10 @@ const runChatAttempts = ({
  * @yields The run's chunks, a refusal of the computer's included.
  */
 const runComputerAttempt = async function* ({
+  organizationId,
+  safeDb,
+  userId,
+  workspaceId,
   abortController,
   chatTurnId,
   handOverSignal,
@@ -2592,6 +2606,26 @@ const runComputerAttempt = async function* ({
   surfaces,
 }: RunSourceAttemptsProps<"computer">): AsyncIterable<PublicStreamChunk> {
   for await (const chunk of source.run.stream({
+    onAnswer: (runnerRunId, terminal) => {
+      const reported = terminal && localRunModelFromChunk(terminal);
+      const model = source.run.requestedModel ?? reported?.requested;
+      recordDesktopUsage({
+        metering: {
+          organizationId,
+          safeDb,
+          userId,
+          workspaceId: workspaceId ?? noMatter("unscoped_chat"),
+          serviceTier: "standard",
+          actionType: "chat",
+        },
+        modelTask: "chat",
+        model: model ?? "",
+        runId: runnerRunId,
+        traceId: runnerRunId,
+        usage: terminal && tokenUsageFromTerminalChunk(terminal),
+        ...(reported ? { answeredModelId: reported.ran } : {}),
+      });
+    },
     chatRunId: runId,
     chatTurnId,
     messages: convertMessagesToModelMessages([...surfaces.messages]),
@@ -3544,7 +3578,9 @@ const restoreInterruptedToolCallInputs = (
         return part;
       }
       const argumentsText = rawArgumentsByToolCallId.get(part.id);
-      if (argumentsText === undefined) {
+      // The output limit fails a call cut off inside its arguments while the
+      // run goes on; that call was closed before the stop.
+      if (argumentsText === undefined || isFailedCall(part)) {
         return part;
       }
       const metadata = "metadata" in part ? part.metadata : undefined;

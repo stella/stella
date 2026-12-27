@@ -4,6 +4,7 @@ import type { PropsWithChildren } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -79,7 +80,11 @@ type StyleSetListData = Exclude<
   Response
 >;
 type StyleSetItem = StyleSetListData["items"][number];
-type SourceReplacement = { styleSetId: string; file: File };
+type SourceReplacement = {
+  styleSetId: string;
+  expectedUpdatedAt: string;
+  file: File;
+};
 type StyleSetRename = { styleSetId: string; name: string };
 
 const MemberStyleSetsPage = () => {
@@ -108,12 +113,16 @@ const MemberStyleSetsPage = () => {
     mutation: "replaceStyleSetSource",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async ({ styleSetId, file }: SourceReplacement) =>
+    mutationFn: async ({
+      styleSetId,
+      expectedUpdatedAt,
+      file,
+    }: SourceReplacement) =>
       unwrapApiResponse(
         await invokeCapability("style-sets.replace", async (capability) =>
           api["style-sets"]({
             styleSetId: toSafeId<"styleSet">(styleSetId),
-          }).source.post({ styleSource: file }, capability),
+          }).source.post({ expectedUpdatedAt, styleSource: file }, capability),
         ),
       ),
   });
@@ -139,7 +148,11 @@ const MemberStyleSetsPage = () => {
       return;
     }
     setPendingAction("uploading");
-    await replaceSource({ styleSetId: target.id, file });
+    await replaceSource({
+      styleSetId: target.id,
+      expectedUpdatedAt: target.updatedAt,
+      file,
+    });
     setPendingAction(null);
     stellaToast.add({ type: "success", title: t("styleSets.replaced") });
   };
@@ -170,8 +183,17 @@ const MemberStyleSetsPage = () => {
   };
 
   const handleReplace = (target: StyleSetItem, file: File) => {
-    replace(target, file).catch((error: unknown) => {
+    replace(target, file).catch(async (error: unknown) => {
       setPendingAction(null);
+      if (
+        APIError.is(error) &&
+        error.code === API_VERSION_CONFLICT_ERROR_CODE
+      ) {
+        // The next attempt starts from the style set as it is now.
+        await queryClient.invalidateQueries({
+          queryKey: styleSetsOptions(organizationId).queryKey,
+        });
+      }
       showThrownError(
         t("styleSets.replaceFailed"),
         error,
