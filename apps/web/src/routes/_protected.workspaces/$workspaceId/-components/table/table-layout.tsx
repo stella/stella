@@ -16,7 +16,6 @@ import { useAIKeyGate } from "@/components/require-ai-key";
 import { toTableEntities } from "@/components/workspaces/entity-utils";
 import { useSyncJustificationChunks } from "@/components/workspaces/hooks/use-sync-justifications";
 import { FindHighlightScope } from "@/components/workspaces/table/find-highlight";
-import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
 import { DEFAULT_TABLE_COLUMN_MIN_SIZE } from "@/components/workspaces/table/table-schema";
 import {
@@ -38,6 +37,7 @@ import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-c
 import { GroupedTableLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/table/grouped-table-layout";
 import { isGroupedTableView } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
 import { useTableColumns } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-columns";
+import { TablePhoneList } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-phone-list";
 import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$workspaceId/-components/upload-documents-screen";
 import { includesListItems } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { useSyncSelectedEntities } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-sync-selected-entities";
@@ -207,8 +207,19 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   }
 
   return (
-    <MobileTableOrientationGate
-      fit="container"
+    <TablePhoneList
+      entities={treeData}
+      hasNextPage={hasNextPage}
+      isFetchingNextPage={isFetchingNextPage}
+      onLoadMore={() => {
+        detached(fetchNextPage(), "table-layout.phone-list-next-page");
+      }}
+      properties={table
+        .getVisibleLeafColumns()
+        .map((column) =>
+          properties.find((property) => property.id === column.id),
+        )
+        .filter((property) => property !== undefined)}
       view={{ workspaceId, viewId: view.id }}
     >
       <FindHighlightScope highlight={find.highlight}>
@@ -233,6 +244,6 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
           <TableDevtoolsGate table={table} />
         </Suspense>
       ) : null}
-    </MobileTableOrientationGate>
+    </TablePhoneList>
   );
 };

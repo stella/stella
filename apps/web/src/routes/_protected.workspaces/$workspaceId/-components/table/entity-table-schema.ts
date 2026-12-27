@@ -14,7 +14,6 @@ import {
   getInternalPropertyId,
 } from "@/components/workspaces/internal-ids.logic";
 import {
-  ADD_PROPERTY_COLUMN_SIZE,
   DEFAULT_TABLE_COLUMN_MIN_SIZE,
   PROPERTY_COLUMN_SIZE,
   SELECT_COLUMN_SIZE,
@@ -164,12 +163,6 @@ export const workspaceTableSchema = ({
     ),
     metadataColumn(getInternalPropertyId("version"), labels.version, 80, {
       type: "version",
-    }),
-    utilityColumn({
-      id: getInternalColId("add-property"),
-      size: ADD_PROPERTY_COLUMN_SIZE,
-      render: { type: "add-property" },
-      pin: false,
     }),
   );
 

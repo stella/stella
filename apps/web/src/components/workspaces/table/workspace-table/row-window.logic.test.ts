@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  measureFlowRow,
   tableRowWindow,
   UNMEASURED_WINDOW_ROW_COUNT,
 } from "@/components/workspaces/table/workspace-table/row-window.logic";
@@ -25,6 +26,30 @@ const measuredWindow = ({
       end: scrollMargin + (index + 1) * ROW_PX,
     };
   });
+
+describe("a row's measured height", () => {
+  const KNOWN_PX = 96;
+  const measured = (blockSize: number, known: ReadonlyMap<unknown, number>) => {
+    const entry = { borderBoxSize: [{ blockSize, inlineSize: 0 }] };
+    return measureFlowRow("row", entry, {
+      indexFromElement: () => 3,
+      itemSizeCache: known,
+      options: {
+        getItemKey: (index) => `row-${String(index)}`,
+        estimateSize: () => ROW_PX,
+      },
+    });
+  };
+
+  test("is the one the browser laid out", () => {
+    expect(measured(145, new Map([["row-3", KNOWN_PX]]))).toBe(145);
+  });
+
+  test("is never nothing while its table is hidden", () => {
+    expect(measured(0, new Map())).toBe(ROW_PX);
+    expect(measured(0, new Map([["row-3", KNOWN_PX]]))).toBe(KNOWN_PX);
+  });
+});
 
 describe("the rows a table body paints", () => {
   test("never paints nothing while it has rows", () => {

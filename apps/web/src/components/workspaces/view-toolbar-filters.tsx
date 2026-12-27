@@ -69,7 +69,10 @@ import {
 } from "@/components/workspaces/conditions/condition-select-values";
 import { SelectColorIcon } from "@/components/workspaces/properties/shared";
 import { WORK_TYPES } from "@/components/workspaces/tasks/task-detail-constants";
-import { filterFieldsByLabel } from "@/components/workspaces/view-toolbar-filters.logic";
+import {
+  filterFieldsByLabel,
+  pickableFilterFields,
+} from "@/components/workspaces/view-toolbar-filters.logic";
 import {
   ADVANCED_FILTER_ICON_CLASS,
   FILTER_CHIP_FIELD_CLASS,
@@ -91,6 +94,8 @@ type FilterChipsProps = {
   properties: WorkspaceProperty[];
   facetContext?: FacetContext | undefined;
   isImplicitFilter?: (filter: ConditionNode) => boolean;
+  /** Whether the view shows tasks, which the built-in fields describe. */
+  showsTasks?: boolean;
   onUpdate: (filters: ConditionNode[]) => void;
 };
 
@@ -99,10 +104,24 @@ export const FilterChips = ({
   properties,
   facetContext,
   isImplicitFilter,
+  showsTasks = true,
   onUpdate,
 }: FilterChipsProps) => {
   const t = useTranslations();
-  const fields = useFilterFields(properties);
+  const allFields = useFilterFields(properties);
+  const taskLabel = (label: string) =>
+    `${label} (${t("workspaces.overview.activity.filters.tasks")})`;
+  // A chip already in the view keeps its field, offered or not.
+  const fields = pickableFilterFields({
+    fields: allFields,
+    showsTasks: true,
+    taskLabel,
+  });
+  const offeredFields = pickableFilterFields({
+    fields: allFields,
+    showsTasks,
+    taskLabel,
+  });
   // Which filter chip's editor popover is open (simple or advanced; only one
   // can be open at a time). Set on creation, since a new chip carries no value
   // yet and is a dead end unopened.
@@ -138,8 +157,8 @@ export const FilterChips = ({
       node.operand.type === "kind",
   );
   const pickerFields = hasExplicitKindFilter
-    ? fields.filter((field) => field.operand.type !== "kind")
-    : fields;
+    ? offeredFields.filter((field) => field.operand.type !== "kind")
+    : offeredFields;
   // The backend caps a layout's top-level filters; disable the add trigger at
   // the cap so a view cannot be edited into a layout the server rejects.
   const atFilterCap = filters.length >= VIEW_FILTERS_MAX;

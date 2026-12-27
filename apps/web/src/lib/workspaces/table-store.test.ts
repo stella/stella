@@ -324,6 +324,19 @@ describe("reconciling the store against a matter's views", () => {
     });
   });
 
+  test("a phone goes back to the list for one view alone", () => {
+    const portrait = usePortraitRevealStore.getState();
+    portrait.reveal(v1);
+    portrait.reveal(v2);
+    portrait.reveal(otherMatter);
+
+    portrait.conceal(v1);
+    expect(usePortraitRevealStore.getState().revealed).toEqual({
+      "ws-1": { v2: true },
+      "ws-2": { v1: true },
+    });
+  });
+
   test("drops every record of a view the matter no longer lists", () => {
     seedEveryRecord([v1, v2]);
 

@@ -62,9 +62,24 @@ export const PropertyPopoverTrigger = ({
         className={cn(isValid ? "" : "text-warning")}
         type={property.content.type}
       />
-      <TruncatedText className="w-0 flex-1">
+      <TruncatedText
+        className={cn(
+          // The word "AI" follows the name instead of sitting apart from it.
+          property.tool.type === "ai-model" ? "min-w-0" : "w-0 flex-1",
+          (property.content.type === "int" ||
+            property.content.type === "money") &&
+            "ms-auto text-end",
+        )}
+      >
         <HighlightedText text={name} />
       </TruncatedText>
+      {property.tool.type === "ai-model" && (
+        // Said once, at the top of the column; each answer below shows the
+        // page it was read from.
+        <span className="text-muted-foreground text-2xs shrink-0 font-normal">
+          {t("inbox.origin.model")}
+        </span>
+      )}
     </Tooltip>
   );
 };

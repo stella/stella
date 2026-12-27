@@ -79,6 +79,10 @@ import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { downloadFile } from "@/lib/utils";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
+import {
+  usePortraitRevealed,
+  usePortraitRevealStore,
+} from "@/lib/workspaces/portrait-reveal-store";
 import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
 import { workspaceOptions } from "@/lib/workspaces/queries";
 import {
@@ -96,9 +100,13 @@ import { isTableView } from "@/lib/workspaces/view-layout";
 import { ExistingFileOrganizerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog";
 import { ExtractionRunProgress } from "@/routes/_protected.workspaces/$workspaceId/-components/extraction-run-progress";
 import { selectedColumnRun } from "@/routes/_protected.workspaces/$workspaceId/-components/property-popover.logic";
+import { isGroupedTableView } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
 import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
-import { admitsOnlyTaskKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
+import {
+  admitsOnlyTaskKind,
+  includesListItems,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { ViewToolbarSearch } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-search";
 import { SortChips } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-sorts";
 import {
@@ -110,6 +118,8 @@ import {
   FileOrganizerActionContent,
   INTERNAL_DATE_OPTIONS,
   ownDateLabelKey,
+  PHONE_LAYOUT_OPTIONS,
+  PHONE_LAYOUT_TOGGLE_CLASS,
   TABLE_CONTENT_MODE_OPTIONS,
   TABLE_EXPORT_BUTTON,
   TABLE_EXPORT_ICON_CLASS,
@@ -191,6 +201,10 @@ export const ViewToolbar = ({
         </>
       )}
 
+      {isTableView(view) && !isGroupedTableView(view) && (
+        <PhoneLayoutToggle viewId={view.id} workspaceId={workspaceId} />
+      )}
+
       {isTableView(view) && (
         <ViewToolbarSearch
           paneRef={paneRef}
@@ -207,6 +221,7 @@ export const ViewToolbar = ({
           handleUpdate({ type: layoutType, filters: updatedFilters })
         }
         properties={properties}
+        showsTasks={layoutType !== "table" || includesListItems(filters)}
       />
 
       <SortChips
@@ -438,6 +453,37 @@ export const SelectionActions = ({
 };
 
 // -- Layout-specific controls --
+
+/** List or table, on a phone held upright; the same choice either way back. */
+const PhoneLayoutToggle = ({
+  workspaceId,
+  viewId,
+}: {
+  workspaceId: string;
+  viewId: string;
+}) => {
+  const t = useTranslations();
+  const viewRef = { workspaceId, viewId };
+  const revealed = usePortraitRevealed(viewRef);
+  const reveal = usePortraitRevealStore((s) => s.reveal);
+  const conceal = usePortraitRevealStore((s) => s.conceal);
+
+  return (
+    <span className={PHONE_LAYOUT_TOGGLE_CLASS}>
+      <SegmentedIconToggle
+        onChange={(next) =>
+          next === "table" ? reveal(viewRef) : conceal(viewRef)
+        }
+        options={PHONE_LAYOUT_OPTIONS.map(({ icon, labelKey, value }) => ({
+          icon,
+          label: t(labelKey),
+          value,
+        }))}
+        value={revealed ? "table" : "list"}
+      />
+    </span>
+  );
+};
 
 type TableContentModeControlProps = {
   workspaceId: string;

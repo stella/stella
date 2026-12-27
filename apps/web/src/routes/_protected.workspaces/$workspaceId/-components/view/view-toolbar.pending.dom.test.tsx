@@ -1,7 +1,15 @@
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import type { ConditionNode } from "@stll/conditions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -39,8 +47,21 @@ const { OverviewChatAction } = await import("./overview-chat-action");
 const { ViewToolbar } = await import("./view-toolbar");
 const { ViewToolbarFace } = await import("./view-toolbar.pending");
 
+// A page still reads its session while a test ends: the server answers for as
+// long as anything is mounted.
+const answerWith = (answer: (url: string) => Response) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => answer(requestUrl(input)),
+      { preconnect: () => undefined },
+    ),
+  );
+beforeEach(() => {
+  answerWith(() => Response.json(null));
+});
 afterEach(() => {
   testing.cleanup();
+  mock.restore();
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
 });
 afterAll(async () => {
@@ -245,9 +266,10 @@ for (const { gatedTail, view } of CASES) {
     const faceToggleItems = boxesOf(
       faceRow.querySelectorAll('[data-slot="segmented-icon-toggle-face"] > *'),
     );
-    // The table's group-by select and its two content modes; a board has none.
+    // The table's group-by select, a phone's list or table, and the two content
+    // modes; a board has none.
     expect([faceSelects.length, faceToggleItems.length]).toEqual(
-      view.layout.type === "table" ? [1, 2] : [0, 0],
+      view.layout.type === "table" ? [1, 4] : [0, 0],
     );
     testing.cleanup();
     useInspectorTabsStore.setState(
@@ -568,14 +590,11 @@ for (const [status, title] of [
   [409, messages.workspaces.views.exportRowsChanged],
 ] as const) {
   test(`a refused table export explains how to recover from HTTP ${status}`, async () => {
-    const original = globalThis.fetch;
     const toasts = spyOn(stellaToast, "add").mockReturnValue("notice");
-    globalThis.fetch = Object.assign(
-      async (input: Parameters<typeof fetch>[0]) =>
-        requestUrl(input).includes("/export?format=csv")
-          ? Response.json({}, { status })
-          : Response.json(null),
-      { preconnect: original.preconnect },
+    answerWith((url) =>
+      url.includes("/export?format=csv")
+        ? Response.json({}, { status })
+        : Response.json(null),
     );
     try {
       await renderInApp(
@@ -600,7 +619,6 @@ for (const [status, title] of [
       expect(trigger.getAttribute("aria-busy")).not.toBe("true");
     } finally {
       toasts.mockRestore();
-      globalThis.fetch = original;
     }
   });
 }

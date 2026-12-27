@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { getInternalColId } from "@/components/workspaces/internal-ids.logic";
-import {
-  ADD_PROPERTY_COLUMN_SIZE,
-  PROPERTY_COLUMN_SIZE,
-} from "@/components/workspaces/table/table-schema";
+import { PROPERTY_COLUMN_SIZE } from "@/components/workspaces/table/table-schema";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { workspaceTableSchema } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-table-schema";
@@ -47,7 +44,6 @@ const view = (layout: Partial<TableLayout> = {}): WorkspaceView<"table"> => ({
 
 const properties = [property("a"), property("b"), property("c")];
 const select = getInternalColId("select");
-const addProperty = getInternalColId("add-property");
 const ids = (grid: ReturnType<typeof pendingTableGrid>) =>
   grid.renderColumns.map((column) => column.id);
 
@@ -69,11 +65,8 @@ describe("a loading table's columns", () => {
         documents: "",
       },
     });
-    const schemaIds = schema.columns
-      .map((column) => column.id)
-      .filter((id) => id !== addProperty);
-    expect(ids(grid)).toEqual(schemaIds);
-    expect(grid.addPropertyColumn?.id).toBe(addProperty);
+    expect(ids(grid)).toEqual(schema.columns.map((column) => column.id));
+    expect(grid.addPropertyColumn).toBeNull();
     expect(
       grid.renderColumns.find((column) => column.id === "b")?.getSize(),
     ).toBe(PROPERTY_COLUMN_SIZE);
@@ -122,14 +115,12 @@ describe("a loading table's columns", () => {
     expect(third?.getIsPinned()).toBe(false);
   });
 
-  test("lay the grid out as the loaded table does: widths, the filler, the add-property column", () => {
+  test("lay the grid out as the loaded table does: widths, then the filler", () => {
     const grid = pendingTableGrid({ properties, view: view() });
     const widths = grid.renderColumns
       .map((column) => `${String(column.getSize())}px`)
       .join(" ");
-    expect(grid.templateColumns).toBe(
-      `${widths} minmax(0, 1fr) ${String(ADD_PROPERTY_COLUMN_SIZE)}px`,
-    );
+    expect(grid.templateColumns).toBe(`${widths} minmax(0, 1fr)`);
   });
 });
 

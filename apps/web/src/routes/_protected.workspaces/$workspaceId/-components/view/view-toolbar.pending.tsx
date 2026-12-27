@@ -11,10 +11,12 @@ import {
   DownloadIcon,
   EyeIcon,
   LanguagesIcon,
+  ListIcon,
   PlayIcon,
   PlusIcon,
   Rows3Icon,
   SearchIcon,
+  TableIcon,
   WrapTextIcon,
 } from "@stll/ui/icons";
 import { ViewToolbarChipFace } from "@stll/ui/view-toolbar-shell";
@@ -32,6 +34,7 @@ import { FilterChipsFace } from "@/components/workspaces/view-toolbar-filters.pe
 import type { TranslationKey } from "@/i18n/types";
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
+import { isGroupedTableView } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
 import { unreachableViewLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-unreachable.logic";
 
 /*
@@ -150,6 +153,24 @@ export const TABLE_CONTENT_MODE_OPTIONS = [
   icon: ComponentType<{ className?: string }>;
   labelKey: TranslationKey;
 }[];
+
+/** What a phone held upright shows of a flat table, in the toggle's order. */
+export const PHONE_LAYOUT_OPTIONS = [
+  { value: "list", icon: ListIcon, labelKey: "workspaces.views.layouts.list" },
+  {
+    value: "table",
+    icon: TableIcon,
+    labelKey: "workspaces.views.layouts.table",
+  },
+] as const satisfies readonly {
+  value: string;
+  icon: ComponentType<{ className?: string }>;
+  labelKey: TranslationKey;
+}[];
+
+/** The choice stands only where the list does: see `TablePhoneList`. */
+export const PHONE_LAYOUT_TOGGLE_CLASS =
+  "hidden shrink-0 max-md:portrait:pointer-coarse:flex";
 
 /** The table's export menu trigger, and its glyph (or the spinner's box). */
 export const TABLE_EXPORT_BUTTON = {
@@ -376,6 +397,16 @@ const LayoutControlsFace = ({ layout }: { layout: ViewLayout }) => {
  */
 export const ViewToolbarFace = ({ view }: { view: WorkspaceView }) => (
   <>
+    {view.layout.type === "table" && !isGroupedTableView(view) && (
+      <span aria-hidden="true" className={PHONE_LAYOUT_TOGGLE_CLASS}>
+        <SegmentedIconToggleFace
+          options={PHONE_LAYOUT_OPTIONS.map(({ icon, value }) => ({
+            icon,
+            value,
+          }))}
+        />
+      </span>
+    )}
     {view.layout.type === "table" && (
       // The find bar's trigger (table-find-bar.tsx), inside its chip's box.
       <span aria-hidden="true" className="flex items-center">

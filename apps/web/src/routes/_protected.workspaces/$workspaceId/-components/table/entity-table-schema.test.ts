@@ -84,24 +84,21 @@ describe("workspaceTableSchema", () => {
     expect(labelOf(fileColumn("Spis"))).toBe("Spis");
   });
 
-  test("a document table runs select, properties, metadata, add-property", () => {
+  test("a document table runs select, properties, metadata", () => {
     expect(tableColumnIds(schemaFor([property("phase")]))).toEqual([
       "select",
       "phase",
       getInternalPropertyId("created-by"),
       getInternalPropertyId("updated-at"),
       getInternalPropertyId("version"),
-      "add-property",
     ]);
   });
 
-  test("neither utility column can be sorted or hidden", () => {
+  test("the select column can be neither sorted nor hidden", () => {
     const schema = schemaFor();
 
     expect(sortableColumnIds(schema)).not.toContain("select");
-    expect(sortableColumnIds(schema)).not.toContain("add-property");
     expect(hideableColumnIds(schema)).not.toContain("select");
-    expect(hideableColumnIds(schema)).not.toContain("add-property");
   });
 
   test("the select column stays visible however the view is stored", () => {
@@ -109,7 +106,6 @@ describe("workspaceTableSchema", () => {
 
     expect(visibleColumnIds(schema, tableColumnIds(schema))).toEqual([
       "select",
-      "add-property",
     ]);
   });
 

@@ -1012,7 +1012,7 @@ const TableFileField = ({
         />
       }
     >
-      <span className="bg-muted grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-1 rounded-sm px-1 py-0.5">
+      <span className="hover:bg-muted grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-1.5 rounded-sm px-1 py-0.5">
         <DocumentIcon
           className="size-3.5 shrink-0"
           fileName={content.fileName}
@@ -1021,14 +1021,40 @@ const TableFileField = ({
         />
         {/* The name, not the icon, sets the chip's baseline, so a wrapped
           row lines the name up with its neighbours' first lines. */}
-        <TruncatedText
-          className="self-baseline text-start"
-          hint={false}
-          render={<BidiText as="span" />}
-        >
-          <HighlightedText columnId={propertyId} text={content.fileName} />
-        </TruncatedText>
+        <TableFileName fileName={content.fileName} propertyId={propertyId} />
       </span>
     </Tooltip>
+  );
+};
+
+/** The end of a name that always shows: "…_2018", "…le_4". */
+const FILE_NAME_END_LENGTH = 5;
+
+type TableFileNameProps = { fileName: string; propertyId: string };
+
+/**
+ * A name cut in the middle. Files of one matter tend to start alike and differ
+ * at the end, so an ellipsis at the end hides what tells them apart. The type
+ * is left to the icon. Copying still yields the whole name.
+ */
+const TableFileName = ({ fileName, propertyId }: TableFileNameProps) => {
+  const extension = /\.[a-z0-9]{2,5}$/iu.exec(fileName)?.at(0) ?? "";
+  const name = fileName.slice(0, fileName.length - extension.length);
+  const cut = Math.max(0, name.length - FILE_NAME_END_LENGTH);
+  return (
+    <BidiText
+      as="span"
+      className="flex min-w-0 self-baseline text-start"
+      // A cell that wraps its content joins the two parts again.
+      data-file-name=""
+    >
+      <TruncatedText hint={false}>
+        <HighlightedText columnId={propertyId} text={name.slice(0, cut)} />
+      </TruncatedText>
+      <span className="shrink-0 whitespace-pre">
+        <HighlightedText columnId={propertyId} text={name.slice(cut)} />
+        <span className="sr-only">{extension}</span>
+      </span>
+    </BidiText>
   );
 };
