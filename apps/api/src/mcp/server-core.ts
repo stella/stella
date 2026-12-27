@@ -1151,6 +1151,57 @@ const monitorLegacyStream = ({
   });
 };
 
+/** The HTTP entry point already owns a public read's slot and scope. */
+const heldPublicReadRunner = (
+  toolName: string,
+): { runHandler?: typeof runToolHandlerCall } =>
+  Object.hasOwn(MCP_PUBLIC_CORPUS_CLASS, toolName)
+    ? { runHandler: async ({ run }) => await run() }
+    : {};
+
+type DispatchToolCallOptions<T, E> = {
+  toolName: string;
+  metricToolName: string;
+  context: McpRequestResources;
+  signal: AbortSignal | undefined;
+  run: () => Promise<Result<T, E>>;
+};
+
+/**
+ * Everything the tool waits on gives up inside the tool's budget, counted from
+ * the request's start as the metric and the canary count it: the corpus client
+ * and public-law transaction deadline use what is left of it.
+ */
+const dispatchToolCall = async <T, E>({
+  toolName,
+  metricToolName,
+  context,
+  signal,
+  run,
+}: DispatchToolCallOptions<T, E>): Promise<Result<T, unknown>> =>
+  await measureMcpPhase(
+    "dispatch",
+    async () =>
+      await runWithinRequestLatencyBudget(
+        {
+          label: metricToolName,
+          budgetMs: mcpToolLatencyBudgetMs(metricToolName),
+          startedAtMs: mcpRequestStartedAt(),
+        },
+        async () =>
+          await runToolHandlerCall<Result<T, unknown>>({
+            toolName,
+            caller: context,
+            signal,
+            admit:
+              context.testDependencies?.admitPublicRead ??
+              withMcpPublicReadAdmission,
+            failed: (error) => Result.err(error),
+            run,
+          }),
+      ),
+  );
+
 export const createMcpHttpRequestHandler = ({
   admitAction = withActionAdmission,
   chargeReadBytes = chargeMcpReadBytes,
@@ -1300,18 +1351,12 @@ export const createMcpHttpRequestHandler = ({
     });
     const run = async (signal?: AbortSignal) => {
       signal?.throwIfAborted();
-      // Everything the tool waits on gives up inside the tool's budget, counted
-      // from the request's start as the metric and the canary count it: the
-      // corpus client and public-law transaction deadline use what is left of it.
       const result = await handleMcpToolCall({
         args: toolRequest.params.arguments ?? {},
         context,
         mode,
         toolName: resolveMcpToolName(toolName),
-        // The HTTP entry point already owns the public-read scope.
-        ...(Object.hasOwn(MCP_PUBLIC_CORPUS_CLASS, toolName)
-          ? { runHandler: async ({ run: execute }) => await execute() }
-          : {}),
+        ...heldPublicReadRunner(toolName),
       });
       const decoratedResult =
         toolName === MCP_WEB_HANDOFF_TOOL || mode === "anonymized"
@@ -1357,41 +1402,22 @@ export const createMcpHttpRequestHandler = ({
         toolRequest.params.arguments ?? {},
       );
     }
-    const action = async () =>
-      await admitAction({
-        organizationId: context.organizationId,
-        userId: context.userId,
-        organizationStateDb: context.scopedDb,
-        periodIdentity: mcpActionPeriodIdentity(consumesServices),
-        run,
-      });
-    const signal = combinedPublicReadSignal(
-      mcpReq.signal,
-      readFactoryState().signal,
-    );
-    const dispatch = async () =>
-      runToolHandlerCall({
-        toolName,
-        caller: context,
-        signal,
-        admit:
-          context.testDependencies?.admitPublicRead ??
-          withMcpPublicReadAdmission,
-        failed: (error) => Result.err(error),
-        run: action,
-      });
-    const admitted = await measureMcpPhase(
-      "dispatch",
-      async () =>
-        await runWithinRequestLatencyBudget(
-          {
-            label: metricToolName,
-            budgetMs: mcpToolLatencyBudgetMs(metricToolName),
-            startedAtMs: mcpRequestStartedAt(),
-          },
-          dispatch,
-        ),
-    );
+    const connection = readFactoryState();
+    const signal = combinedPublicReadSignal(mcpReq.signal, connection.signal);
+    const admitted = await dispatchToolCall({
+      toolName,
+      metricToolName,
+      context,
+      signal,
+      run: async () =>
+        await admitAction({
+          organizationId: context.organizationId,
+          userId: context.userId,
+          organizationStateDb: context.scopedDb,
+          periodIdentity: mcpActionPeriodIdentity(consumesServices),
+          run,
+        }),
+    });
     if (Result.isOk(admitted)) {
       return admitted.value;
     }
