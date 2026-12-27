@@ -4,6 +4,7 @@ import { INVOICE_STATUSES } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 
 import {
+  invoicePaymentBreakdown,
   invoicePaymentState,
   invoiceReceivableTotals,
   type InvoiceSettlement,
@@ -251,4 +252,24 @@ test("receivables refuse invalid amounts and protect each currency at the safe i
   expect(
     invoiceReceivableTotals([{ ...last, currency: "" }], today),
   ).toBeNull();
+});
+
+test("payment method totals reject duplicate rows and unsafe gross amounts even when the net is zero", () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  const receipt = { id: "p1", method: "card", amount: max } as const;
+  const refund = { id: "p2", method: "cash", amount: -max } as const;
+  expect(invoicePaymentBreakdown([receipt, refund])).toMatchObject({
+    received: max,
+    refunded: max,
+  });
+  for (const extra of [
+    { ...receipt, id: "p3", amount: -1 },
+    { ...refund, id: "p4", amount: 1 },
+    { ...refund, amount: -1 },
+  ]) {
+    expect(invoicePaymentBreakdown([receipt, refund, extra])).toBeNull();
+  }
+  for (const amount of [0, 0.1, max + 1, -max - 1]) {
+    expect(invoicePaymentBreakdown([{ ...receipt, amount }])).toBeNull();
+  }
 });
