@@ -5,16 +5,12 @@ import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import { SIGNAL_KIND, SIGNAL_STATUS } from "@stll/api-contract/signals";
 
 import { member } from "@/api/db/auth-schema";
-import {
-  entities,
-  inboxItemMarks,
-  SIGNAL_EVENT_TYPE,
-  signals,
-} from "@/api/db/schema";
+import { inboxItemMarks, SIGNAL_EVENT_TYPE } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockInboxItem } from "@/api/lib/db/aggregate-lock";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -25,13 +21,14 @@ import {
 import type { InboxReader } from "@/api/lib/signals/inbox/items";
 import {
   inboxItemNotFound,
+  isWithColleague,
+  itemId,
+  markedAt,
   markEvent,
-  readersMark,
   waitingItem,
 } from "@/api/lib/signals/inbox/marks";
 import type { InboxItemRef } from "@/api/lib/signals/inbox/marks";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
-import { signalVisibilityCondition } from "@/api/lib/signals/read";
 import { transitionSignal } from "@/api/lib/signals/transition";
 import {
   lockAssignablePeople,
@@ -91,7 +88,7 @@ const markPassedOn = async (
   const passedOn = {
     laterUntil: null,
     seenAt: null,
-    passedOnAt: reader.now,
+    passedOnAt: markedAt,
     passedOnTo: toUserId,
   };
   await tx
@@ -110,7 +107,7 @@ const markPassedOn = async (
         inboxItemMarks.userId,
         isTask ? inboxItemMarks.entityId : inboxItemMarks.signalId,
       ],
-      set: { ...passedOn, updatedAt: reader.now },
+      set: { ...passedOn, updatedAt: markedAt },
     });
   await recordAuditEvent(
     tx,
@@ -174,29 +171,10 @@ const repeatedOrNotFound = async ({
   reader,
   item,
   toUserId,
-}: PassOnOptions): Promise<Result<PassedOn, HandlerError>> => {
-  const given = and(
-    readersMark(reader, item),
-    eq(inboxItemMarks.passedOnTo, toUserId),
-  );
-  const [mark] =
-    item.type === INBOX_ITEM_TYPE.TASK
-      ? await tx
-          .select({ id: inboxItemMarks.id })
-          .from(inboxItemMarks)
-          .innerJoin(entities, eq(entities.id, inboxItemMarks.entityId))
-          .where(given)
-          .limit(1)
-      : await tx
-          .select({ id: inboxItemMarks.id })
-          .from(inboxItemMarks)
-          .innerJoin(signals, eq(signals.id, inboxItemMarks.signalId))
-          .where(and(given, signalVisibilityCondition(reader.memberRole)))
-          .limit(1);
-  return mark === undefined
-    ? Result.err(inboxItemNotFound())
-    : Result.ok({ toUserId, owed: null });
-};
+}: PassOnOptions): Promise<Result<PassedOn, HandlerError>> =>
+  (await isWithColleague(tx, reader, item, toUserId))
+    ? Result.ok({ toUserId, owed: null })
+    : Result.err(inboxItemNotFound());
 
 const passTaskOn = async (
   options: PassOnOptions<Extract<InboxItemRef, { taskId: unknown }>>,
@@ -308,8 +286,11 @@ const mayOpenRequest = async (
 
 const passSignalOn = async (
   options: PassOnOptions<Extract<InboxItemRef, { signalId: unknown }>>,
+  workspaceId: SafeId<"workspace"> | null,
 ) => {
   const { tx: transaction, reader, item, toUserId, recordAuditEvent } = options;
+  // The matter and its people before the signal, as accepting it does.
+  const mayOpen = await mayOpenRequest(options, workspaceId);
   return await withVisibleSignal(
     {
       tx: transaction,
@@ -333,7 +314,7 @@ const passSignalOn = async (
         // It is with everyone who manages the skill, and with nobody else.
         return Result.err(notPassable());
       }
-      if (!(await mayOpenRequest(options, existing.workspaceId))) {
+      if (!mayOpen || existing.workspaceId !== workspaceId) {
         return Result.err(cannotOpen());
       }
       if (!(await roleAllows(options, { signal: ["resolve"] }))) {
@@ -389,12 +370,13 @@ export const passInboxItemOn = async (
       }),
     );
   }
+  await lockInboxItem(tx, itemId(item));
   const waiting = await waitingItem(tx, reader, item);
   if (waiting === null) {
     return await repeatedOrNotFound(options);
   }
   if (item.type === INBOX_ITEM_TYPE.SIGNAL) {
-    return await passSignalOn({ ...options, item });
+    return await passSignalOn({ ...options, item }, waiting.workspaceId);
   }
   return waiting.workspaceId === null
     ? Result.err(notPassable())

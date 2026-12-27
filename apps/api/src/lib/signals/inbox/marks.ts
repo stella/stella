@@ -7,18 +7,26 @@ import * as v from "valibot";
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import { SIGNAL_KIND } from "@stll/api-contract/signals";
 
-import { inboxItemMarks } from "@/api/db/schema";
+import {
+  entities,
+  inboxItemMarks,
+  signals,
+  taskAssignees,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockInboxItem } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   INBOX_ITEM_COLUMNS,
   waitingInboxItems,
 } from "@/api/lib/signals/inbox/items";
 import type { InboxReader } from "@/api/lib/signals/inbox/items";
+import { signalVisibilityCondition } from "@/api/lib/signals/read";
 
 /**
  * One row of the Inbox. Each kind has its own key: the check that a request
@@ -36,7 +44,7 @@ export const inboxItemRefSchema = v.variant("type", [
 ]);
 export type InboxItemRef = v.InferOutput<typeof inboxItemRefSchema>;
 
-const itemId = (item: InboxItemRef) =>
+export const itemId = (item: InboxItemRef) =>
   item.type === INBOX_ITEM_TYPE.TASK ? item.taskId : item.signalId;
 
 export const inboxItemNotFound = () =>
@@ -66,9 +74,7 @@ export const waitingItem = async (
   return row ?? null;
 };
 
-type MarkChange = Partial<
-  Pick<typeof inboxItemMarks.$inferInsert, "laterUntil" | "seenAt">
->;
+type MarkChange = { laterUntil: string } | { seenAt: typeof markedAt };
 
 type WriteMarkOptions = {
   tx: Transaction;
@@ -101,6 +107,9 @@ export const markEvent = (
   metadata,
 });
 
+/** The database's clock, under `lockInboxItem`; a request's own is too early. */
+export const markedAt = sql<Date>`clock_timestamp()`;
+
 const handedOver = alias(inboxItemMarks, "handed_over");
 
 /** Whether the item was passed on to the reader after a stored moment. */
@@ -115,6 +124,15 @@ const beforeHandOver = (
       ? eq(handedOver.entityId, item.taskId)
       : eq(handedOver.signalId, item.signalId),
   )})`;
+
+/**
+ * A day chosen before a hand-over is over for good: the write that moves
+ * `updatedAt` past the hand-over must not bring it back.
+ */
+const standing = (reader: InboxReader, item: InboxItemRef) => ({
+  laterUntil: sql`CASE WHEN ${beforeHandOver(inboxItemMarks.updatedAt, reader, item)}
+    THEN NULL ELSE ${inboxItemMarks.laterUntil} END`,
+});
 
 /** Stores a mark; storing the same one again changes and records nothing. */
 const upsertMark = async (
@@ -135,16 +153,16 @@ const upsertMark = async (
       entityId: isTask ? item.taskId : null,
       signalId: isTask ? null : item.signalId,
       ...change,
-      updatedAt: reader.now,
+      updatedAt: markedAt,
     })
     .onConflictDoUpdate({
       target: [
         inboxItemMarks.userId,
         isTask ? inboxItemMarks.entityId : inboxItemMarks.signalId,
       ],
-      set: { ...change, updatedAt: reader.now },
+      set: { ...standing(reader, item), ...change, updatedAt: markedAt },
       setWhere:
-        change.laterUntil === undefined
+        "seenAt" in change
           ? sql`(${inboxItemMarks.seenAt} IS NULL OR ${beforeHandOver(inboxItemMarks.seenAt, reader, item)})`
           : sql`(${inboxItemMarks.laterUntil} IS DISTINCT FROM ${change.laterUntil}::date OR ${beforeHandOver(inboxItemMarks.updatedAt, reader, item)})`,
     })
@@ -176,12 +194,56 @@ const clearMark = async (
   const { tx, reader, item, recordAuditEvent } = options;
   const [cleared] = await tx
     .update(inboxItemMarks)
-    .set({ [mark]: null, updatedAt: reader.now })
+    .set({ ...standing(reader, item), [mark]: null, updatedAt: markedAt })
     .where(and(readersMark(reader, item), isNotNull(inboxItemMarks[mark])))
     .returning({ workspaceId: inboxItemMarks.workspaceId });
   if (cleared !== undefined) {
     await recordAuditEvent(tx, markEvent(item, cleared.workspaceId, metadata));
   }
+};
+
+/**
+ * Whether the reader gave the item to this person and it is still theirs, as
+ * far as the reader can see it now.
+ */
+export const isWithColleague = async (
+  tx: Pick<Transaction, "select">,
+  reader: InboxReader,
+  item: InboxItemRef,
+  toUserId: SafeId<"user">,
+) => {
+  const given = and(
+    readersMark(reader, item),
+    eq(inboxItemMarks.passedOnTo, toUserId),
+  );
+  const [mark] =
+    item.type === INBOX_ITEM_TYPE.TASK
+      ? await tx
+          .select({ id: inboxItemMarks.id })
+          .from(inboxItemMarks)
+          .innerJoin(entities, eq(entities.id, inboxItemMarks.entityId))
+          .innerJoin(
+            taskAssignees,
+            and(
+              eq(taskAssignees.entityId, entities.id),
+              eq(taskAssignees.userId, toUserId),
+            ),
+          )
+          .where(given)
+          .limit(1)
+      : await tx
+          .select({ id: inboxItemMarks.id })
+          .from(inboxItemMarks)
+          .innerJoin(signals, eq(signals.id, inboxItemMarks.signalId))
+          .where(
+            and(
+              given,
+              eq(signals.assigneeUserId, toUserId),
+              signalVisibilityCondition(reader.memberRole),
+            ),
+          )
+          .limit(1);
+  return mark !== undefined;
 };
 
 /** Whether the reader has already ended the item by seeing it. */
@@ -206,6 +268,7 @@ export const putInboxItemOff = async (
   options: WriteMarkOptions & { laterUntil: string | null },
 ) => {
   const { tx, reader, item, laterUntil } = options;
+  await lockInboxItem(tx, itemId(item));
   const metadata = { change: "inbox-put-off", laterUntil };
   if (laterUntil === null) {
     await clearMark(options, "laterUntil", metadata);
@@ -236,6 +299,7 @@ export const markInboxItemSeen = async (
   options: WriteMarkOptions & { seen: boolean },
 ) => {
   const { tx, reader, item, seen } = options;
+  await lockInboxItem(tx, itemId(item));
   const metadata = { change: seen ? "inbox-seen" : "inbox-unseen" };
   if (seen) {
     const waiting = await waitingItem(tx, reader, item);
@@ -260,7 +324,7 @@ export const markInboxItemSeen = async (
     await upsertMark(
       options,
       waiting.workspaceId,
-      { seenAt: reader.now },
+      { seenAt: markedAt },
       metadata,
     );
   } else {

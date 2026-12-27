@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 
 import { INBOX_ITEM_TYPE, INBOX_LIST } from "@stll/api-contract/inbox";
@@ -83,20 +83,14 @@ const idsOf = async (
   view: "needs-you" | "with-others" | "done",
 ) => (await firm.inbox(person, view, TODAY)).map(({ id }) => id);
 
-/** A person's reader some minutes later on the same day. */
-const minutesLater = (firm: InboxFirm, person: FirmPerson, minutes: number) => {
-  const reader = firm.reader(person, TODAY);
-  return { ...reader, now: new Date(reader.now.getTime() + minutes * 60_000) };
-};
-
 const seeOrPutOff = async (
   firm: InboxFirm,
   person: FirmPerson,
   item: InboxItemRef,
-  { minutes, laterUntil }: { minutes: number; laterUntil?: string },
+  laterUntil?: string,
 ) => {
   const options = {
-    reader: minutesLater(firm, person, minutes),
+    reader: firm.reader(person, TODAY),
     item,
     recordAuditEvent: firm.request(person, {
       method: "PUT",
@@ -303,25 +297,125 @@ if (!databaseUrl || !runPostgres) {
         const laterUntil = "2027-01-10";
         const list = async () =>
           (await idsOf(firm, "bob", NEEDS_YOU)).toSorted();
-        await seeOrPutOff(firm, "bob", seen, { minutes: 1 });
-        await seeOrPutOff(firm, "bob", later, { minutes: 1, laterUntil });
+        await seeOrPutOff(firm, "bob", seen);
+        await seeOrPutOff(firm, "bob", later, laterUntil);
         expect(await list()).toEqual([]);
         for (const item of [seen, later]) {
           expect(
             await passOn(
               firm,
               { by: "alice", to: "bob", item },
-              minutesLater(firm, "alice", 2),
+              // Sent before Bob did that, and carried out after it.
+              { ...firm.reader("alice", TODAY), now: new Date(0) },
             ),
           ).toBe(PASSED_ON);
         }
         expect(await list()).toEqual([hearing, request].toSorted());
         expect(await idsOf(firm, "bob", DONE)).toEqual([]);
         // What Bob decides after that counts again, also when it is the same.
-        await seeOrPutOff(firm, "bob", seen, { minutes: 3 });
-        await seeOrPutOff(firm, "bob", later, { minutes: 3, laterUntil });
+        await seeOrPutOff(firm, "bob", seen);
+        await seeOrPutOff(firm, "bob", later, laterUntil);
         expect(await list()).toEqual([]);
         expect(await idsOf(firm, "bob", DONE)).toEqual([hearing]);
+      });
+    });
+
+    test("a day chosen before the hand-over does not come back with a later change of mind", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "bob"]);
+        const { audit } = firm.request("bob", {
+          method: "PUT",
+          route: "/v1/inbox/seen",
+        });
+        for (const changes of [[false], [true, false]]) {
+          const signalId = await firm.signal({
+            matter,
+            evidence: hearingEvidence("2027-01-20T08:30:00.000Z"),
+          });
+          const item = { type: INBOX_ITEM_TYPE.SIGNAL, signalId } as const;
+          await seeOrPutOff(firm, "bob", item, "2027-01-10");
+          await seeOrPutOff(firm, "bob", item);
+          await passOn(firm, { by: "alice", to: "bob", item });
+          for (const seen of changes) {
+            await firm.write(
+              "bob",
+              async (tx) =>
+                await markInboxItemSeen({
+                  tx,
+                  reader: firm.reader("bob", TODAY),
+                  item,
+                  seen,
+                  recordAuditEvent: audit,
+                }),
+            );
+          }
+          expect(await idsOf(firm, "bob", NEEDS_YOU)).toContain(signalId);
+        }
+      });
+    });
+
+    test("nobody can mark an item while it is being passed on", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "bob"]);
+        const signalId = await firm.signal({
+          matter,
+          evidence: hearingEvidence("2027-01-20T08:30:00.000Z"),
+        });
+        const item = { type: INBOX_ITEM_TYPE.SIGNAL, signalId } as const;
+        // A stored mark, so that writing it again waits for no other row.
+        await seeOrPutOff(firm, "bob", item, "2027-01-10");
+        const requestOf = (person: FirmPerson) =>
+          firm.request(person, { method: "PUT", route: "/v1/inbox/seen" })
+            .audit;
+        const passed = await firm.write("alice", async (tx) => {
+          const given = await passInboxItemOn({
+            tx,
+            reader: firm.reader("alice", TODAY),
+            item,
+            toUserId: firm.people.bob,
+            recordAuditEvent: requestOf("alice"),
+          });
+          const marked = await firm.write("bob", async (other) => {
+            await other.execute(sql`SET LOCAL lock_timeout = '200ms'`);
+            return await markInboxItemSeen({
+              tx: other,
+              reader: firm.reader("bob", TODAY),
+              item,
+              seen: true,
+              recordAuditEvent: requestOf("bob"),
+            });
+          });
+          return { given: given.isOk(), marked: marked.isOk() };
+        });
+        expect(passed.unwrap()).toEqual({ given: true, marked: false });
+        expect(await idsOf(firm, "bob", NEEDS_YOU)).toEqual([signalId]);
+      });
+    });
+
+    test("a repeated request does not claim a task is still with somebody who was taken off it", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "bob", "petra"]);
+        const task = await firm.task({
+          matter,
+          people: ["alice", "petra"],
+          due: "2026-12-29",
+        });
+        const same = {
+          by: "alice",
+          to: "bob",
+          item: { type: INBOX_ITEM_TYPE.TASK, taskId: task },
+        } as const;
+        expect(await passOn(firm, same)).toBe(PASSED_ON);
+        await firm.db
+          .delete(taskAssignees)
+          .where(
+            and(
+              eq(taskAssignees.entityId, task),
+              eq(taskAssignees.userId, firm.people.bob),
+            ),
+          );
+        expect(await passOn(firm, same)).toBe("inbox_item_not_found");
+        expect(await idsOf(firm, "petra", NEEDS_YOU)).toEqual([task]);
       });
     });
 
@@ -515,20 +609,21 @@ if (!databaseUrl || !runPostgres) {
                     : requestEvidence("Is the cap still there?"),
               });
               const item = { type: INBOX_ITEM_TYPE.SIGNAL, signalId } as const;
-              for (const [index, move] of steps.entries()) {
-                const minutes = index + 1;
+              for (const move of steps) {
                 if (!("to" in move)) {
-                  await seeOrPutOff(firm, move.by, item, {
-                    minutes,
-                    ...(kind === "request" && { laterUntil: "2027-01-10" }),
-                  });
+                  await seeOrPutOff(
+                    firm,
+                    move.by,
+                    item,
+                    kind === "request" ? "2027-01-10" : undefined,
+                  );
                   continue;
                 }
-                const answer = await passOn(
-                  firm,
-                  { by: move.by, to: move.to, item },
-                  minutesLater(firm, move.by, minutes),
-                );
+                const answer = await passOn(firm, {
+                  by: move.by,
+                  to: move.to,
+                  item,
+                });
                 if (answer === PASSED_ON) {
                   expect(await idsOf(firm, move.to, NEEDS_YOU)).toContain(
                     signalId,
