@@ -420,6 +420,19 @@ const scopedDocumentHash = ({
     sha256Hex(JSON.stringify([evidence, publishedContentHash])),
   );
 
+const metadataFingerprint = (
+  identity: Exclude<FallbackDecisionIdentity, { type: "unidentifiable" }>,
+  result: PublicationFieldsInput & { textFields: unknown },
+) => {
+  const fields = sortDeep({
+    publicationHash: scopedPublicationHash(identity, ""),
+    publicationFields: publicationFields(result),
+    metadata: result.metadata,
+    textFields: result.textFields,
+  });
+  return scopedPublicationHash(identity, sha256Hex(JSON.stringify(fields)));
+};
+
 export type DecisionStorageIdentity =
   | { type: "document"; sourceDocumentId: string }
   | {
@@ -504,19 +517,7 @@ export const decisionStorageIdentity = (
   // The nonunique scope stays stable as publication fields and document content arrive.
   const contentHash =
     documentState === "metadata-only"
-      ? scopedPublicationHash(
-          identity,
-          sha256Hex(
-            JSON.stringify(
-              sortDeep({
-                publicationHash,
-                publicationFields: publicationFields(result),
-                metadata: result.metadata,
-                textFields: result.textFields,
-              }),
-            ),
-          ),
-        )
+      ? metadataFingerprint(identity, result)
       : scopedDocumentHash({
           identity,
           evidence: publicationEvidence(result),
@@ -555,6 +556,42 @@ const storedInlineDocumentProof = (stored: StoredInlineDocument) => {
   return payloadCarriesDocument(payload.value)
     ? corpusContentHash(payload.value)
     : null;
+};
+
+/** Complete legacy claims while the original publication fields are still available. */
+export const removalFingerprint = (
+  row: FallbackDecisionIdentityInput &
+    PublicationFieldsInput &
+    Omit<StoredFallbackState, "hasStoredDocument">,
+) => {
+  const identity = fallbackDecisionIdentity(row);
+  if (identity.type === "unidentifiable") {
+    return row;
+  }
+  const document =
+    row.fallbackDocumentHash ??
+    row.contentHash ??
+    storedInlineDocumentProof(row);
+  let fallbackContentHash = row.fallbackContentHash;
+  if (!fallbackContentHash && identity.type !== "decision") {
+    fallbackContentHash =
+      document === null
+        ? metadataFingerprint(identity, {
+            ...row,
+            ...splitStoredDecisionTextMetadata(row.metadata ?? {}),
+          })
+        : scopedDocumentHash({
+            identity,
+            evidence: publicationEvidence(row),
+            publishedContentHash: document,
+          });
+  }
+  return {
+    fallbackDocumentHash: document,
+    fallbackPublicationHash:
+      row.fallbackPublicationHash ?? scopedPublicationHash(identity, ""),
+    fallbackContentHash,
+  };
 };
 
 export const decisionStoredDocumentMatches = (

@@ -45,6 +45,7 @@ import { decisionMatterLinkExistsSql } from "@/api/handlers/case-law/matter-link
 import { deleteMatterLinkHandler } from "@/api/handlers/case-law/matter-links/delete";
 import { toSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { preserveRemovalFingerprintTx } from "@/api/lib/case-law/decision-storage-identity";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { readWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copies";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
@@ -333,6 +334,35 @@ const rowExists = async (id: typeof DECISION_ID) =>
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, id))
   ).length === 1;
+
+test("legacy metadata fingerprints include the last judge and converge", async () => {
+  await client.exec(`
+    UPDATE case_law_decisions SET source_document_id = NULL, content_hash = NULL,
+      fulltext = NULL, case_number = '4 As 3/2008';
+    INSERT INTO case_law_decision_judges (decision_id, role, position, name_key, name_as_printed)
+    SELECT id, 'rapporteur', n, n::text,
+      CASE WHEN n = 1001 AND id = '${DECISION_ID}' THEN 'Senát B' ELSE 'Senát A' END
+    FROM case_law_decisions CROSS JOIN generate_series(1, 1001) AS series(n)
+    ORDER BY series.n DESC;
+  `);
+  for (const expected of [1, 0]) {
+    await db.transaction(async (tx) => {
+      const rows = await tx.select().from(caseLawDecisions).for("update");
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(
+          await preserveRemovalFingerprintTx(testTransaction(tx), row),
+        ).toBe(expected);
+      }
+    });
+  }
+  const rows = await db.select().from(caseLawDecisions);
+  expect(new Set(rows.map((row) => row.fallbackContentHash)).size).toBe(2);
+  for (const row of rows) {
+    expect(row.fallbackContentHash).toHaveLength(64);
+    expect(row.fallbackDocumentHash).toBeNull();
+  }
+});
 
 test("a decision that was never erased is refused", async () => {
   expect(await remove()).toEqual({ type: "refused", reason: "not-erased" });
