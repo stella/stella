@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -17,6 +17,7 @@ import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { focusDateDraft } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
 import {
   ArrowLeftIcon,
@@ -293,6 +294,7 @@ const RowText = ({
 type ClientComposerMatter = ClientInvoicePrefill["matters"][number];
 
 type ClientComposer = {
+  periodFields?: RefObject<HTMLDivElement | null>;
   clientId: string;
   matters: readonly ClientComposerMatter[];
 };
@@ -459,6 +461,15 @@ export const InvoiceComposer = ({
     : prefill.expenses.filter((expense) => expense.currency === currency);
 
   const [step, setStep] = useState<ComposerStep>("items");
+  const invoiceDateField = useRef<HTMLDivElement>(null);
+  const hasDraft = () =>
+    focusDateDraft(client?.periodFields?.current) ||
+    focusDateDraft(invoiceDateField.current);
+  const goTo = (next: ComposerStep) => {
+    if (!hasDraft()) {
+      setStep(next);
+    }
+  };
   const [choices, setChoices] = useState<EntryChoices>(() =>
     openingEntryChoices(entries),
   );
@@ -558,6 +569,9 @@ export const InvoiceComposer = ({
   }
 
   const send = (issue: boolean) => {
+    if (hasDraft()) {
+      return;
+    }
     onSaveProgress?.("saving");
     submit.mutate({
       workspaceId,
@@ -595,7 +609,7 @@ export const InvoiceComposer = ({
         note.editing ? null : (
           <StepNav
             hasItems={hasItems}
-            onStep={setStep}
+            onStep={goTo}
             step={step}
             pending={submit.isPending}
           />
@@ -608,7 +622,7 @@ export const InvoiceComposer = ({
             issueBlocker={prefill.issueBlockers.at(0)}
             hasItems={hasItems}
             onSave={send}
-            onStep={setStep}
+            onStep={goTo}
             pending={submit.isPending}
             step={step}
           />
@@ -678,6 +692,7 @@ export const InvoiceComposer = ({
           invoiceDate={invoiceDate}
           language={language}
           onDueDays={setDueDays}
+          invoiceDateField={invoiceDateField}
           onInvoiceDate={setInvoiceDate}
           onLanguage={setLanguage}
           prefill={prefill}
@@ -689,9 +704,7 @@ export const InvoiceComposer = ({
           blockers={prefill.issueBlockers}
           clientId={prefill.clientId}
           onDetails={
-            note.editing || submit.isPending
-              ? undefined
-              : () => setStep("details")
+            note.editing || submit.isPending ? undefined : () => goTo("details")
           }
           buyerName={prefill.buyer.buyerName}
           dueDate={dueDate}
@@ -1485,6 +1498,7 @@ const ExpensesTable = ({
 };
 
 type DetailsStepProps = {
+  invoiceDateField: RefObject<HTMLDivElement | null>;
   prefill: InvoicePrefill;
   vat: ComposerVatDecision<InvoicePrefill["vat"]["reason"]>;
   currency: string;
@@ -1499,6 +1513,7 @@ type DetailsStepProps = {
 };
 
 const DetailsStep = ({
+  invoiceDateField,
   prefill,
   vat,
   currency,
@@ -1585,16 +1600,21 @@ const DetailsStep = ({
       <BillingCard title={t("billing.invoiceComposer.datesAndPayment")}>
         <BillingCardBody>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
+            <div ref={invoiceDateField} className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">
                 {t("billing.invoices.invoiceDate")}
               </span>
               <DatePickerPopover
+                dateInputLabel={t("billing.invoices.invoiceDate")}
                 day="organization"
-                onChange={(value) =>
-                  onInvoiceDate(value ?? prefill.invoiceDate)
-                }
+                hideClear
+                onChange={(value) => {
+                  if (value !== null) {
+                    onInvoiceDate(value);
+                  }
+                }}
                 value={invoiceDate}
+                variant="field"
               />
             </div>
             <div className="flex flex-col gap-1.5">

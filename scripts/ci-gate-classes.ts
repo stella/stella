@@ -287,6 +287,11 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-result": {
     class: "correctness",
     steps: {
+      "Report recurring tests": { class: "advisory", owner: "ci" },
+      "Index failed test for recurrence lookup": {
+        class: "advisory",
+        owner: "ci",
+      },
       "Write required-jobs record": { class: "advisory", owner: "ci" },
       "Upload required-jobs record": { class: "advisory", owner: "ci" },
     },

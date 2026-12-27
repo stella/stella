@@ -13,7 +13,6 @@ export const NOTIFICATION_DETAIL_FIELD = {
   TASK: "task",
   /** The item a comment mentioning the person sits on. */
   ITEM: "item",
-  WORKFLOW: "workflow",
   REPORT: "report",
   CHAT: "chat",
   ANNOUNCEMENT: "announcement",
@@ -41,7 +40,6 @@ export type NotificationDetails = readonly NotificationDetail[] | null;
 const LABEL_KEYS = {
   [NOTIFICATION_DETAIL_FIELD.TASK]: "notificationDetails.task",
   [NOTIFICATION_DETAIL_FIELD.ITEM]: "notificationDetails.item",
-  [NOTIFICATION_DETAIL_FIELD.WORKFLOW]: "notificationDetails.workflow",
   [NOTIFICATION_DETAIL_FIELD.REPORT]: "notificationDetails.report",
   [NOTIFICATION_DETAIL_FIELD.CHAT]: "notificationDetails.chat",
   [NOTIFICATION_DETAIL_FIELD.ANNOUNCEMENT]: "notificationDetails.announcement",

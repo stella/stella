@@ -9,10 +9,17 @@ import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 
 /** What an open document says about its own saving, in one word at a time. */
 export type DocxDocumentStatus =
-  "loading" | "saving" | "saved" | "saveFailed" | "reconnecting" | "viewOnly";
+  | "loading"
+  | "saving"
+  | "saved"
+  | "saveFailed"
+  | "copyKept"
+  | "reconnecting"
+  | "viewOnly";
 
 /** The person has something to do, or to wait for, before closing. */
 const NEEDS_ATTENTION = {
+  copyKept: true,
   loading: false,
   reconnecting: true,
   saved: false,
@@ -26,6 +33,7 @@ export const docxStatusNeedsAttention = (status: DocxDocumentStatus): boolean =>
 
 const STATUS_BY_AUTOSAVE = {
   failed: "saveFailed",
+  kept: "copyKept",
   pending: "saving",
   synced: "saved",
   syncing: "saving",

@@ -5,6 +5,7 @@ import { notDeepStrictEqual, ok, strictEqual } from "node:assert";
 import { unwrapStatus } from "@/api/http/status";
 import type { WriteContract } from "@/api/lib/write-contract/write-contract";
 import {
+  type ConflictCode,
   refusesStaleWrite,
   storesOneOfTwo,
 } from "@/api/tests/helpers/stale-write";
@@ -12,6 +13,7 @@ import {
 type Answer = Parameters<typeof unwrapStatus>[0];
 
 type StaleWriteScenario<Reading> = {
+  conflict?: ConflictCode;
   /** Everything the replacement could overwrite. */
   read: () => Promise<unknown>;
   /** How many writes the record has kept: its versions, or its audit events. */
@@ -45,6 +47,7 @@ const lands = async (
  */
 const verifyStaleWrite = async <Reading>({
   read,
+  conflict,
   countWrites,
   open,
   write,
@@ -55,6 +58,7 @@ const verifyStaleWrite = async <Reading>({
     "the first save must be stored",
   );
   await refusesStaleWrite({
+    conflict,
     read,
     write: async () => await write("stale save", opened),
   });
@@ -65,10 +69,10 @@ const verifyStaleWrite = async <Reading>({
   );
   const shared = await open();
   const count = await countWrites();
-  await storesOneOfTwo([
-    write("one of two", shared),
-    write("two of two", shared),
-  ]);
+  await storesOneOfTwo(
+    [write("one of two", shared), write("two of two", shared)],
+    conflict,
+  );
   strictEqual(await countWrites(), count + 1, "one of two saves must be kept");
 };
 

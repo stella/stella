@@ -685,35 +685,6 @@
           }
         },
         "title": "Pārskatīšana tabulā"
-      },
-      "workflows": {
-        "description": "Sasaistiet soļus atkārtojamā darbplūsmā",
-        "steps": {
-          "create": {
-            "body": "Izveidot atver nesaglabātu darbplūsmas melnrakstu. Nākamajās darbībās noteiksiet, kad tā sākas, ko tā dara un kur cilvēkam jāizlemj, vai tā drīkst turpināties.",
-            "title": "Sākt darbplūsmas melnrakstu"
-          },
-          "overview": {
-            "body": "Darbplūsma savieno aktivizētāju ar darbību secību, lai ierasts process katru reizi noritētu vienādi. Tā var automātiski sagatavot darbu, vajadzības gadījumā atstājot lēmumu pārskatītāja ziņā.",
-            "title": "Automatizēt atkārtojamu procesu",
-            "when": "Automatizējiet darbu, kam ir stabils aktivizētājs, atkārtojami soļi un skaidrs atbildīgais par izņēmumiem. Mainīgu vai uz spriedumiem balstītu darbu veiciet manuāli, līdz pats process ir nostabilizējies."
-          },
-          "reviewGate": {
-            "body": "Pārskatīšanas apstiprinājums aptur izpildi, līdz cilvēks to apstiprina vai noraida. Novietojiet apstiprinājumu pirms pirmās darbības, kuru nedrīkst veikt, pamatojoties tikai uz automatizētu rezultātu.",
-            "title": "Atstāt lēmumu pārskatītāja ziņā",
-            "when": "Izmantojiet apstiprinājumu pirms nosūtīšanas, reģistrēšanas, tālākas izskatīšanas vai citādas būtisku seku rezultāta galīgas apstiprināšanas. Izlaidiet to tikai tad, ja nākamā darbība ir droši atgriezeniska un tai nav vajadzīgs cilvēka vērtējums."
-          },
-          "steps": {
-            "body": "Soļi tiek izpildīti šādā secībā un nodod darba rezultātu tālāk. Katram solim piešķiriet vienu skaidru darbību, lai kļūmes būtu saprotamas un secību varētu viegli mainīt.",
-            "title": "Izveidot soļu secību"
-          },
-          "trigger": {
-            "body": "Aktivizētājs nosaka, kad sākas izpilde: manuāli, pēc grafika vai augšupielādējot atbilstošus failus. Sašauriniet lietas un failu nosacījumus, lai nesaistīts darbs nekad neaktivizētu darbplūsmu.",
-            "title": "Izvēlēties, kas sāk darbplūsmu",
-            "when": "Kamēr process ir jauns, izmantojiet manuālu palaišanu; laika noteiktām rutīnas darbībām izmantojiet grafiku, bet faila augšupielādi tikai tad, ja saņemts dokuments ir uzticams signāls sākt."
-          }
-        },
-        "title": "Automatizēt darbplūsmu"
       }
     },
     "unavailable": "Šis ceļvedis pašlaik nav pieejams",
@@ -1107,6 +1078,16 @@
         "fromTemplate": "Sākt no veidnes",
         "fromYourLibrary": "No jūsu bibliotēkas",
         "haveFiles": "Man jau ir faili",
+        "interview": {
+          "check": "3. Pārbaude",
+          "choose": "Izvēlieties atbildi vai ierakstiet savu.",
+          "colleagues": "4. Kolēģi",
+          "own": "Mana atbilde",
+          "ownHint": "Aprakstiet citu lomu vai pieeju.",
+          "sources": "2. Avoti",
+          "task": "1. Uzdevums",
+          "write": "Vispirms ierakstiet atbildi."
+        },
         "keptAsTheyAre": "Paliek nemainīti",
         "lawAsOf": "Tiesiskais stāvoklis uz {date}",
         "letStellaBuild": "Lai to izveido stella",
@@ -1777,9 +1758,6 @@
       "tools": {
         "description": "Prasmes, integrācijas un vienmēr pieejami rīki, ko AI var izmantot tērzēšanā",
         "title": "Rīki"
-      },
-      "workflows": {
-        "description": "Automatizējiet darbu ar dokumentiem, izmantojot atkārtoti lietojamas, vairāku soļu darbplūsmas."
       }
     },
     "skills": {

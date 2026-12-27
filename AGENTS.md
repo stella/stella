@@ -320,10 +320,12 @@ the GitHub API) or a cache-first action, in a step with its own
 `timeout-minutes`; `scripts/check-ci-network-steps.ts` enforces both.
 
 Before `git push`, run `bun run verify --fast` (or `bun run verify:fast`) for a
-`<20s` diff-aware local preflight: it runs `--type-aware --type-check` lint on
-changed TypeScript files plus the path-scoped guards touched by your diff
-(`dedupe`, `parser-versions`, `generated-files`, `ratchet`, and `test-peak-rss`
-memory batches) to catch common CI failures in seconds locally. A change to an
+diff-aware local preflight of about 20 s for a small change: it runs `--type-aware
+--type-check` lint on changed TypeScript files plus the path-scoped guards
+touched by your diff (`dedupe`, `parser-versions`, `generated-files`, `ratchet`,
+`test-peak-rss` memory batches, i18n sync of changed catalogs, the lint backlog,
+transfer timeouts, the UI usage ledger and Result consumption outside the web
+leg). A shortened check names what only CI sees. A change to an
 MCP tool, a handler or an `api-contract` schema also runs
 `check:mcp-surface-compat`, which reads the last release and takes longer. It checks no
 generated file against a fresh run: its last line names the affected ones, which

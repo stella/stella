@@ -99,6 +99,7 @@ object KeyboardDictationSession {
   private var warmUntilMs: Long = 0L
 
   private var capture: KeyboardCapture? = null
+  private var recordings: File? = null
 
   private val tickRunnable =
     object : Runnable {
@@ -118,6 +119,7 @@ object KeyboardDictationSession {
   @Synchronized
   fun configure(context: Context): Boolean {
     appContext = context.applicationContext
+    recordingsLocked(context)
     return true
   }
 
@@ -463,12 +465,22 @@ object KeyboardDictationSession {
     }
   }
 
+  /**
+   * Where recordings go. The first use in a process empties it, before anything
+   * records, so all it removes is what an earlier process left.
+   */
+  private fun recordingsLocked(context: Context): File =
+    recordings ?: File(context.cacheDir, "keyboard-dictation").also {
+      it.deleteRecursively()
+      recordings = it
+    }
+
   /** The recorder writing to a new file, or null when the microphone does not open. */
   private fun openRecorder(
     context: Context,
     name: String,
   ): PieceRecorder? {
-    val dir = File(context.cacheDir, "keyboard-dictation")
+    val dir = recordingsLocked(context)
     if (!dir.exists()) dir.mkdirs()
     val micPref = prefs(context).getString(KEY_MICROPHONE, "built-in")
     val audioSource =

@@ -160,15 +160,19 @@ test(
       const rate = table.getByRole("textbox", { name: "Hourly rate (CZK)" });
       await rate.fill(amount);
       // A day long before the hours, whatever day the test ends on.
-      await table
-        .getByRole("button", { name: /^Effective from/u })
-        .click(ready);
+      const pickStart = table.getByRole("button", { name: /^Effective from/u });
+      await pickStart.click(ready);
       const calendar = page.getByRole("dialog", { name: "Date picker" });
       await calendar
         .getByRole("button", { name: "Previous month", exact: true })
         .click(ready);
       const day = calendar.locator('[data-date$="-15"]');
       await day.click(ready);
+      await expect(calendar).toBeHidden(ready);
+      await expect(
+        table.getByRole("textbox", { name: "Effective from" }),
+      ).toBeFocused();
+      await pickStart.click(ready);
       await expect(day).toHaveAttribute("aria-selected", "true");
       await page.keyboard.press("Escape");
       await expect(calendar).toBeHidden(ready);

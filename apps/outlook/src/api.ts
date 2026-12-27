@@ -14,6 +14,10 @@ import {
 } from "@stll/api-contract";
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
 import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  type OutlookAISkill,
+  parseOutlookAISkillsResponse,
+} from "@stll/api-contract/outlook-ai";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import { sleep } from "@stll/concurrency/sleep";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/browser";
@@ -50,6 +54,21 @@ export const readWorkspaces = async (): Promise<WorkspaceSummary[]> => {
     name: workspace.name,
     reference: workspace.reference,
   }));
+};
+
+/** The skills the person may use on an email, a matter's own with it open. */
+export const readEmailSkills = async (
+  workspaceId: string | null,
+): Promise<OutlookAISkill[]> => {
+  const query =
+    workspaceId === null
+      ? ""
+      : `?${new URLSearchParams({ workspaceId }).toString()}`;
+  const { skills } = await requestOutlookApi({
+    parse: parseOutlookAISkillsResponse,
+    path: `/ai/email-skills${query}`,
+  });
+  return skills;
 };
 
 export type FileEmailFailure =

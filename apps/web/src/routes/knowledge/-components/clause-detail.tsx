@@ -89,6 +89,8 @@ import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import {
   clauseFieldsScopeId,
+  type ClauseVersion,
+  createClauseVersion,
   useUpdateClause,
 } from "@/routes/knowledge/-components/use-clause-mutations";
 import { useSubmittedValue } from "@/routes/knowledge/-components/use-submitted-value";
@@ -122,6 +124,7 @@ type VariantItem = {
   body: unknown;
   sortOrder: number;
   createdAt: string;
+  updatedAt: string;
 };
 
 type VersionItem = {
@@ -261,11 +264,12 @@ export type ClauseHead = {
 
 const postClauseBody = async (
   clauseId: string,
+  expectedUpdatedAt: string,
   write: ClauseBodyWrite,
 ): Promise<ClauseHead> => {
   const saved = unwrapApiResponse(
     await invokeCapability("clauses.update", async (request) =>
-      api.clauses({ clauseId }).post(write, request),
+      api.clauses({ clauseId }).post({ ...write, expectedUpdatedAt }, request),
     ),
   );
   return { ...saved, body: write.body };
@@ -329,7 +333,11 @@ export const DetailContent = ({
   const queryClient = useQueryClient();
   const options = clauseDetailOptions(organizationId, clauseId);
   const [directiveRefusal, setDirectiveRefusal] = useState(false);
+  // Only an acknowledged local edit or an explicit conflict read can move
+  // the base of this session. A background refetch must not advance it.
+  const [version] = useState(() => createClauseVersion(detail.updatedAt));
   const cacheHead = async (head: ClauseHead) => {
+    version.acknowledge(head.updatedAt);
     setDirectiveRefusal(false);
     await queryClient.cancelQueries({
       queryKey: options.queryKey,
@@ -348,7 +356,7 @@ export const DetailContent = ({
     mutationFn: async (write: ClauseBodyWrite) => {
       const head = transport
         ? await transport.save(write)
-        : await postClauseBody(clauseId, write);
+        : await postClauseBody(clauseId, version.read(), write);
       await cacheHead(head);
       return head;
     },
@@ -360,7 +368,7 @@ export const DetailContent = ({
     mutationFn: async (write: ClauseBodyWrite) => {
       const head = transport
         ? await transport.save(write)
-        : await postClauseBody(clauseId, write);
+        : await postClauseBody(clauseId, version.read(), write);
       await cacheHead(head);
       return head;
     },
@@ -373,7 +381,7 @@ export const DetailContent = ({
       mutationFn: async ({ body, expectedBody }: ClauseBodyWrite) => {
         const head = transport
           ? await transport.promote(body, expectedBody)
-          : await postClauseBody(clauseId, {
+          : await postClauseBody(clauseId, version.read(), {
               body,
               expectedBody,
               snapshotVersion: true,
@@ -397,7 +405,7 @@ export const DetailContent = ({
       },
     }),
   });
-  const updateClause = useUpdateClause(clauseId);
+  const updateClause = useUpdateClause(clauseId, version);
   const shownLanguage = useSubmittedValue(detail.language, {
     scopeId: clauseFieldsScopeId(clauseId),
     field: "language",
@@ -425,9 +433,14 @@ export const DetailContent = ({
         ? await publishBody(write)
         : await saveBody(write),
     readHead: async () => {
-      const body = transport
-        ? await transport.read()
-        : unwrapApiResponse(await api.clauses({ clauseId }).get()).body;
+      let body: ClauseParagraph[];
+      if (transport) {
+        body = await transport.read();
+      } else {
+        const read = unwrapApiResponse(await api.clauses({ clauseId }).get());
+        version.acknowledge(read.updatedAt);
+        body = read.body;
+      }
       queryClient.setQueryData(options.queryKey, (previous) =>
         previous ? { ...previous, body } : previous,
       );
@@ -487,6 +500,7 @@ export const DetailContent = ({
   return (
     <div className="mx-auto w-full max-w-2xl p-6">
       <ClauseHeader
+        version={version}
         canDelete={canDelete}
         canEdit={canEdit}
         categories={categories}
@@ -533,6 +547,7 @@ export const DetailContent = ({
 
       <div className="mt-3 grid gap-3">
         <ClauseInlineTextField
+          version={version}
           canEdit={canEdit}
           clauseId={clauseId}
           field="description"
@@ -569,6 +584,7 @@ export const DetailContent = ({
             </p>
           )}
           <ClauseUsageNotesField
+            version={version}
             canEdit={canEdit}
             clauseId={clauseId}
             value={detail.usageNotes}
@@ -718,6 +734,7 @@ const ClauseTitleText = ({
 };
 
 const ClauseHeader = ({
+  version,
   detail,
   clauseId,
   categories,
@@ -730,6 +747,7 @@ const ClauseHeader = ({
   onSaveVersion,
   onFlushBody,
 }: {
+  version: ClauseVersion;
   detail: ClauseDetail;
   clauseId: string;
   categories: CategoryOption[];
@@ -744,7 +762,7 @@ const ClauseHeader = ({
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const updateClause = useUpdateClause(clauseId);
+  const updateClause = useUpdateClause(clauseId, version);
   const [editingTitle, setEditingTitle] = useState(false);
   const scopeId = clauseFieldsScopeId(clauseId);
   const title =
@@ -1055,6 +1073,7 @@ const ClauseBodyEditor = ({
  *  Commits the trimmed value on blur, sending `null` when empty,
  *  mirroring the modal's `field.trim() || null` shape. */
 const ClauseInlineTextField = ({
+  version,
   field,
   value,
   label,
@@ -1062,6 +1081,7 @@ const ClauseInlineTextField = ({
   clauseId,
   canEdit,
 }: {
+  version: ClauseVersion;
   field: "description";
   value: string | null;
   label: string;
@@ -1070,7 +1090,7 @@ const ClauseInlineTextField = ({
   canEdit: boolean;
 }) => {
   const t = useTranslations();
-  const updateClause = useUpdateClause(clauseId);
+  const updateClause = useUpdateClause(clauseId, version);
   const draft = useTextFieldSave({
     value,
     field,
@@ -1112,16 +1132,18 @@ const ClauseInlineTextField = ({
 /** Multi-line usage notes field. Autosaves on a debounce while
  *  typing and flushes on blur, matching the body editor's pattern. */
 const ClauseUsageNotesField = ({
+  version,
   value,
   clauseId,
   canEdit,
 }: {
+  version: ClauseVersion;
   value: string | null;
   clauseId: string;
   canEdit: boolean;
 }) => {
   const t = useTranslations();
-  const updateClause = useUpdateClause(clauseId);
+  const updateClause = useUpdateClause(clauseId, version);
   const draft = useTextFieldSave({
     value,
     field: "usageNotes",
@@ -1316,7 +1338,10 @@ const VariantRow = ({
           api
             .clauses({ clauseId })
             .variants({ variantId: variant.id })
-            .post({ sortOrder: place }, request),
+            .post(
+              { sortOrder: place, expectedUpdatedAt: variant.updatedAt },
+              request,
+            ),
         ),
       ),
   });
@@ -1511,7 +1536,8 @@ const VariantFormDialogBody = ({
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const isEdit = !!variant;
+  const [openedVariant] = useState(variant);
+  const isEdit = !!openedVariant;
   const [label, setLabel] = useState(() => variant?.label ?? "");
   const [bodyText, setBodyText] = useState(() =>
     variant ? variantBodyToText(variant.body) : "",
@@ -1525,7 +1551,7 @@ const VariantFormDialogBody = ({
         label: string;
         body: { text: string }[];
       }) =>
-        variant === undefined
+        openedVariant === undefined
           ? unwrapApiResponse(
               await idempotentSubmit.run({
                 operation: `clauses.${clauseId}.variants.create`,
@@ -1550,8 +1576,14 @@ const VariantFormDialogBody = ({
                 async (request) =>
                   api
                     .clauses({ clauseId })
-                    .variants({ variantId: variant.id })
-                    .post(payload, request),
+                    .variants({ variantId: openedVariant.id })
+                    .post(
+                      {
+                        ...payload,
+                        expectedUpdatedAt: openedVariant.updatedAt,
+                      },
+                      request,
+                    ),
               ),
             ),
     }),

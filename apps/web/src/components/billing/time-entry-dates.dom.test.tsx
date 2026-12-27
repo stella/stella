@@ -260,7 +260,9 @@ describe("editing an entry stored on a closed day", () => {
       settings: policySettings({ timeEditWindowDays: 30 }),
       recordedIn: Temporal.Now.timeZoneId(),
     });
-    expect(screen.getByLabelText(DATE_PICKER).tagName).not.toBe("OUTPUT");
+    expect(screen.getByRole("textbox", { name: DATE_PICKER }).tagName).toBe(
+      "INPUT",
+    );
     await saveIt(save);
     await waitFor(() => expect(submitted).toEqual([dateWorked]));
   });
@@ -323,7 +325,11 @@ describe("a browser on another calendar day than the zone sent", () => {
         });
         await screen.findByText(/30 days back/u);
         await act(async () => {
-          fireEvent.click(screen.getByLabelText(DATE_PICKER));
+          fireEvent.click(
+            screen.getByRole("button", {
+              name: (label) => label.startsWith(DATE_PICKER),
+            }),
+          );
         });
         await act(async () => {
           fireEvent.click(
@@ -372,7 +378,11 @@ test("the day that begins while the calendar is open is today and can be picked"
     });
     await screen.findByText(/30 days back/u);
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(DATE_PICKER));
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: (label) => label.startsWith(DATE_PICKER),
+        }),
+      );
     });
     const marked = async () =>
       await screen.findByRole("gridcell", { current: "date" });

@@ -4,11 +4,12 @@ import type { OrganizationRoleName } from "@stll/auth-model";
 import { isOrganizationManagementRole } from "@stll/permissions";
 import { Switch } from "@stll/ui/switch";
 
-import { useUpdateMemberAiClientAccess } from "@/lib/organization/ai-client-access";
+import type { useUpdateMemberAiClientAccess } from "@/lib/organization/ai-client-access";
 
 type MemberAiClientAccessCellProps = {
   memberId: string;
   memberName: string;
+  mutation: ReturnType<typeof useUpdateMemberAiClientAccess>;
   role: OrganizationRoleName;
   /** The members an owner or admin allowed; read only by them. */
   allowedMemberIds: ReadonlySet<string> | undefined;
@@ -22,11 +23,11 @@ type MemberAiClientAccessCellProps = {
 export const MemberAiClientAccessCell = ({
   memberId,
   memberName,
+  mutation,
   role,
   allowedMemberIds,
 }: MemberAiClientAccessCellProps) => {
   const t = useTranslations();
-  const mutation = useUpdateMemberAiClientAccess(memberId);
 
   if (allowedMemberIds === undefined) {
     return null;

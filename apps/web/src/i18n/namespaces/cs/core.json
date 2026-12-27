@@ -135,7 +135,10 @@
     "customize": "Přizpůsobit",
     "date": "Datum",
     "datePicker": {
+      "hint": "Například 3. 4. nebo zítra",
+      "invalid": "Zadejte platné datum.",
       "label": "Výběr data",
+      "monthLimit": "Počet dní v měsíci {month} {year} je {days}.",
       "nextDecade": "Další desetiletí",
       "nextMonth": "Další měsíc",
       "nextYear": "Další rok",
@@ -271,13 +274,6 @@
           "hourly": "Klient platí <amount></amount> za každou hodinu práce.",
           "parties": "Tuto smlouvu uzavírá klient <client></client>.",
           "title": "Smlouva o poskytování služeb"
-        },
-        "workflows": {
-          "approve": "Schválit",
-          "compare": "3 ustanovení se liší od vašeho standardu",
-          "read": "NDA je přečtená",
-          "saved": "Uloženo do spisu",
-          "yourTurn": "Vaše schválení"
         }
       }
     },
@@ -589,7 +585,6 @@
     "website": "Web",
     "whenToUse": "Kdy použít",
     "workflow": "Pracovní postup",
-    "workflows": "Pracovní postupy",
     "you": "Vy",
     "zoomIn": "Přiblížit",
     "zoomOut": "Oddálit"
@@ -685,7 +680,6 @@
       "encryptedContent": "Obsah šifrovaného dokumentu nelze extrahovat. Odstraňte ze souboru heslo a zkuste to znovu.",
       "filePropertyTypeImmutable": "Typ souborové vlastnosti nelze změnit. Ponechte stávající typ; pro jiné hodnoty vytvořte vlastní vlastnost.",
       "fileSecurityRejected": "Soubor neprošel bezpečnostní kontrolou. Odstraňte označený obsah a nahrajte upravenou kopii.",
-      "flowReviewStepChanged": "Tento krok kontroly už není otevřený. Než rozhodnete, podívejte se na aktuální krok pracovního postupu.",
       "forbidden": "K této akci nemáte oprávnění.",
       "hostedCheckoutOpen": "Pro tuto organizaci už je otevřená objednávka. Dokončete ji, nebo začněte novou, až vyprší.",
       "hostedSubscriptionLive": "Tato organizace už má předplatné. Změňte ho v části Spravovat hostované využití.",
@@ -797,6 +791,7 @@
       "ssoInvalidConfig": "Nastavení připojení není platné. Zkontrolujte hodnoty od poskytovatele identity.",
       "ssoInvalidUrl": "Zadejte platnou adresu https.",
       "ssoLastProviderWhileRequired": "Toto je poslední poskytovatel identity a SSO je vyžadováno. Nejprve nastavte SSO jako možnost.",
+      "ssoMemberLimitReached": "Vaše organizace už má nejvyšší možný počet členů. Chcete-li schválit dalšího člověka, někoho odeberte.",
       "ssoMembersNotSignedIn": "Někteří členové se zatím nepřihlásili přes SSO. Než bude SSO možné vyžadovat, musí se přes něj každý jednou přihlásit.",
       "ssoOidcInvalidDocument": "Adresa nevrátila platnou konfiguraci OpenID Connect.",
       "ssoOidcIssuerMismatch": "Vydavatel v konfiguraci poskytovatele neodpovídá zadané adrese.",
@@ -805,6 +800,7 @@
       "ssoProviderLimitReached": "Limit poskytovatelů identity je vyčerpán. Nejprve odeberte poskytovatele, kterého už nepoužíváte.",
       "ssoProviderRequired": "Než začnete SSO vyžadovat, připojte poskytovatele identity.",
       "ssoProviderUnreachable": "Poskytovatele identity se nepodařilo kontaktovat. Zkuste to znovu za chvíli.",
+      "ssoRequestProviderRemoved": "Poskytovatel identity, přes kterého se tento člověk přihlásil, byl odebrán. Žádost zamítněte a pošlete mu pozvánku.",
       "ssoSamlMetadataInvalidDocument": "Soubor ani adresa neobsahují platná metadata SAML.",
       "ssoSeatLimitReached": "Limit míst je vyčerpán. Pro schválení dalších lidí ho zvyšte.",
       "ssoSignInMethodRequired": "Vaše organizace vyžaduje SSO a jinak se do ní přihlásit nemůžete. Požádejte správce, aby nejprve nastavil SSO jako možnost.",

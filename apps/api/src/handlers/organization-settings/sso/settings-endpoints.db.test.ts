@@ -25,6 +25,7 @@ import {
   organizationSsoSettingsResponseSchema,
 } from "@stll/api-contract/sso";
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
+import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import {
   account,
@@ -388,6 +389,8 @@ type Outcome = {
     resourceId: string;
     metadata: Record<string, unknown>;
   };
+  /** Who joins by this request, and so starts with the starter skills. */
+  joins?: string;
 };
 
 type Endpoint = {
@@ -480,6 +483,7 @@ const ENDPOINTS: Endpoint[] = [
               userId,
             },
           },
+          joins: userId,
         }),
       };
     },
@@ -909,7 +913,17 @@ describe.each(ENDPOINTS)("$name", ({ prepare, outsider }) => {
 
       const known = new Set(auditBefore.map(({ id }) => id));
       expect(auditAfter.filter(({ id }) => known.has(id))).toEqual(auditBefore);
-      expect(auditAfter.filter(({ id }) => !known.has(id))).toEqual([
+      const starterSkills = expected.joins === undefined ? [] : STARTER_SKILLS;
+      const written: unknown = auditAfter.filter(({ id }) => !known.has(id));
+      expect(written).toEqual([
+        ...starterSkills.map(() => ({
+          id: expect.any(String),
+          userId: expected.joins,
+          action: "create",
+          resourceType: "agent_skill",
+          resourceId: expect.any(String),
+          metadata: expect.objectContaining({ seeded: true }),
+        })),
         {
           id: expect.any(String),
           userId: actor.userId,

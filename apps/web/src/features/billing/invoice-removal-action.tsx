@@ -10,6 +10,7 @@ import {
   INVOICE_REMOVAL_REASON_MAX_CHARS,
   type InvoiceNumberRelease,
   type InvoiceRemoval,
+  type InvoiceWorkOnRemoval,
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -57,6 +58,7 @@ type RemovableInvoice = {
   id: string;
   invoiceNumber: string | null;
   removal: InvoiceRemoval;
+  workOnRemoval: InvoiceWorkOnRemoval;
 };
 
 type InvoiceRemovalProps = {
@@ -169,6 +171,34 @@ export const CorrectedInvoiceLink = ({
   );
 };
 
+/** Where the recorded time and expenses are once the invoice is gone. */
+export const WorkOnRemoval = ({ work }: { work: InvoiceWorkOnRemoval }) => {
+  const t = useTranslations();
+  switch (work.type) {
+    case "freed":
+      return t("billing.invoices.removal.workFreed");
+    case "freed_when_credited":
+      return t("billing.invoices.removal.workFreedWhenCredited", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "freed_when_reissued":
+      return t("billing.invoices.removal.workFreedWhenReissued", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "partly_freed":
+      return t("billing.invoices.removal.workPartlyFreed", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "stays_billed":
+      return t("billing.invoices.removal.workStaysBilled", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    default:
+      work satisfies never;
+      return panic("Unknown invoice work outcome");
+  }
+};
+
 /** A draft goes as it is; an issued invoice names its removal and a reason. */
 type DeleteRequest =
   | { type: "draft" }
@@ -223,7 +253,7 @@ const useDeleteInvoice = ({
     mutationFn: async (request: DeleteRequest) =>
       await deleteInvoice({ workspaceId, request }),
     onSuccess: async () => {
-      // Deleting returns the invoice's time entries and expenses to unbilled.
+      // Deleting can return time entries and expenses to unbilled.
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: invoicesKeys.all(workspaceId),
@@ -270,7 +300,14 @@ const DeleteDraftConfirm = ({
     <InvoiceConfirm
       cancelLabel={t("common.cancel")}
       confirmLabel={t("billing.invoices.removal.deleteInvoice")}
-      description={t("billing.invoices.confirmDelete")}
+      description={
+        <>
+          {t("billing.invoices.confirmDelete")}
+          <span className="mt-2 block">
+            <WorkOnRemoval work={invoice.workOnRemoval} />
+          </span>
+        </>
+      }
       describeFailure={(error) =>
         describeUserError(error, t("common.somethingWentWrong"))
       }
@@ -374,6 +411,9 @@ const DeleteIssuedInvoiceForm = ({
         </DialogDescription>
       </DialogHeader>
       <div className="mx-6 mb-6 flex flex-col gap-4">
+        <p className="text-sm">
+          <WorkOnRemoval work={invoice.workOnRemoval} />
+        </p>
         <p className="text-sm">
           {t(NUMBER_RELEASE_LABELS[removal.numberRelease], { number })}
         </p>

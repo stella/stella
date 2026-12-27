@@ -1,3 +1,5 @@
+import { createDigits, digitValue, withPlainDigits } from "./field-digits";
+
 /**
  * Reads a duration the way people write one: `1:30`, `1,5`, `1h30`,
  * `1 h 30 min`, `90 min`. The answer is whole minutes or the reason there is
@@ -95,30 +97,6 @@ const createUnitWords = (locale: string): ReadonlyMap<string, UnitWord> => {
   return words;
 };
 
-/** Arabic keyboards type either set, whatever the interface writes. */
-const ARABIC_NUMERALS = ["٠١٢٣٤٥٦٧٨٩", "۰۱۲۳۴۵۶۷۸۹"] as const;
-
-const createDigits = (locale: string): ReadonlyMap<string, string> => {
-  const own = new Intl.NumberFormat(locale, { useGrouping: false });
-  const digits = new Map<string, string>();
-  for (let digit = 0; digit <= 9; digit += 1) {
-    digits.set(own.format(digit), String(digit));
-    for (const numerals of ARABIC_NUMERALS) {
-      digits.set(numerals.charAt(digit), String(digit));
-    }
-  }
-  return digits;
-};
-
-const DIGITS = "0123456789";
-
-/** What a run of plain digits counts. The patterns below let nothing else in. */
-const valueOf = (digits = ""): number =>
-  Array.from(digits).reduce(
-    (value, digit) => value * 10 + DIGITS.indexOf(digit),
-    0,
-  );
-
 type DurationLanguage = {
   digits: ReadonlyMap<string, string>;
   words: ReadonlyMap<string, UnitWord>;
@@ -157,8 +135,8 @@ const amountOf = (text: string): Amount | null => {
     return null;
   }
   return {
-    whole: valueOf(groups["whole"]),
-    hundredths: valueOf((groups["fraction"] ?? "").padEnd(2, "0")),
+    whole: digitValue(groups["whole"]),
+    hundredths: digitValue((groups["fraction"] ?? "").padEnd(2, "0")),
   };
 };
 
@@ -243,9 +221,9 @@ const readHundredths = (
 ): number | null => {
   const clock = CLOCK.exec(text)?.groups;
   if (clock !== undefined) {
-    const minutes = valueOf(clock["minutes"]);
+    const minutes = digitValue(clock["minutes"]);
     return minutes < MINUTES_PER_HOUR
-      ? (valueOf(clock["hours"]) * MINUTES_PER_HOUR + minutes) * HUNDREDTHS
+      ? (digitValue(clock["hours"]) * MINUTES_PER_HOUR + minutes) * HUNDREDTHS
       : null;
   }
   const bare = amountOf(text);
@@ -266,13 +244,6 @@ type ReadDurationOptions = {
   /** A longer duration that is stored already, and may stay as it is. */
   storedMinutes?: number | undefined;
 };
-
-/** The text with the locale's own numerals as 0 to 9. */
-const withPlainDigits = (
-  text: string,
-  digits: DurationLanguage["digits"],
-): string =>
-  Array.from(text, (character) => digits.get(character) ?? character).join("");
 
 export const readDuration = (
   text: string,
@@ -322,7 +293,7 @@ export const partsMinutes = (
   const wholeHours = plainPart(hours, locale);
   const rest = plainPart(minutes, locale);
   return PART.test(wholeHours) && PART.test(rest)
-    ? valueOf(wholeHours) * MINUTES_PER_HOUR + valueOf(rest)
+    ? digitValue(wholeHours) * MINUTES_PER_HOUR + digitValue(rest)
     : null;
 };
 

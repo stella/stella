@@ -1,10 +1,14 @@
 import { Result } from "better-result";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, isNull } from "drizzle-orm";
 
 import { notifications } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { readUnreadCountInTx } from "@/api/lib/notifications/notification-items";
+import {
+  inNotificationInbox,
+  readUnreadCountInTx,
+} from "@/api/lib/notifications/notification-items";
+import type { NotificationInbox } from "@/api/lib/notifications/notification-items";
 
 const config = {
   effect: "write",
@@ -29,6 +33,10 @@ const config = {
 const markAllNotificationsRead = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user }) {
+    const inbox: NotificationInbox = {
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
+    };
     const { markedCount, unreadCount } = yield* Result.await(
       safeDb(async (tx) => {
         // audit: skip — per-user read-state bookkeeping; no shared resource changes
@@ -37,10 +45,8 @@ const markAllNotificationsRead = createSafeRootHandler(
           .set({ readAt: new Date() })
           .where(
             and(
-              eq(notifications.userId, user.id),
-              eq(notifications.organizationId, session.activeOrganizationId),
               // Rows kept out of the inbox wait for their push or email.
-              eq(notifications.inInbox, true),
+              inNotificationInbox(notifications, inbox),
               isNull(notifications.readAt),
             ),
           )
@@ -49,10 +55,7 @@ const markAllNotificationsRead = createSafeRootHandler(
         // filed between the UPDATE and this read is genuinely unread, and a hard
         // zero would clear the badge and the favicon dot for it. Same read the
         // single-notification endpoint answers with, so the two cannot disagree.
-        const unread = await readUnreadCountInTx(tx, {
-          organizationId: session.activeOrganizationId,
-          userId: user.id,
-        });
+        const unread = await readUnreadCountInTx(tx, inbox);
         return { markedCount: rows.length, unreadCount: unread };
       }),
     );

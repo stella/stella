@@ -138,7 +138,9 @@ test("time, invoice, and rate omissions explain that the organization has not en
 });
 
 test("unknown paths including inherited object names remain ordinary unknown commands", () => {
-  for (const name of ["constructor", "toString", "__proto__"]) {
+  // The commands of the removed workflows preview are unknown like any other.
+  expect(Object.keys(generatedRouteMap)).not.toContain("flows");
+  for (const name of ["constructor", "toString", "__proto__", "flows"]) {
     expect(
       resolveCommandUnavailableCause({
         effectiveGrants: unknownGrants,

@@ -1,17 +1,20 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { panic } from "better-result";
 
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
-export type TemplatePatch = Parameters<
-  ReturnType<typeof api.templates>["post"]
->[0];
+export type TemplatePatch = Omit<
+  Parameters<ReturnType<typeof api.templates>["post"]>[0],
+  "expectedUpdatedAt"
+>;
 
 type UpdateTemplateInput = {
   templateId: string;
   patch: TemplatePatch;
+  version: { current: string | undefined };
   /** Kept on the save for the views that read it back. */
   meta?: Record<string, unknown>;
 };
@@ -35,14 +38,22 @@ export const useUpdateTemplate = () => {
     mutationFn: async ({
       templateId,
       patch,
-    }: Pick<UpdateTemplateInput, "templateId" | "patch">) =>
-      unwrapApiResponse(
+      version,
+    }: Pick<UpdateTemplateInput, "templateId" | "patch" | "version">) => {
+      const expectedUpdatedAt =
+        version.current ?? panic("A member template must have a version");
+      const saved = unwrapApiResponse(
         await invokeCapability("templates.update", async (request) =>
-          api.templates({ templateId }).post(patch, request),
+          api
+            .templates({ templateId })
+            .post({ ...patch, expectedUpdatedAt }, request),
         ),
-      ),
+      );
+      version.current = saved.updatedAt;
+      return saved;
+    },
   });
-  return async ({ templateId, patch, meta }: UpdateTemplateInput) =>
+  return async ({ templateId, patch, meta, version }: UpdateTemplateInput) =>
     await queryClient
       .getMutationCache()
       .build(queryClient, {
@@ -51,7 +62,7 @@ export const useUpdateTemplate = () => {
         networkMode: "always",
         ...(meta && { meta }),
         mutationFn: async (variables: TemplatePatch) =>
-          await updateTemplate({ templateId, patch: variables }),
+          await updateTemplate({ templateId, patch: variables, version }),
       })
       .execute(patch);
 };

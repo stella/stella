@@ -15,10 +15,6 @@ export const MEMBER_RUN_QUEUES = [
     module: "apps/api/src/lib/document-review/run-queue.ts",
   },
   {
-    queue: "flow-run",
-    module: "apps/api/src/lib/flows/flow-run-worker.ts",
-  },
-  {
     queue: "document-translation-runs",
     module: "apps/api/src/lib/document-translation/run-queue.ts",
   },
@@ -201,15 +197,6 @@ export const QUEUE_AUTHORITY = {
     authority: "org-automation",
     worker: "apps/api/src/lib/file-derivative-queue.ts",
     reason: "Derived renditions stored back on the workspace's own file.",
-  },
-  "flow-run": {
-    authority: "member-run",
-    worker: "apps/api/src/lib/flows/flow-run-worker.ts",
-    executors: ["apps/api/src/lib/flows/flow-executor.ts"],
-    revocationTest:
-      "apps/api/src/lib/flows/flow-run-worker.integration.test.ts",
-    reason:
-      "Acts as the member who launched the run, or for an automated run the definition's author.",
   },
   "legal-list-generation-runs": {
     authority: "member-run",

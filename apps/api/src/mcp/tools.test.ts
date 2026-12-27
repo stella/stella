@@ -16378,6 +16378,7 @@ describe("OpenAI-compatible MCP tools", () => {
         scopedDb: createScopedDb([
           {
             content: { type: "file", version: 1 },
+            updatedAt: new Date(0),
             createdAt: "2026-01-01T00:00:00.000000",
             id: FILE_PROPERTY_ID,
             name: "Documents",
@@ -16385,6 +16386,7 @@ describe("OpenAI-compatible MCP tools", () => {
           },
           {
             content: { type: "text", version: 1 },
+            updatedAt: new Date(0),
             createdAt: "2026-01-02T00:00:00.000000",
             id: TEXT_PROPERTY_ID,
             name: "Summary",
@@ -17182,7 +17184,10 @@ describe("OpenAI-compatible MCP tools", () => {
         from: (table: unknown) => {
           if (table === entities) {
             return createSelectQueryMock([
-              { id: "00000000-0000-4000-8000-00000007a001" },
+              {
+                id: "00000000-0000-4000-8000-00000007a001",
+                updatedAt: new Date(0),
+              },
             ]).from();
           }
           return createSelectQueryMock(
@@ -17231,7 +17236,11 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { task_id: "00000000-0000-4000-8000-00000007a001", status: "done" },
+      args: {
+        task_id: "00000000-0000-4000-8000-00000007a001",
+        status: "done",
+        expected_updated_at: new Date(0).toISOString(),
+      },
       context: createContext({ scopedDb }),
       toolName: "save_task",
     }).finally(restoreRuntimeMode);

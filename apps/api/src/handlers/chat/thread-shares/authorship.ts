@@ -15,10 +15,13 @@ import {
   latestEditColumn,
   latestRewriteColumn,
   latestRewriteOf,
-  readChatThreadPeopleOnTx,
   rewriteMarkOf,
 } from "@/api/handlers/chat/thread-shares/rewrites";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  chatThreadPersonOf,
+  readChatThreadPersonsOnTx,
+} from "@/api/lib/chat/thread-person";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 type ReadChatThreadAuthorshipOptions = {
@@ -103,14 +106,15 @@ export const readChatThreadAuthorshipOnTx = async ({
   const lookedUp =
     unread.length === 0
       ? undefined
-      : await readChatThreadPeopleOnTx({ organizationId, tx, userIds: unread });
+      : await readChatThreadPersonsOnTx({
+          organizationId,
+          tx,
+          userIds: unread,
+        });
   const personOf = (id: SafeId<"user">): ChatThreadPerson => {
-    const found = identities.get(id);
-    if (found !== undefined) {
-      return { type: "member", id, name: found.name, image: found.image };
-    }
-    return writtenBy.has(id) || lookedUp === undefined
-      ? { type: "former_member", id }
+    const found = identities.get(id) ?? null;
+    return found !== null || writtenBy.has(id) || lookedUp === undefined
+      ? chatThreadPersonOf(id, found)
       : lookedUp(id);
   };
   const authorOf = new Map(

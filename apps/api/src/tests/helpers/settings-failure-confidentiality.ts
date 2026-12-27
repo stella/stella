@@ -307,6 +307,7 @@ const assertReturnedAllowlist = (returned: unknown): void => {
           "stack",
           "status",
           "stepUp",
+          "taskLinks",
           "unsavedText",
           "usage",
           "workspaceId",

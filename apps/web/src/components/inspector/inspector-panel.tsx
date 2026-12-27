@@ -257,10 +257,10 @@ export const InspectorPanel = ({
   // -- Inline rename --
   const {
     docxActionsRef,
-    docxScrollTopByTab,
+    docxPositionByTab,
     editingDocxTabId,
     setDocxCompatibilityByTab,
-    setDocxScrollTopByTab,
+    setDocxPositionByTab,
     setEditingDocxTabId,
   } = useDocxTabEditSession({ tabs });
   const {
@@ -508,7 +508,7 @@ export const InspectorPanel = ({
             closeAll={closeAll}
             commitRename={commitRename}
             docxActionsRef={docxActionsRef}
-            docxScrollTopByTab={docxScrollTopByTab}
+            docxPositionByTab={docxPositionByTab}
             editingDocxTabId={editingDocxTabId}
             editingTabId={editingTabId}
             editValue={editValue}
@@ -530,7 +530,7 @@ export const InspectorPanel = ({
             ribbonLabelContextMenuOpenAt={ribbonContextMenu.openFromSurface}
             scaleOffsets={scaleOffsets}
             setDocxCompatibilityByTab={setDocxCompatibilityByTab}
-            setDocxScrollTopByTab={setDocxScrollTopByTab}
+            setDocxPositionByTab={setDocxPositionByTab}
             setEditingDocxTabId={setEditingDocxTabId}
             setEditingTabId={setEditingTabId}
             setEditValue={setEditValue}

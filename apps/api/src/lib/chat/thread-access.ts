@@ -34,6 +34,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { localRunApprovalCeilingOf } from "@/api/lib/chat/local-run-approval-ceiling";
 import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import { chatThreadPersonOf } from "@/api/lib/chat/thread-person";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -214,15 +215,12 @@ export const chatThreadAccessOf = (
     type: CHAT_THREAD_ACCESS_TYPE.participant,
     role: row.sharedRole,
     // A user's name is required, so no name is an owner who left.
-    owner:
+    owner: chatThreadPersonOf(
+      row.ownerUserId,
       row.ownerName === null
-        ? { type: "former_member", id: row.ownerUserId }
-        : {
-            type: "member",
-            id: row.ownerUserId,
-            name: row.ownerName,
-            image: row.ownerImage,
-          },
+        ? null
+        : { name: row.ownerName, image: row.ownerImage },
+    ),
     via: row.sharedVia,
   };
 };

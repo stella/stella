@@ -191,7 +191,7 @@ const PanelDocument = () => {
     docxActionsRef,
     onError: noAction,
     setDocxCompatibilityByTab: noAction,
-    setDocxScrollTopByTab: noAction,
+    setDocxPositionByTab: noAction,
     setEditingDocxTabId,
     setScaleOffsets: noAction,
     tabId: FIELD_ID,
@@ -207,7 +207,7 @@ const PanelDocument = () => {
         canUnlock
         document={DOCUMENT}
         fallback={null}
-        initialScrollTop={undefined}
+        initialPosition={undefined}
         isEditing={editingTabId === FIELD_ID}
         slot="inspector"
       />
@@ -1002,9 +1002,15 @@ test("a refused person keeps reading an unconfirmed edit and is asked once befor
   expect(await stayed).toBe(false);
   expectKept(shared);
 
+  // Leave the reader with the page so its replacement cannot keep loading
+  // after the test has released the document.
+  shared.whenClosed(() => {
+    detached(shared.router.navigate({ to: "/law" }), "test.navigation");
+  });
   const left = shared.leave();
   await confirmLeaving();
   expect(await left).toBe(true);
+  await screen.findByText(PUBLIC_PAGE);
   expect(shared.timesClosed()).toBe(1);
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
 });

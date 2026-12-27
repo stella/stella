@@ -24,6 +24,8 @@ export type TableFindHighlight = {
 
 const FindHighlightContext = createContext<TableFindHighlight | null>(null);
 
+export const useTableFindHighlight = () => use(FindHighlightContext);
+
 /**
  * Mark the runs of `text` the find term produced.
  *

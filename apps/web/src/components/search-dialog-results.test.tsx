@@ -135,6 +135,7 @@ test.each([
         currentVersionCreatedAt: hit.updatedAt,
         currentVersionReference: null,
         extractionFileFieldId: null,
+        hasUnsavedCopies: false,
         emailFilingRefusal: null,
         fields: [
           {

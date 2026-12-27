@@ -84,7 +84,6 @@ import type {
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
-  FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   MATTER_DELETION_BUSY_CODE,
@@ -133,6 +132,7 @@ import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-
 import type { ORGANIZATION_GROUP_ERROR } from "./organization-groups";
 import type { LETTERHEAD_NOT_APPLIED_CODE } from "./organization-letterhead";
 import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action-codes";
+import type { EMAIL_SKILL_REFUSAL_CODE } from "./outlook-ai-codes";
 import type { PAGE_MEMBER_CHANGED_CODE } from "./page-member";
 import type { PROFESSIONAL_USE_REQUIRED_CODE } from "./professional-use";
 import type {
@@ -229,6 +229,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof CHAT_QUEUE_SEND_REFUSAL>
   | ValueOf<typeof CONFLICT_CHECK_REFUSAL_CODE>
   | ValueOf<typeof DESKTOP_BILLING_DRAFT_REFUSAL_CODE>
+  | ValueOf<typeof EMAIL_SKILL_REFUSAL_CODE>
   | ValueOf<typeof FEATURE_ENROLMENT_REFUSAL_CODE>
   | ValueOf<typeof HOSTED_CHECKOUT_REFUSAL_CODE>
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
@@ -275,7 +276,6 @@ export type DomainApiRefusalCode =
   | typeof DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE
   | typeof ENCRYPTED_CONTENT_ERROR_CODE
   | typeof FILE_PROPERTY_TYPE_IMMUTABLE_CODE
-  | typeof FLOW_REVIEW_STEP_CHANGED_CODE
   | typeof FOLIO_COLLAB_SEED_PREPARING_CODE
   | typeof IDEMPOTENCY_IN_PROGRESS_CODE
   | typeof IDEMPOTENCY_KEY_REUSED_CODE
@@ -441,12 +441,14 @@ export type StructuralApiRefusalCode =
   | "entity_limit_reached"
   | "entity_not_found"
   | "entity_read_only"
+  | "entity_transfer_drops_task_links"
   | "entity_transfer_folder_holds_list_items"
   | "entity_transfer_list_item"
   | "entity_transfer_source_changed"
   | "entity_transfer_source_in_use"
   | "entity_transfer_source_limit"
   | "entity_transfer_source_referenced"
+  | "entity_transfer_source_unsaved_copy"
   | "entity_transfer_unavailable"
   | "entity_transfer_unsaved_text"
   | "entry_adjustment_forbidden"
@@ -523,6 +525,7 @@ export type StructuralApiRefusalCode =
   | "invoice_removal_blocked"
   | "invoice_removal_changed"
   | "invoice_removal_reason_required"
+  | "invoice_replacement_live"
   | "invoice_report_archive_too_large"
   | "invoice_report_import_unsupported"
   | "invoice_seller_unavailable"
@@ -558,6 +561,7 @@ export type StructuralApiRefusalCode =
   | "mcp_oauth_redirect_uri_refused"
   | "mcp_oauth_registration_refused"
   | "mcp_oauth_registration_unusable"
+  | "member_limit_reached"
   | "memory_already_everywhere"
   | "memory_content_changed"
   | "memory_not_in_use"
@@ -683,6 +687,7 @@ export type StructuralApiRefusalCode =
   | "sso_provider_in_use_while_required"
   | "sso_provider_limit_reached"
   | "sso_provider_required"
+  | "sso_request_provider_removed"
   | "sso_saml_metadata_fetch_failed"
   | "sso_saml_metadata_invalid_document"
   | "sso_saml_metadata_invalid_url"
@@ -721,6 +726,11 @@ export type StructuralApiRefusalCode =
   | "transcription_model_unavailable"
   | "transcription_vocabulary_unsupported"
   | "tree_parent_cycle"
+  | "unsaved_copy_changed"
+  | "unsaved_copy_id_in_use"
+  | "unsaved_copy_invalid"
+  | "unsaved_copy_limit_reached"
+  | "unsaved_copy_not_found"
   | "unsupported_format"
   | "upload_matter_entity_limit_reached"
   | "upload_not_found"

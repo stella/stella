@@ -7,6 +7,7 @@ import type {
   SnapshotEditor,
   SnapshotRecord,
   SnapshotResult,
+  UnwrittenText,
 } from "./editor-snapshot";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
@@ -39,6 +40,7 @@ type CheckpointWriterOptions = {
   record: SnapshotRecord;
   /** Reads what the document the editor just took holds. */
   captureContent: () => DraftCapture;
+  keepUnwritten: () => Promise<UnwrittenText>;
   saveCheckpoint: (
     buffer: ArrayBuffer,
     suggestions: readonly DraftSuggestion[],
@@ -55,6 +57,7 @@ export const prepareSnapshot = ({
   changeRevision,
   record,
   captureContent,
+  keepUnwritten,
   saveCheckpoint,
   setAutosaveStatus,
 }: CheckpointWriterOptions): CheckpointSnapshot => {
@@ -75,6 +78,13 @@ export const prepareSnapshot = ({
         const copy = captureContent();
         taken.copy = copy;
         return copy;
+      },
+      keepUnwritten: async () => {
+        if (owner !== connection.current) {
+          return null;
+        }
+        const text = await keepUnwritten();
+        return owner === connection.current ? text : null;
       },
       upload: async (buffer, { noteStored, suggestions }) => {
         if (owner !== connection.current) {
@@ -101,6 +111,9 @@ export const prepareSnapshot = ({
     if (result.type === "superseded") {
       setAutosaveStatus("pending");
     }
+    if (result.type === "unwritten" && result.text.type === "onScreen") {
+      owner.retryAfter = generation;
+    }
     return result;
   };
 };
@@ -112,12 +125,17 @@ export const prepareSnapshot = ({
 // dirty guard intact.
 const FINAL_SNAPSHOT_LIMIT = 2;
 
+type LeavingSnapshot = Extract<
+  SnapshotResult,
+  { type: "answered" | "unwritten" }
+>;
+
 /** Every answer of the server that is not outdated reaches the caller. */
 export const checkpointBeforeLeave = async (
   prepare: Parameters<FinishAfterDrain>[0],
   editorRef: { readonly current: SnapshotEditor | null },
-  onUnavailable: (reason: "editorUnmounted" | "serializeFailed") => void,
-) => {
+  onEditorUnmounted: () => void,
+): Promise<LeavingSnapshot | null> => {
   let answered: Extract<SnapshotResult, { type: "answered" }> | null = null;
   for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
     const checkpointSnapshot = prepare();
@@ -126,7 +144,7 @@ export const checkpointBeforeLeave = async (
     }
     const editor = editorRef.current;
     if (!editor) {
-      onUnavailable("editorUnmounted");
+      onEditorUnmounted();
       return null;
     }
     const result = await checkpointSnapshot(editor);
@@ -144,8 +162,7 @@ export const checkpointBeforeLeave = async (
         answered = null;
         break;
       case "unwritten":
-        onUnavailable("serializeFailed");
-        return null;
+        return result;
       case "outdated":
         return null;
       default:

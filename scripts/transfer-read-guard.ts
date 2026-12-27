@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { pushEach } from "@stll/collections";
@@ -1278,15 +1278,40 @@ const writeBaseline = async () => {
   );
 };
 
-const check = async () => {
+/**
+ * The named files alone. A finding and its budget belong to one file, so for
+ * these files the verdict is the one of the whole tree.
+ */
+export const scanTransferFiles = (
+  files: readonly string[],
+  root = REPO_ROOT,
+): ReadFinding[] =>
+  files.flatMap((file) => {
+    const absolute = path.join(root, file);
+    if (
+      !TRANSFER_SCAN_GLOBS.some((glob) => glob.match(file)) ||
+      !existsSync(absolute)
+    ) {
+      return [];
+    }
+    const source = readFileSync(absolute, "utf-8");
+    return TRANSFER_CANDIDATE_RE.test(source)
+      ? findTransferReads(file, source)
+      : [];
+  });
+
+const check = async (files?: readonly string[]) => {
   const baseline = parseTransferBaseline(
     readFileSync(path.join(REPO_ROOT, LEDGER_REL), "utf-8"),
     LEDGER_REL,
   );
-  const { unlisted, stale } = compareTransferBaseline(
-    await scanTransferTree(),
-    baseline,
-  );
+  const { unlisted, stale } =
+    files === undefined
+      ? compareTransferBaseline(await scanTransferTree(), baseline)
+      : compareTransferBaseline(
+          scanTransferFiles(files),
+          baseline.filter(({ file }) => files.includes(file)),
+        );
   for (const item of unlisted) {
     console.error(
       `${item.file}:${item.line}: ${item.kind} in ${item.function}; use an explicit transfer policy or readBounded.`,
@@ -1316,6 +1341,9 @@ if (import.meta.main) {
   if (process.argv.includes("--write")) {
     await writeBaseline();
   } else {
-    process.exit(await check());
+    const at = process.argv.indexOf("--files");
+    process.exit(
+      await check(at === -1 ? undefined : process.argv.slice(at + 1)),
+    );
   }
 }

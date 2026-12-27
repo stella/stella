@@ -18,7 +18,10 @@ import {
   type ValkeyRegistryEntry,
 } from "@stll/redis-config/valkey-identity";
 
-import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts.ts";
+import {
+  BULLMQ_QUEUE_HOSTS,
+  RETIRED_BULLMQ_QUEUES,
+} from "../apps/api/src/bullmq-queue-hosts.ts";
 import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts";
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree.ts";
 import { buildImportGraph } from "./api-test-impact.ts";
@@ -268,6 +271,8 @@ const queueFactoryUse = (code: string) => {
 };
 const keyBuilderCall = /\b(?:coordinationKey|unboundedCoordinationKey)\(/u;
 const workerHostCall = /\bcreateBullMqWorkerHost\(\s*"([^"]+)"/gu;
+const retiredQueueClearCall =
+  /\bclearRetiredBullMqQueues\(\s*RETIRED_BULLMQ_QUEUES\b/u;
 
 type ModuleUse = { entries: Set<ValkeyRegistryEntry>; dynamicQueue: boolean };
 
@@ -330,6 +335,11 @@ const moduleUse = (file: string): ModuleUse => {
       if (queueHost === host) {
         entries.add(`queue:${queue}`);
       }
+    }
+  }
+  if (retiredQueueClearCall.test(code)) {
+    for (const queue of RETIRED_BULLMQ_QUEUES) {
+      entries.add(`queue:${queue}`);
     }
   }
   return { entries, dynamicQueue: queues.dynamic };

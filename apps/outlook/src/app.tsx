@@ -354,7 +354,11 @@ const MessageApp = ({
   // Filing still waits for the user's click on it.
   const target = selectedWorkspace ?? suggestedWorkspace;
 
-  const assist = useAssist(t("aiErrorFallback"));
+  const assist = useAssist({
+    fallback: t("aiErrorFallback"),
+    skillNeedsChat: t("skillNeedsChat"),
+    skillNotFound: t("skillNotFound"),
+  });
   const fileEmail = useFileEmail({
     attachmentError: t("attachmentReadError"),
     attachmentRequirement: t("fileNeedsNewerOutlook"),
@@ -378,7 +382,6 @@ const MessageApp = ({
 
   return (
     <AssistSection
-      hasMatter={matter !== null}
       isBusy={assist.isBusy}
       isCatchingUp={isCatchingUp}
       onAsk={async ({ onAsked, ...request }) => {
@@ -415,6 +418,7 @@ const MessageApp = ({
       snapshot={snapshot}
       t={t}
       turns={assist.turns}
+      workspaceId={workspaceId}
     >
       {isCatchingUp ? (
         <p className="text-muted-foreground -mb-2 flex items-center gap-1.5 px-1 text-xs">

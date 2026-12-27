@@ -33,6 +33,12 @@ const fixtures = [
         invoiceNumber: "2026-014",
         numberRelease: "next_reuses",
       },
+      workOnRemoval: {
+        type: "freed_when_credited",
+        invoiceId: "00000000-0000-4000-8000-000000000704",
+        invoiceNumber: "2026-011",
+        creditNoteId: "00000000-0000-4000-8000-000000000705",
+      },
     },
   },
   {
@@ -45,6 +51,7 @@ const fixtures = [
         invoiceNumber: "2026-009",
         numberRelease: "gap",
       },
+      workOnRemoval: { type: "freed" },
     },
   },
   {
@@ -53,6 +60,7 @@ const fixtures = [
       id: "00000000-0000-4000-8000-000000000704",
       invoiceNumber: "2026-011",
       removal: { type: "correct-only" },
+      workOnRemoval: { type: "freed" },
     },
   },
 ] as const satisfies readonly RemovalFixture[];

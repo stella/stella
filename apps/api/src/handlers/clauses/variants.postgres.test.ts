@@ -156,6 +156,7 @@ const seedVariants = async ({
     organizationId: fixture.organizationId,
     clauseId,
     label: `Saved ${index}`,
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
     body: [{ text: `Wording ${index}` }],
     sortOrder: 0,
     createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -429,7 +430,10 @@ if (!databaseUrl || !runPostgresTests) {
             organizationId: fixture.organizationId,
             clauseId,
             variantId: last.id,
-            body: { sortOrder: 1 },
+            body: {
+              sortOrder: 1,
+              expectedUpdatedAt: last.updatedAt.toISOString(),
+            },
             recordAuditEvent: fixture.recordAuditEvent,
           }),
         );

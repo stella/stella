@@ -20,10 +20,12 @@ import { useTextFieldSave } from "@/routes/knowledge/-components/use-text-field-
  *  switching templates resets the local drafts. */
 export const GuidanceFields = ({
   templateId,
+  version,
   whenToUse,
   whenNotToUse,
 }: {
   templateId: string;
+  version: { current: string };
   whenToUse: string | null;
   whenNotToUse: string | null;
 }) => {
@@ -37,6 +39,7 @@ export const GuidanceFields = ({
     persist: async (next) =>
       await updateTemplate({
         templateId,
+        version,
         patch: { whenToUse: next },
         meta: INLINE_FIELD_SAVE,
       }),
@@ -49,6 +52,7 @@ export const GuidanceFields = ({
     persist: async (next) =>
       await updateTemplate({
         templateId,
+        version,
         patch: { whenNotToUse: next },
         meta: INLINE_FIELD_SAVE,
       }),

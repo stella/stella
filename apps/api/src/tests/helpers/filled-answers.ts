@@ -593,6 +593,7 @@ const annotationAnswers = (): FilledAnswer[] => {
     annotations: [
       {
         annotationId: RECORD_ID,
+        updatedAt: MOMENT,
         kind: "comment",
         color: "yellow",
         style: "highlight",
