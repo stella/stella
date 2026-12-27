@@ -146,7 +146,12 @@ export const SignInHeading = ({
   lineState?:
     "visible" | "visible-reserved" | "hidden-reserved" | "account-reserved";
 }) => (
-  <div className="mb-3 flex flex-col gap-2">
+  <div
+    className={cn(
+      "mb-3 flex flex-col gap-2",
+      lineState === "account-reserved" && "lg:mb-0 lg:gap-1",
+    )}
+  >
     <Heading
       level={1}
       variant="display"
