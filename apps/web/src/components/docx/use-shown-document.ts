@@ -1,6 +1,7 @@
+import { useState } from "react";
+
 import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
 
-import type { DocxEditorProps } from "./app-docx-editor";
 import type {
   DocxDocumentLoad,
   DocxPreviewFile,
@@ -52,17 +53,15 @@ export const useShownDocument = ({
 };
 
 /**
- * Capture the saved position for this mount and buffer. The first scroll
- * can be a citation animation. Feeding one frame back to the editor as its
- * opening position interrupts the animation before it reaches the passage.
+ * A replacement keeps the outgoing document scrollable while it parses.
+ * Capture its last position when the editor accepts the new document.
+ * Feeding later scroll events back as an opening position can interrupt
+ * the first animation to a citation.
  */
-export const useOpeningScrollTop = (
-  buffer: DocxEditorProps["documentBuffer"],
-  savedScrollTop: number | undefined,
-) => {
-  const [initialScrollTop] = useKeyedState(
-    buffer ? ["document", buffer] : null,
-    savedScrollTop,
-  );
-  return initialScrollTop;
+export const useOpeningScrollTop = (savedScrollTop: number | undefined) => {
+  const [initialScrollTop, setInitialScrollTop] = useState(savedScrollTop);
+  const noteDocumentLoaded = useLatestCallback(() => {
+    setInitialScrollTop(savedScrollTop);
+  });
+  return { initialScrollTop, noteDocumentLoaded };
 };

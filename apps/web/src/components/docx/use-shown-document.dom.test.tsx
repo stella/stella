@@ -107,26 +107,30 @@ test("a load that ends as the next one starts does not stand for it", () => {
 });
 
 test("a citation scroll only supplies a starting position for a later load", () => {
-  type Opening = { buffer: ArrayBuffer; saved: number | undefined };
-  const useOpening = ({ buffer, saved }: Opening) =>
-    useOpeningScrollTop(buffer, saved);
-  const initialProps: Opening = { buffer: PREVIEW, saved: undefined };
-  const { result, rerender, unmount } = renderHook(useOpening, {
-    initialProps,
-  });
-  rerender({ buffer: PREVIEW, saved: 633 });
-  expect(result.current).toBeUndefined();
-  rerender({ buffer: PREVIEW, saved: 1083 });
-  expect(result.current).toBeUndefined();
+  const { result, rerender, unmount } = renderHook(useOpeningScrollTop);
+  act(() => result.current.noteDocumentLoaded());
+  rerender(633);
+  expect(result.current.initialScrollTop).toBeUndefined();
+  rerender(1083);
+  expect(result.current.initialScrollTop).toBeUndefined();
 
-  rerender({ buffer: DRAFT, saved: 1083 });
-  expect(result.current).toBe(1083);
-  rerender({ buffer: DRAFT, saved: 0 });
-  expect(result.current).toBe(1083);
+  act(() => result.current.noteDocumentLoaded());
+  expect(result.current.initialScrollTop).toBe(1083);
+  rerender(0);
+  expect(result.current.initialScrollTop).toBe(1083);
   unmount();
 
-  const reopened = renderHook(useOpening, {
-    initialProps: { buffer: DRAFT, saved: 0 },
+  const reopened = renderHook(useOpeningScrollTop, { initialProps: 0 });
+  expect(reopened.result.current.initialScrollTop).toBe(0);
+});
+
+test("the outgoing document can still scroll while its replacement loads", () => {
+  const { result, rerender } = renderHook(useOpeningScrollTop, {
+    initialProps: 420,
   });
-  expect(reopened.result.current).toBe(0);
+  act(() => result.current.noteDocumentLoaded());
+  rerender(815);
+  expect(result.current.initialScrollTop).toBe(420);
+  act(() => result.current.noteDocumentLoaded());
+  expect(result.current.initialScrollTop).toBe(815);
 });
