@@ -98,7 +98,7 @@ export const SkillOverview = ({
   return (
     <section className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview">
       <div className={SKILL_OVERVIEW_TITLE_CLASS}>
-        <div className="text-muted-foreground flex items-center gap-3 text-sm">
+        <div className="flex items-center">
           {onChangeIcon === null ? (
             <SkillMark icon={icon} size={32} />
           ) : (
@@ -111,7 +111,6 @@ export const SkillOverview = ({
               />
             </div>
           )}
-          <bdi>{name}</bdi>
         </div>
         <Heading
           data-slot={SKILL_TITLE_SLOT}

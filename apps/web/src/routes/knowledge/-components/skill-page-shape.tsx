@@ -18,7 +18,7 @@ export const SKILL_EDITOR_COLUMN_CLASS = `${SKILL_EDITOR_WIDTH_CLASS} gap-5 py-5
 /** What the page says of the skill before its text. */
 export const SKILL_OVERVIEW_CLASS = `mx-auto flex w-full flex-col gap-8 pt-10 pb-5 ${SKILL_EDITOR_WIDTH_CLASS}`;
 
-/** The skill's name over what it does. */
+/** The skill’s icon over what it does. */
 export const SKILL_OVERVIEW_TITLE_CLASS = "flex flex-col gap-4";
 
 /** One card of the page. */

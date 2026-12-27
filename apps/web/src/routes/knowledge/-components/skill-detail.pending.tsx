@@ -37,12 +37,15 @@ export const SkillDetailPending = () => (
       <HeaderControlsPending className="max-md:hidden" />
     </ChromeHeaderActions>
     <div aria-hidden="true" className="min-h-0 flex-1 overflow-hidden">
-      <div className={SKILL_OVERVIEW_CLASS}>
+      <div className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview-pending">
         <div className={SKILL_OVERVIEW_TITLE_CLASS}>
-          <p className="text-sm">
-            <FaceLabelPending className="w-40" />
+          <p className="flex h-9 items-center">
+            <FaceLabelPending className="w-7" />
           </p>
-          <p className={HEADING_VARIANT_CLASS_NAMES.title}>
+          <p
+            className={HEADING_VARIANT_CLASS_NAMES.title}
+            data-slot="skill-title"
+          >
             <FaceLabelPending className="w-full max-w-96" />
           </p>
         </div>

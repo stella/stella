@@ -49,12 +49,11 @@ type CreateFromBlueprintOptions = {
 // Opens the new-skill page from the Tools catalogue and its blueprint gallery.
 const openBlueprintGallery = async (page: Page): Promise<Locator> => {
   await page.goto("/knowledge/tools?kind=skill", { waitUntil: "commit" });
-  const addCustom = page.getByRole("button", { name: "Add custom" });
-  await expect(addCustom).toBeVisible({
+  const newSkill = page.getByRole("button", { name: "New skill", exact: true });
+  await expect(newSkill).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await addCustom.click();
-  await page.getByRole("menuitem", { name: "Add skill" }).click();
+  await newSkill.click();
   await page.getByRole("button", { name: "Start from a template" }).click();
   const gallery = page.getByRole("dialog", {
     name: "How should your skill work?",
