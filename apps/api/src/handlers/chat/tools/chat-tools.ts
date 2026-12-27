@@ -115,6 +115,7 @@ import {
   SUBAGENT_DELEGATION_DEPTH_CAP,
 } from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import type { SubagentTurnModel } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import { storedWebSearches } from "@/api/handlers/chat/tools/stored-web-searches";
 import {
   holdToolsToSubagentDocuments,
   type SubagentDocumentScope,
@@ -133,6 +134,7 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from "@/api/handlers/chat/tools/web-search-tools";
 import { createWorkspaceTools } from "@/api/handlers/chat/tools/workspace-tools";
+import type { ChatPart } from "@/api/handlers/chat/types";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
@@ -732,6 +734,11 @@ export type GetChatToolsProps = {
    * `sourceScopes`; subagents inherit them through the props re-spread.
    */
   latestUserMessageUrls?: readonly string[] | undefined;
+  /**
+   * What earlier requests of this turn stored of its answer, from the
+   * server's own copy. Absent where the set answers no stored turn.
+   */
+  storedAnswerParts?: readonly ChatPart[] | undefined;
   /**
    * What a subagent's set may read (`spawn_subagents` sets it per run):
    * listed documents hold every script read to them and drop direct reads.
@@ -1460,6 +1467,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     sourceScopes = [],
     mentionedEntities = [],
     latestUserMessageUrls,
+    storedAnswerParts,
     externalConnectors = [],
     registryDispatch,
     skillMetadata,
@@ -1662,6 +1670,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
           webSearchProvider,
           urlFetcher,
           latestUserMessageUrls,
+          storedSearches: storedWebSearches(storedAnswerParts),
           observeWebSearch: actionRequestObserver(
             organizationId,
             ACTION_COST_CALL_KIND.webSearchRequest,
@@ -1942,6 +1951,8 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
             browserExtension: undefined,
             visualTools: undefined,
             appTools: undefined,
+            // A subagent reads what its own searches returned.
+            storedAnswerParts: undefined,
             hasActiveDocxEditClient: false,
             delegationDepth: delegationDepth + 1,
             subagentDocumentScope: documentScope,

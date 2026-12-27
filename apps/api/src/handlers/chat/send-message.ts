@@ -1381,26 +1381,23 @@ const answeredApprovalToolNamesOf = ({
       : null,
   );
 
-type CreateTurnVisualOriginOptions = {
+type ContinuedAnswerPartsOptions = {
   incomingMessage: Pick<PersistableChatMessage, "id" | "role">;
   persistedMessage: ThreadValidationState["persistedMessage"];
 };
 
-const createTurnVisualOrigin = ({
+/** What the turn this request goes on with has stored of its answer. */
+const continuedAnswerParts = ({
   incomingMessage,
   persistedMessage,
-}: CreateTurnVisualOriginOptions) =>
-  createVisualResourceOrigin({
-    persistedParts:
-      incomingMessage.role === "assistant" &&
-      persistedMessage?.role === "assistant"
-        ? chatMessageFromPersisted({
-            content: persistedMessage.content,
-            id: incomingMessage.id,
-            role: persistedMessage.role,
-          }).parts
-        : [],
-  });
+}: ContinuedAnswerPartsOptions) =>
+  incomingMessage.role === "assistant" && persistedMessage?.role === "assistant"
+    ? chatMessageFromPersisted({
+        content: persistedMessage.content,
+        id: incomingMessage.id,
+        role: persistedMessage.role,
+      }).parts
+    : [];
 
 type MemberCommandRequest = {
   headers: Readonly<Record<string, string>>;
@@ -3786,15 +3783,16 @@ export const createSendMessage = (
         // catalog and connector tools, which are known only later. Skill
         // availability is decided over the same inputs before the catalog
         // reaches the prompt, so an offered skill always has its tools.
-        const visualOrigin =
+        const storedParts =
           answerAgain === null
-            ? createTurnVisualOrigin({
+            ? continuedAnswerParts({
                 incomingMessage: body.message,
                 persistedMessage: validationThreadState.persistedMessage,
               })
-            : createVisualResourceOrigin({
-                persistedParts: answerAgain.message.parts,
-              });
+            : answerAgain.message.parts;
+        const visualOrigin = createVisualResourceOrigin({
+          persistedParts: storedParts,
+        });
         const visualTools = {
           origin: visualOrigin,
           preview: async (document: string) =>
@@ -4111,6 +4109,7 @@ export const createSendMessage = (
                   sourceScopes,
                   mentionedEntities: chatContext.mentionedEntities,
                   latestUserMessageUrls,
+                  storedAnswerParts: storedParts,
                   externalConnectors,
                   modelAdmission,
                   externalTools: externalMcpTools?.tools,
