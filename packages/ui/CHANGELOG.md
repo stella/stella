@@ -1,5 +1,37 @@
 # @stll/ui
 
+## 0.136.0
+
+### Minor Changes
+
+- [#12906](https://github.com/stella/stella/pull/12906) [`e136c17`](https://github.com/stella/stella/commit/e136c1759a628e70deeeea9f6a9de5e9179358d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `notificationSnapshot` takes the key of an item and lists an item once when a later page repeats it.
+
+- [#12935](https://github.com/stella/stella/pull/12935) [`869d3d5`](https://github.com/stella/stella/commit/869d3d5606e3c151623963d5787ebc41540d58b4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `./list` renders on React Native: `ListSurface`, `ListGroupHeader`, `ListGroupAction`, `ListItem`, `ListItemMedia`, `ListItemContent` and `ListLead` draw every list on the phone in the web's bordered row, and `listPlace` says which part of the surface a row draws. On the phone, the `section` text is the size of a list's heading and the `title` text is large and light.
+
+- [#12907](https://github.com/stella/stella/pull/12907) [`28c7fcf`](https://github.com/stella/stella/commit/28c7fcfc2f26c645f32031a650ea6c02b0df42db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `BellOffIcon`.
+
+- [#12940](https://github.com/stella/stella/pull/12940) [`90b20b1`](https://github.com/stella/stella/commit/90b20b1422f53533e8019b639d2a2e67d17a717a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SetupFooter` draws the arrow of its way back itself, so `back` takes no `icon`.
+
+- [#12862](https://github.com/stella/stella/pull/12862) [`ff707f3`](https://github.com/stella/stella/commit/ff707f36f4626c7fa74782f918fe11b53639bfe6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `ListSurface`, the list's surface for a leading line over rows or a table.
+
+- [#12908](https://github.com/stella/stella/pull/12908) [`a72da97`](https://github.com/stella/stella/commit/a72da977c346bcf6c3cc5b36a45f711d579908eb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/icons` exports `ZoomInIcon`.
+
+- [#12880](https://github.com/stella/stella/pull/12880) [`31ff8d4`](https://github.com/stella/stella/commit/31ff8d423d19ff9c848f1c47e3ee8e05c58537a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `InputOTPGroup` takes `size="field"`: its boxes fill the column at the height of a large field. `useScreenHeight` returns what a phone's keyboard leaves of the screen.
+
+- [#12862](https://github.com/stella/stella/pull/12862) [`ff707f3`](https://github.com/stella/stella/commit/ff707f36f4626c7fa74782f918fe11b53639bfe6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `disabledReason` moves from `EntityActionsButton` to `EntityActions`, so while an object is busy its "…" button, right-click and the context-menu key all stay closed, and a list that is already open closes. Pass the reason to `EntityActions` instead of the button.
+
+- [#12910](https://github.com/stella/stella/pull/12910) [`28775a3`](https://github.com/stella/stella/commit/28775a33940fd86ef1442aff48432d244ae67390) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `StepProgress` steps can be opened with `onOpen`, and `StepProgressFace` draws them for a loading view; `Steps` loses its `progress` variant and `Step` its `status`.
+
+- [#12879](https://github.com/stella/stella/pull/12879) [`c0d3b29`](https://github.com/stella/stella/commit/c0d3b29d3f491a1bdedae8cf4396df3e496112af) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The theme no longer defines `--error-gradient-end`; no page uses it. `AccordionTrigger` takes `align="center"` for a lone disclosure under centred content.
+
+### Patch Changes
+
+- [#12724](https://github.com/stella/stella/pull/12724) [`a2780c9`](https://github.com/stella/stella/commit/a2780c9d523995366a3485e84cdfde01a93babca) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A `Sheet` that opens from the inline end fills the screen on a phone.
+
+- [#12906](https://github.com/stella/stella/pull/12906) [`e136c17`](https://github.com/stella/stella/commit/e136c1759a628e70deeeea9f6a9de5e9179358d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The notification panel fits a phone's width.
+
+- [#12921](https://github.com/stella/stella/pull/12921) [`9a8ba52`](https://github.com/stella/stella/commit/9a8ba520cf26c2d93edef978a9cd32e6a4482b67) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A `PopoverPanel` or `PopoverPopup` placed inside a popover's own popup adds its content to that popup.
+
 ## 0.135.0
 
 ### Minor Changes

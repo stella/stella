@@ -1,5 +1,31 @@
 # @stll/cli
 
+## 10.1.0
+
+### Minor Changes
+
+- [#12906](https://github.com/stella/stella/pull/12906) [`e136c17`](https://github.com/stella/stella/commit/e136c1759a628e70deeeea9f6a9de5e9179358d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` lists one row per task, document or other item, with its newest event and how many are unread, and `notifications read-state-update` marks the item's earlier unread events read with it.
+
+- [#12907](https://github.com/stella/stella/pull/12907) [`28c7fcf`](https://github.com/stella/stella/commit/28c7fcfc2f26c645f32031a650ea6c02b0df42db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Silence a task, or let its news through again, with `tasks mute-state-update`. `tasks mute-state-get` and the notifications list say whether a task is muted.
+
+- [#12839](https://github.com/stella/stella/pull/12839) [`243c9ef`](https://github.com/stella/stella/commit/243c9effa9801a1b1b4025b0b3d4b3b0b6cb626b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` also returns comments on your chats and chats shared with you by name, each with the `commentId` it is about.
+
+### Patch Changes
+
+- [#12933](https://github.com/stella/stella/pull/12933) [`f0a4946`](https://github.com/stella/stella/commit/f0a49468b5acedc05edfdf149c602d84a3f2aeaf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability inbox` lists what waits for you: tasks, requests and hearings. It can put an item off until a later day or mark a hearing as seen.
+
+- [#12950](https://github.com/stella/stella/pull/12950) [`7fad9e9`](https://github.com/stella/stella/commit/7fad9e92217633c416cc304048e3350fd1542a27) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Raise the default MCP request timeout to 45 seconds so queued public reads have time to finish.
+
+- [#12922](https://github.com/stella/stella/pull/12922) [`b7938ed`](https://github.com/stella/stella/commit/b7938edce1773853722ad0c5e5e4cb69289a53f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The reference says how a suggestion for a changed law waits for a member's own computer, whether a skill cites a law, where a suggestion was written, and that AI availability says whether one is being written now.
+
+- [#12881](https://github.com/stella/stella/pull/12881) [`0dc6fb0`](https://github.com/stella/stella/commit/0dc6fb07bf56c18f5f540bbb789123a6d26a172c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The reference for resuming a timer says to review the changed time entry and discard the timer.
+
+- [#12954](https://github.com/stella/stella/pull/12954) [`d219a55`](https://github.com/stella/stella/commit/d219a55f3cbe0eee6de838b114b8b236114abefd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability inbox passed-on-update` passes an item of your Inbox on to a colleague who can open it.
+
+- [#12798](https://github.com/stella/stella/pull/12798) [`e225717`](https://github.com/stella/stella/commit/e22571707c29e65c19793044113239f329d1be6d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The tool registry snapshot lists `suggest_changes`, with which a run on the
+  member's computer suggests changes to the document open beside its chat. No
+  command runs it.
+
 ## 10.0.0
 
 ### Major Changes

@@ -1,5 +1,11 @@
 # @stll/auth-model
 
+## 0.15.1
+
+### Patch Changes
+
+- [#12877](https://github.com/stella/stella/pull/12877) [`8f8fb95`](https://github.com/stella/stella/commit/8f8fb9595661378e29801da7cec9235d1189f0a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The schema contract sorts copies in place, so it also loads on JavaScript engines without `Array.prototype.toSorted`.
+
 ## 0.15.0
 
 ### Minor Changes
