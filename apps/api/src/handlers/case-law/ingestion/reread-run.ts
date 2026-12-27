@@ -87,7 +87,7 @@ export async function readPrior(
       mode: "replay-strict",
       timeoutMs: 30_000,
     })
-  ).unwrap();
+  ).unwrap("The stored original could not be read");
   signal?.throwIfAborted();
   if (
     !original ||
