@@ -404,9 +404,13 @@ test.each([true, false])(
   },
 );
 
-test.each([true, false])(
-  "pages settle before the highlight with jump finished %s",
-  async (finished) => {
+test.each([
+  [true, false],
+  [false, false],
+  [true, true],
+] as const)(
+  "pages settle before the highlight with jump finished %s and earlier clamp %s",
+  async (finished, clamped) => {
     const fonts = pendingFonts();
     try {
       const { container, root, show } = reader();
@@ -436,6 +440,9 @@ test.each([true, false])(
       const overlay = document.createElement("div");
       root.append(overlay);
       overlay.append(line(1070));
+      if (clamped) {
+        root.scrollTop = 700;
+      }
       fonts.finish();
       height = 1900;
       root.scrollTop = 700;

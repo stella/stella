@@ -80,7 +80,7 @@ const markPosition = (root: HTMLElement) => {
   return {
     overlay: mark.parentElement,
     top,
-    bottom: top + rect.height,
+    height: rect.height,
     contentTop: top + root.scrollTop,
   };
 };
@@ -95,7 +95,7 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
   const height = root.scrollHeight;
   let before: ReturnType<typeof markPosition>;
   let destination: number | undefined;
-  let finished = false;
+  let completedTop: number | undefined;
   const capture = () => {
     const current = markPosition(root);
     // A scroll moves the viewport but preserves the line's content offset.
@@ -105,8 +105,13 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
       (!before || Math.abs(current.contentTop - before.contentTop) < 1)
     ) {
       before = current;
-      if (finished && current.top >= 0 && current.bottom <= root.clientHeight) {
-        destination = current.top;
+      if (completedTop !== undefined) {
+        // A shorter page stack may already have clamped scrollTop by the
+        // time the old highlight becomes measurable.
+        const top = current.contentTop - completedTop;
+        if (top >= 0 && top + current.height <= root.clientHeight) {
+          destination = top;
+        }
       }
     }
   };
@@ -121,7 +126,7 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
     if (repaginating && !docxFontsLoading(root.ownerDocument)) {
       return;
     }
-    finished = true;
+    completedTop = root.scrollTop;
     capture();
   };
   root.addEventListener("scrollend", arrived);
