@@ -1,10 +1,11 @@
 import { panic } from "better-result";
-import { spyOn } from "bun:test";
-import { eq } from "drizzle-orm";
+import { expect, spyOn } from "bun:test";
+import { eq, sql } from "drizzle-orm";
 
 import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import { resolveAnalysisInput } from "@/api/handlers/case-law/analysis/analysis-input";
 import { buildDecisionAnalysis } from "@/api/handlers/case-law/analysis/analysis-output";
 import * as significanceRun from "@/api/handlers/case-law/analysis/significance-run";
@@ -79,6 +80,14 @@ const analysisWorkflow = async (
   { database, scopedDb, context }: EntityWorkflow,
   sourceId: SafeId<"caseLawSource">,
 ) => {
+  expect(envBase.PUBLIC_LAW_DATABASE_URL).toBeUndefined();
+  const privileges = await scopedDb(
+    async (tx) =>
+      await tx.execute(sql`SELECT current_user AS role,
+      has_any_column_privilege(current_user, 'public.case_law_decision_aliases', 'SELECT') AS readable`),
+  );
+  expect([...privileges]).toEqual([{ role: "stella", readable: false }]);
+
   const insertDecision = async (
     origin: typeof TRACKED | typeof UNTRACKED,
     caseNumber: string,
@@ -101,7 +110,7 @@ const analysisWorkflow = async (
   ) => {
     const id = await insertDecision(origin, caseNumber);
     const resolution = (
-      await resolveAnalysisInput({ decisionId: id, scopedDb })
+      await resolveAnalysisInput({ decisionId: id })
     ).unwrap();
     if (resolution.kind !== "resolved") {
       return panic(`Expected a resolvable decision, got ${resolution.kind}`);

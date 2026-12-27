@@ -208,10 +208,10 @@ const readSourceRawCensusRows = async ({
         sourceId: caseLawDecisions.sourceId,
         shown: sql<boolean>`${decisionTextReadableSql(caseLawDecisions)}`,
         contentType: caseLawDecisions.sourceRawContentType,
-        key: whileDecisionTextShownSql(
-          caseLawDecisions,
-          sql<string>`${caseLawDecisions.sourceRawS3Key}`,
-        ),
+        key: sql<
+          string | null
+        >`CASE WHEN ${decisionTextReadableSql(caseLawDecisions)}
+          THEN ${caseLawDecisions.sourceRawS3Key} END`,
         hasInlineRaw: sql<boolean>`${caseLawDecisions.sourceRaw} IS NOT NULL`,
       })
       .from(caseLawDecisions)

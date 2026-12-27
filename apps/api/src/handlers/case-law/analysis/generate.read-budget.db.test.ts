@@ -7,7 +7,7 @@
  * must cost the decision read and nothing else. No model action may be
  * admitted or started on either, and no claim may be written (a claim goes
  * through the shared pool, which a hermetic test points at the counting
- * sentinel). The statement count is the fixed plan: the scoped transaction's
+ * sentinel). The statement count is the fixed plan: the public transaction's
  * settings and the one decision read, the same on every call.
  */
 
@@ -19,24 +19,21 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import type { PersistedDecisionAnalysis } from "@stll/legal-ast/analysis";
 import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
-import { createMembershipScopedDb } from "@/api/db/scoped";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
   ORG_AI_CONFIG_STATUS,
   type OrgAIConfigStatus,
 } from "@/api/lib/ai-config-loader-core";
-import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { analysisSentinel } from "@/api/lib/case-law/stored-analysis";
 import {
   queryCountLogger,
   runWithQueryCounter,
 } from "@/api/lib/db-query-counter";
-import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
-import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { readerDb } from "@/api/tests/helpers/case-law-filter-scope-fixture";
 import {
   getTestDb,
   releaseTestDb,
@@ -50,9 +47,8 @@ import { buildDecisionAnalysis } from "./analysis-output";
 import { generateAnalysis } from "./generate";
 
 const ORGANIZATION_ID = toSafeId<"organization">("org_test");
-const USER_ID = toSafeId<"user">("user_test");
 
-/** The scoped transaction's settings statement, then the decision read. */
+/** The public transaction's settings statement, then the decision read. */
 const STORED_ANSWER_STATEMENTS = 2;
 const REPEATED_CALLS = 3;
 
@@ -95,22 +91,12 @@ const availableAIConfig = {
 describe("answering a stored or in-flight analysis", () => {
   let db: TestDatabase;
   let countedDb: TestDatabase;
-  let featureAccessSnapshot: FeatureAccessSnapshot;
   let sourceId: SafeId<"caseLawSource">;
   let counter = 0;
 
   beforeAll(async () => {
     db = await getTestDb();
     countedDb = withQueryLogger(db, queryCountLogger);
-    // Auth resolves feature facts before lending the request its database scope.
-    featureAccessSnapshot = await db.transaction(
-      async (tx) =>
-        await resolveFeatureAccessSnapshot({
-          tx,
-          organizationId: ORGANIZATION_ID,
-          userId: USER_ID,
-        }),
-    );
     const [source] = await db
       .insert(caseLawSources)
       .values({
@@ -127,16 +113,6 @@ describe("answering a stored or in-flight analysis", () => {
   afterAll(async () => {
     await releaseTestDb();
   });
-
-  const scopedDbOf = (database: TestDatabase) =>
-    executeRowsScopedDb(
-      createMembershipScopedDb(database, {
-        organizationId: ORGANIZATION_ID,
-        userId: USER_ID,
-        serverValidatedWorkspaceIds: [],
-        featureAccessSnapshot,
-      }),
-    );
 
   /** A decision whose stored analysis is built over its own current input. */
   const insertDecision = async (
@@ -166,7 +142,7 @@ describe("answering a stored or in-flight analysis", () => {
     const resolution = (
       await resolveAnalysisInput({
         decisionId: row.id,
-        scopedDb: scopedDbOf(db),
+        caseLawDb: readerDb(db),
       })
     ).unwrap();
     if (resolution.kind !== "resolved") {
@@ -187,7 +163,7 @@ describe("answering a stored or in-flight analysis", () => {
     const warmed = (
       await resolveAnalysisInput({
         decisionId: row.id,
-        scopedDb: scopedDbOf(db),
+        caseLawDb: readerDb(db),
       })
     ).unwrap();
     if (warmed.kind !== "resolved") {
@@ -221,7 +197,7 @@ describe("answering a stored or in-flight analysis", () => {
             return panic("A stored answer must not start a model action");
           },
           decisionId,
-          scopedDb: scopedDbOf(countedDb),
+          caseLawDb: readerDb(countedDb),
           organizationId: ORGANIZATION_ID,
           orgAIConfig,
           orgAIConfigStatus,
@@ -331,22 +307,25 @@ describe("answering a stored or in-flight analysis", () => {
     if (!row) {
       panic("Expected a decision row");
     }
-    const baseScopedDb = scopedDbOf(db);
+    const baseReader = readerDb(db);
     let reads = 0;
-    const racingScopedDb: ScopedDb = async (read) => {
-      reads += 1;
-      if (reads % 2 === 0) {
-        await db
-          .update(caseLawDecisions)
-          .set({ contentHash: String(reads).padStart(64, "0") })
-          .where(eq(caseLawDecisions.id, row.id));
-      }
-      return await baseScopedDb(read);
-    };
+    const racingReader = Object.assign(
+      async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) => {
+        reads += 1;
+        if (reads % 2 === 0) {
+          await db
+            .update(caseLawDecisions)
+            .set({ contentHash: String(reads).padStart(64, "0") })
+            .where(eq(caseLawDecisions.id, row.id));
+        }
+        return await baseReader(read);
+      },
+      baseReader,
+    );
 
     const resolution = await resolveAnalysisInput({
       decisionId: row.id,
-      scopedDb: racingScopedDb,
+      caseLawDb: racingReader,
     });
     expect(Result.isError(resolution)).toBe(true);
     if (Result.isOk(resolution)) {
@@ -365,7 +344,7 @@ describe("answering a stored or in-flight analysis", () => {
       startModelAction: async () =>
         panic("Changing input cannot start a model action"),
       decisionId: row.id,
-      scopedDb: racingScopedDb,
+      caseLawDb: racingReader,
       organizationId: ORGANIZATION_ID,
       orgAIConfig: availableAIConfig,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
@@ -409,28 +388,31 @@ describe("answering a stored or in-flight analysis", () => {
       throw new Error("expected a decision row");
     }
 
-    const baseScopedDb = scopedDbOf(db);
+    const baseReader = readerDb(db);
     let reads = 0;
-    const racingScopedDb: ScopedDb = async (read) => {
-      reads += 1;
-      if (reads === 2) {
-        await db
-          .update(caseLawDecisions)
-          .set({
-            caseNumber: "new metadata",
-            documentAst: newDocumentAst,
-            contentHash: newContentHash,
-            updatedAt: newUpdatedAt,
-          })
-          .where(eq(caseLawDecisions.id, row.id));
-      }
-      return await baseScopedDb(read);
-    };
+    const racingReader = Object.assign(
+      async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) => {
+        reads += 1;
+        if (reads === 2) {
+          await db
+            .update(caseLawDecisions)
+            .set({
+              caseNumber: "new metadata",
+              documentAst: newDocumentAst,
+              contentHash: newContentHash,
+              updatedAt: newUpdatedAt,
+            })
+            .where(eq(caseLawDecisions.id, row.id));
+        }
+        return await baseReader(read);
+      },
+      baseReader,
+    );
 
     const resolution = (
       await resolveAnalysisInput({
         decisionId: row.id,
-        scopedDb: racingScopedDb,
+        caseLawDb: racingReader,
       })
     ).unwrap();
     if (resolution.kind !== "resolved") {
@@ -457,7 +439,7 @@ describe("answering a stored or in-flight analysis", () => {
     const cached = (
       await resolveAnalysisInput({
         decisionId: row.id,
-        scopedDb: baseScopedDb,
+        caseLawDb: baseReader,
       })
     ).unwrap();
     if (cached.kind !== "resolved") {

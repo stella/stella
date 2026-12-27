@@ -34,7 +34,6 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { createScopedDb } from "@/api/db/scoped";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -53,8 +52,8 @@ import type { DetachedModelActionStarter } from "@/api/lib/rate-limit/model-acti
 import { outputTokensWithinModelLimit } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
+import { readerDb } from "@/api/tests/helpers/case-law-filter-scope-fixture";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -68,7 +67,6 @@ import {
 const ORG_A = toSafeId<"organization">("org_analysis_a");
 const ORG_B = toSafeId<"organization">("org_analysis_b");
 const FINGERPRINT = "f".repeat(64);
-const USER_ID = toSafeId<"user">("user_analysis");
 
 const paragraph = (anchorId: string, plainText: string): ParagraphBlock => ({
   id: anchorId,
@@ -384,9 +382,7 @@ describe("a failed analysis run", () => {
         panic("No significance refresh is expected here"),
       startModelAction: inlineStarter(organizationId, starts),
       decisionId,
-      scopedDb: executeRowsScopedDb(
-        createScopedDb(db, [], organizationId, USER_ID),
-      ),
+      caseLawDb: readerDb(db),
       organizationId,
       orgAIConfig,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,

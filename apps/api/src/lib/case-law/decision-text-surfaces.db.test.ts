@@ -130,10 +130,7 @@ import { heldProjection } from "@/api/tests/helpers/held-corpus-projection";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  testTransaction,
-  transactionScopedDb,
-} from "@/api/tests/helpers/test-transaction";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { wholeSections } from "@/api/tests/helpers/whole-prompt";
 import {
   createTestPglite,
@@ -560,12 +557,7 @@ const PROBES = {
   "analysis-input": async (id) =>
     await resolveAnalysisInput({
       decisionId: id,
-      // The public reader role, as every other surface here reads.
-      scopedDb: async (run) =>
-        await withPublicLawReaderRole(
-          db,
-          async (tx) => await run(testTransaction(tx)),
-        ),
+      caseLawDb,
     }),
   "court-paragraph-numbers": async (id) => [
     ...(await loadDecisionBlocks({ caseLawDb, decisionIds: [id] })).entries(),

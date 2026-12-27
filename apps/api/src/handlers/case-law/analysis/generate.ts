@@ -26,7 +26,6 @@ import type {
 } from "@stll/legal-ast/analysis";
 import { analysisHeadingInputSchema } from "@stll/legal-ast/analysis";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   type OrgAIConfig,
   resolveCaching,
@@ -92,6 +91,7 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 
 import {
+  type AnalysisDecisionRead,
   type AnalysisInputResolution,
   analysisTextShownNow,
   resolveAnalysisInput,
@@ -733,13 +733,11 @@ const recordFailedRun = async ({
   );
 };
 
-type GenerateAnalysisOptions = {
+type GenerateAnalysisOptions = AnalysisDecisionRead & {
   /** Admits a background significance refresh. */
   admitModelAction: ModelActionAdmitter;
   /** Admits a new generation, held until it settles after the response. */
   startModelAction: DetachedModelActionStarter;
-  decisionId: SafeId<"caseLawDecision">;
-  scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
   orgAIConfigStatus: OrgAIConfigStatus;
@@ -817,7 +815,7 @@ export const generateAnalysis = async ({
   admitModelAction,
   startModelAction,
   decisionId,
-  scopedDb,
+  caseLawDb,
   organizationId,
   orgAIConfig,
   orgAIConfigStatus,
@@ -832,7 +830,7 @@ export const generateAnalysis = async ({
   Result<GenerateAnalysisResponse, ActionAdmissionError | HandlerError>
 > => {
   // audit: skip — background AI analysis output
-  const resolved = await resolveAnalysisInput({ decisionId, scopedDb });
+  const resolved = await resolveAnalysisInput({ decisionId, caseLawDb });
   if (Result.isError(resolved)) {
     return Result.err(
       new HandlerError({
@@ -1003,7 +1001,7 @@ export const generateAnalysis = async ({
         return;
       }
       const sentinel = claimed.value;
-      if (!(await analysisTextShownNow({ decisionId, scopedDb }))) {
+      if (!(await analysisTextShownNow({ decisionId, caseLawDb }))) {
         await store.clear({ decisionId, sentinel });
         return;
       }
@@ -1125,7 +1123,6 @@ const generateDecisionAnalysis = createSafeRootHandler(
               actionKind: "case-law.analysis",
             }),
             decisionId,
-            scopedDb,
             organizationId: session.activeOrganizationId,
             orgAIConfig,
             orgAIConfigStatus,
