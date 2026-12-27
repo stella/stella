@@ -14,6 +14,7 @@ type UnsavedCopiesTarget = { workspaceId: string; entityId: string };
 type UnsavedCopiesKey = UnsavedCopiesTarget & {
   organizationId: string;
   userId: string;
+  before?: string | undefined;
 };
 
 export const unsavedCopiesKeys = {
@@ -27,6 +28,7 @@ export const unsavedCopiesKeys = {
 export const unsavedCopiesOptions = ({
   organizationId,
   userId,
+  before,
   workspaceId,
   entityId,
 }: UnsavedCopiesKey) =>
@@ -36,6 +38,7 @@ export const unsavedCopiesOptions = ({
         ...unsavedCopiesKeys.all({ workspaceId, entityId }),
         organizationId,
         userId,
+        before ?? null,
       ],
       gcTime: 0,
       // Another tab or device may have kept or settled one meanwhile.
@@ -47,9 +50,12 @@ export const unsavedCopiesOptions = ({
           .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
           .entity({ entityId: toSafeId<"entity">(entityId) });
         const response = await document["unsaved-copies"].get({
+          query: before
+            ? { before: toSafeId<"unsavedDocumentCopy">(before) }
+            : {},
           fetch: { signal, cache: "no-store" },
         });
-        return unwrapApiResponse(response).copies;
+        return unwrapApiResponse(response);
       },
     }),
     {
@@ -62,4 +68,4 @@ export type UnsavedCopy = Awaited<
   ReturnType<
     NonNullable<ReturnType<typeof unsavedCopiesOptions>["queryFn"]> & object
   >
->[number];
+>["copies"][number];

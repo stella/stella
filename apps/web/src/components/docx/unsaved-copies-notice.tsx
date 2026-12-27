@@ -135,13 +135,23 @@ export const UnsavedCopiesNotice = (props: UnsavedCopiesNoticeProps) => {
     return null;
   }
   // An older server may omit the hint. Only an explicit negative skips the list.
-  return <KeptCopies {...props} />;
+  return (
+    <ScrollArea axis="vertical" className="h-auto max-h-1/2 flex-none">
+      <KeptCopies {...props} />
+    </ScrollArea>
+  );
 };
 
-const KeptCopies = ({ copyInHand, ...target }: UnsavedCopiesNoticeProps) => {
+type CopyPageProps = UnsavedCopiesNoticeProps & { before?: string };
+
+const KeptCopies = ({ before, copyInHand, ...target }: CopyPageProps) => {
+  const t = useTranslations();
+  const [expanded, setExpanded] = useState(false);
+  const [showNext, setShowNext] = useState(false);
   const { activeOrganizationId, id } = useAuthenticatedUser();
   const query = useQuery(
     unsavedCopiesOptions({
+      before,
       workspaceId: target.workspaceId,
       entityId: target.entityId,
       organizationId: activeOrganizationId,
@@ -157,21 +167,52 @@ const KeptCopies = ({ copyInHand, ...target }: UnsavedCopiesNoticeProps) => {
   if (view.type !== "items") {
     return null;
   }
-  const copies = view.items.filter((copy) => copy.id !== copyInHand);
-  if (copies.length === 0) {
+  const { copies, nextCursor } = view.items;
+  const visible = copies.filter((copy) => copy.id !== copyInHand);
+  const first = visible.at(0);
+  if (!first) {
     return null;
   }
+  const showAll = before !== undefined || expanded;
+  const toggle =
+    before === undefined && (visible.length > 1 || nextCursor)
+      ? () => setExpanded(!expanded)
+      : undefined;
   return (
-    <ScrollArea axis="vertical" className="h-auto max-h-1/2 flex-none">
-      {copies.map((copy) => (
-        <CopyNotice key={copy.id} copy={copy} {...target} />
-      ))}
-    </ScrollArea>
+    <>
+      <CopyNotice
+        key={first.id}
+        copy={first}
+        {...target}
+        toggle={toggle}
+        expanded={expanded}
+      />
+      {showAll &&
+        visible
+          .slice(1)
+          .map((copy) => <CopyNotice key={copy.id} copy={copy} {...target} />)}
+      {showAll &&
+        nextCursor &&
+        (showNext ? (
+          <KeptCopies
+            key={nextCursor}
+            before={nextCursor}
+            copyInHand={copyInHand}
+            {...target}
+          />
+        ) : (
+          <Button variant="ghost" onClick={() => setShowNext(true)}>
+            {t("common.loadMore")}
+          </Button>
+        ))}
+    </>
   );
 };
 
 type CopyNoticeProps = Omit<UnsavedCopiesNoticeProps, "copyInHand"> & {
   copy: UnsavedCopy;
+  toggle?: (() => void) | undefined;
+  expanded?: boolean;
 };
 
 const useCopyActions = ({
@@ -414,6 +455,13 @@ const CopyNotice = (props: CopyNoticeProps) => {
                 <MoreHorizontalIcon />
               </MenuTrigger>
               <MenuPopup align="end">
+                {props.toggle && (
+                  <MenuItem onClick={props.toggle}>
+                    {props.expanded
+                      ? t("common.showLess")
+                      : t("common.showMore")}
+                  </MenuItem>
+                )}
                 {canEdit && copy.isMainFile && (
                   <>
                     <MenuItem onClick={() => run(actions.saveSeparately)}>

@@ -64,6 +64,7 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 type MountOptions = {
+  earlier?: UnsavedCopy[];
   hasUnsavedCopies?: boolean;
   refuseOnce?: "document" | "list";
   isMainFile?: boolean;
@@ -74,6 +75,7 @@ type MountOptions = {
 };
 
 const mount = ({
+  earlier = [],
   hasUnsavedCopies = true,
   refuseOnce,
   isMainFile = true,
@@ -110,7 +112,10 @@ const mount = ({
           }
         }
         return request.method === "GET" && pathname === path
-          ? Response.json({ copies: [{ ...copy, isMainFile }] })
+          ? Response.json({
+              copies: [{ ...copy, isMainFile }, ...earlier],
+              nextCursor: null,
+            })
           : reply(request);
       },
       { preconnect: globalThis.fetch.preconnect },
@@ -160,6 +165,22 @@ test.each([{ refuseOnce: "document" }, { refuseOnce: "list" }] as const)(
     expect(view.queryByText(folio.unsavedCopyCheckFailed)).toBeNull();
   },
 );
+
+test("earlier copies are available from the newest notice's menu", async () => {
+  const earlier = {
+    ...copy,
+    id: toSafeId<"unsavedDocumentCopy">("019a0000-0000-7000-8000-000000000106"),
+    isMainFile: false,
+    fileName: "Earlier.docx",
+    revision: 1,
+  };
+  const { view, menuItem } = mount({ earlier: [earlier] });
+  await view.findByText(folio.unsavedCopySafe);
+  expect(view.queryByText(/Earlier\.docx/u)).toBeNull();
+  fireEvent.click(await menuItem(messages.common.showMore));
+  await view.findByText(/Earlier\.docx/u);
+  expect(view.getAllByText(folio.unsavedCopySafe)).toHaveLength(2);
+});
 
 test("another file column offers recovery without replacing the main file", async () => {
   const { button, view } = mount({ isMainFile: false });
@@ -234,7 +255,10 @@ test("a refresh keeps the pending version save locked", async () => {
   await waitFor(() => expect(finishEditing).toHaveBeenCalledTimes(1));
   client.setQueriesData(
     { predicate: (query) => query.queryKey.includes("unsaved-copies") },
-    [{ ...copy, revision: copy.revision + 1, isMainFile: false }],
+    {
+      copies: [{ ...copy, revision: copy.revision + 1, isMainFile: false }],
+      nextCursor: null,
+    },
   );
   const next = await button(folio.unsavedCopySaveSeparately);
   const locked = isDisabledControl(next);
@@ -250,7 +274,7 @@ test("a newer copy cancels an open delete confirmation", async () => {
   await view.findByText(folio.unsavedCopyDeleteTitle);
   client.setQueriesData(
     { predicate: (query) => query.queryKey.includes("unsaved-copies") },
-    [{ ...copy, revision: copy.revision + 1 }],
+    { copies: [{ ...copy, revision: copy.revision + 1 }], nextCursor: null },
   );
   await waitFor(() =>
     expect(view.queryByText(folio.unsavedCopyDeleteTitle) === null).toBe(true),
