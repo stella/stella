@@ -13,6 +13,7 @@ import { skillEditAccess } from "@/api/lib/agent-skills/access";
 import {
   anchorCitations,
   citationRows,
+  publishedCitations,
   reviewBasis,
 } from "@/api/lib/agent-skills/citation-review";
 import {
@@ -74,10 +75,12 @@ export const reviewState = async (
     const current = skill.contentHash === skill.citationsCheckedHash;
     const review = stored?.basis === basis ? stored : null;
     const snapshot =
-      review ??
-      (owned && current
-        ? anchorCitations(owned.checks, texts, basis, access.userId)
-        : null);
+      owned && current
+        ? publishedCitations(
+            review,
+            anchorCitations(owned.checks, texts, basis, access.userId),
+          )
+        : review;
     if (!snapshot) {
       return Result.ok(null);
     }

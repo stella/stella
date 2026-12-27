@@ -5,7 +5,6 @@ import {
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
 } from "@stll/api-contract";
-import { SKILL_BUILD_ENTRY_FILE } from "@stll/api-contract/skill-build";
 import { sha256Hex } from "@stll/sha256/bun";
 import { SKILL_PACKAGE_LIMITS, skillPathExclusion } from "@stll/skills/format";
 
@@ -19,8 +18,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
-  anchorCitations,
-  reconcileCitations,
+  recheckCitations,
   reviewBasis,
 } from "@/api/lib/agent-skills/citation-review";
 import {
@@ -48,7 +46,6 @@ import {
 } from "@/api/lib/agent-skills/resource-originals";
 import {
   draftChangesText,
-  readSkillFolderFiles,
   type SkillDraftRow,
   workingSkillRow,
 } from "@/api/lib/agent-skills/skill-folder";
@@ -784,8 +781,6 @@ export const writeSkillCheckSummary = async (
             id: agentSkills.id,
             organizationId: agentSkills.organizationId,
             review: agentSkills.citationReview,
-            body: agentSkills.body,
-            hash: agentSkills.contentHash,
             buildId: agentSkills.citationsCheckedBuildId,
           })
           .from(agentSkills),
@@ -797,28 +792,14 @@ export const writeSkillCheckSummary = async (
       await recordAuditEvent(tx, event);
       return;
     }
-    let review: SkillRow["citationReview"] = null;
-    if (previous && build.checkedAt && previous.reviewerId === editor.userId) {
-      const files = await readSkillFolderFiles(tx, {
-        skillId: build.skillId,
-        state: "published",
-      });
-      if (files.isOk()) {
-        review = reconcileCitations(
-          previous,
-          anchorCitations(
+    const review =
+      previous && build.checkedAt && previous.reviewerId === editor.userId
+        ? recheckCitations(
+            previous,
             build.checks,
-            [
-              { path: SKILL_BUILD_ENTRY_FILE, content: existing.body },
-              ...files.value,
-            ],
             reviewBasis(build.id, build.checkedAt, build.checkBasis),
-            editor.userId,
-          ),
-          existing.hash === build.checkBasis,
-        );
-      }
-    }
+          )
+        : null;
     const written = await tx
       .update(agentSkills)
       .set({

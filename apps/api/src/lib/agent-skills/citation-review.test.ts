@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { ok } from "node:assert";
 
-import { anchorCitations, citationRows } from "./citation-review";
+import {
+  anchorCitations,
+  citationRows,
+  publishedCitations,
+  recheckCitations,
+} from "./citation-review";
 
 const path = "SKILL.md";
 const citation = "clause 8.2";
@@ -94,4 +99,43 @@ test("a suffix or prefix of a longer reference stays open", () => {
       ),
     ).toMatchObject({ unresolved: 1, anchors: [] });
   }
+});
+
+test("a removed citation returns open with a fresh decision key", () => {
+  const initial = anchorCitations([check], files, "basis", "author");
+  const original = citationRows(initial, files).at(0);
+  ok(original);
+  const mark = initial.anchors.at(0);
+  ok(mark);
+  mark.revision = 2;
+  const removed = recheckCitations(initial, [], "basis");
+  const restored = recheckCitations(removed, [check], "basis");
+  const published = publishedCitations(
+    restored,
+    anchorCitations([check], files, "basis", "author"),
+  );
+  const row = citationRows(published, files).at(0);
+  ok(row);
+  expect(row.key).not.toBe(original.key);
+  expect(row.checkedAt).toBeNull();
+});
+
+test("rechecking a draft makes its new citations available on publication", () => {
+  const initial = anchorCitations([check], files, "before", "author");
+  const mark = initial.anchors.at(0);
+  ok(mark);
+  mark.checkedAt = "2026-12-27T09:00:00Z";
+  const checks = [check, { ...check, citation: "clause 9" }];
+  const pending = recheckCitations(initial, checks, "after");
+  expect(pending.unresolved).toBe(1);
+  const text = [{ path, content: `${sentence} See clause 9 for rent.` }];
+  const published = publishedCitations(
+    pending,
+    anchorCitations(checks, text, "after", "author"),
+  );
+  expect(citationRows(published, text)).toMatchObject([
+    { citation, checkedAt: mark.checkedAt },
+    { citation: "clause 9", checkedAt: null },
+  ]);
+  expect(published.unresolved).toBe(0);
 });

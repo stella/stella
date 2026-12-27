@@ -8,6 +8,7 @@ import { sha256Hex } from "@stll/sha256/bun";
  * sentence from their own view of the skill, never from a saved quotation. */
 export type CitationAnchor = {
   file: string;
+  citationHash: string;
   sentence: string;
   start: number;
   length: number;
@@ -16,6 +17,7 @@ export type CitationAnchor = {
 };
 export type CitationReview = {
   reviewerId: string;
+  generation: number;
   basis: string;
   stella: number;
   unresolved: number;
@@ -121,13 +123,14 @@ export const anchorCitations = (
     }
     anchors.push({
       file: fileKey(path),
+      citationHash: sha256Hex(citation),
       ...found,
       revision: 0,
       length: citation.length,
       checkedAt: null,
     });
   }
-  return { reviewerId, basis, stella, unresolved, anchors };
+  return { reviewerId, basis, stella, unresolved, anchors, generation: 0 };
 };
 
 export const citationRows = (
@@ -165,7 +168,7 @@ export const citationRows = (
       ]),
     );
     const key = sha256Hex(
-      JSON.stringify([auditKey, anchor.revision, checkedAt]),
+      JSON.stringify([auditKey, review.generation, anchor.revision, checkedAt]),
     );
     return [
       {
@@ -186,26 +189,62 @@ export const citationRows = (
 export const reviewBasis = (id: string, date: Date, hash: string | null) =>
   sha256Hex(JSON.stringify([id, date, hash]));
 
-// A new automated pass may change the set of open items without changing
-// what a person checked. Match on the file, sentence and exact citation.
-export const reconcileCitations = (
+// A partial pass keeps the date of the original check. Give each new set
+// its own generation even if a citation disappears and comes back later.
+// Only hashes cross the build boundary. The published sentence is verified
+// separately when reading a row, never by reading files during a build write.
+export const recheckCitations = (
   previous: CitationReview,
-  next: CitationReview,
-  current: boolean,
+  checks: readonly SkillBuildCheck[],
+  basis: string,
 ): CitationReview => {
-  const identity = (a: CitationAnchor) =>
-    JSON.stringify([a.file, a.sentence, a.start, a.length]);
-  const prior = new Map(previous.anchors.map((a) => [identity(a), a]));
-  const anchors = next.anchors.flatMap((anchor) => {
-    const matching = prior.get(identity(anchor));
-    if (matching) {
-      return [matching];
+  const prior = new Map(
+    previous.anchors.map((a) => [JSON.stringify([a.file, a.citationHash]), a]),
+  );
+  const anchors: CitationAnchor[] = [];
+  let unresolved = 0;
+  let stella = 0;
+  for (const check of distinctChecks(checks)) {
+    if (check.state !== "unverified") {
+      stella++;
+      continue;
     }
-    return current ? [anchor] : [];
-  });
+    const match = prior.get(
+      JSON.stringify([fileKey(check.path), sha256Hex(check.citation)]),
+    );
+    if (match) {
+      anchors.push(match);
+    } else {
+      unresolved++;
+    }
+  }
+  return {
+    basis,
+    generation: previous.generation + 1,
+    reviewerId: previous.reviewerId,
+    anchors,
+    unresolved,
+    stella,
+  };
+};
+
+// Once a checked draft is published, its author can locate new citations
+// against the matching publication. Carry forward only exact decisions.
+export const publishedCitations = (
+  previous: CitationReview | null,
+  next: CitationReview,
+): CitationReview => {
+  if (!previous || previous.reviewerId !== next.reviewerId) {
+    return next;
+  }
+  const identity = (a: CitationAnchor) =>
+    JSON.stringify([a.file, a.sentence, a.start, a.citationHash]);
+  const prior = new Map(previous.anchors.map((a) => [identity(a), a]));
   return {
     ...next,
-    unresolved: next.unresolved + next.anchors.length - anchors.length,
-    anchors,
+    generation: previous.generation,
+    anchors: next.anchors.map(
+      (anchor) => prior.get(identity(anchor)) ?? anchor,
+    ),
   };
 };
