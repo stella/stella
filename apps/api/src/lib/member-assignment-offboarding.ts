@@ -905,7 +905,7 @@ const clearMemberContactAssignments = async ({
   }
 };
 
-const timeEntryApprovalScope = (tx: Transaction, scope: AssignmentScope) => {
+const timeEntryApprovalScope = (scope: AssignmentScope): SQL => {
   if (scope.type === "workspace") {
     return eq(timeEntries.workspaceId, scope.workspaceId);
   }
@@ -915,35 +915,47 @@ const timeEntryApprovalScope = (tx: Transaction, scope: AssignmentScope) => {
   // Account erasure clears every pending approval naming the user, including
   // ones in organizations the user already left. Probing the approval-queue
   // index once per organization keeps the read off a time-entry scan.
-  return inArray(
-    timeEntries.organizationId,
-    tx.select({ id: organization.id }).from(organization),
-  );
+  return sql`${timeEntries.organizationId} IN (SELECT ${organization.id} FROM ${organization})`;
 };
 
 /** The statuses in which an entry waits for its approver's decision. */
 const STATUSES_BEFORE_APPROVAL = TIME_ENTRY_REVIEW_TRANSITIONS.approve.from;
+
+type MemberOpenApprovalsOptions = {
+  scope: AssignmentScope;
+  userId: SafeId<"user">;
+};
+
+/**
+ * The entries that wait for this person's decision. Each status has an index
+ * of its own; PostgreSQL combines them for an OR, not for an IN list.
+ */
+export const memberOpenApprovals = ({
+  scope,
+  userId,
+}: MemberOpenApprovalsOptions) =>
+  and(
+    timeEntryApprovalScope(scope),
+    eq(timeEntries.approverUserId, userId),
+    sql`(${sql.join(
+      STATUSES_BEFORE_APPROVAL.map((status) => eq(timeEntries.status, status)),
+      sql` OR `,
+    )})`,
+  );
 
 /**
  * Entries that wait for a decision return to the approver pool. Approval locks
  * an entry before its matter, the reverse of offboarding, so a held entry is a
  * typed busy refusal instead of a wait.
  */
-const clearMemberApprovalsInStatus = async ({
+const clearMemberTimeEntryApprovals = async ({
   tx,
   scope,
   userId,
   actor,
   recordAuditEvent,
-  status,
-}: ClearMemberAssignmentsOptions & {
-  status: (typeof STATUSES_BEFORE_APPROVAL)[number];
-}) => {
-  const approvalScope = and(
-    timeEntryApprovalScope(tx, scope),
-    eq(timeEntries.approverUserId, userId),
-    eq(timeEntries.status, status),
-  );
+}: ClearMemberAssignmentsOptions) => {
+  const approvalScope = memberOpenApprovals({ scope, userId });
   const rowCount = await tx.$count(timeEntries, approvalScope);
   for (
     let remaining = rowCount;
@@ -1007,15 +1019,6 @@ const clearMemberApprovalsInStatus = async ({
     );
     // db-await-in-loop: audit the changed approval page before consuming the next counted batch.
     await recordAuditGroups({ tx, groups: auditGroups, recordAuditEvent });
-  }
-};
-
-const clearMemberTimeEntryApprovals = async (
-  options: ClearMemberAssignmentsOptions,
-) => {
-  // One status at a time: each has an index of its own.
-  for (const status of STATUSES_BEFORE_APPROVAL) {
-    await clearMemberApprovalsInStatus({ ...options, status });
   }
 };
 
@@ -1212,22 +1215,21 @@ export const selectMemberCleanupWorkspaceIds = async ({
               : undefined,
           ),
         ),
-    ...STATUSES_BEFORE_APPROVAL.map(
-      (status) => () =>
-        tx
-          .selectDistinct({ id: timeEntries.workspaceId })
-          .from(timeEntries)
-          .where(
-            and(
-              organizationId
-                ? eq(timeEntries.organizationId, organizationId)
-                : undefined,
-              eq(timeEntries.approverUserId, userId),
-              eq(timeEntries.status, status),
-              isNotNull(timeEntries.workspaceId),
-            ),
+    () =>
+      tx
+        .selectDistinct({ id: timeEntries.workspaceId })
+        .from(timeEntries)
+        .where(
+          and(
+            memberOpenApprovals({
+              scope: organizationId
+                ? { type: "organization", organizationId }
+                : { type: "account" },
+              userId,
+            }),
+            isNotNull(timeEntries.workspaceId),
           ),
-    ),
+        ),
     // The running timer offboarding closes locks its matter too.
     () =>
       tx
