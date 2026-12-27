@@ -90,7 +90,12 @@ for (const locale of UI_LOCALES) {
     const file = page.getByRole("button", { exact: true, name: words.file });
     await expect(file).toBeVisible();
     await expect(page.getByText(words.suggestedMatter)).toBeVisible();
-    await expect(page.getByText(words.answersUse)).toBeVisible();
+    await expect(
+      page
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("heading", { level: 1 }) })
+        .getByText(words.answersUse),
+    ).toBeVisible();
     expect(await outsideThePane(page)).toEqual([]);
     // A hint of two lines would open the pane with a taller box.
     const hintLines = await page

@@ -1341,6 +1341,7 @@
     "dictationTranslateHint": "يُكتب النص المنقَّح بهذه اللغة، أيًّا كانت اللغة التي تُملي بها.",
     "dictationTranslateOff": "بلا ترجمة",
     "lockScreenTitle": "شاشة القفل",
+    "manageProfile": "إدارة الملف الشخصي على الويب",
     "server": "الخادم",
     "signOut": "تسجيل الخروج",
     "signOutFailed": "تعذّر إكمال تسجيل الخروج. حاول مرة أخرى.",
