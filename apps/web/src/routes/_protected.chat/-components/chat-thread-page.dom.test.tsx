@@ -207,6 +207,7 @@ const installedSkill = {
   copyVersion: "copy-1",
   publication: "published",
   enabled: true,
+  icon: "cap",
   invocation: "auto",
   boundClientId: null,
   boundWorkspaceId: null,

@@ -15,6 +15,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-agent-skill-icon",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-agent-skill-publication",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3118,6 +3123,11 @@
   },
   {
     "id": "repairs-agent-skill-grants",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-agent-skill-icon",
     "lifecycle": "pending",
     "type": "repairs"
   },

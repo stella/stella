@@ -159,17 +159,16 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
 
 /**
  * An organization skill's page, recorded as evidence beside the others: the
- * editor's instructions and its files, on a skill the measurement creates.
+ * overview heading on a skill the measurement creates.
  */
 const skillSurfaces = (skillId: string): readonly LoadingSurface[] => [
   {
     type: "steady",
     path: `/knowledge/tools/skills/${skillId}`,
-    busy: "[data-slot=file-tree-row-pending]",
-    loaded:
-      "[data-slot=skill-editor-instructions]:not(:has([data-slot=skill-body-pending])) > div",
+    busy: "[data-slot=skill-overview-pending]",
+    loaded: "[data-slot=skill-overview] [data-slot=skill-title]",
     landmarks: {
-      heading: "[data-slot=skill-editor-instructions]",
+      heading: "[data-slot=skill-title]",
     },
   },
 ];

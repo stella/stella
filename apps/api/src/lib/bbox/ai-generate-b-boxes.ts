@@ -14,6 +14,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import type { ModelPdf } from "@/api/lib/files/visible-pdf";
+import type { DocumentMessages } from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { markTanStackCacheBreakpoint } from "@/api/lib/tanstack-ai-caching";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -116,7 +117,7 @@ export const generateBBoxData = async ({
               },
             ],
           },
-        ],
+        ] satisfies DocumentMessages,
         outputSchema: bboxOutputSchema,
         abortSignal,
         deadlineMs,

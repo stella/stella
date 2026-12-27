@@ -1,6 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import type { HandlerErrorUnsavedText } from "@stll/api-contract/handler-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
@@ -50,6 +52,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
@@ -67,30 +70,78 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const { copyToMatter } = messages.workspaces;
+const unsaved = (
+  text: HandlerErrorUnsavedText,
+  message: string,
+): { code: string; reason: string; unsavedText?: HandlerErrorUnsavedText } => ({
+  code: "entity_transfer_unsaved_text",
+  reason: message
+    .replace("{documentName}", () => text.documentName)
+    .replace("{columnName}", "Signed copy")
+    .replace("{editorName}", () =>
+      text.kind === "colleague-draft" && text.editorName !== null
+        ? text.editorName
+        : messages.common.unknownUser,
+    ),
+  unsavedText: text,
+});
+const inAgreement = {
+  entityId: "agreement",
+  documentName: "Agreement.docx",
+} as const;
+const refusals = [
+  {
+    code: "entity_transfer_source_changed",
+    reason: copyToMatter.sourceChanged,
+  },
+  {
+    code: "entity_transfer_source_limit",
+    reason: copyToMatter.sourceVersionLimit,
+  },
+  { code: "entity_transfer_source_in_use", reason: copyToMatter.sourceInUse },
+  {
+    code: "entity_transfer_source_referenced",
+    reason: copyToMatter.sourceReferenced,
+  },
+  {
+    code: "entity_transfer_unavailable",
+    reason: copyToMatter.sourceUnavailable,
+  },
+  {
+    code: "entity_transfer_source_unsaved_copy",
+    reason: copyToMatter.sourceUnsavedCopy,
+  },
+  unsaved({ ...inAgreement, kind: "own-draft" }, copyToMatter.unsavedOwnDraft),
+  unsaved(
+    { ...inAgreement, kind: "own-desktop-edit" },
+    copyToMatter.unsavedOwnDesktopEdit,
+  ),
+  unsaved(
+    {
+      ...inAgreement,
+      kind: "colleague-draft",
+      editorName: "Jana Example",
+    },
+    copyToMatter.unsavedColleagueDraft,
+  ),
+  unsaved(
+    { ...inAgreement, kind: "colleague-draft", editorName: null },
+    copyToMatter.unsavedColleagueDraft,
+  ),
+  unsaved(
+    { ...inAgreement, kind: "shared-edit" },
+    copyToMatter.unsavedSharedEdit,
+  ),
+  unsaved(
+    { ...inAgreement, kind: "recovery-draft", columnName: "Signed copy" },
+    copyToMatter.unsavedRecoveryDraft,
+  ),
+].map((refusal) => ({ unsavedText: undefined, ...refusal }));
+
 test("the mounted move dialog localizes deferred refusals for complete and partial transfers", async () => {
   for (const partial of [false, true]) {
-    for (const [code, description] of [
-      [
-        "entity_transfer_source_changed",
-        messages.workspaces.copyToMatter.sourceChanged,
-      ],
-      [
-        "entity_transfer_source_limit",
-        messages.workspaces.copyToMatter.sourceVersionLimit,
-      ],
-      [
-        "entity_transfer_source_in_use",
-        messages.workspaces.copyToMatter.sourceInUse,
-      ],
-      [
-        "entity_transfer_source_referenced",
-        messages.workspaces.copyToMatter.sourceReferenced,
-      ],
-      [
-        "entity_transfer_source_unsaved_copy",
-        messages.workspaces.copyToMatter.sourceUnsavedCopy,
-      ],
-    ]) {
+    for (const { code, reason, unsavedText } of refusals) {
       const response = Promise.withResolvers<Response>();
       const started = Promise.withResolvers<undefined>();
       let requestCount = 0;
@@ -152,9 +203,11 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
               }}
             >
               <IntlProvider locale="en" messages={messages} timeZone="UTC">
-                <TooltipProvider>
-                  <router.RouterProvider router={appRouter} />
-                </TooltipProvider>
+                <FormattingProvider locale="en" timeZone="UTC">
+                  <TooltipProvider>
+                    <router.RouterProvider router={appRouter} />
+                  </TooltipProvider>
+                </FormattingProvider>
               </IntlProvider>
             </AuthenticatedUserProvider>
           </QueryClientProvider>,
@@ -184,6 +237,7 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
               {
                 code,
                 message: "Raw server details",
+                unsavedText,
                 retryable:
                   code !== "entity_transfer_source_limit" &&
                   code !== "entity_transfer_source_referenced" &&
@@ -195,12 +249,17 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
         });
         await waitFor(() =>
           expect(add).toHaveBeenCalledWith(
-            expect.objectContaining({
-              description,
-              type: partial ? "warning" : "error",
-            }),
+            expect.objectContaining({ type: partial ? "warning" : "error" }),
           ),
         );
+        const { description, title } =
+          add.mock.lastCall?.[0] ?? panic("No notification was shown");
+        expect(render(<div>{description}</div>).container.textContent).toBe(
+          partial ? `second-item: ${reason}` : reason,
+        );
+        if (partial) {
+          expect(title).toBe("1 item was not moved");
+        }
         expect(requestCount).toBe(partial ? 2 : 1);
         expect(closed).toEqual(partial ? [false] : []);
         view.unmount();
@@ -291,9 +350,11 @@ const renderTransfer = async (ids: string[]) => {
         }}
       >
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <TooltipProvider>
-            <router.RouterProvider router={appRouter} />
-          </TooltipProvider>
+          <FormattingProvider locale="en" timeZone="UTC">
+            <TooltipProvider>
+              <router.RouterProvider router={appRouter} />
+            </TooltipProvider>
+          </FormattingProvider>
         </IntlProvider>
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
@@ -392,6 +453,53 @@ test.each([false, true])(
       expect(transfers).toHaveLength(partial ? 2 : 1);
       expect(add).toHaveBeenCalledWith(
         expect.objectContaining({ type: partial ? "warning" : "success" }),
+      );
+    } finally {
+      add.mockRestore();
+      view.unmount();
+      queryClient.clear();
+    }
+  },
+);
+
+test.each([
+  {
+    answer: "no answer",
+    respond: async (): Promise<Response> => {
+      throw new TypeError("Failed to fetch");
+    },
+  },
+  {
+    answer: "an empty answer",
+    respond: async () => new Response(null, { status: 502 }),
+  },
+])(
+  "an item that gets $answer is reported and the rest still go",
+  async ({ respond }) => {
+    const { view, queryClient, click, submit } = await renderTransfer([
+      "first-item",
+      "second-item",
+    ]);
+    transferResponse = async () =>
+      transfers.length === 1
+        ? await respond()
+        : Response.json({ entityId: "copied-item" });
+    const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+    try {
+      await waitFor(() => {
+        expect(isDisabledControl(submit(messages.common.copy))).toBe(false);
+      });
+      click(messages.common.copy);
+      await waitFor(() =>
+        expect(add).toHaveBeenCalledWith(
+          expect.objectContaining({ type: "warning" }),
+        ),
+      );
+      expect(transfers).toHaveLength(2);
+      const { description } =
+        add.mock.lastCall?.[0] ?? panic("No notification was shown");
+      expect(render(<div>{description}</div>).container.textContent).toBe(
+        `first-item: ${messages.errors.actionFailed}`,
       );
     } finally {
       add.mockRestore();

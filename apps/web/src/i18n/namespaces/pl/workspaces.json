@@ -698,6 +698,7 @@
       "moveOption": "Przenieś (usuń oryginał)",
       "moved": "Przeniesiono do sprawy",
       "noOtherMatters": "Brak innych spraw",
+      "notMovedCount": "{count, plural, one {Nie przeniesiono # elementu} few {Nie przeniesiono # elementów} many {Nie przeniesiono # elementów} other {Nie przeniesiono # elementu}}",
       "operation": "Operacja",
       "rootFolder": "(Folder główny)",
       "sourceChanged": "Element zmienił się podczas przenoszenia. Spróbuj ponownie.",
@@ -705,11 +706,17 @@
       "sourceInUse": "Element jest obecnie używany. Zakończ przetwarzanie, edycję, współpracę lub podpisywanie i spróbuj ponownie.",
       "sourceListItem": "Ten element należy do listy i nie można go skopiować ani przenieść. Utwórz go na liście, na której jest potrzebny.",
       "sourceReferenced": "Ten element jest powiązany z wpisami czasu lub wydatkami i nie można go przenieść.",
+      "sourceUnavailable": "Tego elementu nie można teraz przenieść. Możesz go zamiast tego skopiować.",
       "sourceUnsavedCopy": "Jeden z dokumentów ma tu niezapisaną kopię. Zanim będzie można przenieść ten element, jej autor musi zdecydować, co z nią zrobić.",
       "sourceVersionLimit": "Ten element ma zbyt wiele wersji lub wartości pól i nie można go przenieść.",
       "targetFolder": "Folder docelowy (opcjonalnie)",
       "targetMatter": "Sprawa docelowa",
-      "title": "Kopiuj do sprawy"
+      "title": "Kopiuj do sprawy",
+      "unsavedColleagueDraft": "{editorName} ma w dokumencie \"{documentName}\" zmiany, które nie są zapisane jako wersja. Poproś o ich zapisanie lub odrzucenie, a następnie przenieś dokument ponownie.",
+      "unsavedOwnDesktopEdit": "Twoje zmiany w dokumencie \"{documentName}\" z aplikacji desktopowej stella nie są zapisane jako wersja. Dokończ edycję w aplikacji. Jeśli to niemożliwe, prześlij kopię z komputera jako nową wersję i przenieś dokument później.",
+      "unsavedOwnDraft": "Masz w dokumencie \"{documentName}\" zmiany, które nie są zapisane jako wersja. Otwórz go, zapisz je lub odrzuć, a następnie przenieś dokument ponownie.",
+      "unsavedRecoveryDraft": "Dokument \"{documentName}\" ma zapisaną wersję roboczą w kolumnie \"{columnName}\", której brakuje w drugiej sprawie. Dodaj tam tę kolumnę plików, a następnie przenieś dokument ponownie.",
+      "unsavedSharedEdit": "Dokument \"{documentName}\" zawiera wspólne zmiany, które nie są zapisane jako wersja. Otwórz go, zapisz je jako wersję, a następnie przenieś dokument ponownie."
     },
     "create": {
       "matterName": "Nazwa sprawy",

@@ -9,6 +9,7 @@ const copyToMatterErrorKeys = {
   unsavedCopy: "workspaces.copyToMatter.sourceUnsavedCopy",
   listItem: "workspaces.copyToMatter.sourceListItem",
   folderHoldsListItems: "workspaces.copyToMatter.sourceFolderHoldsListItems",
+  unavailable: "workspaces.copyToMatter.sourceUnavailable",
   fallback: "errors.actionFailed",
 } as const satisfies Record<string, TranslationKey>;
 
@@ -32,9 +33,18 @@ export const getCopyToMatterErrorKey = (value: unknown) => {
       return copyToMatterErrorKeys.listItem;
     case "entity_transfer_folder_holds_list_items":
       return copyToMatterErrorKeys.folderHoldsListItems;
+    case "entity_transfer_unavailable":
+      return copyToMatterErrorKeys.unavailable;
     default:
       return copyToMatterErrorKeys.fallback;
   }
+};
+
+/** An item that was not transferred, and what the person can do about it. */
+export type CopyToMatterFailure = {
+  entityId: string;
+  entityName: string;
+  reason: string;
 };
 
 export type CopyToMatterEntity = {

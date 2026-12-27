@@ -805,6 +805,7 @@
       "ssoProviderUnreachable": "Az identitásszolgáltató nem érhető el. Próbálja újra kicsit később.",
       "ssoSamlMetadataInvalidDocument": "A fájl vagy a cím nem tartalmaz érvényes SAML-metaadatokat.",
       "ssoSeatLimitReached": "Elérte a helykorlátot. Emelje meg, hogy több személyt jóváhagyhasson.",
+      "ssoSignInMethodRequired": "A szervezetében az SSO kötelező, és csak így tud oda bejelentkezni. Kérje meg az egyik adminisztrátort, hogy előbb tegye az SSO-t választhatóvá.",
       "usageLimitExceeded": "Elérte a használati korlátot.",
       "validationInvalid": "Egy mező olyan értéket tartalmaz, amely nem menthető.",
       "validationRequired": "Egy kötelező mező üres.",

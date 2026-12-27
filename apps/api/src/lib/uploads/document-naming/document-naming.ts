@@ -28,6 +28,7 @@ import { hasCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-a
 import { transition } from "@/api/lib/db/transitions";
 import { loadCurrentDeadlineSourceReader } from "@/api/lib/document-content-provenance";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { DocumentPrompt } from "@/api/lib/prompt-safety";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
@@ -314,7 +315,10 @@ const suggestDocumentName = async ({
               },
             }),
             system: DOCUMENT_NAMING_SYSTEM_PROMPT,
-            prompt: namingPrompt(naming.sourceName, text),
+            prompt: namingPrompt(
+              naming.sourceName,
+              text,
+            ) satisfies DocumentPrompt,
             maxOutputTokens: NAMING_MAX_OUTPUT_TOKENS,
             caching: resolveCaching({
               promptCachingEnabled: false,

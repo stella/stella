@@ -349,7 +349,7 @@ export const ENUM_COLUMNS = {
   agent_skill_citations: ["kind"],
   agent_skill_grants: ["grantee_type", "tier"],
   agent_skill_law_member_settings: ["answer"],
-  agent_skills: ["invocation", "origin", "publication", "scope"],
+  agent_skills: ["icon", "invocation", "origin", "publication", "scope"],
   ai_execution_records: ["target"],
   ai_memories: ["kind", "scope", "source"],
   anonymization_allowlist_entries: ["entity_feature_gate"],
