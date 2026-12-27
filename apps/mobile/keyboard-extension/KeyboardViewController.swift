@@ -2,7 +2,7 @@ import UIKit
 
 /// Capture stays in the app. A cold tap offers a handoff without leaving the field.
 final class KeyboardViewController: UIInputViewController {
-  private struct Configuration {
+  struct Configuration {
     let group: String
     let scheme: String
     let dictateRoute: String
@@ -42,18 +42,18 @@ final class KeyboardViewController: UIInputViewController {
   let strings = KeyboardStrings.current
   let haptics = KeyboardHaptics()
   private var configuration: Configuration?
-  private var store: KeyboardDictationStore?
+  var store: KeyboardDictationStore?
   private var language = KeyboardDictationBridge.languages[0]
   private var selectedModelId: String?
   private var cancelledAt: [String: Int64] = [:]
   private var insertionTarget: (jobId: String, document: UUID)?
   private var sessionId: UUID?
-  private let dictateInApp = UIButton(type: .system)
+  let dictateInApp = UIButton(type: .system)
   var changingTimer = false
   var timerTarget: (generation: UUID, id: UUID, paused: Bool)?
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
-  private var lastUndo: KeyboardDictationUndo?
+  var lastUndo: KeyboardDictationUndo?
   var notice: Notice?
   var noticeTimer: Timer?
   private var mode: Mode = .cold
@@ -67,21 +67,21 @@ final class KeyboardViewController: UIInputViewController {
   private var refreshTimer: Timer?
   private var observing = false
 
-  private let accessoryRow = UIView()
-  private let leftControls = UIStackView()
-  private var pinMenuLease: UUID?
-  private let pinsButton = UIButton(type: .system)
+  let accessoryRow = UIView()
+  let leftControls = UIStackView()
+  var pinMenuLease: UUID?
+  let pinsButton = UIButton(type: .system)
   let timerButton = UIButton(type: .system)
-  private let chooseTimerButton = UIButton(type: .system)
-  private let cancelButton = UIButton(type: .system)
-  private let noticeLabel = UILabel()
-  private let waveform = KeyboardWaveformView()
-  private let spinner = UIActivityIndicatorView(style: .medium)
-  private let secondaryActionButton = UIButton(type: .system)
-  private let micButton = UIButton(type: .system)
-  private var heightConstraint: NSLayoutConstraint?
+  let chooseTimerButton = UIButton(type: .system)
+  let cancelButton = UIButton(type: .system)
+  let noticeLabel = UILabel()
+  let waveform = KeyboardWaveformView()
+  let spinner = UIActivityIndicatorView(style: .medium)
+  let secondaryActionButton = UIButton(type: .system)
+  let micButton = UIButton(type: .system)
+  var heightConstraint: NSLayoutConstraint?
 
-  private lazy var keys = KeyboardKeys(
+  lazy var keys = KeyboardKeys(
     layout: .fallback,
     labels: KeyboardKeys.Labels(
       shift: strings.shift, capsLock: strings.capsLock, symbols: strings.symbols,
@@ -385,7 +385,7 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  @objc private func micDown() {
+  @objc func micDown() {
     notice = nil
     noticeTimer?.invalidate()
     holdTimer?.invalidate()
@@ -406,7 +406,7 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  @objc private func micUpInside() {
+  @objc func micUpInside() {
     holdTimer?.invalidate()
     holdTimer = nil
     if holding {
@@ -443,7 +443,7 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  @objc private func micCancel() {
+  @objc func micCancel() {
     holdTimer?.invalidate()
     holdTimer = nil
     if holding, let jobId = pendingJob {
@@ -465,7 +465,7 @@ final class KeyboardViewController: UIInputViewController {
     render()
   }
 
-  @objc private func startThroughApp() {
+  @objc func startThroughApp() {
     notice = nil
     let jobId = UUID().uuidString.lowercased()
     let now = KeyboardDictationBridge.now()
@@ -495,7 +495,7 @@ final class KeyboardViewController: UIInputViewController {
     render()
   }
 
-  @objc private func cancelTapped() {
+  @objc func cancelTapped() {
     haptics.keyTap()
     if let jobId = pendingJob {
       cancelledAt[jobId] = KeyboardDictationBridge.now()
@@ -506,7 +506,7 @@ final class KeyboardViewController: UIInputViewController {
     render()
   }
 
-  @objc private func secondaryActionTapped() {
+  @objc func secondaryActionTapped() {
     haptics.keyTap()
     switch actionKind {
     case .undo:
@@ -572,7 +572,7 @@ final class KeyboardViewController: UIInputViewController {
     KeyboardDictationBridge.post(KeyboardDictationBridge.commandNotification(group: store.group))
   }
 
-  private func open(route: KeyPath<Configuration, String>, query: [URLQueryItem]) {
+  func open(route: KeyPath<Configuration, String>, query: [URLQueryItem]) {
     let job = pendingJob
     let failed = { [weak self] in
       guard let self, self.pendingJob == job else { return }
@@ -640,7 +640,7 @@ final class KeyboardViewController: UIInputViewController {
     keys.followCursor()
   }
 
-  private func wantsCapital() -> Bool {
+  func wantsCapital() -> Bool {
     let proxy = textDocumentProxy
     switch proxy.autocapitalizationType ?? .sentences {
     case .none:
@@ -713,225 +713,5 @@ final class KeyboardViewController: UIInputViewController {
     return Configuration(
       group: group, scheme: scheme, dictateRoute: dictateRoute, setupRoute: setupRoute
     )
-  }
-
-  static func iconCapsuleConfig(symbol: String) -> UIButton.Configuration {
-    var config = UIButton.Configuration.filled()
-    config.cornerStyle = .capsule
-    config.baseBackgroundColor = KeyboardPalette.accessoryCapsule
-    config.baseForegroundColor = .label
-    config.contentInsets = .zero
-    config.image = UIImage(
-      systemName: symbol,
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-    )
-    return config
-  }
-
-  private func dismissPins() {
-    pinMenuLease = nil
-    pinsButton.contextMenuInteraction?.dismissMenu()
-  }
-
-  private func layout() {
-    view.backgroundColor = KeyboardPalette.backing
-
-    // Quiet single-row 44 pt accessory strip.
-    accessoryRow.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(accessoryRow)
-
-    pinsButton.configuration = Self.iconCapsuleConfig(symbol: "pin")
-    pinsButton.accessibilityLabel = strings.pins
-    pinsButton.showsMenuAsPrimaryAction = true
-    pinsButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] complete in
-      guard let self, self.hasFullAccess, let lease = self.store?.pins() else {
-        complete([UIAction(title: KeyboardStrings.current.pinsExpired, attributes: .disabled) { _ in
-        }])
-        return
-      }
-      let document = self.textDocumentProxy.documentIdentifier
-      let id = lease.id
-      self.pinMenuLease = id
-      complete(lease.groups.enumerated().map { section, group in
-        UIMenu(title: group.name, children: group.pins.enumerated().map { index, text in
-          UIAction(title: String(text.prefix(72))) { [weak self] _ in
-            guard let self, self.hasFullAccess,
-                  self.textDocumentProxy.documentIdentifier == document,
-                  let current = self.store?.pins(), current.id == id,
-                  current.groups.indices.contains(section),
-                  current.groups[section].pins.indices.contains(index)
-            else { return }
-            self.textDocumentProxy.insertText(current.groups[section].pins[index])
-            self.keys.followCursor()
-          }
-        })
-      })
-    }])
-    updateTimerButton()
-    timerButton.addTarget(self, action: #selector(timerTapped), for: .touchUpInside)
-
-    cancelButton.translatesAutoresizingMaskIntoConstraints = false
-    cancelButton.configuration = Self.iconCapsuleConfig(symbol: "xmark")
-    cancelButton.accessibilityLabel = strings.cancel
-    cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
-    cancelButton.isHidden = true
-    accessoryRow.addSubview(cancelButton)
-
-    noticeLabel.font = .systemFont(ofSize: 12, weight: .medium)
-    noticeLabel.textColor = .secondaryLabel
-    noticeLabel.numberOfLines = 2
-    noticeLabel.lineBreakMode = .byTruncatingTail
-    noticeLabel.isHidden = true
-
-    leftControls.axis = .horizontal
-    leftControls.alignment = .center
-    leftControls.spacing = 6
-    leftControls.translatesAutoresizingMaskIntoConstraints = false
-    for button in [timerButton, pinsButton] {
-      button.configurationUpdateHandler = { control in
-        control.configuration?.baseBackgroundColor = control.isHighlighted
-          ? KeyboardPalette.pressedKey : KeyboardPalette.accessoryCapsule
-      }
-    }
-    leftControls.addArrangedSubview(timerButton)
-    leftControls.addArrangedSubview(pinsButton)
-    dictateInApp.setTitle(strings.openToDictate, for: .normal)
-    dictateInApp.titleLabel?.adjustsFontSizeToFitWidth = true
-    dictateInApp.addTarget(self, action: #selector(startThroughApp), for: .touchUpInside)
-    dictateInApp.isHidden = true
-    leftControls.addArrangedSubview(dictateInApp)
-    chooseTimerButton.setTitle(strings.timerChoose, for: .normal)
-    chooseTimerButton.titleLabel?.adjustsFontSizeToFitWidth = true
-    chooseTimerButton.isHidden = true
-    chooseTimerButton.addAction(UIAction { [weak self] _ in
-      self?.open(route: \.timersRoute, query: [])
-    }, for: .touchUpInside)
-    leftControls.addArrangedSubview(chooseTimerButton)
-    leftControls.addArrangedSubview(noticeLabel)
-    accessoryRow.addSubview(leftControls)
-
-    waveform.backgroundColor = KeyboardPalette.accessoryCapsule
-    waveform.translatesAutoresizingMaskIntoConstraints = false
-    waveform.isHidden = true
-    accessoryRow.addSubview(waveform)
-
-    spinner.translatesAutoresizingMaskIntoConstraints = false
-    spinner.hidesWhenStopped = true
-    spinner.isUserInteractionEnabled = false
-
-    secondaryActionButton.translatesAutoresizingMaskIntoConstraints = false
-    secondaryActionButton.addTarget(
-      self, action: #selector(secondaryActionTapped), for: .touchUpInside
-    )
-    secondaryActionButton.isHidden = true
-    accessoryRow.addSubview(secondaryActionButton)
-
-    micButton.translatesAutoresizingMaskIntoConstraints = false
-    micButton.addTarget(self, action: #selector(micDown), for: .touchDown)
-    micButton.addTarget(self, action: #selector(micUpInside), for: .touchUpInside)
-    micButton.addTarget(self, action: #selector(micCancel), for: [.touchUpOutside, .touchCancel])
-    accessoryRow.addSubview(micButton)
-    accessoryRow.addSubview(spinner)
-
-    // Key plane.
-    keys.translatesAutoresizingMaskIntoConstraints = false
-    keys.haptics = haptics
-    keys.nextKeyboardButton.addTarget(
-      self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents
-    )
-    keys.presentEmoji = { [weak self] panel in
-      guard let self else { return }
-      panel.translatesAutoresizingMaskIntoConstraints = false
-      self.view.addSubview(panel)
-      NSLayoutConstraint.activate([
-        panel.leadingAnchor.constraint(equalTo: self.keys.leadingAnchor),
-        panel.trailingAnchor.constraint(equalTo: self.keys.trailingAnchor),
-        panel.topAnchor.constraint(equalTo: self.view.topAnchor),
-        panel.bottomAnchor.constraint(equalTo: self.keys.bottomAnchor),
-      ])
-    }
-    keys.insert = { [weak self] text in
-      self?.lastUndo = nil
-      self?.textDocumentProxy.insertText(text)
-    }
-    keys.deleteBackward = { [weak self] in
-      self?.lastUndo = nil
-      self?.textDocumentProxy.deleteBackward()
-    }
-    keys.adjustCursor = { [weak self] offset in
-      self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
-    }
-    keys.hasSelection = { [weak self] in
-      !(self?.textDocumentProxy.selectedText ?? "").isEmpty
-    }
-    keys.textBeforeCursor = { [weak self] in
-      self?.textDocumentProxy.documentContextBeforeInput ?? ""
-    }
-    keys.wantsCapital = { [weak self] in
-      self?.wantsCapital() ?? false
-    }
-    view.addSubview(keys)
-
-    let height = view.heightAnchor.constraint(
-      equalToConstant: KeyboardMetrics.contentHeight(compact: false)
-    )
-    height.priority = .defaultHigh
-    heightConstraint = height
-
-    NSLayoutConstraint.activate([
-      height,
-
-      accessoryRow.leadingAnchor.constraint(
-        equalTo: view.leadingAnchor, constant: KeyboardMetrics.horizontalInset
-      ),
-      accessoryRow.trailingAnchor.constraint(
-        equalTo: view.trailingAnchor, constant: -KeyboardMetrics.horizontalInset
-      ),
-      accessoryRow.topAnchor.constraint(
-        equalTo: view.topAnchor, constant: KeyboardMetrics.accessoryTop
-      ),
-      accessoryRow.heightAnchor.constraint(equalToConstant: KeyboardMetrics.accessoryHeight),
-
-      micButton.trailingAnchor.constraint(equalTo: accessoryRow.trailingAnchor),
-      micButton.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-      micButton.widthAnchor.constraint(equalToConstant: 48),
-      micButton.heightAnchor.constraint(equalToConstant: 34),
-
-      secondaryActionButton.trailingAnchor.constraint(
-        equalTo: micButton.leadingAnchor, constant: -6
-      ),
-      secondaryActionButton.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-      secondaryActionButton.widthAnchor.constraint(equalToConstant: 44),
-      secondaryActionButton.heightAnchor.constraint(equalToConstant: 34),
-
-      leftControls.leadingAnchor.constraint(equalTo: accessoryRow.leadingAnchor),
-      leftControls.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-      leftControls.trailingAnchor.constraint(
-        lessThanOrEqualTo: secondaryActionButton.leadingAnchor, constant: -8
-      ),
-
-      pinsButton.widthAnchor.constraint(equalToConstant: 44),
-      pinsButton.heightAnchor.constraint(equalToConstant: 34),
-      timerButton.heightAnchor.constraint(equalToConstant: 34),
-      timerButton.widthAnchor.constraint(equalToConstant: 44),
-      cancelButton.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -6),
-      cancelButton.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-      cancelButton.widthAnchor.constraint(equalToConstant: 44),
-      cancelButton.heightAnchor.constraint(equalToConstant: 34),
-
-      waveform.leadingAnchor.constraint(equalTo: accessoryRow.leadingAnchor),
-      waveform.trailingAnchor.constraint(equalTo: cancelButton.leadingAnchor, constant: -6),
-      waveform.heightAnchor.constraint(equalToConstant: 34),
-      waveform.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-      spinner.centerXAnchor.constraint(equalTo: micButton.centerXAnchor),
-      spinner.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-
-      keys.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      keys.topAnchor.constraint(
-        equalTo: accessoryRow.bottomAnchor, constant: KeyboardMetrics.accessoryGap
-      ),
-      keys.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
-    ])
   }
 }
