@@ -638,10 +638,12 @@ if (!databaseUrl || !runPostgresTests) {
       }
       (await processStoredDecision({ ...options, item: a }, contract)).unwrap();
       expect(await decision()).toEqual(original);
-      expect(await item()).toMatchObject({
-        state: "pending",
-        leaseUntil: b.leaseUntil,
-      });
+      expect(await item()).toEqual(
+        expect.objectContaining({
+          state: "pending",
+          leaseUntil: b.leaseUntil,
+        }),
+      );
       (await processStoredDecision({ ...options, item: b }, contract)).unwrap();
       expect(await item()).toMatchObject({ state: "done" });
     });
