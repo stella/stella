@@ -225,6 +225,12 @@ const readTokens = ({
           stop(end);
           return;
         }
+        // A second opener read as an attribute name belongs to the next
+        // tag. Quoted attribute values may legitimately contain markup.
+        if (token.attrs.some(({ name }) => name.includes("<"))) {
+          report({ type: "unfinished", start, end });
+          return;
+        }
         const name = token.tagName;
         const tag = {
           type: "start-tag",

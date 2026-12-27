@@ -122,3 +122,18 @@ test(
   },
   propertyTestTimeout(20_000),
 );
+
+test("an unfinished start before another tag keeps the printed words", () => {
+  for (const name of [
+    ..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "strong",
+    "span",
+    "summary",
+    "unknown",
+  ]) {
+    for (const tail of ["</p>", "<br></p>", "<em></em></p>"]) {
+      const printed = `Held <${name} truly bound`;
+      expect(visible(`<p>${printed}${tail}`)).toBe(printed);
+    }
+  }
+});
