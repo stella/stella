@@ -191,9 +191,11 @@ describe("MCP gateway skill tools", () => {
       (_, i) => ({
         description: `desc ${String(i)}`,
         displayName: `Skill ${String(i)}`,
+        command: null,
         id: toSafeId<"agentSkill">(`skill_${String(i)}`),
         invocation: "auto" as const,
         name: `skill-${String(i)}`,
+        scope: "team" as const,
         source: CHAT_SKILL_SOURCE.installed,
         version: null,
       }),

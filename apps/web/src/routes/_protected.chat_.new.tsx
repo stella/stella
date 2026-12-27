@@ -1,20 +1,55 @@
 import { useRef } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
 
-import { createChatThreadId } from "@/lib/chat-thread-ref";
+import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
+import { api } from "@/lib/api";
+import { chatThreadRoute, createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { chatUnavailableSkillsOptions } from "@/lib/knowledge/queries";
 import { pageTitle } from "@/lib/page-title";
 import { redirectRouteComponent } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
+import {
+  newChatSearch,
+  resolveChatLink,
+} from "@/routes/_protected.chat/-skill-link";
 
 // Keep the redirect outside the /chat layout (`chat_` segment): it needs no
 // composer or availability feedback before opening the new thread route.
 // While it runs it shows the new thread's pending view.
 export const Route = createFileRoute("/_protected/chat_/new")({
   staticData: { presentation: routePresentation({ type: "inherit" }) },
+  validateSearch: newChatSearch,
+  loaderDeps: ({ search }) => ({ skill: search.skill, matter: search.matter }),
+  // A repeated link must check today's permissions before the redirect.
+  staleReloadMode: "blocking",
+  preloadStaleTime: 0,
+  gcTime: 0,
+  loader: async ({ context, deps, abortController }) => {
+    if (deps.skill === undefined && deps.matter === undefined) {
+      return null;
+    }
+    return await resolveChatLink(deps, async (workspaceId) => {
+      const { user, queryClient } = context;
+      const { skills } = unwrapApiResponse(
+        await api.ai["email-skills"].get({
+          query: workspaceId === null ? {} : { workspaceId },
+          fetch: { signal: abortController.signal },
+        }),
+      );
+      const { unavailable } = await queryClient.query({
+        ...chatUnavailableSkillsOptions(user.activeOrganizationId, user.id),
+        staleTime: 0,
+      });
+      return { skills, unavailable };
+    });
+  },
   head: () => ({
     meta: [{ title: pageTitle("navigation.chat") }],
   }),
@@ -30,6 +65,8 @@ export const Route = createFileRoute("/_protected/chat_/new")({
 // (ssr: false, null pendingComponent) shows nothing, leaving cold
 // direct loads of /chat/new on a blank page.
 function NewChatNavigator() {
+  const selection = Route.useLoaderData();
+  const t = useTranslations("knowledge.agentSkills.create");
   const navigate = useNavigate();
   const didRedirectRef = useRef(false);
 
@@ -39,11 +76,23 @@ function NewChatNavigator() {
     }
 
     didRedirectRef.current = true;
+    const threadId = createChatThreadId();
+    const workspaceId =
+      selection?.type === "selected" ? selection.workspaceId : null;
+    if (selection?.type === "selected") {
+      setThreadActiveSkill(
+        workspaceId === null
+          ? { scope: "global", threadId }
+          : { scope: "workspace", threadId, workspaceId },
+        selection.activeSkill,
+      );
+    } else if (selection?.type === "unavailable") {
+      notifyUserProblem("expected", t("linkedChatUnavailable"));
+    }
     detached(
       navigate({
-        params: { threadId: createChatThreadId() },
+        ...chatThreadRoute({ threadId, workspaceId }),
         replace: true,
-        to: "/chat/$threadId",
       }),
       "chat-new.navigate",
     );

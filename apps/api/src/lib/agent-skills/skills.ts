@@ -21,6 +21,7 @@ import {
   agentSkillDrafts,
   type AgentSkillOrigin,
   agentSkills,
+  type AgentSkillScope,
 } from "@/api/db/schema";
 import {
   canEditActiveSkill,
@@ -103,7 +104,13 @@ export type AvailableChatSkill = SkillMetadata & {
   /** Applied by `offerSkillsToModel` before any model sees the skill. */
   invocation: SkillInvocation;
 } & (
-    | { source: typeof CHAT_SKILL_SOURCE.installed; id: SafeId<"agentSkill"> }
+    | {
+        source: typeof CHAT_SKILL_SOURCE.installed;
+        id: SafeId<"agentSkill">;
+        /** The word that starts it from a message box, when it has one. */
+        command: string | null;
+        scope: AgentSkillScope;
+      }
     | { source: typeof CHAT_SKILL_SOURCE.builtIn }
   );
 
@@ -419,6 +426,7 @@ export const listAvailableChatSkillMetadata = async ({
         scope: agentSkills.scope,
         name: agentSkills.name,
         slug: agentSkills.slug,
+        command: agentSkills.command,
         description: agentSkills.description,
         invocation: agentSkills.invocation,
         version: agentSkills.version,
@@ -888,6 +896,7 @@ export const loadReadableChatSkillBindings = async ({
 };
 
 type InstalledSkillMetadataRow = {
+  command: string | null;
   compatibility: string | null;
   description: string;
   id: SafeId<"agentSkill">;
@@ -919,6 +928,7 @@ const resolveSkillPrecedence = (
     }
     seen.add(row.slug);
     skills.push({
+      command: row.command,
       compatibility: row.compatibility,
       description: row.description,
       displayName: row.name,
@@ -927,6 +937,7 @@ const resolveSkillPrecedence = (
       license: row.license,
       metadata: row.metadata,
       name: row.slug,
+      scope: row.scope,
       source: CHAT_SKILL_SOURCE.installed,
       version: row.version,
     });

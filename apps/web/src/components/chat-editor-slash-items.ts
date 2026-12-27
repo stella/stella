@@ -1,6 +1,10 @@
 import { panic } from "better-result";
 
 import { AGENT_SKILLS_CHAT_METADATA_MAX } from "@stll/api-contract";
+import {
+  compareSkillMenuPosition,
+  joinSkillMenu,
+} from "@stll/api-contract/skill-menu";
 
 import type {
   SlashItem,
@@ -187,22 +191,26 @@ export const buildChatSlashItems = ({
           isOfferedInChat(row.id, unavailableSkillIds),
       )
     : [];
-  const skillItems: SlashItem[] = [
-    ...builtInSkillRows,
-    ...installedSkillRows,
-  ].map((row) => ({
-    kind: "skill" as const,
-    skill: {
-      id: row.id,
-      name: row.name,
-      slug: row.slug,
-      description: row.description,
-      scope: row.scope,
-    },
-  }));
-
-  return [...commandItems, ...promptItems, ...skillItems];
+  return [
+    ...commandItems,
+    ...joinSkillMenu({
+      builtIn: builtInSkillRows.map(toSkillItem),
+      installed: installedSkillRows.map(toSkillItem),
+      withCommand: promptItems,
+    }),
+  ];
 };
+
+const toSkillItem = (row: SlashSkillRow): SlashItem => ({
+  kind: "skill",
+  skill: {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    scope: row.scope,
+  },
+});
 
 export const commandShortcutRowsFromSkillPages = (
   skillPages: readonly CommandSkillPage[] | undefined,
@@ -254,7 +262,7 @@ const getChatVisibleInstalledSkillRows = (
   // so they must not shadow built-ins or appear as skill chips.
   const chatVisibleEnabled = installedRows
     .filter((row) => row.enabled)
-    .toSorted(compareChatInstalledSkillRows)
+    .toSorted(compareSkillMenuPosition)
     .slice(0, AGENT_SKILLS_CHAT_METADATA_MAX);
   // Every chat-visible installed slug shadows the built-in entry of
   // the same name, including ones that carry a command.
@@ -276,41 +284,4 @@ const getChatVisibleInstalledSkillRows = (
   }
 
   return { visibleRows, shadowSlugs };
-};
-
-const compareChatInstalledSkillRows = (
-  left: SlashSkillRow,
-  right: SlashSkillRow,
-): number =>
-  compareSkillScope(left.scope, right.scope) ||
-  compareString(left.slug, right.slug) ||
-  compareString(left.id, right.id);
-
-const compareSkillScope = (
-  left: SlashSkillScope,
-  right: SlashSkillScope,
-): number => scopePriority(left) - scopePriority(right);
-
-const scopePriority = (scope: SlashSkillScope): number => {
-  switch (scope) {
-    case "private":
-      return 0;
-    case "team":
-      return 1;
-    case "built-in":
-      return 2;
-    default:
-      scope satisfies never;
-      return panic(`Unhandled scope: ${String(scope)}`);
-  }
-};
-
-const compareString = (left: string, right: string): number => {
-  if (left < right) {
-    return -1;
-  }
-  if (left > right) {
-    return 1;
-  }
-  return 0;
 };

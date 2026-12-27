@@ -1,0 +1,155 @@
+import { panic } from "better-result";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+
+import { agentSkillResources } from "@/api/db/schema";
+import listEmailSkills from "@/api/handlers/ai/email-skills";
+import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  insertTestSkill,
+  skillHandlerContext,
+} from "@/api/tests/helpers/agent-skill-db";
+import { emailSkillsScalingScenario } from "@/api/tests/read-scaling/email-skills";
+import { readScalingViolations } from "@/api/tests/read-scaling/measurement";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+type ListContext = Parameters<typeof listEmailSkills.handler>[0];
+
+let testDb: TestDatabase;
+let ids: TestIds;
+
+beforeAll(async () => {
+  const fixture = await getRlsFixture();
+  testDb = fixture.testDb;
+  ids = fixture.ids;
+
+  const mine = { organizationId: ids.orgA, userId: ids.userA1 };
+  await insertTestSkill(testDb, { ...mine, slug: "plain" });
+  await insertTestSkill(testDb, {
+    ...mine,
+    body: "x".repeat(ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS + 1),
+    slug: "long",
+  });
+  await testDb.insert(agentSkillResources).values({
+    content: "x",
+    organizationId: ids.orgA,
+    path: "references/terms.md",
+    sizeBytes: 1,
+    skillId: await insertTestSkill(testDb, { ...mine, slug: "with-files" }),
+  });
+  await insertTestSkill(testDb, {
+    ...mine,
+    binding: { boundClientId: null, boundWorkspaceId: ids.wsA1 },
+    slug: "of-the-matter",
+  });
+  await insertTestSkill(testDb, {
+    organizationId: ids.orgA,
+    slug: "of-a-colleague",
+    userId: ids.userA2,
+  });
+});
+
+afterAll(async () => {
+  await releaseRlsFixture();
+});
+
+const context = () =>
+  skillHandlerContext<ListContext>({
+    organizationId: ids.orgA,
+    query: {},
+    testDb,
+    userId: ids.userA1,
+    workspaceIds: [ids.wsA1],
+  });
+
+const listed = async (workspaceId?: SafeId<"workspace">) => {
+  const result = await listEmailSkills.handler({
+    ...context(),
+    getWorkspaceAccess: async (id) =>
+      id === ids.wsA1 ? { id, status: "active" } : null,
+    query: workspaceId === undefined ? {} : { workspaceId },
+  });
+  return "skills" in result
+    ? new Map(result.skills.map(({ needs, slug }) => [slug, needs]))
+    : null;
+};
+
+describe("the skills the add-in lists", () => {
+  test("are the person's own, each with what it needs", async () => {
+    const skills = (await listed()) ?? panic("expected the skills to load");
+
+    expect(skills.get("plain")).toBeNull();
+    expect(skills.get("long")).toBe("files");
+    expect(skills.get("with-files")).toBe("files");
+    expect(skills.get("playbook-builder")).toBe("tools");
+    expect(skills.has("of-a-colleague")).toBe(false);
+    expect(skills.has("of-the-matter")).toBe(false);
+  });
+
+  test("the same person in another organization cannot reuse a skill link", async () => {
+    const linkIn = async (organizationId: TestIds["orgA"]) => {
+      const result = await listEmailSkills.handler(
+        skillHandlerContext<ListContext>({
+          organizationId,
+          query: {},
+          testDb,
+          userId: ids.userA1,
+        }),
+      );
+      if (!("skills" in result)) {
+        return panic("expected a skill menu");
+      }
+      return (
+        result.skills.find((skill) => skill.slug === "playbook-builder")?.chat
+          .id ?? panic("expected a built-in")
+      );
+    };
+    expect(await linkIn(ids.orgA)).not.toBe(await linkIn(ids.orgB));
+  });
+
+  test("include a matter's skill with that matter open", async () => {
+    expect((await listed(ids.wsA1))?.has("of-the-matter")).toBe(true);
+  });
+
+  test("do not open for a matter the person cannot open", async () => {
+    expect(await listed(ids.wsB1)).toBeNull();
+    expect(await listed(toSafeId<"workspace">(Bun.randomUUIDv7()))).toBeNull();
+  });
+});
+
+test("the list costs the same reads however many skills there are", async () => {
+  // Another person's skills, so the lists above stay as they are.
+  const caller = { organizationId: ids.orgB, userId: ids.userB1 };
+  const measureWith = async (added: number) => {
+    await Promise.all(
+      Array.from({ length: added }, async (_, index) => {
+        await insertTestSkill(testDb, {
+          ...caller,
+          slug: `many-${String(added)}-${String(index).padStart(3, "0")}`,
+        });
+      }),
+    );
+    return await emailSkillsScalingScenario.measure(
+      skillHandlerContext({ ...caller, query: {}, testDb }),
+    );
+  };
+  const small = await measureWith(10);
+  const large = await measureWith(60);
+
+  expect(large.rows).toBe(small.rows + 60);
+  expect(
+    readScalingViolations({
+      small,
+      large,
+      // The skills, the long ones and the ones with files, each in one read,
+      // beside the RLS setup of their transactions.
+      budget: { maxStatements: 6, maxTransactionRoundTrips: 3 },
+    }),
+  ).toEqual([]);
+});
