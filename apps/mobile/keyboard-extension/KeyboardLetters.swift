@@ -29,25 +29,26 @@ extension KeyboardLayoutChoice {
 
   var letterRows: KeyboardLetterRows {
     switch self {
-    case .qwertz, .sk, .hu: .init("qwertzuiop", "asdfghjkl", "yxcvbnm")
-    case .qwerty, .it, .pt, .pl, .nl, .ro: .init("qwertyuiop", "asdfghjkl", "zxcvbnm")
-    case .de: .init("qwertzuiopü", "asdfghjklöä", "yxcvbnm")
-    case .fr: .init("azertyuiop", "qsdfghjklm", "wxcvbn")
-    case .es: .init("qwertyuiop", "asdfghjklñ", "zxcvbnm")
-    case .tr: .init("qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç")
-    case .sv, .fi: .init("qwertyuiopå", "asdfghjklöä", "zxcvbnm")
-    case .da: .init("qwertyuiopå", "asdfghjklæø", "zxcvbnm")
-    case .no: .init("qwertyuiopå", "asdfghjkløæ", "zxcvbnm")
-    case .el: .init("ςερτυθιοπ", "ασδφγηξκλ", "ζχψωβνμ")
-    case .ru: .init("йцукенгшщзх", "фывапролджэ", "ячсмитьбю")
-    case .uk: .init("йцукенгшщзхї", "фівапролджє", "ячсмитьбю")
-    case .ar: .init("ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرىةوزظذد")
-    case .he: .init("קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ")
+    case .qwertz, .slovak, .hungarian: .init("qwertzuiop", "asdfghjkl", "yxcvbnm")
+    case .qwerty, .italian, .portuguese, .polish, .dutch, .romanian:
+      .init("qwertyuiop", "asdfghjkl", "zxcvbnm")
+    case .german: .init("qwertzuiopü", "asdfghjklöä", "yxcvbnm")
+    case .french: .init("azertyuiop", "qsdfghjklm", "wxcvbn")
+    case .spanish: .init("qwertyuiop", "asdfghjklñ", "zxcvbnm")
+    case .turkish: .init("qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç")
+    case .swedish, .finnish: .init("qwertyuiopå", "asdfghjklöä", "zxcvbnm")
+    case .danish: .init("qwertyuiopå", "asdfghjklæø", "zxcvbnm")
+    case .norwegian: .init("qwertyuiopå", "asdfghjkløæ", "zxcvbnm")
+    case .greek: .init("ςερτυθιοπ", "ασδφγηξκλ", "ζχψωβνμ")
+    case .russian: .init("йцукенгшщзх", "фывапролджэ", "ячсмитьбю")
+    case .ukrainian: .init("йцукенгшщзхї", "фівапролджє", "ячсмитьбю")
+    case .arabic: .init("ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرىةوزظذد")
+    case .hebrew: .init("קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ")
     }
   }
 
   func uppercase(_ letter: String) -> String {
-    if self == .tr, letter == "i" { return "İ" }
+    if self == .turkish, letter == "i" { return "İ" }
     if letter == "ß" { return "ẞ" }
     return letter.uppercased()
   }

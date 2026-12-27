@@ -65,6 +65,16 @@ const DEVICE_MODULES = new Set([
   "session-provider.tsx",
 ]);
 
+/** The keyboard's layouts: each stored value, and the Swift case that names it. */
+const iosLayouts = (bridge: string): Map<string, string> => {
+  const cases = /enum KeyboardLayoutChoice[^{]*\{([^}]*)\}/u.exec(bridge)?.[1];
+  return new Map(
+    [...(cases ?? "").matchAll(/case (\w+)(?: = "(\w+)")?/gu)].map(
+      ([, name = "", stored = name]) => [stored, name],
+    ),
+  );
+};
+
 /** What a module imports or re-exports, including imports run only for their effect. */
 const importsOf = (source: string): string[] =>
   [
@@ -408,12 +418,7 @@ describe("the app's builds", () => {
     expect(Number(window?.replaceAll("_", ""))).toBe(
       KEYBOARD_HANDOFF_WINDOW_MS,
     );
-    const layouts = /enum KeyboardLayoutChoice[^{]*\{([^}]*)\}/u.exec(
-      bridge,
-    )?.[1];
-    expect(
-      [...(layouts ?? "").matchAll(/case (\w+)/gu)].map((match) => match[1]),
-    ).toEqual([...KEYBOARD_LAYOUTS]);
+    expect([...iosLayouts(bridge).keys()]).toEqual([...KEYBOARD_LAYOUTS]);
     const haptics = /enum KeyboardHapticsChoice[^{]*\{([^}]*)\}/u.exec(
       bridge,
     )?.[1];
@@ -447,14 +452,14 @@ describe("the app's builds", () => {
       Array.from(segmenter.segment(text), ({ segment }) => segment);
     const rows = new Map<string, string[]>();
     for (const [, layouts, top, middle, bottom] of keys.matchAll(
-      /case ([.\w, ]+):\s*\.init\("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
+      /case ([.\w,\s]+):\s*\.init\("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
     )) {
       if (!layouts || !top || !middle || !bottom) {
         continue;
       }
       const letters = characters(top + middle + bottom);
       expect(new Set(letters).size).toBe(letters.length);
-      for (const layout of layouts.split(", ")) {
+      for (const layout of layouts.split(/,\s*/u)) {
         rows.set(layout.slice(1), letters);
       }
     }
@@ -484,9 +489,12 @@ describe("the app's builds", () => {
       ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهويءأإآئؤةى",
       he: "אבגדהוזחטיךכלםמןנסעףפץצקרשת",
     } as const satisfies Record<(typeof KEYBOARD_LAYOUTS)[number], string>;
+    const names = iosLayouts(
+      readFileSync(path.join(SOURCE_ROOT, "..", KEYBOARD_BRIDGE), "utf-8"),
+    );
     for (const layout of KEYBOARD_LAYOUTS) {
       const typed = new Set<string>();
-      for (const letter of rows.get(layout) ?? []) {
+      for (const letter of rows.get(names.get(layout) ?? "") ?? []) {
         typed.add(letter);
         for (const option of alternatives.get(letter) ?? "") {
           typed.add(option);

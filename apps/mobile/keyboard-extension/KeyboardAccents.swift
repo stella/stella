@@ -19,7 +19,7 @@ extension KeyboardKeys {
     lastSpaceTap = nil
     // Read the host at the tap. The cursor may have moved since the last key.
     let accented = hasSelection() ? nil : CzechTyping.accenting(
-      mark, after: textBeforeCursor(), slovak: layout == .sk
+      mark, after: textBeforeCursor(), slovak: layout == .slovak
     )
     if let accented {
       deleteBackward()

@@ -47,10 +47,10 @@ extension KeyboardKeys {
     let top = rows.top.map { KeyKind.letter(String($0)) }
     var middle = rows.middle.map { KeyKind.letter(String($0)) }
     var bottom = rows.bottom.map { KeyKind.letter(String($0)) }
-    if layout != .ar, layout != .he {
+    if layout != .arabic, layout != .hebrew {
       bottom.insert(.shift, at: 0)
     }
-    if layout == .qwertz || layout == .sk {
+    if layout == .qwertz || layout == .slovak {
       middle.append(.accent(CzechTyping.acuteKey))
       bottom.append(.accent(CzechTyping.caronKey))
     }

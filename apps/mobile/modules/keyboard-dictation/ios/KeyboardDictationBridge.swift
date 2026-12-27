@@ -78,32 +78,32 @@ enum KeyboardDictationBridge {
 enum KeyboardLayoutChoice: String, Codable, CaseIterable {
   case qwertz
   case qwerty
-  case sk
-  case de
-  case fr
-  case es
-  case it
-  case pt
-  case pl
-  case tr
-  case sv
-  case da
-  case no
-  case fi
-  case nl
-  case ro
-  case hu
-  case el
-  case ru
-  case uk
-  case ar
-  case he
+  case slovak = "sk"
+  case german = "de"
+  case french = "fr"
+  case spanish = "es"
+  case italian = "it"
+  case portuguese = "pt"
+  case polish = "pl"
+  case turkish = "tr"
+  case swedish = "sv"
+  case danish = "da"
+  case norwegian = "no"
+  case finnish = "fi"
+  case dutch = "nl"
+  case romanian = "ro"
+  case hungarian = "hu"
+  case greek = "el"
+  case russian = "ru"
+  case ukrainian = "uk"
+  case arabic = "ar"
+  case hebrew = "he"
 
   static var fallback: KeyboardLayoutChoice {
     let code = Locale.preferredLanguages.first?.prefix { $0 != "-" } ?? ""
     switch code {
     case "cs": return .qwertz
-    case "nb", "nn": return .no
+    case "nb", "nn": return .norwegian
     default: return KeyboardLayoutChoice(rawValue: String(code)) ?? .qwerty
     }
   }
