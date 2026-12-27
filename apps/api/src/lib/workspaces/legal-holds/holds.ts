@@ -994,51 +994,211 @@ type AccountHoldOptions = {
   userId: SafeId<"user">;
 };
 
+/** Where a row of an account's content is, and what fences its deletion. */
+type AccountContentPlace =
+  | { type: "chat"; id: PgColumn }
+  /** `held` tells the rows a deletion leaves as they are. */
+  | { type: "matter"; id: PgColumn; held: SQL<boolean> };
+
+type AccountContentSource = {
+  /** The table, with the one that names its organization where it does not. */
+  from: SQL;
+  organizationId: PgColumn;
+  ownedBy: (userId: SafeId<"user">) => SQL;
+  place: AccountContentPlace;
+};
+
+const joinedToMatter = (table: PgTable, workspaceId: PgColumn) =>
+  sql`${table} JOIN ${workspaces} ON ${workspaces.id} = ${workspaceId}`;
+
 /**
- * The organization of every row of the account's that a hold can retain, by
- * table. Account erasure is system-scoped: former memberships must not hide
- * retained evidence.
+ * Every row of the account's that a hold can retain, by table: its
+ * organization, and the chat or matter it is in. Account erasure is
+ * system-scoped: former memberships must not hide retained evidence.
  *
  * What a hold governs in an erasure is decided here: a governed step takes
- * only these tables (`holdGovernedRows`), and what is left of them hands the
- * account to `legalHolds.finishAccountDeletions`.
+ * only these tables (`holdGovernedRows`), what is left of them hands the
+ * account to `legalHolds.finishAccountDeletions`, and that sweep locks the
+ * chats and matters named here before it deletes from them.
  */
 const ACCOUNT_CONTENT = {
-  chat_threads: (userId: SafeId<"user">) =>
-    sql`SELECT organization_id FROM ${chatThreads} WHERE user_id = ${userId}`,
-  user_files: (userId: SafeId<"user">) =>
-    sql`SELECT ct.organization_id FROM ${chatThreads} ct JOIN ${userFiles} uf ON uf.thread_id = ct.id WHERE uf.user_id = ${userId}`,
-  file_chat_threads: (userId: SafeId<"user">) =>
-    sql`SELECT organization_id FROM ${fileChatThreads} WHERE user_id = ${userId}`,
-  outbound_actions: (userId: SafeId<"user">) =>
-    sql`SELECT organization_id FROM ${outboundActions} WHERE user_id = ${userId}`,
-  chat_subagent_runs: (userId: SafeId<"user">) =>
-    sql`SELECT organization_id FROM ${chatSubagentRuns} WHERE user_id = ${userId}`,
-  ai_memories: (userId: SafeId<"user">) =>
-    sql`SELECT organization_id FROM ${aiMemories} WHERE user_id = ${userId} OR created_by = ${userId}`,
-  pending_uploads: (userId: SafeId<"user">) =>
-    sql`SELECT organization_id FROM ${pendingUploads} WHERE user_id = ${userId}`,
-  skill_blind_tests: (userId: SafeId<"user">) =>
-    sql`SELECT organization_id FROM ${skillBlindTests} WHERE user_id = ${userId}`,
-  folio_collab_rooms: (userId: SafeId<"user">) =>
-    sql`SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} ON ${folioCollabRooms}.workspace_id = w.id WHERE ${accountRoomClaim(userId)}`,
-  desktop_edit_sessions: (userId: SafeId<"user">) =>
-    sql`SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditSessions} d ON d.workspace_id = w.id WHERE d.created_by = ${userId}`,
-  unsaved_document_copies: (userId: SafeId<"user">) =>
-    sql`SELECT w.organization_id FROM ${workspaces} w JOIN ${unsavedDocumentCopies} c ON c.workspace_id = w.id WHERE c.created_by = ${userId}`,
-  desktop_edit_handoffs: (userId: SafeId<"user">) =>
-    sql`SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditHandoffs} h ON h.workspace_id = w.id WHERE h.created_by = ${userId}`,
-  pdf_signing_sessions: (userId: SafeId<"user">) =>
-    sql`SELECT w.organization_id FROM ${workspaces} w JOIN ${pdfSigningSessions} p ON p.workspace_id = w.id WHERE p.created_by = ${userId}`,
-};
+  chat_threads: {
+    from: sql`${chatThreads}`,
+    organizationId: chatThreads.organizationId,
+    ownedBy: (userId: SafeId<"user">) => eq(chatThreads.userId, userId),
+    place: { type: "chat", id: chatThreads.id },
+  },
+  user_files: {
+    from: sql`${userFiles} JOIN ${chatThreads} ON ${chatThreads.id} = ${userFiles.threadId}`,
+    organizationId: chatThreads.organizationId,
+    ownedBy: (userId: SafeId<"user">) => eq(userFiles.userId, userId),
+    place: { type: "chat", id: userFiles.threadId },
+  },
+  file_chat_threads: {
+    from: sql`${fileChatThreads}`,
+    organizationId: fileChatThreads.organizationId,
+    ownedBy: (userId: SafeId<"user">) => eq(fileChatThreads.userId, userId),
+    place: { type: "chat", id: fileChatThreads.chatThreadId },
+  },
+  outbound_actions: {
+    from: sql`${outboundActions}`,
+    organizationId: outboundActions.organizationId,
+    ownedBy: (userId: SafeId<"user">) => eq(outboundActions.userId, userId),
+    place: { type: "chat", id: outboundActions.chatThreadId },
+  },
+  chat_subagent_runs: {
+    from: sql`${chatSubagentRuns}`,
+    organizationId: chatSubagentRuns.organizationId,
+    ownedBy: (userId: SafeId<"user">) => eq(chatSubagentRuns.userId, userId),
+    place: { type: "chat", id: chatSubagentRuns.threadId },
+  },
+  ai_memories: {
+    from: sql`${aiMemories}`,
+    organizationId: aiMemories.organizationId,
+    ownedBy: (userId: SafeId<"user">) =>
+      sql`(${aiMemories.userId} = ${userId} OR ${aiMemories.createdBy} = ${userId})`,
+    place: { type: "matter", id: aiMemories.workspaceId, held: aiMemoryHeld },
+  },
+  pending_uploads: {
+    from: sql`${pendingUploads}`,
+    organizationId: pendingUploads.organizationId,
+    ownedBy: (userId: SafeId<"user">) => eq(pendingUploads.userId, userId),
+    place: {
+      type: "matter",
+      id: pendingUploads.workspaceId,
+      held: pendingUploadHeld,
+    },
+  },
+  skill_blind_tests: {
+    from: sql`${skillBlindTests}`,
+    organizationId: skillBlindTests.organizationId,
+    ownedBy: (userId: SafeId<"user">) => eq(skillBlindTests.userId, userId),
+    place: {
+      type: "matter",
+      id: skillBlindTests.workspaceId,
+      held: skillBlindTestHeld,
+    },
+  },
+  folio_collab_rooms: {
+    from: joinedToMatter(folioCollabRooms, folioCollabRooms.workspaceId),
+    organizationId: workspaces.organizationId,
+    ownedBy: (userId: SafeId<"user">) => accountRoomClaim(userId),
+    place: {
+      type: "matter",
+      id: folioCollabRooms.workspaceId,
+      held: folioCollabRoomHeld,
+    },
+  },
+  desktop_edit_sessions: {
+    from: joinedToMatter(desktopEditSessions, desktopEditSessions.workspaceId),
+    organizationId: workspaces.organizationId,
+    ownedBy: (userId: SafeId<"user">) =>
+      eq(desktopEditSessions.createdBy, userId),
+    place: {
+      type: "matter",
+      id: desktopEditSessions.workspaceId,
+      held: desktopEditSessionHeld,
+    },
+  },
+  unsaved_document_copies: {
+    from: joinedToMatter(
+      unsavedDocumentCopies,
+      unsavedDocumentCopies.workspaceId,
+    ),
+    organizationId: workspaces.organizationId,
+    ownedBy: (userId: SafeId<"user">) =>
+      eq(unsavedDocumentCopies.createdBy, userId),
+    place: {
+      type: "matter",
+      id: unsavedDocumentCopies.workspaceId,
+      held: unsavedCopyHeld,
+    },
+  },
+  desktop_edit_handoffs: {
+    from: joinedToMatter(desktopEditHandoffs, desktopEditHandoffs.workspaceId),
+    organizationId: workspaces.organizationId,
+    ownedBy: (userId: SafeId<"user">) =>
+      eq(desktopEditHandoffs.createdBy, userId),
+    place: {
+      type: "matter",
+      id: desktopEditHandoffs.workspaceId,
+      held: desktopEditHandoffHeld,
+    },
+  },
+  pdf_signing_sessions: {
+    from: joinedToMatter(pdfSigningSessions, pdfSigningSessions.workspaceId),
+    organizationId: workspaces.organizationId,
+    ownedBy: (userId: SafeId<"user">) =>
+      eq(pdfSigningSessions.createdBy, userId),
+    place: {
+      type: "matter",
+      id: pdfSigningSessions.workspaceId,
+      held: pdfSigningSessionHeld,
+    },
+  },
+} as const satisfies Record<string, AccountContentSource>;
 
 export type AccountContentTable = keyof typeof ACCOUNT_CONTENT;
 
-const accountContentRows = (userId: SafeId<"user">) =>
-  Object.values(ACCOUNT_CONTENT).map((rows) => rows(userId));
+const ACCOUNT_CONTENT_SOURCES: readonly AccountContentSource[] =
+  Object.values(ACCOUNT_CONTENT);
+
+/** The account's rows of every table; of one kind of place where asked. */
+const accountContent = (
+  userId: SafeId<"user">,
+  only?: AccountContentPlace["type"],
+) =>
+  sql`(${sql.join(
+    ACCOUNT_CONTENT_SOURCES.filter(
+      ({ place }) => only === undefined || place.type === only,
+    ).map(
+      (source) =>
+        sql`SELECT ${source.organizationId} AS organization_id, ${source.place.id} AS place_id FROM ${source.from} WHERE ${source.ownedBy(userId)}${
+          only === "matter" && source.place.type === "matter"
+            ? sql` AND ${source.place.id} IS NOT NULL AND NOT ${source.place.held}`
+            : sql``
+        }`,
+    ),
+    sql` UNION ALL `,
+  )}) content`;
 
 const accountContentOrganizations = (userId: SafeId<"user">) =>
-  sql.join(accountContentRows(userId), sql` UNION `);
+  sql`SELECT content.organization_id FROM ${accountContent(userId)}`;
+
+/**
+ * The chats an account's erasure takes content from: its own, and those that
+ * hold a file, a file link, an outbound action or a subagent run of it.
+ * Holding them, a hold's reach over that content cannot grow between the steps
+ * that delete it.
+ */
+export const accountContentChatIds = (
+  userId: SafeId<"user">,
+  organizationId?: SafeId<"organization">,
+) =>
+  sql`(SELECT content.place_id FROM ${accountContent(userId, "chat")}${
+    organizationId === undefined
+      ? sql``
+      : sql` WHERE content.organization_id = ${organizationId}`
+  })`;
+
+/**
+ * The matters in which the end of a deleted account's kept content changes a
+ * row: those of every row of it that is in a matter and that no hold retains.
+ * The caller has the organization's hold fence, so what a hold keeps now stays
+ * kept.
+ */
+export const readAccountContentMatterIds = async (
+  tx: Transaction,
+  { organizationId, userId }: AccountContentScope,
+): Promise<SafeId<"workspace">[]> => {
+  const rows = await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(
+      sql`${workspaces.id} IN (SELECT content.place_id FROM ${accountContent(userId, "matter")} WHERE content.organization_id = ${organizationId})`,
+    );
+  return rows.map(({ id }) => id).toSorted();
+};
 
 /** Every organization whose holds can concern the account, as a condition. */
 const holdsAccountContent = ({
@@ -1118,7 +1278,7 @@ export const countAccountContent = async (
 ): Promise<number> => {
   const rows = await tx
     .select({
-      count: sql<number>`(SELECT count(*)::int FROM (${sql.join(accountContentRows(userId), sql` UNION ALL `)}) content WHERE content.organization_id = ${organizationId})`,
+      count: sql<number>`(SELECT count(*)::int FROM ${accountContent(userId)} WHERE content.organization_id = ${organizationId})`,
     })
     .from(organization)
     .where(eq(organization.id, organizationId));

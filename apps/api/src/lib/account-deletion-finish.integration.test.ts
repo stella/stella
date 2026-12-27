@@ -46,7 +46,10 @@ import {
 } from "@/api/lib/scheduler/tasks/account-deletion-finish";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
-import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  lockLegalHoldOrganization,
+  readAccountContentMatterIds,
+} from "@/api/lib/workspaces/legal-holds/holds";
 import { releaseLegalHold } from "@/api/lib/workspaces/legal-holds/lifecycle";
 import { ACCOUNT_CONTENT_ROWS } from "@/api/tests/helpers/account-content-rows";
 import type {
@@ -669,22 +672,20 @@ test("the matters of the account's document claims are among those its deletion 
   const expectLocked = async (expected: SafeId<"workspace">[]) => {
     await database.transaction(async (raw) => {
       const tx = testTransaction(raw);
-      for (const organizationId of [undefined, ids.orgA]) {
-        const account = {
+      expect(
+        await selectMemberCleanupWorkspaceIds({
           tx,
           userId,
-          ...(organizationId === undefined ? {} : { organizationId }),
-        };
-        expect(
-          // db-await-in-loop: the two callers, one transaction
-          await selectMemberCleanupWorkspaceIds({
-            ...account,
-            reach: "account_content",
-          }),
-        ).toEqual(expected);
-        // db-await-in-loop: the two callers, one transaction
-        expect(await selectMemberCleanupWorkspaceIds(account)).toEqual([]);
-      }
+          reach: "account_content",
+        }),
+      ).toEqual(expected);
+      expect(await selectMemberCleanupWorkspaceIds({ tx, userId })).toEqual([]);
+      expect(
+        await readAccountContentMatterIds(tx, {
+          organizationId: ids.orgA,
+          userId,
+        }),
+      ).toEqual(expected);
     });
   };
   // A claim a hold keeps is not released, so its matter needs no lock.

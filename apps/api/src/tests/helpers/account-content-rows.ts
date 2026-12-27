@@ -18,13 +18,15 @@ import {
   unsavedDocumentCopies,
   userFiles,
 } from "@/api/db/schema";
+import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
 import type * as holdRules from "@/api/lib/workspaces/legal-holds/holds";
 import type { AccountContentTable } from "@/api/lib/workspaces/legal-holds/holds";
+import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { outboundActionInEveryState } from "@/api/tests/helpers/outbound-action-rows";
 import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
-import type { TestDatabaseTransaction } from "@/api/tests/security/test-utils";
+import type { DriverTransaction } from "@/api/tests/helpers/test-transaction";
 
 const STILL_VALID = new Date("2099-01-01T00:00:00.000Z");
 const WRITTEN = new Date("2026-12-27T08:00:00.000Z");
@@ -48,16 +50,27 @@ export type AccountContentRow = {
   id: PgColumn;
   /** The rule by which a hold retains the row, as `holds.ts` exports it. */
   held: keyof typeof holdRules;
+  /** What the sweep holds while it deletes the row. */
+  fencedBy: "chat" | "matter";
+  /**
+   * Whom the row policies let write it: the tables' owner, or the person in
+   * their own scope only.
+   */
+  writtenBy: "owner" | "person";
   /** Writes one row of the person's that draws on the matter; its id. */
   write: (
-    writer: TestDatabaseTransaction,
+    writer: DriverTransaction,
     place: AccountContentPlace,
   ) => Promise<string>;
 };
 
 export const writeAccountThread = async (
-  writer: TestDatabaseTransaction,
-  { organizationId, userId, workspaceId }: AccountContentPlace,
+  writer: DriverTransaction,
+  {
+    organizationId,
+    userId,
+    workspaceId,
+  }: Pick<AccountContentPlace, "organizationId" | "userId" | "workspaceId">,
 ) => {
   const id = createSafeId<"chatThread">();
   await writer.insert(chatThreads).values({
@@ -70,12 +83,30 @@ export const writeAccountThread = async (
   return id;
 };
 
+/** A writer for the rows only the person may write, in their own scope. */
+export const personsWriter = (
+  database: GatedTestDb,
+  {
+    organizationId,
+    userId,
+    workspaceId,
+  }: Pick<AccountContentPlace, "organizationId" | "userId" | "workspaceId">,
+) =>
+  createScopedDb(
+    markRlsDatabase(database),
+    [workspaceId],
+    organizationId,
+    userId,
+  );
+
 /** One row of each kind of a person's content a legal hold can retain. */
 export const ACCOUNT_CONTENT_ROWS = {
   pdf_signing_sessions: {
     table: pdfSigningSessions,
     id: pdfSigningSessions.id,
     held: "pdfSigningSessionHeld",
+    fencedBy: "matter",
+    writtenBy: "person",
     write: async (
       writer,
       { entityId, propertyId, userId, versionId, workspaceId },
@@ -99,6 +130,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: chatSubagentRuns,
     id: chatSubagentRuns.id,
     held: "chatSubagentRunHeld",
+    fencedBy: "chat",
+    writtenBy: "owner",
     write: async (
       writer,
       { organizationId, runThreadId, userId, workspaceId },
@@ -123,12 +156,16 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: chatThreads,
     id: chatThreads.id,
     held: "chatThreadHeld",
+    fencedBy: "chat",
+    writtenBy: "owner",
     write: writeAccountThread,
   },
   ai_memories: {
     table: aiMemories,
     id: aiMemories.id,
     held: "aiMemoryHeld",
+    fencedBy: "matter",
+    writtenBy: "owner",
     write: async (writer, { organizationId, userId, workspaceId }) => {
       const id = createSafeId<"aiMemory">();
       await writer.insert(aiMemories).values({
@@ -150,6 +187,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: skillBlindTests,
     id: skillBlindTests.id,
     held: "skillBlindTestHeld",
+    fencedBy: "matter",
+    writtenBy: "owner",
     write: async (writer, { organizationId, userId, workspaceId }) => {
       const id = createSafeId<"skillBlindTest">();
       await writer.insert(skillBlindTests).values({
@@ -176,6 +215,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: pendingUploads,
     id: pendingUploads.id,
     held: "pendingUploadHeld",
+    fencedBy: "matter",
+    writtenBy: "owner",
     write: async (
       writer,
       { entityId, organizationId, userId, workspaceId },
@@ -206,6 +247,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: desktopEditSessions,
     id: desktopEditSessions.id,
     held: "desktopEditSessionHeld",
+    fencedBy: "matter",
+    writtenBy: "owner",
     write: async (
       writer,
       { entityId, propertyId, userId, versionId, workspaceId },
@@ -233,6 +276,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: unsavedDocumentCopies,
     id: unsavedDocumentCopies.id,
     held: "unsavedCopyHeld",
+    fencedBy: "matter",
+    writtenBy: "owner",
     write: async (writer, { entityId, propertyId, userId, workspaceId }) => {
       const id = createSafeId<"unsavedDocumentCopy">();
       await writer.insert(unsavedDocumentCopies).values({
@@ -256,6 +301,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: desktopEditHandoffs,
     id: desktopEditHandoffs.id,
     held: "desktopEditHandoffHeld",
+    fencedBy: "matter",
+    writtenBy: "owner",
     write: async (writer, { entityId, propertyId, userId, workspaceId }) => {
       const id = createSafeId<"desktopEditHandoff">();
       await writer.insert(desktopEditHandoffs).values({
@@ -275,6 +322,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: userFiles,
     id: userFiles.id,
     held: "userFileHeld",
+    fencedBy: "chat",
+    writtenBy: "owner",
     write: async (writer, place) => {
       const id = createSafeId<"userFile">();
       await writer.insert(userFiles).values({
@@ -298,6 +347,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: fileChatThreads,
     id: fileChatThreads.id,
     held: "fileChatThreadHeld",
+    fencedBy: "chat",
+    writtenBy: "owner",
     write: async (writer, place) => {
       const id = createSafeId<"fileChatThread">();
       await writer.insert(fileChatThreads).values({
@@ -316,6 +367,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: outboundActions,
     id: outboundActions.id,
     held: "outboundActionHeld",
+    fencedBy: "chat",
+    writtenBy: "owner",
     write: async (writer, place) => {
       const sent = outboundActionInEveryState({
         organizationId: place.organizationId,
@@ -333,6 +386,8 @@ export const ACCOUNT_CONTENT_ROWS = {
     table: folioCollabRooms,
     id: folioCollabRooms.id,
     held: "folioCollabRoomHeld",
+    fencedBy: "matter",
+    writtenBy: "owner",
     write: async (
       writer,
       { entityId, propertyId, userId, versionId, workspaceId },

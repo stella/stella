@@ -9,6 +9,7 @@ import { sha256Hex } from "@stll/sha256/node";
 import { organization, user } from "@/api/db/auth-schema";
 import {
   accountDeletionRemainders,
+  accountDeletionRequests,
   aiMemories,
   auditLogs,
   chatThreads,
@@ -19,7 +20,9 @@ import {
   properties,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeId } from "@/api/lib/branded-types";
+import type { Transaction } from "@/api/db/types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createAggregateSavepointDatabase } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { tryLockAccountMemberCleanup } from "@/api/lib/member-assignment-offboarding";
 import { logger } from "@/api/lib/observability/logger";
@@ -27,12 +30,20 @@ import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { finishAccountDeletions } from "@/api/lib/scheduler/tasks/account-deletion-finish";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
-import { releaseLegalHold } from "@/api/lib/workspaces/legal-holds/lifecycle";
+import {
+  placeLegalHold,
+  releaseLegalHold,
+} from "@/api/lib/workspaces/legal-holds/lifecycle";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type {
   GatedTestClient,
   GatedTestDb,
 } from "@/api/tests/gated-test-database";
+import {
+  ACCOUNT_CONTENT_ROWS,
+  personsWriter,
+} from "@/api/tests/helpers/account-content-rows";
+import type { AccountContentRow } from "@/api/tests/helpers/account-content-rows";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -102,19 +113,50 @@ const seed = async (db: GatedTestDb) => {
   return { memoryId, organizationId, threadId, userId, workspaceId };
 };
 
-/** The person's claim on a document of a matter with nothing else of theirs. */
-const claimDocument = async (
+const MATTER_KINDS = Object.entries<AccountContentRow>(
+  ACCOUNT_CONTENT_ROWS,
+).filter(([, { fencedBy }]) => fencedBy === "matter");
+
+type MatterSuggestionPlace = Pick<Fixture, "organizationId" | "userId"> & {
+  workspaceId: SafeId<"workspace">;
+};
+
+/** A suggestion from the matter, which only this person could review. */
+const writeMatterSuggestion = async (
   db: GatedTestDb,
-  { organizationId, userId }: Fixture,
+  { organizationId, userId, workspaceId }: MatterSuggestionPlace,
+) => {
+  const id = createSafeId<"aiMemory">();
+  await db.insert(aiMemories).values({
+    id,
+    organizationId,
+    workspaceId,
+    createdBy: userId,
+    scope: "workspace",
+    kind: "fact",
+    content: "The lease ends in June",
+    source: "extracted",
+    status: "suggested",
+    dedupKey: sha256Hex(id),
+  });
+  return id;
+};
+
+/** One row of the person's in a matter with nothing else of theirs. */
+const writeInOwnMatter = async (
+  db: GatedTestDb,
+  { organizationId, threadId, userId }: Fixture,
+  { id: column, table, write, writtenBy }: AccountContentRow,
 ) => {
   const workspaceId = createSafeId<"workspace">();
   const entityId = createSafeId<"entity">();
   const versionId = createSafeId<"entityVersion">();
   const propertyId = createSafeId<"property">();
+  const fieldId = createSafeId<"field">();
   await db.insert(workspaces).values({
     id: workspaceId,
     organizationId,
-    name: "Lease, claimed",
+    name: "Lease of its own",
     reference: "FINISH-2",
   });
   await db
@@ -131,27 +173,60 @@ const claimDocument = async (
     tool: { version: 1, type: "manual-input" },
     status: "fresh",
   });
-  await db.insert(folioCollabRooms).values({
-    id: createSafeId<"folioCollabRoom">(),
+  // Written while the account was active.
+  await db.update(user).set({ deletedAt: null }).where(eq(user.id, userId));
+  const place = {
+    organizationId,
     workspaceId,
     entityId,
     propertyId,
-    baseVersionId: versionId,
-    sourceVersionId: versionId,
-    fileName: "Lease",
-    docxCheckpointFileId: createSafeId<"userFile">(),
-    seedState: "claimed",
-    seedClaimedAt: WRITTEN,
-    seedClaimedBy: userId,
-    yjsSnapshotFileId: createSafeId<"userFile">(),
-  });
-  return workspaceId;
+    versionId,
+    fieldId,
+    userId,
+    runThreadId: threadId,
+  };
+  let id: string;
+  if (table === aiMemories) {
+    id = await writeMatterSuggestion(db, place);
+  } else if (writtenBy === "person") {
+    id = await personsWriter(db, place)(async (tx) => await write(tx, place));
+  } else {
+    id = await db.transaction(async (tx) => await write(tx, place));
+  }
+  await db.update(user).set({ deletedAt: WRITTEN }).where(eq(user.id, userId));
+  return {
+    workspaceId,
+    /** Whether the row is as the person left it. */
+    kept: async () =>
+      (await db.$count(
+        table,
+        and(
+          eq(column, id),
+          // The room is the matter's: what goes is the person's claim on it.
+          table === folioCollabRooms
+            ? eq(folioCollabRooms.seedClaimedBy, userId)
+            : undefined,
+        ),
+      )) === 1,
+  };
+};
+
+/** First in line again, whatever else the database has due. */
+const listFirst = async (db: GatedTestDb, { userId }: Fixture) => {
+  await db
+    .update(accountDeletionRemainders)
+    .set({ checkedAt: WRITTEN })
+    .where(eq(accountDeletionRemainders.userId, userId));
 };
 
 const remove = async (db: GatedTestDb, { organizationId, userId }: Fixture) => {
   await db
     .delete(accountDeletionRemainders)
     .where(eq(accountDeletionRemainders.userId, userId));
+  // What a finished run asked of the storage names the account.
+  await db
+    .delete(accountDeletionRequests)
+    .where(eq(accountDeletionRequests.userId, userId));
   await db.delete(aiMemories).where(eq(aiMemories.userId, userId));
   await db.delete(chatThreads).where(eq(chatThreads.userId, userId));
   await db
@@ -198,6 +273,25 @@ type WhileHeldOptions<T> = {
   /** Runs once the work waits, before the locks go. */
   beforeRelease?: () => Promise<void>;
 };
+
+const placeHold = async (
+  tx: Transaction,
+  { organizationId, userId }: Fixture,
+  workspaceId: SafeId<"workspace">,
+) => {
+  const placed = await placeLegalHold({
+    tx,
+    organizationId,
+    actorId: userId,
+    scope: { type: "matter", workspaceId },
+    reason: "Preserve matter evidence",
+    recordAuditEvent: async () => undefined,
+  });
+  expect(placed.isOk()).toBe(true);
+};
+
+const holdOn = (workspaceId: SafeId<"workspace">) =>
+  eq(legalHolds.workspaceId, workspaceId);
 
 /** Below the test's own limit, so a wait that never comes names itself. */
 const WAIT_LIMIT_MS = 4000;
@@ -287,11 +381,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           { failureReason: expect.stringContaining("member_removal_busy") },
         ]);
 
-        // First in line again, whatever else the database has due.
-        await sweep
-          .update(accountDeletionRemainders)
-          .set({ checkedAt: WRITTEN })
-          .where(eq(accountDeletionRemainders.userId, fixture.userId));
+        await listFirst(sweep, fixture);
         await run(sweep);
         expect(await left(sweep, fixture)).toEqual({
           chats: 0,
@@ -370,12 +460,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
 
     test("a matter in use stops a deletion that ends a document claim there, without a wait", async () => {
       await onFixture(async ({ fixture, other, sweep }) => {
-        const workspaceId = await claimDocument(sweep, fixture);
-        const claims = async () =>
-          await sweep.$count(
-            folioCollabRooms,
-            eq(folioCollabRooms.seedClaimedBy, fixture.userId),
-          );
+        const { kept, workspaceId } = await writeInOwnMatter(
+          sweep,
+          fixture,
+          ACCOUNT_CONTENT_ROWS.folio_collab_rooms,
+        );
         await other.transaction(async (raw) => {
           await raw
             .select({ id: workspaces.id })
@@ -403,7 +492,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             retryable: true,
           });
         });
-        expect(await claims()).toBe(1);
+        expect(await kept()).toBe(true);
         expect(await left(sweep, fixture)).toEqual({
           chats: 1,
           memories: 1,
@@ -412,12 +501,151 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           ],
         });
 
-        await sweep
-          .update(accountDeletionRemainders)
-          .set({ checkedAt: WRITTEN })
-          .where(eq(accountDeletionRemainders.userId, fixture.userId));
+        await listFirst(sweep, fixture);
         await run(sweep);
-        expect(await claims()).toBe(0);
+        expect(await kept()).toBe(false);
+      });
+    });
+
+    test.each(MATTER_KINDS)(
+      "%s: a matter in use keeps the row until a later run",
+      async (_kind, row) => {
+        await onFixture(async ({ fixture, other, sweep }) => {
+          const { kept, workspaceId } = await writeInOwnMatter(
+            sweep,
+            fixture,
+            row,
+          );
+          await other.transaction(async (raw) => {
+            await raw
+              .select({ id: workspaces.id })
+              .from(workspaces)
+              .where(eq(workspaces.id, workspaceId))
+              .for("update");
+            await run(sweep);
+          });
+          expect(await kept()).toBe(true);
+          expect((await left(sweep, fixture)).entries).toEqual([
+            { failureReason: expect.stringContaining("member_removal_busy") },
+          ]);
+          await listFirst(sweep, fixture);
+          await run(sweep);
+          expect(await kept()).toBe(false);
+          expect((await left(sweep, fixture)).entries).toEqual([]);
+        });
+      },
+    );
+
+    test.each(MATTER_KINDS)(
+      "%s: a hold being placed on its matter is waited for, and keeps the row",
+      async (_kind, row) => {
+        await onFixture(async ({ fixture, sweep, whileHeld }) => {
+          const { kept, workspaceId } = await writeInOwnMatter(
+            sweep,
+            fixture,
+            row,
+          );
+          await whileHeld({
+            hold: async (raw) => {
+              await placeHold(testTransaction(raw), fixture, workspaceId);
+            },
+            work: async () => await run(sweep),
+          });
+          expect(await kept()).toBe(true);
+          expect(await left(sweep, fixture)).toEqual({
+            chats: 0,
+            memories: 0,
+            entries: [{ failureReason: null }],
+          });
+        });
+      },
+    );
+
+    test.each(MATTER_KINDS)(
+      "%s: a hold placed while a run deletes waits for it, and is in force after",
+      async (_kind, row) => {
+        await onFixture(async ({ fixture, observer, sweep, whileHeld }) => {
+          const { kept, workspaceId } = await writeInOwnMatter(
+            sweep,
+            fixture,
+            row,
+          );
+          await whileHeld({
+            // The run's own transaction, before it commits.
+            hold: async (raw) => {
+              await run(
+                asTestRaw<GatedTestDb>(
+                  Object.assign(
+                    createAggregateSavepointDatabase<typeof raw>(raw),
+                    { select: raw.select.bind(raw) },
+                  ),
+                ),
+              );
+            },
+            work: async () => {
+              await sweep.transaction(async (raw) => {
+                await placeHold(testTransaction(raw), fixture, workspaceId);
+              });
+            },
+            beforeRelease: async () => {
+              expect(
+                await observer.$count(legalHolds, holdOn(workspaceId)),
+              ).toBe(0);
+            },
+          });
+          expect(await kept()).toBe(false);
+          expect(await sweep.$count(legalHolds, holdOn(workspaceId))).toBe(1);
+          expect((await left(sweep, fixture)).entries).toEqual([]);
+        });
+      },
+    );
+
+    test("a document someone else claims while the run waits stays theirs", async () => {
+      await onFixture(async ({ fixture, sweep, whileHeld }) => {
+        const { workspaceId } = await writeInOwnMatter(
+          sweep,
+          fixture,
+          ACCOUNT_CONTENT_ROWS.folio_collab_rooms,
+        );
+        const colleagueId = mintAuthProviderId<"user">();
+        await sweep.insert(user).values({
+          id: colleagueId,
+          name: "Colleague",
+          email: `${colleagueId}@finish.test`,
+        });
+        try {
+          await whileHeld({
+            hold: async (raw) => {
+              await raw
+                .update(folioCollabRooms)
+                .set({ seedClaimedBy: colleagueId })
+                .where(eq(folioCollabRooms.workspaceId, workspaceId));
+            },
+            work: async () => await run(sweep),
+          });
+          expect(
+            await sweep
+              .select({
+                claimedBy: folioCollabRooms.seedClaimedBy,
+                generation: folioCollabRooms.generation,
+                state: folioCollabRooms.seedState,
+              })
+              .from(folioCollabRooms)
+              .where(eq(folioCollabRooms.workspaceId, workspaceId)),
+          ).toEqual([
+            { claimedBy: colleagueId, generation: 4, state: "claimed" },
+          ]);
+          expect(await left(sweep, fixture)).toEqual({
+            chats: 0,
+            memories: 0,
+            entries: [],
+          });
+        } finally {
+          await sweep
+            .delete(folioCollabRooms)
+            .where(eq(folioCollabRooms.workspaceId, workspaceId));
+          await sweep.delete(user).where(eq(user.id, colleagueId));
+        }
       });
     });
 

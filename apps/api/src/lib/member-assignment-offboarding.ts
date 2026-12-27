@@ -27,7 +27,6 @@ import {
   chatBrowserSiteNotes,
   chatLimitReminders,
   chatQueuedMessages,
-  chatSubagentRuns,
   chatThreadReaderStates,
   chatThreads,
   chatThreadShares,
@@ -44,7 +43,6 @@ import {
   desktopRunners,
   dictationLearnedFixes,
   entities,
-  fileChatThreads,
   flowDefinitions,
   flowRuns,
   flowRunSteps,
@@ -66,7 +64,6 @@ import {
   taskAssignees,
   timeEntries,
   timerActivityDevices,
-  userFiles,
   WORK_OBLIGATION_EVENT_TYPE,
   WORK_OBLIGATION_STATUS,
   workObligationEvents,
@@ -128,11 +125,14 @@ import {
 import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import {
+  accountContentChatIds,
   accountRoomClaim,
   folioCollabRoomHeld,
   outboundActionHeld,
+  readAccountContentMatterIds,
   shareLegalHoldFences,
 } from "@/api/lib/workspaces/legal-holds/holds";
+import type { AccountContentScope } from "@/api/lib/workspaces/legal-holds/holds";
 
 type AssignmentScope =
   | { type: "workspace"; workspaceId: SafeId<"workspace"> }
@@ -1326,72 +1326,13 @@ export const selectMemberCleanupWorkspaceIds = async ({
   return [...ids].toSorted();
 };
 
-/**
- * The chats an account's erasure takes content from: its own, and those that
- * hold a file, a file link, an outbound action or a subagent run of it.
- * Holding them, a hold's reach over that content cannot grow between the steps
- * that delete it.
- */
-const accountContentChatIds = (tx: Transaction, userId: SafeId<"user">) =>
-  tx
-    .select({ id: chatThreads.id })
-    .from(chatThreads)
-    .where(eq(chatThreads.userId, userId))
-    .union(
-      tx
-        .select({ id: userFiles.threadId })
-        .from(userFiles)
-        .where(eq(userFiles.userId, userId)),
-    )
-    .union(
-      tx
-        .select({ id: fileChatThreads.chatThreadId })
-        .from(fileChatThreads)
-        .where(eq(fileChatThreads.userId, userId)),
-    )
-    .union(
-      tx
-        .select({ id: outboundActions.chatThreadId })
-        .from(outboundActions)
-        .where(eq(outboundActions.userId, userId)),
-    )
-    .union(
-      tx
-        .select({ id: chatSubagentRuns.threadId })
-        .from(chatSubagentRuns)
-        .where(eq(chatSubagentRuns.userId, userId)),
-    );
-
-type AccountContentLockOptions = {
-  userId: SafeId<"user">;
-  /** Only this organization's chats and matters. */
-  organizationId?: SafeId<"organization">;
-};
-
-/** The chats the erasure takes content from, then the matters it changes. */
-const tryLockAccountContent = async (
+/** Holds the chats the end of an account takes content from. */
+const tryLockAccountContentChats = async (
   tx: Transaction,
-  options: AccountContentLockOptions,
-) => {
-  const { organizationId, userId } = options;
-  const contentChatIds = accountContentChatIds(tx, userId);
+  threadIds: SQL,
+): Promise<void> => {
   const chats = await Result.tryPromise({
-    try: async () =>
-      await lockChatThreadsNoWaitOnTx({
-        threadIds:
-          organizationId === undefined
-            ? contentChatIds
-            : tx
-                .select({ id: chatThreads.id })
-                .from(chatThreads)
-                .where(
-                  and(
-                    eq(chatThreads.organizationId, organizationId),
-                    inArray(chatThreads.id, contentChatIds),
-                  ),
-                ),
-        tx,
-      }),
+    try: async () => await lockChatThreadsNoWaitOnTx({ threadIds, tx }),
     catch: (error) => error,
   });
   if (Result.isError(chats)) {
@@ -1401,11 +1342,13 @@ const tryLockAccountContent = async (
         : chats.error,
     );
   }
-  for (const id of await selectMemberCleanupWorkspaceIds({
-    tx,
-    ...options,
-    reach: "account_content",
-  })) {
+};
+
+const tryLockMatters = async (
+  tx: Transaction,
+  workspaceIds: readonly SafeId<"workspace">[],
+): Promise<void> => {
+  for (const id of workspaceIds) {
     // db-await-in-loop: try each affected matter in ascending id order.
     await tryLockMemberCleanupWorkspace(tx, id);
   }
@@ -1413,13 +1356,13 @@ const tryLockAccountContent = async (
 
 /**
  * The locks under which a deleted account's kept content in one organization
- * is deleted. There is no membership or timer left to hold; the rest is taken
- * as the erasure took it, without waiting: the chat egress fence, the chats,
- * the matters.
+ * is deleted: the chat egress fence, the chats, then the matters, in the
+ * order of the erasure and without waiting. The erasure left no membership,
+ * assignment or timer, so only the matters its content is in are locked.
  */
 export const tryLockDeletedAccountContent = async (
   tx: Transaction,
-  account: Required<AccountContentLockOptions>,
+  account: AccountContentScope,
 ) => {
   const egress = await withAggregateLock({
     aggregate: "chatOwnerStoredContentEgress",
@@ -1430,7 +1373,11 @@ export const tryLockDeletedAccountContent = async (
   if (egress.status === "busy") {
     abortTransaction(memberCleanupBusy());
   }
-  await tryLockAccountContent(tx, account);
+  await tryLockAccountContentChats(
+    tx,
+    accountContentChatIds(account.userId, account.organizationId),
+  );
+  await tryLockMatters(tx, await readAccountContentMatterIds(tx, account));
 };
 
 /**
@@ -1475,7 +1422,15 @@ export const tryLockAccountMemberCleanup = async (
     .for("update");
   // After the memberships, which a chat's writer locks before the chat, and
   // before the matters.
-  await tryLockAccountContent(tx, { userId });
+  await tryLockAccountContentChats(tx, accountContentChatIds(userId));
+  await tryLockMatters(
+    tx,
+    await selectMemberCleanupWorkspaceIds({
+      tx,
+      userId,
+      reach: "account_content",
+    }),
+  );
   // Delegation locks a requested matter membership before its obligation.
   // Holding the departing memberships first makes a concurrent delegation
   // either land before cleanup or observe the deletion.
