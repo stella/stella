@@ -351,6 +351,7 @@
     "scripts/flake-gate-rust-census.test.ts": ["**"],
     "scripts/flake-gate-rust.test.ts": ["**"],
     "scripts/flake-gate.test.ts": ["**"],
+    "scripts/flaky-test-evidence.test.ts": ["**"],
     "scripts/flaky-test-history.test.ts": ["**"],
     "scripts/flaky-test-quarantine-action.test.ts": ["**"],
     "scripts/flaky-test-quarantine-preload.test.ts": ["**"],
