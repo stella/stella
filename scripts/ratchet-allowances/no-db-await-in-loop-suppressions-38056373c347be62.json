@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/billing/departing-timers.ts",
+  "delta": 5,
+  "reason": "Each timer a leaving person left becomes one time entry with a receipt that names it, at the rate of its own matter and day. A person has a handful of unrecorded timers, read in batches."
+}

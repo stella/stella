@@ -260,7 +260,7 @@ export const recordDepartingTimers = async ({
         metadata: { cause, ...(moved && { workedOn, recordedOn: dateWorked }) },
       });
     }
-    // db-await-in-loop: the next batch; the timers of this one are gone
+    // The next batch; the timers of this one are gone.
     timers = await nextTimers();
   }
   for (const workspaceId of billedMatters) {

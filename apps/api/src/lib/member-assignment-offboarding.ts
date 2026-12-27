@@ -1274,7 +1274,11 @@ export const selectMemberCleanupWorkspaceIds = async ({
             isNotNull(timeEntries.workspaceId),
           ),
         ),
-    ...departingTimerMatters({ tx, userId, organizationId }),
+    ...departingTimerMatters({
+      tx,
+      userId,
+      ...(organizationId !== undefined && { organizationId }),
+    }),
     () =>
       tx
         .selectDistinct({ id: flowRuns.workspaceId })
