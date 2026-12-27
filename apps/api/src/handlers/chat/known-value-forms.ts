@@ -192,6 +192,9 @@ const NO_NAME_WORDS: NameWords = { particles: new Set(), words: [] };
 /** One capital with a full stop, for a first name. */
 const INITIAL = /(?<![\p{L}\p{M}\p{N}_])\p{Lu}\./u;
 
+/** An initial with only white space behind it. */
+const INITIAL_AT_END = new RegExp(`${INITIAL.source}\\s*$`, "u");
+
 /** What parts a person from what is said of them ("Vrbický, jednatel"). */
 const NAME_END = /[,;:/()|–—]| - /u;
 
@@ -206,8 +209,13 @@ const nameWordsOfPart = (part: string): NameWords => {
     const isNameWord = NAME_WORD.test(word) || CAPITAL_NAME_WORD.test(word);
     const isTitle =
       EXACT_TITLES.has(key) ||
-      // Behind a first name it is a surname ("Thomas Herr").
-      (hasTitleStem(key) && !(isNameWord && words.length === 1));
+      // Behind a first name or an initial it is a surname ("Thomas Herr").
+      (hasTitleStem(key) &&
+        !(
+          isNameWord &&
+          (words.length === 1 ||
+            (words.length === 0 && INITIAL_AT_END.test(part.slice(0, start))))
+        ));
     const isAfterTitle =
       titleEnd !== undefined && TITLE_GAP.test(part.slice(titleEnd, start));
     titleEnd = isTitle ? start + written.length : undefined;
@@ -391,11 +399,8 @@ const particlesBetween = (gap: string): readonly string[] | undefined => {
 /** Where a known name stands, whole or in part, and each word of it. */
 export type NamePlace = TextRange & { words: readonly TextRange[] };
 
-/** A place being read: the names it can be, with the words each has used. */
-type OpenPlace = TextRange & {
-  names: ReadonlyMap<number, ReadonlySet<number>>;
-  words: TextRange[];
-};
+/** The names a place can be, with the words each has used. */
+type PlaceNames = ReadonlyMap<number, ReadonlySet<number>>;
 
 const NO_WORDS: ReadonlySet<number> = new Set();
 
@@ -422,7 +427,8 @@ export const namePlacesIn = (text: string, known: KnownNames): NamePlace[] => {
   if (known.holdersByStem.size === 0) {
     return [];
   }
-  const places: OpenPlace[] = [];
+  const places: (TextRange & { words: TextRange[] })[] = [];
+  let lastNames: PlaceNames = new Map();
   for (const { overlaps, range } of withOverlaps(
     [...foundWordsIn(text, known)],
     addressesIn(text),
@@ -432,6 +438,7 @@ export const namePlacesIn = (text: string, known: KnownNames): NamePlace[] => {
     }
     const { end, holders, start } = range;
     const last = places.at(-1);
+    const openNames = lastNames;
     const particles =
       last === undefined
         ? undefined
@@ -443,23 +450,19 @@ export const namePlacesIn = (text: string, known: KnownNames): NamePlace[] => {
             particles.every((particle) =>
               known.particles.at(name)?.has(particle),
             )
-              ? last.names.get(name)
+              ? openNames.get(name)
               : undefined,
           );
     if (last === undefined || names === undefined || names.size === 0) {
-      places.push({
-        end,
-        names: withWord(holders, () => NO_WORDS),
-        start,
-        words: [{ end, start }],
-      });
+      places.push({ end, start, words: [{ end, start }] });
+      lastNames = withWord(holders, () => NO_WORDS);
     } else {
       last.end = end;
-      last.names = names;
+      lastNames = names;
       last.words.push({ end, start });
     }
   }
-  return places.map(({ end, start, words }) => ({ end, start, words }));
+  return places;
 };
 
 /**
@@ -554,9 +557,8 @@ export const knownValuesOf = (values: readonly KnownValue[]): KnownValues => ({
 
 /**
  * Where `text` writes a known value, in order: every value as it was written
- * before, and a person's name in any of its forms. A name of several words is
- * one place even where one of its words is a known value too, unless a value
- * reaches beyond it.
+ * before, and a person's name in any of its forms. A name is one place even
+ * where a part of it is a known value too, unless a value reaches beyond it.
  */
 export const knownValueRangesIn = (
   text: string,
@@ -577,7 +579,6 @@ export const knownValueRangesIn = (
   const single: TextRange[] = [];
   for (const { overlaps, range } of withOverlaps(places, values)) {
     if (
-      range.words.length > 1 &&
       overlaps.every(
         ({ end, start }) => range.start <= start && end <= range.end,
       )

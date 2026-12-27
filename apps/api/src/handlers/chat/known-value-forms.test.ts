@@ -409,6 +409,8 @@ describe("the forms of a name", () => {
 
   test("come from a surname that is also a title", () => {
     expect(formsIn("Herrs", "Thomas Herr")).toEqual(["Herrs"]);
+    expect(formsIn("Herrs", "J. Herr")).toEqual(["Herrs"]);
+    expect(formsIn("Herrs", "Dr. J. A. Herr")).toEqual(["Herrs"]);
     expect(formsIn("Panové", "Anna Panová")).toEqual(["Panové"]);
     expect(formsIn("Panové", "JUDr. Anna Panová")).toEqual(["Panové"]);
     expect(formsIn("protokolanta", "Marek Wierzbicki Protokolant")).toEqual([]);
@@ -642,6 +644,19 @@ describe("the forms a thread keeps", () => {
         },
       ),
     );
+  });
+
+  test("are one place where a known value is a part of one word", () => {
+    const known = knownValuesOf([
+      { order: 0, type: "person", value: "Sean O'Connor" },
+      { order: 1, type: "other", value: "O" },
+    ]);
+    for (const text of ["O'Connor", "Sean O'Connor"]) {
+      expect(knownValueRangesIn(text, known)).toEqual([
+        { end: text.length, start: 0 },
+      ]);
+    }
+    expect(knownValueRangesIn("O", known)).toEqual([{ end: 1, start: 0 }]);
   });
 
   test("add no name, wherever the maps list them", async () => {
