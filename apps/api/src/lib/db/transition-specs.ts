@@ -724,7 +724,7 @@ const CASE_LAW_REREAD_RUN_TRANSITIONS = defineTransitions(
   caseLawRereadRuns,
   {
     active: ["paused", "completed", "stopped"],
-    paused: ["active", "completed"],
+    paused: ["active", "completed", "stopped"],
     completed: [],
     stopped: [],
   },

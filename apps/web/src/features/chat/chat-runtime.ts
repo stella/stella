@@ -2093,10 +2093,9 @@ export const createChatRuntime = ({
         requestAnswered = Promise.withResolvers<undefined>();
         onTurnActivity?.();
       } else {
-        // After a failed run the server closes its open calls, or restores
-        // the ones it was answering. The read the failure began says which,
-        // so no wait here outranks it. How a stopped turn ends is the
-        // server's to say.
+        // The server closes the open calls of a failed run. The read the
+        // failure began shows them closed, so no wait here outranks it. How
+        // a stopped turn ends is the server's to say.
         const readDecides = runFailures.currentRunFailed() && !isStoppedTurn();
         if (
           snapshot.isLoading &&
