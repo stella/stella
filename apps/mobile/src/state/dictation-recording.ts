@@ -27,6 +27,12 @@ export const createPieceClock = (now: () => number) => {
         piece.stoppedAt ??= now();
       }
     },
+    /** The recorder refused to stop: the piece goes on. */
+    resume: () => {
+      if (piece !== null) {
+        piece.stoppedAt = null;
+      }
+    },
     /** 0 between pieces. */
     ranMs,
     /** Closes the piece; how long it ran. */
@@ -64,11 +70,12 @@ type RecordingEnd = {
 /**
  * What an ended recording gives its dictation: the audio to transcribe,
  * whether something may have been said that no audio holds, which the person
- * hears of, and whether the dictation goes on with another recording. After
- * a restart of the system's audio without an error the recorder is ready
- * again, so the dictation goes on past the gap. One the person ended holds
- * words once it `ranMs` long enough; Android ends a shorter tap with an
- * error of its own.
+ * hears of, and whether the dictation goes on with another recording
+ * (`next`). After a restart of the system's audio without an error the
+ * recorder is ready again, so the dictation goes on past the gap, once the
+ * microphone is opened anew (`reopen`): the restart undid that. One the
+ * person ended holds words once it `ranMs` long enough; Android ends a
+ * shorter tap with an error of its own.
  */
 export const recordingLeaves = (
   { url, hasError, mediaServicesDidReset = false }: RecordingEnd,
@@ -76,17 +83,65 @@ export const recordingLeaves = (
 ): {
   readonly audio: string | null;
   readonly gap: boolean;
-  readonly goesOn: boolean;
+  readonly next: "none" | "record" | "reopen";
 } =>
   meaning === "cancel"
-    ? { audio: null, gap: false, goesOn: false }
+    ? { audio: null, gap: false, next: "none" }
     : {
         audio: url,
         gap:
           mediaServicesDidReset ||
           (hasError && (meaning === "cut" || ranLongEnough(ranMs))),
-        goesOn: meaning === "cut" && !hasError,
+        next: nextAfter(meaning === "cut" && !hasError, mediaServicesDidReset),
       };
+
+const nextAfter = (goesOn: boolean, restarted: boolean) => {
+  if (!goesOn) {
+    return "none";
+  }
+  return restarted ? "reopen" : "record";
+};
+
+/**
+ * Asks the recorder to stop. `stopping`: its finished status follows, or
+ * already came. When it refuses, `again`: a cut waits for the next pause;
+ * else the dictation ends here, with a `gap` for the piece under way unless
+ * it is cancelled (`ended`). `wanted`: no status ended the piece meanwhile.
+ */
+export const stopRecording = async ({
+  stop,
+  meaning,
+  wanted,
+}: {
+  stop: () => Promise<void>;
+  meaning: () => StopMeaning;
+  wanted: () => boolean;
+}): Promise<"stopping" | "again" | "gap" | "ended"> => {
+  const stopped = await Result.tryPromise(stop);
+  if (stopped.isOk() || !wanted()) {
+    return "stopping";
+  }
+  const REFUSED = { cut: "again", finish: "gap", cancel: "ended" } as const;
+  return REFUSED[meaning()];
+};
+
+/**
+ * Starts a dictation's first piece. A recorder that refuses leaves nothing
+ * behind: `undo` forgets the dictation and gives the microphone back.
+ */
+export const recordFirst = async ({
+  record,
+  undo,
+}: {
+  record: () => void;
+  undo: () => Promise<void>;
+}): Promise<"recording" | "failed"> => {
+  if (Result.try(record).isOk()) {
+    return "recording";
+  }
+  await undo();
+  return "failed";
+};
 
 /**
  * Records the next piece after a cut. `ended`: the person stopped or left

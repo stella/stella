@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import {
   createPieceClock,
+  recordFirst,
   recordingLeaves,
   recordNext,
   SHORTEST_DICTATION_MS,
+  stopRecording,
   systemStop,
 } from "@/state/dictation-recording";
 
@@ -21,17 +23,17 @@ describe("what an ended recording leaves", () => {
       expect(recordingLeaves({ url, hasError: false }, at)).toEqual({
         audio: url,
         gap: false,
-        goesOn: meaning === "cut",
+        next: meaning === "cut" ? "record" : "none",
       });
       expect(recordingLeaves({ url, hasError: true }, at)).toEqual({
         audio: url,
         gap: true,
-        goesOn: false,
+        next: "none",
       });
       expect(recordingLeaves({ url: null, hasError: true }, at)).toEqual({
         audio: null,
         gap: true,
-        goesOn: false,
+        next: "none",
       });
     },
   );
@@ -43,7 +45,7 @@ describe("what an ended recording leaves", () => {
           { url: null, hasError, mediaServicesDidReset: true },
           { meaning: "cut", ranMs: 0 },
         ),
-      ).toEqual({ audio: null, gap: true, goesOn: !hasError });
+      ).toEqual({ audio: null, gap: true, next: hasError ? "none" : "reopen" });
     }
   });
 
@@ -57,7 +59,7 @@ describe("what an ended recording leaves", () => {
       expect(recordingLeaves(end, { meaning: "finish", ranMs })).toEqual({
         audio: null,
         gap,
-        goesOn: false,
+        next: "none",
       });
     }
   });
@@ -68,13 +70,13 @@ describe("what an ended recording leaves", () => {
         { url: null, hasError: true },
         { meaning: "cancel", ranMs: 2000 },
       ),
-    ).toEqual({ audio: null, gap: false, goesOn: false });
+    ).toEqual({ audio: null, gap: false, next: "none" });
     expect(
       recordingLeaves(
         { url, hasError: true },
         { meaning: "cancel", ranMs: 2000 },
       ),
-    ).toEqual({ audio: null, gap: false, goesOn: false });
+    ).toEqual({ audio: null, gap: false, next: "none" });
   });
 });
 
@@ -132,7 +134,11 @@ describe("how long a dictation ran", () => {
     expect(clock.ranMs()).toBe(0);
     clock.begin();
     wait(50);
-    expect(clock.end()).toBe(50);
+    // The recorder refused: the piece still runs.
+    clock.stop();
+    wait(50);
+    clock.resume();
+    expect(clock.end()).toBe(100);
   });
 
   test.each([
@@ -158,4 +164,72 @@ describe("how long a dictation ran", () => {
   test("finished pieces count when the system ends the next one early", () => {
     expect(systemStop({ doneMs: 15_000, ranMs: 0 })).toBe("finish");
   });
+});
+
+describe("stopping a recording", () => {
+  const meanings = ["cut", "finish", "cancel"] as const;
+
+  test.each(meanings)(
+    "a recorder that stops says the rest itself (%s)",
+    async (meaning) => {
+      const stop = async () => undefined;
+      expect(
+        await stopRecording({
+          stop,
+          meaning: () => meaning,
+          wanted: () => true,
+        }),
+      ).toBe("stopping");
+    },
+  );
+
+  test.each([
+    ["cut", "again"],
+    ["finish", "gap"],
+    ["cancel", "ended"],
+  ] as const)(
+    "a recorder that refuses still ends a %s: %s",
+    async (meaning, outcome) => {
+      const stop = async () => refuse();
+      expect(
+        await stopRecording({
+          stop,
+          meaning: () => meaning,
+          wanted: () => true,
+        }),
+      ).toBe(outcome);
+      // Its finished status came first.
+      expect(
+        await stopRecording({
+          stop,
+          meaning: () => meaning,
+          wanted: () => false,
+        }),
+      ).toBe("stopping");
+    },
+  );
+
+  test("a person who finishes during a cut is heard", async () => {
+    let meaning: "cut" | "finish" = "cut";
+    const stop = async () => {
+      meaning = "finish";
+      refuse();
+    };
+    expect(
+      await stopRecording({ stop, meaning: () => meaning, wanted: () => true }),
+    ).toBe("gap");
+  });
+});
+
+test("a dictation whose recorder does not start is undone", async () => {
+  let undone = 0;
+  const undo = async () => {
+    undone += 1;
+  };
+  expect(await recordFirst({ record: () => undefined, undo })).toBe(
+    "recording",
+  );
+  expect(undone).toBe(0);
+  expect(await recordFirst({ record: refuse, undo })).toBe("failed");
+  expect(undone).toBe(1);
 });
