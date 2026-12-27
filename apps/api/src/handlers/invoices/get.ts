@@ -13,6 +13,10 @@ import {
   readAdvanceDeductionUses,
   readDeductibleAdvances,
 } from "@/api/lib/billing/invoice-advance-deductions";
+import {
+  readCreditNoteReplacement,
+  readReplacementIssue,
+} from "@/api/lib/billing/invoice-correction-order";
 import { readInvoiceWorkOnRemoval } from "@/api/lib/billing/invoice-credit-release";
 import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
@@ -151,7 +155,12 @@ const readInvoiceById = createSafeHandler(
       "creditNoteId is issued), freed_when_reissued (if the reverted credit " +
       "note is issued again first), partly_freed (what is credited in full) " +
       "or stays_billed (on invoiceId). correctsInvoiceId and correctedInvoice " +
-      "name the invoice a replacement draft corrects. An invoice from " +
+      "name the invoice a replacement draft corrects. replacementIssue says " +
+      "whether that draft can be finalized yet: ready, issue_credit_note " +
+      "(finalize creditNoteId first) or credit_the_rest (invoiceId is not " +
+      "credited in full); null for any other invoice. On a credit note " +
+      "creditNoteReplacement names the invoice that replaces the credited " +
+      "one: waiting (issue it next) or issued. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
       "invoices.list for a paginated summary without lines.",
@@ -243,6 +252,11 @@ const readInvoiceById = createSafeHandler(
             : { type: "complete" as const, rows: [] };
         const removal = await readInvoiceRemoval(tx, invoice);
         const workOnRemoval = await readInvoiceWorkOnRemoval(tx, invoice);
+        const replacementIssue = await readReplacementIssue(tx, invoice);
+        const creditNoteReplacement = await readCreditNoteReplacement(
+          tx,
+          invoice.originalInvoiceId,
+        );
 
         return {
           invoice,
@@ -255,6 +269,8 @@ const readInvoiceById = createSafeHandler(
             deductedBy,
             removal,
             workOnRemoval,
+            replacementIssue,
+            creditNoteReplacement,
           },
         };
       }),
@@ -343,6 +359,8 @@ const readInvoiceById = createSafeHandler(
       deductedBy: links.deductedBy,
       removal: links.removal,
       workOnRemoval: links.workOnRemoval,
+      replacementIssue: links.replacementIssue,
+      creditNoteReplacement: links.creditNoteReplacement,
       totals,
       payments: invoice.payments.map(invoicePaymentView),
       ...amounts,

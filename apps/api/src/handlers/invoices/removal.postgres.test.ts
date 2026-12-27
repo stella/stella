@@ -1430,6 +1430,82 @@ if (!databaseUrl || !runPostgres) {
       });
     });
 
+    const issuedState = async (invoiceId: SafeId<"invoice">) =>
+      (
+        await db.query.invoices.findFirst({
+          where: { id: { eq: invoiceId } },
+          columns: { status: true },
+        })
+      )?.status;
+
+    test("issuing both documents of a correction at once never issues the replacement alone", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        await Promise.all(
+          Array.from({ length: RACES }, async () => {
+            const work = await seedCorrectedWork();
+            const { scenario, creditNoteId, replacementInvoiceId } = work;
+            const [credited, replaced] = await Promise.all([
+              transition(scenario, creditNoteId, "finalize", {
+                connection: openClient().db,
+              }),
+              transition(scenario, replacementInvoiceId, "finalize", {
+                connection: openClient().db,
+              }),
+            ]);
+            expect(credited).toEqual({ id: creditNoteId });
+            if (
+              (await issuedState(replacementInvoiceId)) === INVOICE_STATUS.DRAFT
+            ) {
+              expect(replaced).toMatchObject({
+                code: 409,
+                response: { code: "correction_credit_note_first" },
+              });
+              return;
+            }
+            expect(replaced).toEqual({ id: replacementInvoiceId });
+          }),
+        );
+      });
+    });
+
+    test("issuing the replacement while its credit note is voided lets only one through", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        await Promise.all(
+          Array.from({ length: RACES }, async () => {
+            const work = await seedCorrectedWork();
+            const { scenario, creditNoteId, replacementInvoiceId } = work;
+            expect(
+              await transition(scenario, creditNoteId, "finalize"),
+            ).toEqual({ id: creditNoteId });
+            const [voided, replaced] = await Promise.all([
+              transition(scenario, creditNoteId, "void", {
+                connection: openClient().db,
+              }),
+              transition(scenario, replacementInvoiceId, "finalize", {
+                connection: openClient().db,
+              }),
+            ]);
+            if ((await work.creditNoteStatus()) === INVOICE_STATUS.VOID) {
+              expect(voided).toEqual({ id: creditNoteId });
+              expect(replaced).toMatchObject({
+                code: 409,
+                response: { code: "correction_credit_note_first" },
+              });
+              expect(await issuedState(replacementInvoiceId)).toBe(
+                INVOICE_STATUS.DRAFT,
+              );
+              return;
+            }
+            expect(voided).toMatchObject({
+              code: 409,
+              response: { code: "credit_note_replacement_issued" },
+            });
+            expect(replaced).toEqual({ id: replacementInvoiceId });
+          }),
+        );
+      });
+    });
+
     test("issuing the credit note while the replacement is deleted frees the work in either order", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         await Promise.all(

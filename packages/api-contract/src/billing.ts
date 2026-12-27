@@ -469,6 +469,31 @@ export type InvoiceWorkOnRemoval =
       invoiceNumber: string | null;
     };
 
+/**
+ * What a draft replacement waits for before it can be issued: its original is
+ * credited in full, or voided, first.
+ * - `ready`: nothing.
+ * - `issue_credit_note`: this draft credit note is issued first.
+ * - `credit_the_rest`: the drafts would not credit the original in full, so
+ *   another credit note is needed for what is left of it.
+ */
+export type InvoiceReplacementIssue =
+  | { type: "ready" }
+  | { type: "issue_credit_note"; creditNoteId: string }
+  | { type: "credit_the_rest"; invoiceId: string };
+
+/**
+ * The invoice that replaces the one a credit note credits, voided ones aside.
+ * - `waiting`: never issued; it waits for the original to be credited.
+ * - `issued`: issued, perhaps back in draft since, and it holds the credit
+ *   note where it is until it is voided.
+ */
+export type CreditNoteReplacement = {
+  type: "waiting" | "issued";
+  invoiceId: string;
+  invoiceNumber: string | null;
+};
+
 /** The longest reason a deletion of an issued invoice records. */
 export const INVOICE_REMOVAL_REASON_MAX_CHARS = 1000;
 

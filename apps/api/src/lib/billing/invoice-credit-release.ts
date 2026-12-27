@@ -368,7 +368,7 @@ export const creditNoteIsFinal = async (
       .limit(1)
   ).length > 0;
 
-const ISSUED_CREDIT_STATUSES = [
+export const ISSUED_CREDIT_STATUSES = [
   INVOICE_STATUS.FINALIZED,
   INVOICE_STATUS.SENT,
   INVOICE_STATUS.PAID,
