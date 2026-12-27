@@ -436,7 +436,12 @@ export const ReaderView = ({
                   blocks.length > 0 && (
                     <ReaderDisclosure
                       key={sourceRowId}
-                      label={presentation["caseLaw.reader.otherEdition"]}
+                      label={[
+                        presentation["caseLaw.reader.otherEdition"],
+                        sourceRowId.split("-").slice(1).join("_"),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     >
                       {blocks.map(renderBlock)}
                     </ReaderDisclosure>
