@@ -32,6 +32,8 @@ import {
 
 import { member } from "./auth-schema";
 import {
+  agentSkillDraftFiles,
+  agentSkillDrafts,
   agentSkillGrants,
   agentSkills,
   organizationGroupMembers,
@@ -308,6 +310,47 @@ test("a team skill is seen, edited and deleted as its grants say", async () => {
   );
 });
 
+test("view reads only the publication, group edit also reads the draft and its files", async () => {
+  const skill = newSkill();
+  const firstDraft = newSkill({ publication: "unpublished", enabled: false });
+  await db.insert(agentSkills).values([skill, firstDraft]);
+  const skillId = skill.id;
+  await db.insert(agentSkillDrafts).values({
+    organizationId,
+    skillId,
+    body: "New terms",
+    baseBodySha256: "a".repeat(64),
+  });
+  await db.insert(agentSkillDraftFiles).values({
+    organizationId,
+    skillId,
+    id: createSafeId<"agentSkillResource">(),
+    path: "terms.md",
+    content: "Terms",
+    sizeBytes: 5,
+  });
+  const read = async () =>
+    await as(person.id)(async (tx) => ({
+      skills: await tx.$count(agentSkills),
+      drafts: await tx.$count(agentSkillDrafts),
+      files: await tx.$count(agentSkillDraftFiles),
+    }));
+  const published = { skills: 1, drafts: 0, files: 0 };
+  expect(await read()).toEqual(published);
+  await db.insert(agentSkillGrants).values({
+    organizationId,
+    skillId: null,
+    granteeType: "group",
+    granteeGroupId: groupId,
+    tier: "edit",
+  });
+  expect(await read()).toEqual({ skills: 2, drafts: 1, files: 1 });
+  await db
+    .delete(agentSkillGrants)
+    .where(eq(agentSkillGrants.granteeGroupId, groupId));
+  expect(await read()).toEqual(published);
+});
+
 test("grants on a skill are managed by whoever administers it", async () => {
   const skill = newSkill();
   await db.insert(agentSkills).values(skill);
@@ -421,13 +464,6 @@ const POLICIES_WITHOUT_TIER: Readonly<Record<string, string>> = {
   library_usage_items_organization_insert: "counts under an id, no name",
   library_usage_items_organization_update: "counts under an id, no name",
   skill_grant_select: "names who has access, for every member",
-  skill_build_select: "reads the skill under its own select policy",
-  skill_build_update: "reads the skill under its own select policy",
-  skill_build_delete: "reads the skill under its own select policy",
-  skill_blind_test_select: "reads the skill under its own select policy",
-  skill_blind_test_insert: "reads the skill under its own select policy",
-  skill_blind_test_update: "reads the skill under its own select policy",
-  skill_blind_test_delete: "reads the skill under its own select policy",
 };
 
 test("every policy on a skill or its rows asks for a tier, or says why not", async () => {

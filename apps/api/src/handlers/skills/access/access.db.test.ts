@@ -360,8 +360,8 @@ test.each(["edit", "admin"] as const)(
           body: { decision },
         }),
       );
-    // A view-only row can be hidden by the write lock or refused by the handler.
-    expect(handlerFailure(await review())?.code).toBe(404);
+    // A visible skill that the caller cannot edit is forbidden.
+    expect(handlerFailure(await review())?.code).toBe(403);
     expect(
       handlerFailure(await set(owner, { ...committee, skillId }, tier)),
     ).toBeNull();

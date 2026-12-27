@@ -2323,7 +2323,10 @@ const agentSkillAuthorCheck = (
  */
 const agentSkillViewRule = (table: string) => sql`(
   (
-    (${sql.raw(table)}.scope = 'team' AND ${agentSkillHasTier(table, "view")})
+    (${sql.raw(table)}.scope = 'team' AND (
+      (${sql.raw(table)}.publication = 'published' AND ${agentSkillHasTier(table, "view")})
+      OR ${agentSkillHasTier(table, "edit")}
+    ))
     OR (${sql.raw(table)}.scope = 'private' AND ${agentSkillAuthorCheck(table)})
   )
   AND ${agentSkillBindingReachCheck(table)}
@@ -2533,7 +2536,7 @@ const agentSkillInsertCheck = sql`(
 )`;
 
 /**
- * Rows that hang off a skill (files, revisions, proposals, comments) are
+ * Published resources and citations are
  * visible to whoever can see the skill. The rule is stated here rather than inherited from
  * the `agent_skills` select policy, so a change to that policy cannot widen
  * a child table. `tableName` is needed because the correlated subquery must
@@ -2585,7 +2588,7 @@ export const agentSkillCitationPolicies = () => [
 ];
 
 const skillBuildOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_builds'::regclass)`;
-/** The author, while they can open the skill the build made, if it made one. */
+/** Only the author, with edit access to any skill the build made. */
 // sql-perf-allow: bounded by the author's own builds; the probe seeks each skill by agent_skills_pkey
 const skillBuildCheck = sql`(
   ${organizationCheck} AND ${userCheck}
@@ -2593,11 +2596,12 @@ const skillBuildCheck = sql`(
     SELECT 1 FROM agent_skills s
     WHERE s.id = skill_builds.skill_id
       AND s.organization_id = skill_builds.organization_id
+      AND ${agentSkillWriteRule("s", "edit")}
   ))
 )`;
 /** A build joins only its author's own chat, and a skill `skillRule` allows. */
 // sql-perf-allow: bounded by one build row; the probes seek its chat by chat_threads_pkey and its skill by agent_skills_pkey
-const skillBuildWriteCheck = (skillRule: SQL) => sql`(
+const skillBuildWriteCheck = sql`(
   ${organizationCheck} AND ${userCheck}
   AND (thread_id IS NULL OR EXISTS (
     SELECT 1 FROM chat_threads ct
@@ -2609,7 +2613,7 @@ const skillBuildWriteCheck = (skillRule: SQL) => sql`(
     SELECT 1 FROM agent_skills s
     WHERE s.id = skill_builds.skill_id
       AND s.organization_id = skill_builds.organization_id
-      ${skillRule}
+      AND ${agentSkillWriteRule("s", "edit")}
   ))
 )`;
 
@@ -2630,16 +2634,13 @@ export const skillBuildPolicies = () => [
     for: "insert",
     to: stella,
     // A build counts in the skill's check state, so its editors add one.
-    withCheck: skillBuildWriteCheck(
-      sql`AND ${agentSkillWriteRule("s", "edit")}`,
-    ),
+    withCheck: skillBuildWriteCheck,
   }),
   p.pgPolicy("skill_build_update", {
     for: "update",
     to: stella,
     using: skillBuildCheck,
-    // An author who may no longer edit the skill still keeps the record.
-    withCheck: skillBuildWriteCheck(sql``),
+    withCheck: skillBuildWriteCheck,
   }),
   p.pgPolicy("skill_build_delete", {
     for: "delete",
@@ -2650,7 +2651,7 @@ export const skillBuildPolicies = () => [
 
 const skillBlindTestOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_blind_tests'::regclass)`;
 /**
- * The author alone, and only while they can open both the matter and the
+ * The author alone, while they can open the matter and edit the
  * skill, whose text a finished test quotes. The skill's own policy decides,
  * so a deleted skill's tests are nobody's until the sweep removes them.
  */
@@ -2660,6 +2661,7 @@ const skillBlindTestCheck = sql`(
     SELECT 1 FROM agent_skills s
     WHERE s.id = skill_blind_tests.skill_id
       AND s.organization_id = skill_blind_tests.organization_id
+      AND ${agentSkillWriteRule("s", "edit")}
   )
 )`;
 
@@ -2753,7 +2755,7 @@ export const agentSkillDraftPolicies = () => [
   p.pgPolicy("agent_skill_draft_select", {
     for: "select",
     to: stella,
-    using: agentSkillChildVisibleCheck("agent_skill_drafts"),
+    using: agentSkillChildWriteCheck("agent_skill_drafts"),
   }),
   p.pgPolicy("agent_skill_draft_insert", {
     for: "insert",
@@ -2782,7 +2784,7 @@ export const agentSkillDraftFilePolicies = () => [
   p.pgPolicy("agent_skill_draft_file_select", {
     for: "select",
     to: stella,
-    using: agentSkillChildVisibleCheck("agent_skill_draft_files"),
+    using: agentSkillChildWriteCheck("agent_skill_draft_files"),
   }),
   p.pgPolicy("agent_skill_draft_file_insert", {
     for: "insert",
