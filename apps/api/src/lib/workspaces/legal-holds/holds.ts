@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, getColumns, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
@@ -38,6 +38,7 @@ import {
   lockOrganizationRowWithLegalHoldFence,
   readLockedLegalHolds,
 } from "@/api/lib/db/aggregate-lock";
+import { objectKeyOwner } from "@/api/lib/files/object-key-owner";
 import { typedPgArray } from "@/api/lib/search/sql";
 
 import { LegalHoldActiveError, LegalHoldRecord } from "./errors";
@@ -579,52 +580,71 @@ const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   UNION ALL SELECT 1 FROM ${aiMemories} WHERE (${aiMemories.userId} = ${userId} OR ${aiMemories.createdBy} = ${userId}) AND ${aiMemoryRetained}
 )`;
 
-/** The matter and the object id in a key `{org}/{matter}/…/{id}[.ext]`. */
-const matterObject = (objectKey: string) => {
+/**
+ * What a key says about its object: the organization, the matter and the id in
+ * `{org}/{matter}/…/{id}[.ext]`, or the upload in `tmp/{upload}`, whose row
+ * names the matter. A key of another form says none of them.
+ */
+const requestedObject = (objectKey: string) => {
+  const owner = objectKeyOwner(objectKey);
   const parts = objectKey.split("/");
   const matterId = parts.at(1) ?? "";
   const objectId = parts.at(-1)?.split(".").at(0) ?? "";
-  return isUuid(matterId) && isUuid(objectId)
-    ? [{ matterId, objectId, objectKey }]
-    : [];
+  const inMatter =
+    owner.type === "owned" && isUuid(matterId) && isUuid(objectId);
+  return {
+    objectKey,
+    organizationId: inMatter ? owner.ownerId : null,
+    matterId: inMatter ? matterId : null,
+    objectId: inMatter ? objectId : null,
+    legacyUploadId: owner.type === "legacy-upload" ? owner.uploadId : null,
+  };
 };
 
 /**
- * Whether the hold row in scope is on the matter of an object that a room, an
- * edit session, an upload or a cleanup intent of that matter names. Each of
- * those rows stays while any hold is on its matter (`holdIsOnOwnMatter`), so
- * the object it names does too. A finalized upload's object belongs to the
- * document it became.
+ * Those of the keys that a room, an edit session, an upload or a cleanup
+ * intent of the key's own matter names. Each of those rows stays while any
+ * hold is on its matter (`holdIsOnOwnMatter`), so the object it names does
+ * too. A finalized upload's object belongs to the document it became.
  */
-const namedByMatterRow = (objectKeys: readonly string[]) => {
-  const objects = objectKeys.flatMap(matterObject);
-  if (objects.length === 0) {
-    return sql`false`;
+const keysNamedByMatterRow = (
+  objects: readonly ReturnType<typeof requestedObject>[],
+) => {
+  const inMatter = objects.filter(({ matterId }) => matterId !== null);
+  if (inMatter.length === 0) {
+    return sql`ARRAY[]::text[]`;
   }
   const uploadStatuses = sql.join(
     PENDING_UPLOAD_RECOVERABLE_STATUSES.map((status) => sql`${status}`),
     sql`, `,
   );
   // Arrays, so the planner knows how few they are and reads the matters' rows.
+  const keys = typedPgArray(
+    inMatter.map(({ objectKey }) => objectKey),
+    "text",
+  );
+  const organizations = typedPgArray(
+    inMatter.map((object) => object.organizationId),
+    "text",
+  );
   const matters = typedPgArray(
-    [...new Set(objects.map(({ matterId }) => matterId))],
+    inMatter.map(({ matterId }) => matterId),
     "uuid",
   );
   const ids = typedPgArray(
-    objects.map(({ objectId }) => objectId),
+    inMatter.map(({ objectId }) => objectId),
     "uuid",
   );
-  const keys = typedPgArray(
-    objects.map(({ objectKey }) => objectKey),
-    "text",
-  );
-  return holdIsOnMatter(sql`ARRAY(
-    SELECT r.workspace_id FROM ${folioCollabRooms} r WHERE r.workspace_id = ANY(${matters}) AND (r.yjs_snapshot_file_id = ANY(${ids}) OR r.docx_checkpoint_file_id = ANY(${ids}))
-    UNION SELECT d.workspace_id FROM ${desktopEditSessions} d WHERE d.workspace_id = ANY(${matters}) AND d.checkpoint_file_id = ANY(${ids})
-    UNION SELECT p.workspace_id FROM ${pendingUploads} p WHERE p.id = ANY(${ids}) AND p.workspace_id = ANY(${matters}) AND p.status <> 'finalized'
-    UNION SELECT p.workspace_id FROM ${pendingUploads} p WHERE p.workspace_id = ANY(${matters}) AND p.status IN (${uploadStatuses}) AND p.purpose_data->>'reservedFileId' = ANY(${ids}::text[])
-    UNION SELECT i.workspace_id FROM ${bufferObjectCleanupIntents} i WHERE i.workspace_id = ANY(${matters}) AND i.object_key = ANY(${keys})
-  )`);
+  return sql`ARRAY(
+    SELECT q.object_key FROM unnest(${keys}, ${matters}, ${ids}) q(object_key, matter_id, object_id) JOIN (
+      SELECT r.workspace_id, r.yjs_snapshot_file_id::text AS object_id FROM ${folioCollabRooms} r WHERE r.workspace_id = ANY(${matters}) AND r.yjs_snapshot_file_id = ANY(${ids})
+      UNION ALL SELECT r.workspace_id, r.docx_checkpoint_file_id::text FROM ${folioCollabRooms} r WHERE r.workspace_id = ANY(${matters}) AND r.docx_checkpoint_file_id = ANY(${ids})
+      UNION ALL SELECT d.workspace_id, d.checkpoint_file_id::text FROM ${desktopEditSessions} d WHERE d.workspace_id = ANY(${matters}) AND d.checkpoint_file_id = ANY(${ids})
+      UNION ALL SELECT p.workspace_id, p.id::text FROM ${pendingUploads} p WHERE p.id = ANY(${ids}) AND p.workspace_id = ANY(${matters}) AND p.status <> 'finalized'
+      UNION ALL SELECT p.workspace_id, p.purpose_data->>'reservedFileId' FROM ${pendingUploads} p WHERE p.workspace_id = ANY(${matters}) AND p.status IN (${uploadStatuses}) AND p.purpose_data->>'reservedFileId' = ANY(${ids}::text[])
+    ) named ON named.workspace_id = q.matter_id AND named.object_id = q.object_id::text
+    UNION SELECT i.object_key FROM ${bufferObjectCleanupIntents} i JOIN unnest(${keys}, ${organizations}, ${matters}) q(object_key, organization_id, matter_id) ON i.object_key = q.object_key AND i.organization_id = q.organization_id AND i.workspace_id = q.matter_id WHERE i.workspace_id = ANY(${matters}) AND i.object_key = ANY(${keys})
+  )`;
 };
 
 const fieldFilePredicate = (fileId: SQL) => sql`EXISTS (
@@ -632,6 +652,33 @@ const fieldFilePredicate = (fileId: SQL) => sql`EXISTS (
   WHERE (f.file_id::text = ${fileId} OR f.content->>'id' = ${fileId} OR f.content->>'pdfFileId' = ${fileId} OR f.content->>'thumbnailFileId' = ${fileId})
     AND (${legalHolds.workspaceId} = f.workspace_id OR ${legalHolds.entityId} = v.entity_id)
 )`;
+
+/**
+ * Those of the stored objects that the hold row in scope retains, as rows. A
+ * document's file is matched by its id alone, which no two organizations
+ * share; were a key of another one to name it, the object would be kept.
+ */
+const retainedObjects = (objectKeys: readonly string[]) => {
+  const objects = objectKeys.map(requestedObject);
+  const column = (
+    read: (object: (typeof objects)[number]) => string | null,
+    type: "text" | "uuid",
+  ) => typedPgArray(objects.map(read), type);
+  return sql`SELECT requested.object_key FROM unnest(
+      ${column(({ objectKey }) => objectKey, "text")},
+      ${column((object) => object.organizationId, "text")},
+      ${column(({ matterId }) => matterId, "uuid")},
+      ${column(({ legacyUploadId }) => legacyUploadId, "uuid")}
+    ) requested(object_key, organization_id, matter_id, legacy_upload_id)
+    WHERE EXISTS (
+      SELECT 1 WHERE ${legalHolds.workspaceId}::text = split_part(requested.object_key, '/', 2)
+      UNION ALL SELECT 1 WHERE ${fieldFilePredicate(sql`split_part(split_part(requested.object_key, '/', 3), '.', 1)`)}
+      UNION ALL SELECT 1 FROM ${documentProcessingRuns} dp WHERE dp.id::text = split_part(split_part(requested.object_key, '/', 4), '.', 1) AND dp.entity_id = ${legalHolds.entityId}
+      UNION ALL SELECT 1 FROM ${userFiles} uf WHERE (uf.s3_key = requested.object_key OR uf.thumbnail_file_id = split_part(split_part(requested.object_key, '/', 2), '.', 1)) AND ${retainsChatThreads(sql`ARRAY[uf.thread_id]`)}
+      UNION ALL SELECT 1 WHERE requested.organization_id = ${legalHolds.organizationId} AND requested.object_key = ANY(${keysNamedByMatterRow(objects)}) AND ${holdIsOnMatter(sql`ARRAY[requested.matter_id]`)}
+      UNION ALL SELECT 1 FROM ${pendingUploads} p WHERE p.id = requested.legacy_upload_id AND p.organization_id = ${legalHolds.organizationId} AND p.status <> 'finalized' AND ${holdIsOnMatter(sql`ARRAY[p.workspace_id]`)}
+    )`;
+};
 
 /**
  * Whether the hold row in scope retains one of the documents, or a suggestion
@@ -678,19 +725,7 @@ export const holdTargetPredicate = (target: HoldTarget): SQL => {
     case "files":
       return target.objectKeys.length === 0
         ? sql`false`
-        : // sql-perf-allow: bounded by one deletion chunk's keys and one organization's active holds
-          sql`(${namedByMatterRow(target.objectKeys)} OR EXISTS (
-      SELECT 1 FROM unnest(ARRAY[${sql.join(
-        target.objectKeys.map((key) => sql`${key}`),
-        sql`, `,
-      )}]::text[]) requested_key
-      WHERE EXISTS (
-        SELECT 1 WHERE ${legalHolds.workspaceId}::text = split_part(requested_key, '/', 2)
-        UNION ALL SELECT 1 WHERE ${fieldFilePredicate(sql`split_part(split_part(requested_key, '/', 3), '.', 1)`)}
-        UNION ALL SELECT 1 FROM ${documentProcessingRuns} dp WHERE dp.id::text = split_part(split_part(requested_key, '/', 4), '.', 1) AND dp.entity_id = ${legalHolds.entityId}
-        UNION ALL SELECT 1 FROM ${userFiles} uf WHERE (uf.s3_key = requested_key OR uf.thumbnail_file_id = split_part(split_part(requested_key, '/', 2), '.', 1)) AND ${retainsChatThreads(sql`ARRAY[uf.thread_id]`)}
-      )
-    ))`;
+        : sql`EXISTS (${retainedObjects(target.objectKeys)})`;
     case "file":
       return sql`EXISTS (
       SELECT 1 WHERE ${target.objectKey ? holdTargetPredicate({ type: "files", objectKeys: [target.objectKey] }) : sql`false`}
@@ -719,6 +754,47 @@ const clearTargetKey = (
   organizationIds: readonly SafeId<"organization">[],
   target: HoldTarget,
 ) => JSON.stringify([[...organizationIds].toSorted(), target]);
+
+/** The holds as a refusal names them, each with the matter it is on. */
+const describeHolds = async (
+  tx: Transaction,
+  rows: readonly (typeof legalHolds.$inferSelect)[],
+): Promise<HoldSummary[]> => {
+  const entityIds = [
+    ...new Set(rows.flatMap((row) => (row.entityId ? [row.entityId] : []))),
+  ];
+  const entityRows =
+    entityIds.length === 0
+      ? []
+      : await tx
+          .select({ id: entities.id, workspaceId: entities.workspaceId })
+          .from(entities)
+          .where(
+            sql`${entities.id} IN (${sql.join(
+              entityIds.map((id) => sql`${id}`),
+              sql`, `,
+            )})`,
+          );
+  const workspaceByEntityId = new Map(
+    entityRows.map((entity) => [entity.id, entity.workspaceId]),
+  );
+  return rows.map(
+    (row) =>
+      new LegalHoldRecord({
+        id: row.id,
+        scope: row.scopeType,
+        workspaceId:
+          row.workspaceId ??
+          (row.entityId === null
+            ? panic("Legal hold has no target")
+            : (workspaceByEntityId.get(row.entityId) ?? null)),
+        entityId: row.entityId,
+        placedAt: row.placedAt,
+        placedBy: row.placedBy,
+        reason: row.reason,
+      }),
+  );
+};
 
 /**
  * The active holds that block `target` in any of the organizations: their
@@ -762,41 +838,7 @@ const holdsBlockingAcross = async ({
     state.clear.add(key);
     return { type: "clear" };
   }
-  const entityIds = [
-    ...new Set(rows.flatMap((row) => (row.entityId ? [row.entityId] : []))),
-  ];
-  const entityRows =
-    entityIds.length === 0
-      ? []
-      : await tx
-          .select({ id: entities.id, workspaceId: entities.workspaceId })
-          .from(entities)
-          .where(
-            sql`${entities.id} IN (${sql.join(
-              entityIds.map((id) => sql`${id}`),
-              sql`, `,
-            )})`,
-          );
-  const workspaceByEntityId = new Map(
-    entityRows.map((entity) => [entity.id, entity.workspaceId]),
-  );
-  const holds = rows.map(
-    (row) =>
-      new LegalHoldRecord({
-        id: row.id,
-        scope: row.scopeType,
-        workspaceId:
-          row.workspaceId ??
-          (row.entityId === null
-            ? panic("Legal hold has no target")
-            : (workspaceByEntityId.get(row.entityId) ?? null)),
-        entityId: row.entityId,
-        placedAt: row.placedAt,
-        placedBy: row.placedBy,
-        reason: row.reason,
-      }),
-  );
-  return { type: "held", holds };
+  return { type: "held", holds: await describeHolds(tx, rows) };
 };
 
 /**
@@ -849,6 +891,13 @@ export const requireNoHold = async ({
     target,
   });
 
+const activeHoldError = (holds: HoldSummary[]) =>
+  new LegalHoldActiveError({
+    code: LEGAL_HOLD_ACTIVE,
+    message: "An active legal hold prevents deletion.",
+    holds,
+  });
+
 /** One fenced check of `target` across several organizations. */
 export const requireNoHoldAcross = async (
   options: HoldsAcrossOptions,
@@ -857,13 +906,51 @@ export const requireNoHoldAcross = async (
   if (outcome.type === "clear") {
     return Result.ok();
   }
-  return Result.err(
-    new LegalHoldActiveError({
-      code: LEGAL_HOLD_ACTIVE,
-      message: "An active legal hold prevents deletion.",
-      holds: outcome.holds,
-    }),
-  );
+  return Result.err(activeHoldError(outcome.holds));
+};
+
+/**
+ * Those of the stored objects an active hold retains, with the refusal that
+ * names the holds; `null` when a deletion may take them all.
+ */
+export const retainedObjectsAcross = async ({
+  tx,
+  organizationIds,
+  objectKeys,
+}: Omit<HoldsAcrossOptions, "target"> & {
+  objectKeys: readonly string[];
+}): Promise<{
+  error: LegalHoldActiveError;
+  objectKeys: ReadonlySet<string>;
+} | null> => {
+  const state = holdStateOf(tx);
+  if (organizationIds.every((id) => state.clearOrganizations.has(id))) {
+    return null;
+  }
+  await fenceOrganizations({ tx, organizationIds, mode: "share" });
+  // One statement for the holds and what each keeps: the rows that name an
+  // object change without the fence, so a second read could differ. The fence
+  // keeps the holds themselves as they are.
+  const rows = await tx
+    .select({
+      hold: getColumns(legalHolds),
+      objectKey: sql<string>`unnest(ARRAY(${retainedObjects(objectKeys)}))`,
+    })
+    .from(legalHolds)
+    .where(
+      and(
+        inArray(legalHolds.organizationId, [...new Set(organizationIds)]),
+        isNull(legalHolds.releasedAt),
+      ),
+    );
+  if (rows.length === 0) {
+    return null;
+  }
+  const holds = new Map(rows.map(({ hold }) => [hold.id, hold]));
+  return {
+    error: activeHoldError(await describeHolds(tx, [...holds.values()])),
+    objectKeys: new Set(rows.map(({ objectKey }) => objectKey)),
+  };
 };
 
 type AccountHoldOptions = {
