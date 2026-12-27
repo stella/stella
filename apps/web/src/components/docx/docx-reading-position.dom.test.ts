@@ -416,7 +416,7 @@ test.each([
     try {
       const { container, root, show } = reader();
       show([800, 600, 900]);
-      let height = 2300;
+      let height = clamped ? 1200 : 2300;
       Object.defineProperty(root, "scrollHeight", { get: () => height });
       const place = createDocxReadingPlace(container);
       const release = place.attach("file", undefined);
@@ -431,6 +431,7 @@ test.each([
         root.scrollTop = 750;
       }
       if (finished) {
+        height = 2300;
         fonts.finish();
         fonts.start();
         await nextPaint();

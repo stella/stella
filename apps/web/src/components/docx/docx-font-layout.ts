@@ -111,9 +111,7 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
       if (
         completedTop !== undefined &&
         (root.scrollTop === completedTop ||
-          (root.scrollHeight < height &&
-            completedTop > end &&
-            Math.abs(root.scrollTop - end) < 1))
+          (completedTop > end && Math.abs(root.scrollTop - end) < 1))
       ) {
         const top = current.contentTop - completedTop;
         if (top >= 0 && top + current.height <= root.clientHeight) {
