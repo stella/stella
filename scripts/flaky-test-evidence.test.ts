@@ -96,15 +96,22 @@ const READ_ELSEWHERE = [
 
 /** Where the uploads and what the history reads disagree. */
 const disagreements = (uploads: readonly Upload[]): string[] => [
-  ...EVIDENCE_ARTIFACTS.filter(
-    (evidence) =>
-      !uploads.some(
-        (upload) =>
-          upload.workflow === "ci.yml" &&
-          givesName(upload, evidence) &&
-          holdsFile(upload, evidence),
+  ...EVIDENCE_ARTIFACTS.flatMap((evidence) =>
+    evidence.workflows
+      .filter(
+        (workflow) =>
+          !uploads.some(
+            (upload) =>
+              upload.workflow === workflow &&
+              givesName(upload, evidence) &&
+              holdsFile(upload, evidence),
+          ),
+      )
+      .map(
+        (workflow) =>
+          `${evidence.artifact} is read and never uploaded by ${workflow}`,
       ),
-  ).map(({ artifact }) => `${artifact} is read and never uploaded`),
+  ),
   ...uploads
     .filter(
       (upload) =>
@@ -112,7 +119,9 @@ const disagreements = (uploads: readonly Upload[]): string[] => [
         !READ_ELSEWHERE.some((prefix) => upload.name.startsWith(prefix)) &&
         !EVIDENCE_ARTIFACTS.some(
           (evidence) =>
-            givesName(upload, evidence) && holdsFile(upload, evidence),
+            evidence.workflows.includes(upload.workflow) &&
+            givesName(upload, evidence) &&
+            holdsFile(upload, evidence),
         ),
     )
     .map(({ name }) => `${name} is uploaded and never read`),
@@ -139,28 +148,33 @@ describe("the artifacts of the flaky-test history", () => {
   });
 
   test("a missing upload, another name and a short retention are found", () => {
-    const { artifact, file } = FLAKE_REPORT_EVIDENCE;
+    const { artifact, file, workflows } = FLAKE_REPORT_EVIDENCE;
     const others = uploads.filter(({ name }) => name !== artifact);
-    const upload = {
-      name: artifact,
-      path: file,
-      "retention-days": HISTORY_WINDOW_DAYS + 1,
-      workflow: "ci.yml",
-    };
-    expect(disagreements([...others, upload])).toEqual([]);
-    expect(disagreements(others)).toEqual([
-      `${artifact} is read and never uploaded`,
-    ]);
-    expect(disagreements([...others, { ...upload, name: "repeats" }])).toEqual([
-      `${artifact} is read and never uploaded`,
-      "repeats is uploaded and never read",
-    ]);
-    expect(
-      disagreements([
-        ...others,
-        { ...upload, "retention-days": HISTORY_WINDOW_DAYS },
-      ]),
-    ).toEqual([`${artifact} expires inside the history window`]);
+    for (const workflow of workflows) {
+      const rest = uploads.filter(
+        (upload) => upload.name !== artifact || upload.workflow !== workflow,
+      );
+      const upload = {
+        name: artifact,
+        path: file,
+        "retention-days": HISTORY_WINDOW_DAYS + 1,
+        workflow,
+      };
+      const missing = `${artifact} is read and never uploaded by ${workflow}`;
+      expect(disagreements([...rest, upload])).toEqual([]);
+      expect(disagreements(rest)).toEqual([missing]);
+      expect(disagreements([...rest, { ...upload, name: "repeats" }])).toEqual([
+        missing,
+        "repeats is uploaded and never read",
+      ]);
+      expect(
+        disagreements([
+          ...rest,
+          { ...upload, "retention-days": HISTORY_WINDOW_DAYS },
+        ]),
+      ).toEqual([`${artifact} expires inside the history window`]);
+    }
+    expect(disagreements(others)).toHaveLength(workflows.length);
   });
 });
 

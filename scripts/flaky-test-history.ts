@@ -41,12 +41,14 @@ import {
   testFileCandidates,
 } from "./ci-failure-digest";
 import {
+  CI_WORKFLOW,
   DIGEST_EVIDENCE,
   type EvidenceArtifact,
   FLAKE_REPORT_EVIDENCE,
   flakeReportFileSchema,
   HISTORY_WINDOW_DAYS,
   QUARANTINE_EVIDENCE,
+  RANDOM_ORDER_WORKFLOW,
 } from "./flaky-test-evidence";
 import {
   annotationData,
@@ -71,7 +73,6 @@ export const PROPOSAL_THRESHOLD = 3;
 export const PROPOSED_QUARANTINE_DAYS = 14;
 export const HISTORY_ARTIFACT = "flaky-test-history";
 export const HISTORY_FILE = "flaky-test-history.json";
-const CI_WORKFLOW = "ci.yml";
 const FULL_DEPTH_WORKFLOWS = ["main-heavy.yml", "main-pr-depth.yml"] as const;
 const SHOWN_OBSERVATIONS = 10;
 
@@ -84,7 +85,8 @@ const sourceFields = {
 const observationSchema = v.variant("kind", [
   // Failed in a CI attempt; a later attempt on the same commit succeeded.
   v.strictObject({ kind: v.literal("retry-pass"), ...sourceFields }),
-  // Failed in some, not all, repeats of the changed-test flake gate.
+  // Failed in some, not all, repeats of the changed-test flake gate or of the
+  // nightly random order.
   v.strictObject({
     kind: v.literal("repeat-flake"),
     ...sourceFields,
@@ -1006,7 +1008,11 @@ const listWorkflowRuns = async ({
     now.getUTCMonth(),
     now.getUTCDate(),
   );
-  for (const workflow of [CI_WORKFLOW, ...FULL_DEPTH_WORKFLOWS]) {
+  for (const workflow of [
+    CI_WORKFLOW,
+    ...FULL_DEPTH_WORKFLOWS,
+    RANDOM_ORDER_WORKFLOW,
+  ]) {
     for (let day = firstDay; day <= lastDay; day += DAY_MS) {
       const runs = await listCreatedRuns({
         gh,
@@ -1346,6 +1352,41 @@ const latestArtifactSchema = v.object({
   ),
 });
 
+/** The run of this repository's branches that published the newest history. */
+const latestHistoryRun = async ({
+  gh,
+  repository,
+}: Pick<LatestHistoryOptions, "gh" | "repository">): Promise<
+  Result<number | undefined, GhCommandError>
+> => {
+  // The listing is newest first, and a short page is the last one.
+  for (let page = 1; ; page += 1) {
+    const listed = await gh([
+      "api",
+      `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=${ARTIFACT_PAGE_SIZE}&page=${page}`,
+    ]);
+    if (listed.isErr()) {
+      return listed;
+    }
+    const { artifacts } = v.parse(
+      latestArtifactSchema,
+      JSON.parse(listed.value),
+    );
+    for (const { expired, workflow_run: run } of artifacts) {
+      if (
+        !expired &&
+        run !== null &&
+        run.head_repository_id === run.repository_id
+      ) {
+        return Result.ok(run.id);
+      }
+    }
+    if (artifacts.length < ARTIFACT_PAGE_SIZE) {
+      return Result.ok(undefined);
+    }
+  }
+};
+
 /** The newest history the scheduled scan published, if any is retained. */
 export const fetchLatestHistory = async ({
   gh,
@@ -1354,30 +1395,18 @@ export const fetchLatestHistory = async ({
 }: LatestHistoryOptions): Promise<
   Result<History | undefined, GhCommandError>
 > => {
-  const listed = await gh([
-    "api",
-    `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=${ARTIFACT_PAGE_SIZE}`,
-  ]);
-  if (listed.isErr()) {
-    return listed;
+  const runId = await latestHistoryRun({ gh, repository });
+  if (runId.isErr()) {
+    return runId;
   }
-  const latest = v
-    .parse(latestArtifactSchema, JSON.parse(listed.value))
-    .artifacts.find(
-      // The scan publishes from a run of this repository's branches.
-      ({ expired, workflow_run }) =>
-        !expired &&
-        workflow_run !== null &&
-        workflow_run.head_repository_id === workflow_run.repository_id,
-    );
-  if (latest?.workflow_run === undefined || latest.workflow_run === null) {
+  if (runId.value === undefined) {
     return Result.ok(undefined);
   }
   const dir = path.join(workdir, HISTORY_ARTIFACT);
   const fetched = await gh([
     "run",
     "download",
-    String(latest.workflow_run.id),
+    String(runId.value),
     "--repo",
     repository,
     "--name",
