@@ -323,12 +323,12 @@ const LoadedChatTabPanel = ({
   });
   const { getRunTarget } = composerModels;
   const sendGate = useChatSendGate(composerModels);
-  const chat = useChatThreadRuntime({
+  const surface = {
     activeOrganizationId,
     context: { ...chatThreadContext, getRunTarget },
-    data,
     key: threadRef,
-  });
+  };
+  const chat = useChatThreadRuntime({ ...surface, data });
   const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   const {
@@ -399,11 +399,11 @@ const LoadedChatTabPanel = ({
     threadRef,
     workspaceId: tabWorkspaceId,
   });
-  useOfferBuildQuestion({
+  const buildPicks = useOfferBuildQuestion({
     threadId: threadRef.threadId,
     organizationId: activeOrganizationId,
     userId,
-    chat,
+    surface,
     question:
       tabActiveSkill?.skillName === SKILL_BUILDER_SKILL_NAME &&
       !anonymized &&
@@ -758,6 +758,7 @@ const LoadedChatTabPanel = ({
 
   const chatMatters = { createDocumentMattersView };
   const chatApproval = {
+    buildPicks,
     activeOrganizationId,
     threadRef,
     approvalIdsAwaitedAtOpen,

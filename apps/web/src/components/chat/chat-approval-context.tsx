@@ -2,6 +2,7 @@ import { createContext, use } from "react";
 
 import { panic } from "better-result";
 
+import type { AskUserDraft } from "@stll/api-contract/chat-ask-user-draft";
 import type {
   ConnectConnectorDecision,
   ConnectConnectorOutput,
@@ -55,6 +56,10 @@ type ChatApprovalContextValue = {
   /** Where the member's answers to the thread's questions are, as the
    *  runtime holds them (`ChatRuntimeSnapshot.questionAnswers`). */
   questionAnswers: ChatQuestionAnswers;
+  buildPicks?: {
+    toolCallId: string;
+    picks: Record<number, AskUserDraft>;
+  } | null;
   /**
    * The approvals the thread already waited on when the page opened it
    * (`ChatRuntime.approvalIdsAwaitedAtOpen`). A card among them never

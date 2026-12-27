@@ -41,6 +41,7 @@ const mount = (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <SkillQuestions
+          toolCallId="question"
           step={0}
           questions={questions}
           back={() => {}}
@@ -136,4 +137,24 @@ test("an answer that did not go out stays editable", async () => {
   fireEvent.click(screen.getByText("Tenant"));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(answers).toHaveLength(1);
+});
+
+test("returning from own words starts with only the option just ticked", async () => {
+  const { answers } = mount([
+    {
+      question: "Files?",
+      reason: "Sets scope.",
+      selection: "multiple",
+      options: ["First", "Second"],
+    },
+  ]);
+  for (const label of ["First", "Second", "My own answer", "First"]) {
+    fireEvent.click(screen.getByText(label));
+  }
+  await act(async () => {
+    pressContinue();
+  });
+  expect(answers).toEqual([
+    { answers: [{ question: "Files?", selected: ["First"] }] },
+  ]);
 });

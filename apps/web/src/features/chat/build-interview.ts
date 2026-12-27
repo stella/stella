@@ -1,11 +1,12 @@
 import { create } from "zustand";
 
 import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
+import type { AskUserDraft } from "@stll/api-contract/chat-ask-user-draft";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 
 import type { OpenChatQuestion } from "@/components/chat/chat-ui-tools";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
-import type { HeldChatRuntime } from "@/features/chat/chat-runtime-registry";
+import type { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
 type Builder = {
@@ -14,7 +15,7 @@ type Builder = {
   userId: string;
 };
 export type BuildInterview = {
-  chat: HeldChatRuntime;
+  surface: Omit<Parameters<typeof useChatThreadRuntime>[0], "data">;
   question: Extract<OpenChatQuestion, { type: "ask-user" }>;
   submit: (
     toolCallId: string,
@@ -25,7 +26,13 @@ export type BuildInterview = {
 // The inspector and page are siblings. Only the matching mounted builder
 // can take its chat's question, and only while that card is waiting.
 type Receiver = Builder & { show: (interview: BuildInterview) => void };
-const useReceiver = create<{ receiverSlot: Receiver | null }>(() => ({
+type Picks = Record<number, AskUserDraft>;
+type Returned = Builder & { toolCallId: string; picks: Picks };
+const useReceiver = create<{
+  receiverSlot: Receiver | null;
+  returned: Returned | null;
+}>(() => ({
+  returned: null,
   receiverSlot: null,
 }));
 
@@ -33,11 +40,11 @@ export const useOfferBuildQuestion = ({
   threadId,
   userId,
   organizationId,
-  chat,
+  surface,
   question,
   submit,
 }: Builder &
-  Pick<BuildInterview, "chat" | "submit"> & {
+  Pick<BuildInterview, "surface" | "submit"> & {
     question: OpenChatQuestion | null;
   }) => {
   const receiver = useReceiver((state) =>
@@ -49,9 +56,17 @@ export const useOfferBuildQuestion = ({
       receiver.organizationId === organizationId &&
       question?.type === "ask-user"
     ) {
-      receiver.show({ chat, question, submit });
+      receiver.show({ surface, question, submit });
     }
-  }, [receiver, userId, organizationId, chat, question, submit]);
+  }, [receiver, userId, organizationId, surface, question, submit]);
+  const returned = useReceiver((state) => state.returned);
+  return returned?.threadId === threadId &&
+    returned.organizationId === organizationId &&
+    returned.userId === userId &&
+    question?.type === "ask-user" &&
+    question.toolCallId === returned.toolCallId
+    ? returned
+    : null;
 };
 
 export const useBuildInterview = (
@@ -59,6 +74,14 @@ export const useBuildInterview = (
   enabled: boolean,
 ) => {
   const scope = JSON.stringify([organizationId, userId, threadId]);
+  useExternalSyncEffect(
+    () => () => {
+      useReceiver.setState((state) =>
+        state.returned?.threadId === threadId ? { returned: null } : state,
+      );
+    },
+    [scope, threadId],
+  );
   const [interview, setInterview] = useKeyedState<BuildInterview | null>(
     scope,
     null,
@@ -95,7 +118,19 @@ export const useBuildInterview = (
   ]);
   return {
     interview,
-    close: () => {
+    close: (picks?: Picks) => {
+      useReceiver.setState({
+        returned:
+          interview && picks
+            ? {
+                organizationId,
+                userId,
+                threadId,
+                toolCallId: interview.question.toolCallId,
+                picks,
+              }
+            : null,
+      });
       setDismissed(interview?.question.toolCallId ?? null);
       setInterview(null);
     },

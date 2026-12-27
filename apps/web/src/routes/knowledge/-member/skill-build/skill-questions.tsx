@@ -20,7 +20,7 @@ import {
   unsentAskUserWords,
 } from "@stll/api-contract/chat-ask-user-draft";
 import { Checkbox } from "@stll/ui/checkbox";
-import { useMountEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { ChoiceCard, ChoiceGroup } from "@stll/ui/setup-choice";
@@ -31,6 +31,7 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
+import { askUserCardDrafts } from "@/features/chat/chat-question-drafts";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 
@@ -45,7 +46,14 @@ const QuestionChoices = ({ question, draft, change, busy }: QuestionProps) => {
   const options = askUserOptionsOf(question);
   const own = answersInOwnWords(question, draft);
   const pick = (value: string) =>
-    change({ ...pickAskUserOption(question, draft, value), ownWords: false });
+    change({
+      ...pickAskUserOption(
+        question,
+        own ? { ...draft, picked: [] } : draft,
+        value,
+      ),
+      ownWords: false,
+    });
   const words = (
     <Textarea
       aria-label={t("own")}
@@ -125,15 +133,17 @@ const QuestionHeading = ({ question }: { question: AskUserQuestion }) => {
 };
 
 export const SkillQuestions = ({
+  toolCallId,
   questions,
   step,
   back,
   submit,
   keep,
 }: {
+  toolCallId: string;
   questions: readonly AskUserQuestion[];
   step: 0 | 1;
-  back: () => void;
+  back: (picks: Record<number, AskUserDraft>) => void;
   submit: (output: AskUserOutput) => Promise<ChatAnswerDelivery>;
   keep: (words: string) => void;
 }) => {
@@ -141,6 +151,10 @@ export const SkillQuestions = ({
   const labels = useTranslations("knowledge.agentSkills.create.interview");
   const [index, show] = useState(0);
   const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>({});
+  useExternalSyncEffect(
+    () => askUserCardDrafts.share(toolCallId, drafts),
+    [drafts, toolCallId],
+  );
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -192,7 +206,18 @@ export const SkillQuestions = ({
     setAttempted(false);
 
     if (index === 0) {
-      back();
+      // Unsent words go to the composer on unmount. Hand only visible
+      // picks back to the card, so the composer can submit them together.
+      const picks = Object.fromEntries(
+        questions.flatMap((item, position) => {
+          const entry = askUserDraftOf(drafts, position);
+          if (!answersInOwnWords(item, entry) && entry.picked.length > 0) {
+            return [[position, { ...entry, text: "" }] as const];
+          }
+          return [];
+        }),
+      );
+      back(picks);
     } else {
       show(index - 1);
     }

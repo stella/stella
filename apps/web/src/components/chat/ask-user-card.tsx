@@ -80,6 +80,7 @@ import { detached } from "@/lib/detached";
 type AskUserPart = Extract<RegisteredChatUIToolCallPart, { name: "ask-user" }>;
 
 type AskUserCardProps = {
+  initialDrafts?: Record<number, AskUserDraft> | undefined;
   part: AskUserPart;
   /**
    * Whether the conversation still waits on this card. False once a later
@@ -374,6 +375,7 @@ const AskUserAnswerView = ({
 type AskUserCardMode = "showing" | "editing" | "rerunning";
 
 type UseAskUserEntryOptions = {
+  initialDrafts: AskUserCardProps["initialDrafts"];
   toolCallId: string;
   input: AskUserInput | null;
   answeredOutput: AskUserOutput | null;
@@ -384,6 +386,7 @@ type UseAskUserEntryOptions = {
 
 /** What the user enters into the card, from its defaults until it is sent. */
 const useAskUserEntry = ({
+  initialDrafts,
   toolCallId,
   input,
   answeredOutput,
@@ -391,8 +394,8 @@ const useAskUserEntry = ({
   isAwaitingUser,
   onUnsentWords,
 }: UseAskUserEntryOptions) => {
-  const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>(() =>
-    input ? initialAskUserDrafts(input.questions) : {},
+  const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>(
+    () => initialDrafts ?? (input ? initialAskUserDrafts(input.questions) : {}),
   );
   const hasInput = input !== null;
   const [prevHasInput, setPrevHasInput] = useState(hasInput);
@@ -619,6 +622,7 @@ const AskUserReply = ({
 };
 
 export const AskUserCard = ({
+  initialDrafts,
   part,
   answer,
   isAwaitingUser,
@@ -675,6 +679,7 @@ export const AskUserCard = ({
     sentAnswers,
     updateDraft,
   } = useAskUserEntry({
+    initialDrafts,
     toolCallId: part.id,
     input,
     answeredOutput,

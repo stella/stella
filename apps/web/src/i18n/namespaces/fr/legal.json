@@ -1114,8 +1114,8 @@
           "next": "Continuer",
           "own": "Ma propre réponse",
           "ownHint": "Décrivez un autre rôle ou une autre approche.",
-          "sources": "2. Sources",
-          "task": "1. Tâche",
+          "sources": "2. Les sources",
+          "task": "1. La tâche",
           "write": "Écrivez d’abord votre réponse."
         },
         "keptAsTheyAre": "Conservés tels quels",

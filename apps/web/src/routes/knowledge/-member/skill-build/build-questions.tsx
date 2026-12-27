@@ -1,3 +1,6 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
+
+import type { AskUserDraft } from "@stll/api-contract/chat-ask-user-draft";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
@@ -9,7 +12,10 @@ import {
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import type { BuildInterview } from "@/features/chat/build-interview";
+import { isAnswerOnItsWay } from "@/features/chat/chat-question-answers";
 import { useHeldChatSnapshot } from "@/features/chat/chat-runtime-registry";
+import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
+import { chatThreadOptions } from "@/features/chat/queries";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 import { SkillQuestions } from "@/routes/knowledge/-member/skill-build/skill-questions";
 
@@ -24,11 +30,15 @@ export const BuildQuestions = ({
   interview: BuildInterview;
   threadId: ChatThreadId;
   step: 0 | 1;
-  close: () => void;
+  close: (picks?: Record<number, AskUserDraft>) => void;
 }) => {
   useDeclineInspectorPane();
-  const { chat, question, submit } = interview;
+  const { surface, question, submit } = interview;
   const { appendParagraphToThread } = useChatEditorManager();
+  // Minimizing the pane unmounts its reader. Keep observing the very same
+  // thread so a fresher read can replace the question while it is open.
+  const { data } = useSuspenseQuery(chatThreadOptions(surface));
+  const chat = useChatThreadRuntime({ ...surface, data });
   const snapshot = useHeldChatSnapshot(chat);
   const wait = openSendWaitOf({
     actsOnTurnOf: () => true,
@@ -36,12 +46,14 @@ export const BuildQuestions = ({
     messages: projectCanonicalChatUIMessages(snapshot.messages),
   });
   const current = questionAnsweredBySend(wait, snapshot.turnSteering);
-  const status = snapshot.questionAnswers.get(question.toolCallId)?.status;
+  const answer = snapshot.questionAnswers.get(question.toolCallId);
+  // Optimistic tool results remove the wait before the server accepts it.
+  // Keep the choices mounted until delivery settles, including a refusal.
   const pending =
-    current?.type === "ask-user" &&
-    current.toolCallId === question.toolCallId &&
-    status !== "sent" &&
-    status !== "closed";
+    isAnswerOnItsWay(answer) ||
+    (current?.type === "ask-user" &&
+      current.toolCallId === question.toolCallId &&
+      answer === undefined);
   useMountEffect(() => {
     useInspectorTabsStore.getState().setMinimized(true);
   });
@@ -55,6 +67,7 @@ export const BuildQuestions = ({
   }
   return (
     <SkillQuestions
+      toolCallId={question.toolCallId}
       questions={question.questions}
       step={step}
       back={close}
