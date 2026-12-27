@@ -40,7 +40,9 @@ import {
   writeScalingViolations,
 } from "@/api/tests/read-scaling/measurement";
 import {
+  unsavedCopyDeleteScalingScenario,
   unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
   unsavedCopyListScalingScenario,
 } from "@/api/tests/read-scaling/unsaved-copies";
 
@@ -118,25 +120,30 @@ const prepare = async () => {
     createTestHandlerContext<Parameters<typeof downloadCopy.handler>[0]>(
       copyInput(as, copyId),
     );
-  const keep = async (
+  const keepInput = (
     as: Author,
     copyId: CopyId,
     revision: number,
     bytes: Uint8Array,
     format: "docx" | "editor-state" = "docx",
-  ) => {
-    const answer = await keepCopy.handler(
-      createTestHandlerContext<Parameters<typeof keepCopy.handler>[0]>({
-        ...copyInput(as, copyId),
-        body: {
-          file: new File([new Uint8Array(bytes)], "Retainer.docx"),
-          format,
-          revision,
-        },
-      }),
-    );
+  ) =>
+    createTestHandlerContext<Parameters<typeof keepCopy.handler>[0]>({
+      ...copyInput(as, copyId),
+      body: {
+        file: new File([new Uint8Array(bytes)], "Retainer.docx"),
+        format,
+        revision,
+      },
+    });
+  const keep = async (...args: Parameters<typeof keepInput>) => {
+    const answer = await keepCopy.handler(keepInput(...args));
     return isHttpStatusResponse(answer) ? answer.code : 200;
   };
+  const deleteInput = (as: Author, copyId: CopyId, revision: number) =>
+    createTestHandlerContext<Parameters<typeof deleteCopy.handler>[0]>({
+      ...copyInput(as, copyId),
+      body: { revision },
+    });
   const rows = async () =>
     await rootDb
       .select()
@@ -158,6 +165,8 @@ const prepare = async () => {
     author: f.userId,
     colleagueId,
     keep,
+    keepInput,
+    deleteInput,
     rows,
     keyOf,
     joinMatter,
@@ -189,10 +198,7 @@ const prepare = async () => {
     },
     drop: async (as: Author, copyId: CopyId, revision: number) => {
       const answer = await deleteCopy.handler(
-        createTestHandlerContext<Parameters<typeof deleteCopy.handler>[0]>({
-          ...copyInput(as, copyId),
-          body: { revision },
-        }),
+        deleteInput(as, copyId, revision),
       );
       return isHttpStatusResponse(answer) ? answer.code : 200;
     },
@@ -576,11 +582,21 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await seen(fixture.author)).toEqual([]);
   });
 
-  test("reads cost the same however many copies there are", async () => {
-    const { author, downloadInput, entityId, f, keep, listInput } = fixture;
+  test("every use costs the same however many copies there are", async () => {
+    const {
+      author,
+      deleteInput,
+      downloadInput,
+      entityId,
+      f,
+      keep,
+      keepInput,
+      listInput,
+    } = fixture;
     const id = copyId();
     expect(await keep(author, id, 1, first)).toBe(200);
     const measureWith = async (more: number) => {
+      const spare = copyId();
       await rootDb.insert(unsavedDocumentCopies).values(
         Array.from({ length: more }, () => ({
           id: copyId(),
@@ -600,12 +616,18 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
         file: await unsavedCopyDownloadScalingScenario.measure(
           downloadInput(author, id),
         ),
+        kept: await unsavedCopyKeepScalingScenario.measure(
+          keepInput(author, spare, 1, second),
+        ),
+        deleted: await unsavedCopyDeleteScalingScenario.measure(
+          deleteInput(author, spare, 1),
+        ),
       };
     };
     const small = await measureWith(9);
-    const large = await measureWith(90);
+    const large = await measureWith(89);
     expect(small.page.rows).toBe(10);
-    expect(large.page.rows).toBe(100);
+    expect(large.page.rows).toBe(99);
     expect(
       readScalingViolations({
         small: small.page,
@@ -613,13 +635,17 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
         budget: { maxStatements: 8, maxTransactionRoundTrips: 4 },
       }),
     ).toEqual([]);
-    expect(
-      writeScalingViolations({
-        small: small.file,
-        large: large.file,
-        budget: { maxStatements: 16, maxTransactionRoundTrips: 6 },
-      }),
-    ).toEqual([]);
+    for (const part of ["file", "kept", "deleted"] as const) {
+      expect(
+        writeScalingViolations({
+          small: small[part],
+          large: large[part],
+          budget: { maxStatements: 24, maxTransactionRoundTrips: 6 },
+        }),
+        part,
+      ).toEqual([]);
+    }
+    expect(await keep(author, copyId(), 1, second)).toBe(200);
     // One more is refused, the earlier ones stay.
     expect(await keep(author, copyId(), 1, second)).toBe(409);
     expect(await keep(author, id, 2, second)).toBe(200);

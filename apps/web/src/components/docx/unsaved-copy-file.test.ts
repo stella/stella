@@ -185,6 +185,20 @@ describe("the copies of a document that cannot be written", () => {
     expect(results).toEqual([true]);
   });
 
+  test("an editor that shows no document has no copy, not an empty one", async () => {
+    const results = [];
+    for await (const copy of unsavedCopies(
+      {
+        getDocument: () => null,
+        getEditorRef: () => ({ getState: () => null }),
+      },
+      "Lease.docx",
+    )) {
+      results.push(Result.isError(copy));
+    }
+    expect(results).toEqual([true]);
+  });
+
   test.each(["", "[]", "{}", '{"lines":"text"}'])(
     "a stored state that holds nothing is refused (%s)",
     async (json) => {

@@ -145,7 +145,12 @@ const useCopyActions = ({
   };
 
   /** The text has a place of its own now, so its copy may go. */
-  const settle = async () => {
+  const settle = async (restored: RestoredCopy) => {
+    if (restored.holds === "words") {
+      // The copy still has more than what was saved: only the person ends it.
+      noteWordsOnly(restored);
+      return;
+    }
     const removed = await Result.tryPromise(remove);
     if (Result.isError(removed)) {
       notifyUserError(removed.error, t("folio.unsavedCopyNotDeleted"));
@@ -200,8 +205,7 @@ const useCopyActions = ({
               title: t("workspaces.files.versionUploaded"),
               type: "success",
             });
-            noteWordsOnly(restored);
-            await settle();
+            await settle(restored);
             return;
           default:
             sent satisfies never;
@@ -231,8 +235,7 @@ const useCopyActions = ({
         });
         await invalidateCreatedEntities(queryClient, workspaceId);
         if (uploaded.length > 0) {
-          noteWordsOnly(restored);
-          await settle();
+          await settle(restored);
         }
       }),
   };

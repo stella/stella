@@ -22,6 +22,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { toSafeId } = await import("@/lib/safe-id");
+const { createEmptyDocument } = await import("@stll/folio-react");
+const { encodeState } = await import("./unsaved-copy-file");
 const { UnsavedCopiesNotice } = await import("./unsaved-copies-notice");
 
 const workspaceId = "019a0000-0000-7000-8000-000000000101";
@@ -200,5 +202,63 @@ test.each([
     await waitFor(() => expect(isDisabledControl(action)).toBe(false));
     expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
     await view.findByText(folio.unsavedCopyMayDiffer);
+  },
+);
+
+/** Answers a version upload; everything else is the copy or its deletion. */
+const acceptVersion = (state: unknown) => (request: Request) => {
+  const { pathname } = new URL(request.url);
+  if (pathname.endsWith("/presign")) {
+    return Response.json({
+      uploadId: "019a0000-0000-7000-8000-000000000104",
+      url: "https://storage.example.test/version",
+      headers: {},
+    });
+  }
+  if (pathname === "/version") {
+    return new Response(null, { status: 200 });
+  }
+  if (pathname.endsWith("/finalize")) {
+    return Response.json({
+      finalizedResult: {
+        type: "entity_version",
+        entityId,
+        entityVersionId: "019a0000-0000-7000-8000-000000000105",
+        versionNumber: 2,
+        fileId: "019a0000-0000-7000-8000-000000000106",
+        fileName: copy.fileName,
+      },
+    });
+  }
+  return pathname.endsWith(copy.id) && request.method === "GET"
+    ? Response.json(state)
+    : Response.json({ ok: true });
+};
+
+test.each([
+  {
+    holds: "the document",
+    document: encodeState(createEmptyDocument({ initialText: "Kept text" })),
+    deleted: true,
+  },
+  { holds: "its words alone", document: null, deleted: false },
+])(
+  "a saved version ends the copy only when it has $holds ($deleted)",
+  async ({ document, deleted }) => {
+    const toasts = spyOn(stellaToast, "add").mockReturnValue("toast");
+    const { button, calls } = mount({
+      reply: acceptVersion({ version: 1, lines: ["Kept text"], document }),
+    });
+    fireEvent.click(await button(messages.clauses.saveAsVersion));
+    await waitFor(() =>
+      expect(toasts.mock.calls.map(([{ title }]) => title)).toContain(
+        deleted
+          ? messages.workspaces.files.versionUploaded
+          : folio.unsavedCopyWordsOnly,
+      ),
+    );
+    await waitFor(() =>
+      expect(calls.includes(`DELETE ${path}/${copy.id}`)).toBe(deleted),
+    );
   },
 );

@@ -170,7 +170,9 @@ import {
 import { timeEntryReportScalingScenario } from "./time-entry-report";
 import { suggestionRangeScalingScenario } from "./time-suggestion-range";
 import {
+  unsavedCopyDeleteScalingScenario,
   unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
   unsavedCopyListScalingScenario,
 } from "./unsaved-copies";
 import {
@@ -261,6 +263,8 @@ const measuredApiScenarios = [
   recoveryDraftDownloadScalingScenario,
   unsavedCopyListScalingScenario,
   unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
+  unsavedCopyDeleteScalingScenario,
   ...similarDocumentsScalingScenarios,
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,

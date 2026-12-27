@@ -137,11 +137,14 @@ const isDocument = (value: unknown): value is Document =>
   isRecord(value["package"]["document"]) &&
   Array.isArray(value["package"]["document"]["content"]);
 
-/** The words alone, one line per paragraph: what is left when all else fails. */
-const plainLines = (editor: CopiedEditor): string[] => {
+/**
+ * The words alone, one line per paragraph: what is left when all else fails.
+ * Null when the editor shows no document, which is not an empty one.
+ */
+const plainLines = (editor: CopiedEditor): string[] | null => {
   const shown = editor.getEditorRef()?.getState()?.doc;
   return shown === undefined
-    ? []
+    ? null
     : shown.textBetween(0, shown.content.size, "\n", "\n").split("\n");
 };
 
@@ -174,22 +177,38 @@ const buildStateCopy = (
   fileName: string,
 ): Result<UnsavedCopyFile, UnsavedCopyError> =>
   Result.try({
-    try: () => {
-      const lines = plainLines(editor);
-      const state = { version: STATE_VERSION, lines };
-      const encoded = Result.try(() =>
-        JSON.stringify({ ...state, document: encodeState(document) }),
-      ).unwrapOr(JSON.stringify({ ...state, document: null }));
-      return {
-        format: "editor-state",
-        file: new File([encoded], fileName, { type: STATE_MIME_TYPE }),
-        download: new File([lines.join("\n")], `${fileName}.txt`, {
-          type: PLAIN_TEXT_MIME_TYPE,
-        }),
-      } as const;
-    },
+    try: () => plainLines(editor),
     catch: (cause) =>
       new UnsavedCopyError({ message: "The text was not read", cause }),
+  }).andThen((read) => {
+    if (read === null && document === null) {
+      return Result.err(
+        new UnsavedCopyError({ message: "The editor shows no document" }),
+      );
+    }
+    const lines = read ?? [];
+    const state = { version: STATE_VERSION, lines };
+    const whole = Result.try(() =>
+      JSON.stringify({ ...state, document: encodeState(document) }),
+    );
+    if (Result.isError(whole) && read === null) {
+      return Result.err(
+        new UnsavedCopyError({
+          message: "The document was not read",
+          cause: whole.error,
+        }),
+      );
+    }
+    const encoded = whole.unwrapOr(
+      JSON.stringify({ ...state, document: null }),
+    );
+    return Result.ok({
+      format: "editor-state",
+      file: new File([encoded], fileName, { type: STATE_MIME_TYPE }),
+      download: new File([lines.join("\n")], `${fileName}.txt`, {
+        type: PLAIN_TEXT_MIME_TYPE,
+      }),
+    } as const);
   });
 
 /**
