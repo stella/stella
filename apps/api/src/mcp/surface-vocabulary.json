@@ -759,7 +759,18 @@
   },
   "vocabulary": {
     "awaitingFirstUse": {
-      "idInputNames.expected_field_id": "the field version input for set_field_value in the following change"
+      "capabilityNonCalendarDateInputs.clauses.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "capabilityNonCalendarDateInputs.clauses.variants.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "capabilityNonCalendarDateInputs.entity-views.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "capabilityNonCalendarDateInputs.fields.kanban-placement.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "capabilityNonCalendarDateInputs.legal-reader.annotations.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "capabilityNonCalendarDateInputs.properties.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "capabilityNonCalendarDateInputs.tasks.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "capabilityNonCalendarDateInputs.templates.document.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "capabilityNonCalendarDateInputs.templates.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
+      "idInputNames.expected_field_id": "the editor replacement inputs in the next change",
+      "nonCalendarDateInputs.save_task.expected_updated_at": "the editor replacement inputs in the next change",
+      "nonCalendarDateInputs.update_reader_annotation.expected_updated_at": "the editor replacement inputs in the next change"
     },
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
