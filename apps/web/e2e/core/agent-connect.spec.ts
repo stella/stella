@@ -135,12 +135,14 @@ test(
       await resourceMetadataResponse.json(),
     );
 
+    const scopes = "openid profile stella:read stella:matters_write";
     const authorizeClient = async ({
+      changes,
       clientName,
-      scopes,
     }: {
+      /** Whether the person switches changing on, which starts off. */
+      changes: "left_off" | "switched_on";
       clientName: string;
-      scopes: string;
     }) => {
       const regResponse = await request.post(
         `${AUTH_BASE_URL}/oauth2/register`,
@@ -182,6 +184,12 @@ test(
       await expect(
         page.getByRole("heading", { name: `Connect ${clientName} to stella` }),
       ).toBeVisible(ready);
+      const change = page.getByRole("switch", { name: "Can change" });
+      await expect(change).not.toBeChecked(ready);
+      if (changes === "switched_on") {
+        await change.click(ready);
+        await expect(change).toBeChecked(ready);
+      }
       await page
         .getByRole("button", { name: "Allow", exact: true })
         .click(ready);
@@ -206,11 +214,12 @@ test(
     };
 
     try {
-      // Interruption: fewer rights chosen (read-only scope cannot create a task).
+      // Interruption: the app asks to change things and the person leaves that
+      // off, so it cannot create a task.
       const readOnlyName = `Read-only CLI ${randomUUID().slice(0, 8)}`;
       const readOnly = await authorizeClient({
+        changes: "left_off",
         clientName: readOnlyName,
-        scopes: "openid profile stella:read",
       });
       await callMcpTool(cliRequest, {
         accessToken: readOnly.accessToken,
@@ -229,11 +238,11 @@ test(
         v.parse(toolRefusalSchema, JSON.parse(refusedWrite.text)).error.code,
       ).toBe("missing_scope");
 
-      // Full rights: authorize a client with read + matters_write and create a task via MCP.
+      // Full rights: the person switches changing on, and the app creates a task via MCP.
       const fullClientName = `Matter CLI ${randomUUID().slice(0, 8)}`;
       const fullClient = await authorizeClient({
+        changes: "switched_on",
         clientName: fullClientName,
-        scopes: "openid profile stella:read stella:matters_write",
       });
       await callMcpTool(cliRequest, {
         accessToken: fullClient.accessToken,

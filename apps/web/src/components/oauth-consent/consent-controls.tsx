@@ -94,14 +94,20 @@ export const ConsentOrganizationSelect = ({
   );
 };
 
+const ALLOW_BLOCKED_REASONS = {
+  details: "clientDetailsRequired",
+  nothing_on: "nothingOn",
+} as const;
+
 export const ConsentDecision = ({
-  allowDisabled,
+  allowBlocked,
   hasError,
   isPending,
   onAccountSwitch,
   onDecide,
 }: {
-  allowDisabled: boolean;
+  /** Why Allow cannot be pressed: details still missing, or nothing left on. */
+  allowBlocked: keyof typeof ALLOW_BLOCKED_REASONS | null;
   hasError: boolean;
   isPending: boolean;
   onAccountSwitch: () => void;
@@ -114,9 +120,11 @@ export const ConsentDecision = ({
       allow={
         <Button
           className="w-full"
-          disabled={isPending || allowDisabled}
+          disabled={isPending || allowBlocked !== null}
           disabledReason={
-            isPending ? tCommon("saving") : t("clientDetailsRequired")
+            isPending
+              ? tCommon("saving")
+              : t(ALLOW_BLOCKED_REASONS[allowBlocked ?? "details"])
           }
           loading={isPending}
           onClick={() => {

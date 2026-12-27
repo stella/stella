@@ -10,8 +10,11 @@ import {
 import * as v from "valibot";
 
 import { getAuth } from "@/api/lib/auth";
+import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { handleMcpHttpRequest } from "@/api/mcp/server";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
+import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -19,11 +22,14 @@ import {
 import {
   authorizeOAuthClient,
   consentAndExchange,
+  exchangeOAuthCode,
   OAUTH_CONSENT_PAGE_PATH,
+  readSignedQuery,
   refreshOAuthGrant,
   registerOAuthClient,
   requestOAuthConsent,
 } from "@/api/tests/helpers/oauth-grant";
+import type { RegisteredOAuthClient } from "@/api/tests/helpers/oauth-grant";
 
 // A person may leave out some of what an app asks for on the consent page.
 // These grants come from the real provider, and the calls run through the MCP
@@ -272,5 +278,259 @@ describe("consent to less than an app asks for", () => {
       scopes: REQUESTED_SCOPES,
     });
     expect(response.status).toBe(400);
+  });
+});
+
+/** The callback Claude documents: only an app that returns there is verified. */
+const VERIFIED_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
+
+const registerVerifiedClient = async () =>
+  await registerOAuthClient(undefined, undefined, {
+    redirectUri: VERIFIED_REDIRECT,
+  });
+
+/** Connects the app with an answer that names no permissions. */
+const connectUnnamed = async ({
+  browser,
+  client,
+  redirectUri,
+  requested = REQUESTED_SCOPES,
+}: {
+  browser: HumanBrowser;
+  client: RegisteredOAuthClient;
+  redirectUri?: string;
+  requested?: readonly string[];
+}) => {
+  const { codeVerifier, redirect } = await authorizeOAuthClient(
+    browser,
+    client,
+    requested.join(" "),
+    "consent",
+    redirectUri,
+  );
+  return await consentAndExchange({
+    browser,
+    client,
+    codeVerifier,
+    consentPage: redirect,
+    scopes: "unnamed",
+    ...(redirectUri === undefined ? {} : { redirectUri }),
+  });
+};
+
+const consentInfo = async (
+  browser: HumanBrowser,
+  client: RegisteredOAuthClient,
+) => {
+  const url = new URL(getAuthEndpointUrl("oauth2/consent-info"));
+  url.searchParams.set("client_id", client.clientId);
+  const response = await sendAuthRequest(
+    getAuth(),
+    new Request(url, { headers: { cookie: browser.cookieHeader() } }),
+  );
+  return v.parse(
+    v.looseObject({
+      client: v.looseObject({ type: v.string() }),
+      heldScopes: v.array(v.string()),
+    }),
+    await response.json(),
+  );
+};
+
+describe("an answer that names no permissions", () => {
+  test("grants an unverified app no changes, whatever it calls itself", async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient(undefined, undefined, {
+      clientName: "Claude",
+    });
+    expect((await consentInfo(browser, client)).client.type).toBe("unverified");
+    const grant = await connectUnnamed({ browser, client });
+    expect(new Set(grant.scope.split(" "))).toEqual(new Set(READ_SCOPES));
+    await expectWriteRefused(grant.accessToken);
+    // What it was given is what the next request finds, and no more.
+    expect(new Set((await consentInfo(browser, client)).heldScopes)).toEqual(
+      new Set(READ_SCOPES),
+    );
+  });
+
+  test("grants a verified app everything it asked for", async () => {
+    const browser = await signedInMember();
+    const client = await registerVerifiedClient();
+    expect((await consentInfo(browser, client)).client.type).toBe("verified");
+    const grant = await connectUnnamed({
+      browser,
+      client,
+      redirectUri: VERIFIED_REDIRECT,
+    });
+    expect(new Set(grant.scope.split(" "))).toEqual(new Set(REQUESTED_SCOPES));
+    expect((await createMatter(grant.accessToken)).error).toBeUndefined();
+  });
+
+  test("an address that only resembles a documented one is unverified", async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient(undefined, undefined, {
+      redirectUri: `${VERIFIED_REDIRECT}/other`,
+    });
+    expect((await consentInfo(browser, client)).client.type).toBe("unverified");
+  });
+
+  test("a request for changes alone gives an unverified app nothing", async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient();
+    const { redirect } = await authorizeOAuthClient(
+      browser,
+      client,
+      WRITE_SCOPE,
+    );
+    const response = await requestOAuthConsent({
+      browser,
+      consentPage: redirect,
+      scopes: "unnamed",
+    });
+    expect(response.status).toBe(400);
+    expect((await consentInfo(browser, client)).heldScopes).toEqual([]);
+  });
+
+  test("repeating the request does not add up to more", async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient();
+    await connectUnnamed({ browser, client });
+    const again = await connectUnnamed({ browser, client });
+    expect(again.scope.split(" ")).not.toContain(WRITE_SCOPE);
+    await expectWriteRefused(again.accessToken);
+    // Without asking the person anew, the page cannot be passed over either.
+    const { redirect } = await authorizeOAuthClient(
+      browser,
+      client,
+      REQUESTED_SCOPES.join(" "),
+    );
+    expect(redirect.pathname).toBe(OAUTH_CONSENT_PAGE_PATH);
+    const silent = await authorizeOAuthClient(
+      browser,
+      client,
+      REQUESTED_SCOPES.join(" "),
+      "none",
+    );
+    expect(silent.redirect.searchParams.get("error")).toBe("consent_required");
+    expect(silent.redirect.searchParams.has("code")).toBe(false);
+  });
+});
+
+describe("an unverified app that already has access", () => {
+  /** The person switched changing on, as the page names it. */
+  const connected = async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient();
+    const { codeVerifier, redirect } = await authorizeOAuthClient(
+      browser,
+      client,
+      REQUESTED_SCOPES.join(" "),
+    );
+    const grant = await consentAndExchange({
+      browser,
+      client,
+      codeVerifier,
+      consentPage: redirect,
+      scopes: REQUESTED_SCOPES,
+    });
+    return { browser, client, grant };
+  };
+
+  test("renews with exactly what it was given", async () => {
+    const { browser, client, grant } = await connected();
+    const refreshed = v.parse(
+      refreshedSchema,
+      await (
+        await refreshOAuthGrant({ client, refreshToken: grant.refreshToken })
+      ).json(),
+    );
+    expect(new Set(refreshed.scope.split(" "))).toEqual(
+      new Set(REQUESTED_SCOPES),
+    );
+    expect((await createMatter(refreshed.access_token)).error).toBeUndefined();
+
+    // Asking for the same again needs no page and changes nothing.
+    const { codeVerifier, redirect } = await authorizeOAuthClient(
+      browser,
+      client,
+      REQUESTED_SCOPES.join(" "),
+    );
+    const silent = await exchangeOAuthCode({ client, codeVerifier, redirect });
+    expect(new Set(silent.scope.split(" "))).toEqual(new Set(REQUESTED_SCOPES));
+
+    // Nor does an answer that names nothing take it away.
+    const answered = await connectUnnamed({ browser, client });
+    expect(new Set(answered.scope.split(" "))).toEqual(
+      new Set(REQUESTED_SCOPES),
+    );
+  });
+
+  test("a wider request starts off again for what is new", async () => {
+    const { browser, client } = await connected();
+    const wider = await connectUnnamed({
+      browser,
+      client,
+      requested: [...REQUESTED_SCOPES, "stella:templates"],
+    });
+    expect(new Set(wider.scope.split(" "))).toEqual(new Set(REQUESTED_SCOPES));
+  });
+
+  test("a refusal grants nothing and leaves what it had", async () => {
+    const { browser, client, grant } = await connected();
+    const { redirect } = await authorizeOAuthClient(
+      browser,
+      client,
+      [...REQUESTED_SCOPES, "stella:templates"].join(" "),
+    );
+    const response = await sendAuthRequest(
+      getAuth(),
+      new Request(getAuthEndpointUrl("oauth2/consent"), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: browser.cookieHeader(),
+        },
+        body: JSON.stringify({
+          accept: false,
+          oauth_query: readSignedQuery(redirect),
+        }),
+      }),
+    );
+    const { url } = v.parse(
+      v.looseObject({ url: v.string() }),
+      await response.json(),
+    );
+    const callback = new URL(url).searchParams;
+    expect(callback.get("error")).toBe("access_denied");
+    expect(callback.has("code")).toBe(false);
+    expect(new Set((await consentInfo(browser, client)).heldScopes)).toEqual(
+      new Set(REQUESTED_SCOPES),
+    );
+    expect((await createMatter(grant.accessToken)).error).toBeUndefined();
+  });
+
+  test("a refusal of a first request leaves no access at all", async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient();
+    const { redirect } = await authorizeOAuthClient(
+      browser,
+      client,
+      REQUESTED_SCOPES.join(" "),
+    );
+    await sendAuthRequest(
+      getAuth(),
+      new Request(getAuthEndpointUrl("oauth2/consent"), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: browser.cookieHeader(),
+        },
+        body: JSON.stringify({
+          accept: false,
+          oauth_query: readSignedQuery(redirect),
+        }),
+      }),
+    );
+    expect((await consentInfo(browser, client)).heldScopes).toEqual([]);
   });
 });

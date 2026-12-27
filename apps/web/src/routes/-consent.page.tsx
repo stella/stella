@@ -7,6 +7,14 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import {
+  isVerifiedOAuthConsentClient,
+  keptOAuthScopes,
+  reachesStella,
+  startingSwitchedOffGroups,
+  SWITCHABLE_OAUTH_SCOPE_GROUPS,
+} from "@stll/api-contract/oauth-consent-scopes";
+import type { SwitchableOAuthScopeGroup } from "@stll/api-contract/oauth-consent-scopes";
 import { Button } from "@stll/ui/button";
 
 import {
@@ -41,8 +49,7 @@ import {
   getSignedOauthQueryFromHash,
   oauthConsentInfoSchema,
 } from "@/lib/oauth-provider";
-import { keptOAuthScopes } from "@/lib/oauth-scopes";
-import type { SwitchableOAuthScopeGroup } from "@/lib/oauth-scopes";
+import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { queryView } from "@/lib/query-view.logic";
@@ -50,9 +57,9 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceQuery } from "@/lib/workspace-realtime";
 import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 import {
+  consentAllowBlocked,
   consentCompletion,
   isConsentAiClientRefused,
-  isConsentAllowDisabled,
 } from "@/routes/-consent-completion.logic";
 import { ConsentSuccess } from "@/routes/-consent-success";
 
@@ -139,26 +146,47 @@ const ConsentJurisdictionsNotice = ({
   );
 };
 
-/** The groups the person left out, everything on at the start. */
-const useSwitchedOffGroups = () => {
-  const [switchedOff, setSwitchedOff] = useState<
-    ReadonlySet<SwitchableOAuthScopeGroup>
-  >(new Set());
-  const onSwitch = (group: SwitchableOAuthScopeGroup, on: boolean) => {
-    setSwitchedOff((current) => {
-      const next = new Set(current);
-      if (on) {
-        next.delete(group);
-      } else {
-        next.add(group);
-      }
-      return next;
-    });
+/**
+ * Which switches are on: as the server's record of the app has them start,
+ * until the person moves one. Null while the app's details are loading.
+ */
+const useConsentSwitches = (
+  info: OAuthConsentInfo | null | undefined,
+  scopes: readonly string[],
+) => {
+  const [moved, setMoved] = useState<
+    ReadonlyMap<SwitchableOAuthScopeGroup, boolean>
+  >(new Map());
+  if (!info) {
+    return { keptScopes: [...scopes], nothingOn: false, switches: null };
+  }
+  const verified = isVerifiedOAuthConsentClient(info.client);
+  const starting = startingSwitchedOffGroups({
+    heldScopes: info.heldScopes,
+    scopes,
+    verified,
+  });
+  const switchedOff = new Set(
+    SWITCHABLE_OAUTH_SCOPE_GROUPS.filter(
+      (group) => !(moved.get(group) ?? !starting.has(group)),
+    ),
+  );
+  const keptScopes = keptOAuthScopes({ scopes, switchedOff, verified });
+  return {
+    keptScopes,
+    nothingOn: reachesStella(scopes) && !reachesStella(keptScopes),
+    switches: {
+      onSwitch: (group: SwitchableOAuthScopeGroup, on: boolean) => {
+        setMoved((current) => new Map(current).set(group, on));
+      },
+      startOff: starting.size > 0,
+      switchedOff,
+      verified,
+    },
   };
-  return { onSwitch, switchedOff };
 };
 
-/** One request, one answer: a next request starts with everything on again. */
+/** One request, one answer: a next request starts as the server says again. */
 export function ConsentPage() {
   const bridgedQuery = useLocation({
     select: (location) => getSignedOauthQueryFromHash(location.hash),
@@ -193,7 +221,6 @@ const ConsentRequest = ({
   const [submission, setSubmission] = useState<ConsentSubmission>({
     status: "idle",
   });
-  const { onSwitch, switchedOff } = useSwitchedOffGroups();
   const isPending = submission.status === "pending";
   const hasError = submission.status === "error";
   const organizationsView = queryView(
@@ -229,6 +256,10 @@ const ConsentRequest = ({
 
   const aiClientRefused = isConsentAiClientRefused(clientQuery.data);
   const scopes = scope ? scope.split(" ").filter(Boolean) : [];
+  const { keptScopes, nothingOn, switches } = useConsentSwitches(
+    clientQuery.data,
+    scopes,
+  );
   const identity = resolveConsentClientIdentity(
     clientQuery.data,
     t("consent.defaultClientName"),
@@ -287,7 +318,6 @@ const ConsentRequest = ({
   };
 
   const handleConsent = async (accept: boolean) => {
-    const keptScopes = keptOAuthScopes(scopes, switchedOff);
     const approved = { identity, organizationName, scopes: keptScopes };
     setSubmission({ status: "pending" });
 
@@ -295,8 +325,9 @@ const ConsentRequest = ({
       async () =>
         await submitOAuthConsent({
           accept,
-          keptScopes:
-            accept && keptScopes.length < scopes.length ? keptScopes : null,
+          // Always named: the server never takes a silent answer from an app
+          // it has not verified as a yes to everything.
+          keptScopes: accept && scopes.length > 0 ? keptScopes : null,
           oauthQuery: bridgedQuery,
         }),
     );
@@ -350,13 +381,14 @@ const ConsentRequest = ({
     <ConsentStepShell
       decision={
         <ConsentDecision
-          allowDisabled={isConsentAllowDisabled({
+          allowBlocked={consentAllowBlocked({
             organizationKnown:
               activeOrganizationId === null || organizationName !== null,
             clientInfoFailed: clientQuery.isError,
             clientInfoLoaded:
               clientQuery.data !== undefined && clientQuery.data !== null,
             aiClientRefused,
+            nothingOn,
             session: sessionView,
           })}
           hasError={hasError}
@@ -413,7 +445,7 @@ const ConsentRequest = ({
       />
       <ConsentPermissions
         scopes={scopes}
-        switches={{ disabled: isPending, onSwitch, switchedOff }}
+        switches={switches && { ...switches, disabled: isPending }}
       />
       <ConsentAiClientRefusal refused={aiClientRefused} />
       {organizationsView.type === "error" && (

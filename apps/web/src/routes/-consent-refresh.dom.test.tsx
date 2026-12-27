@@ -165,79 +165,21 @@ test("an organization switch with a failed confirmation read leaves pending and 
   }
 });
 
-test("what is switched off is not granted, and nothing is narrowed otherwise", async () => {
-  const answers: unknown[] = [];
-  const clientInfo = {
-    client: { type: "unverified", name: "Example connector" },
-    redirectTargets: ["connector.example"],
-    clientIdHost: null,
-    aiClientAccess: "allowed",
-  };
-  globalThis.fetch = Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request = new Request(input, init);
-      const { pathname } = new URL(request.url);
-      if (pathname.endsWith("/get-active-member-role")) {
-        return Response.json({ role: "member" });
-      }
-      if (pathname.endsWith("/oauth2/consent-info")) {
-        return Response.json(clientInfo);
-      }
-      if (pathname.endsWith("/oauth2/consent")) {
-        answers.push(await request.json());
-        // Refused, so the page stays and can be answered again.
-        return Response.json({ message: "Try again" }, { status: 400 });
-      }
-      throw new Error(`Unexpected consent request: ${pathname}`);
-    },
-    { preconnect: () => undefined },
-  );
-  const oauthQuery = new URLSearchParams({
-    client_id: "example-connector",
-    redirect_uri: "https://connector.example/callback",
-    scope: "stella:read stella:matters_write stella:skills",
-    sig: "fixture",
-  }).toString();
-  const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");
-  try {
-    const { ui } = await openConsent(
-      `/consent#${getOauthHashFragment(oauthQuery)}`,
-    );
-    const answer = async (name: string) => {
-      const count = answers.length;
-      const button = await ui.findByRole("button", { name });
-      await waitFor(() => expect(isDisabledControl(button)).toBe(false));
-      await act(async () => fireEvent.click(button));
-      await waitFor(() => expect(answers).toHaveLength(count + 1));
-      return answers.at(-1);
-    };
-    const change = () =>
-      ui.getByRole("switch", { name: messages.consent.canChange });
-
-    expect(await answer(messages.consent.allow)).toEqual({
-      accept: true,
-      oauth_query: oauthQuery,
-    });
-    await waitFor(() => expect(isDisabledControl(change())).toBe(false));
-    await act(async () => fireEvent.click(change()));
-    expect(await answer(messages.consent.allow)).toEqual({
-      accept: true,
-      oauth_query: oauthQuery,
-      scope: "stella:read stella:skills",
-    });
-    expect(await answer(messages.common.decline)).toEqual({
-      accept: false,
-      oauth_query: oauthQuery,
-    });
-  } finally {
-    notice.mockRestore();
-  }
-});
+const VERIFIED_APP = { type: "verified", brand: "claude" };
+const UNVERIFIED_APP = { type: "unverified", name: "Claude" };
 
 /** The server as the connect page sees it, with an app's details at hand. */
 const serveConsent = (
   answer: (body: unknown) => Response,
-  organizations: () => Response = () => Response.json([]),
+  {
+    client = VERIFIED_APP,
+    heldScopes = [],
+    organizations = () => Response.json([]),
+  }: {
+    client?: typeof VERIFIED_APP | typeof UNVERIFIED_APP;
+    heldScopes?: string[];
+    organizations?: () => Response;
+  } = {},
 ) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -251,10 +193,11 @@ const serveConsent = (
       }
       if (pathname.endsWith("/oauth2/consent-info")) {
         return Response.json({
-          client: { type: "unverified", name: "Example connector" },
+          client,
           redirectTargets: ["connector.example"],
           clientIdHost: null,
           aiClientAccess: "allowed",
+          heldScopes,
         });
       }
       if (pathname.endsWith("/oauth2/consent")) {
@@ -276,6 +219,109 @@ const consentAddress = (scope: string) =>
     }).toString(),
   )}`;
 
+type Page = Awaited<ReturnType<typeof openConsent>>["ui"];
+
+const switchNamed = async (ui: Page, name: string) =>
+  await ui.findByRole("switch", { name });
+const isOn = async (ui: Page, name: string) =>
+  (await switchNamed(ui, name)).getAttribute("aria-checked") === "true";
+const flip = async (ui: Page, name: string) => {
+  const control = await switchNamed(ui, name);
+  await waitFor(() => expect(isDisabledControl(control)).toBe(false));
+  await act(async () => fireEvent.click(control));
+};
+
+/** The page with a server that refuses each answer, so it can be answered again. */
+const answerable = async (options: Parameters<typeof serveConsent>[1]) => {
+  const answers: unknown[] = [];
+  serveConsent((body) => {
+    answers.push(body);
+    return Response.json({ message: "Try again" }, { status: 400 });
+  }, options);
+  const { ui } = await openConsent(
+    consentAddress("stella:read stella:matters_write stella:skills"),
+  );
+  const press = async (name: string) => {
+    const count = answers.length;
+    const button = await ui.findByRole("button", { name });
+    await waitFor(() => expect(isDisabledControl(button)).toBe(false));
+    await act(async () => fireEvent.click(button));
+    await waitFor(() => expect(answers).toHaveLength(count + 1));
+    return answers.at(-1);
+  };
+  return { press, ui };
+};
+
+const { canChange, canUse, switchesStartOff } = messages.consent;
+
+test("a verified app starts with everything on, and what is switched off is not granted", async () => {
+  const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");
+  try {
+    const { press, ui } = await answerable({});
+    expect(await press(messages.consent.allow)).toMatchObject({
+      accept: true,
+      scope: "stella:read stella:matters_write stella:skills",
+    });
+    expect(ui.container.textContent).not.toContain(switchesStartOff);
+    await flip(ui, canChange);
+    expect(await press(messages.consent.allow)).toMatchObject({
+      accept: true,
+      scope: "stella:read stella:skills",
+    });
+    const declined = await press(messages.common.decline);
+    expect(declined).toMatchObject({ accept: false });
+    expect(declined).not.toHaveProperty("scope");
+  } finally {
+    notice.mockRestore();
+  }
+});
+
+test("an unverified app starts with changing and using off, whatever it calls itself", async () => {
+  const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");
+  try {
+    const { press, ui } = await answerable({ client: UNVERIFIED_APP });
+    expect(await isOn(ui, canChange)).toBe(false);
+    expect(await isOn(ui, canUse)).toBe(false);
+    expect(ui.container.textContent).toContain(switchesStartOff);
+    expect(await press(messages.consent.allow)).toMatchObject({
+      accept: true,
+      scope: "stella:read",
+    });
+    await flip(ui, canChange);
+    // The reason stays, so nothing moves under the person's hand.
+    expect(ui.container.textContent).toContain(switchesStartOff);
+    expect(await press(messages.consent.allow)).toMatchObject({
+      scope: "stella:read stella:matters_write",
+    });
+  } finally {
+    notice.mockRestore();
+  }
+});
+
+test("an unverified app that asks again starts with what it was given", async () => {
+  serveConsent(() => Response.json({ message: "No" }, { status: 400 }), {
+    client: UNVERIFIED_APP,
+    heldScopes: ["stella:read", "stella:matters_write"],
+  });
+  const { ui } = await openConsent(
+    consentAddress("stella:read stella:matters_write stella:skills"),
+  );
+  expect(await isOn(ui, canChange)).toBe(true);
+  expect(await isOn(ui, canUse)).toBe(false);
+});
+
+test("with nothing left on there is nothing to allow", async () => {
+  serveConsent(() => Response.json({ message: "No" }, { status: 400 }), {
+    client: UNVERIFIED_APP,
+  });
+  const { ui } = await openConsent(consentAddress("stella:matters_write"));
+  const allow = await ui.findByRole("button", { name: messages.consent.allow });
+  expect(await isOn(ui, canChange)).toBe(false);
+  expect(isDisabledControl(allow)).toBe(true);
+  await flip(ui, canChange);
+  await waitFor(() => expect(isDisabledControl(allow)).toBe(false));
+});
+
 test("the receipt counts only what was left on", async () => {
   serveConsent(() =>
     Response.json({
@@ -295,7 +341,7 @@ test("the receipt counts only what was left on", async () => {
   await ui.findByText("1 permission");
 });
 
-test("a next request starts with everything on again", async () => {
+test("a next request starts anew", async () => {
   serveConsent(() => Response.json({ message: "No" }, { status: 400 }));
   const { appRouter, ui } = await openConsent(
     consentAddress("stella:read stella:matters_write"),
@@ -317,9 +363,8 @@ test("a next request starts with everything on again", async () => {
 
 test("without the organization the page names the account and waits", async () => {
   let organizationReads = 0;
-  serveConsent(
-    () => Response.json({ message: "No" }, { status: 400 }),
-    () => {
+  serveConsent(() => Response.json({ message: "No" }, { status: 400 }), {
+    organizations: () => {
       organizationReads += 1;
       return organizationReads === 1
         ? Response.json({ message: "Unavailable" }, { status: 503 })
@@ -332,7 +377,7 @@ test("without the organization the page names the account and waits", async () =
             },
           ]);
     },
-  );
+  });
   const { ui } = await openConsent(consentAddress("stella:read"), {
     organizations: "asked",
   });

@@ -5,9 +5,9 @@ import { MOBILE_REDIRECT_URIS } from "@stll/api-contract/mobile-client";
 import type { ConsentClientIdentity } from "@/components/oauth-consent/client-identity.logic";
 import { queryView } from "@/lib/query-view.logic";
 import {
+  consentAllowBlocked,
   consentCompletion,
   isConsentAiClientRefused,
-  isConsentAllowDisabled,
 } from "@/routes/-consent-completion.logic";
 
 const stellaCli: ConsentClientIdentity = {
@@ -154,14 +154,31 @@ describe("consent Allow", () => {
 
   test("is enabled with client details and a current session read", () => {
     expect(
-      isConsentAllowDisabled({
+      consentAllowBlocked({
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: false,
+        nothingOn: false,
         organizationKnown: true,
         session: currentSession,
       }),
-    ).toBe(false);
+    ).toBeNull();
+  });
+
+  test("says so when every permission is switched off", () => {
+    const answer = {
+      clientInfoFailed: false,
+      clientInfoLoaded: true,
+      aiClientRefused: false,
+      nothingOn: true,
+      organizationKnown: true,
+      session: currentSession,
+    };
+    expect(consentAllowBlocked(answer)).toBe("nothing_on");
+    // Missing details come first: they may bring permissions back.
+    expect(consentAllowBlocked({ ...answer, clientInfoLoaded: false })).toBe(
+      "details",
+    );
   });
 
   test("stays disabled when the session refetch after an organization switch fails", () => {
@@ -177,14 +194,15 @@ describe("consent Allow", () => {
     });
     expect(staleSession.type).toBe("items");
     expect(
-      isConsentAllowDisabled({
+      consentAllowBlocked({
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: false,
+        nothingOn: false,
         organizationKnown: true,
         session: staleSession,
       }),
-    ).toBe(true);
+    ).toBe("details");
   });
 
   test("stays disabled when the session cannot be read", () => {
@@ -197,59 +215,64 @@ describe("consent Allow", () => {
       refetch,
     });
     expect(
-      isConsentAllowDisabled({
+      consentAllowBlocked({
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: false,
+        nothingOn: false,
         organizationKnown: true,
         session: failedSession,
       }),
-    ).toBe(true);
+    ).toBe("details");
   });
 
   test("waits until the page names the organization the app will work in", () => {
     expect(
-      isConsentAllowDisabled({
+      consentAllowBlocked({
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: false,
+        nothingOn: false,
         organizationKnown: false,
         session: currentSession,
       }),
-    ).toBe(true);
+    ).toBe("details");
   });
 
   test("stays disabled when the organization does not let the member connect the app", () => {
     expect(
-      isConsentAllowDisabled({
+      consentAllowBlocked({
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: true,
+        nothingOn: false,
         organizationKnown: true,
         session: currentSession,
       }),
-    ).toBe(true);
+    ).toBe("details");
   });
 
   test("stays disabled until the client details load", () => {
     expect(
-      isConsentAllowDisabled({
+      consentAllowBlocked({
         clientInfoFailed: false,
         clientInfoLoaded: false,
         aiClientRefused: false,
+        nothingOn: false,
         organizationKnown: true,
         session: currentSession,
       }),
-    ).toBe(true);
+    ).toBe("details");
     expect(
-      isConsentAllowDisabled({
+      consentAllowBlocked({
         clientInfoFailed: true,
         clientInfoLoaded: false,
         aiClientRefused: false,
+        nothingOn: false,
         organizationKnown: true,
         session: currentSession,
       }),
-    ).toBe(true);
+    ).toBe("details");
   });
 });
 

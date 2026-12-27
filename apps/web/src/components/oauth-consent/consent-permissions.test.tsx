@@ -8,17 +8,17 @@ import {
   MCP_ADVANCED_RESOURCE_SCOPES,
   MCP_OAUTH_PROTOCOL_SCOPES,
 } from "@stll/api-contract";
+import { keptOAuthScopes } from "@stll/api-contract/oauth-consent-scopes";
+import type { SwitchableOAuthScopeGroup } from "@stll/api-contract/oauth-consent-scopes";
 
 import { ConsentPermissions } from "@/components/oauth-consent/consent-permissions";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import ar from "@/i18n/langs/ar.json";
 import en from "@/i18n/langs/en.json";
 import {
-  keptOAuthScopes,
   toOAuthScopeDisplayEntries,
   translateOAuthScopeEntry,
 } from "@/lib/oauth-scopes";
-import type { SwitchableOAuthScopeGroup } from "@/lib/oauth-scopes";
 
 const LANGUAGES = { ar, en } as const;
 
@@ -26,10 +26,14 @@ const render = (
   scopes: readonly string[],
   {
     locale = "en",
+    startOff = false,
     switchedOff = [],
+    verified = true,
   }: {
     locale?: keyof typeof LANGUAGES;
+    startOff?: boolean;
     switchedOff?: SwitchableOAuthScopeGroup[];
+    verified?: boolean;
   } = {},
 ) =>
   renderToStaticMarkup(
@@ -40,7 +44,9 @@ const render = (
           switches={{
             disabled: false,
             onSwitch: () => undefined,
+            startOff,
             switchedOff: new Set(switchedOff),
+            verified,
           }}
         />
       </FormattingProvider>
@@ -133,7 +139,13 @@ describe("consent permissions", () => {
     (rest) => {
       const scopes = [rest, "stella:matters_write"];
       expect(count(render(scopes), "switch")).toBe(0);
-      expect(keptOAuthScopes(scopes, new Set(["change"]))).toEqual(scopes);
+      expect(
+        keptOAuthScopes({
+          scopes,
+          switchedOff: new Set(["change"]),
+          verified: true,
+        }),
+      ).toEqual(scopes);
     },
   );
 
@@ -160,8 +172,18 @@ describe("consent permissions", () => {
     expect(list).not.toContain(en.consent.canChange);
   });
 
-  test("an app that asks only to change things has nothing to switch off", () => {
-    expect(count(render(["stella:matters_write"]), "switch")).toBe(0);
+  test("asking only to change things leaves a switch for an unverified app", () => {
+    const scopes = ["stella:matters_write"];
+    expect(count(render(scopes), "switch")).toBe(0);
+    expect(count(render(scopes, { verified: false }), "switch")).toBe(1);
+  });
+
+  test("the page says why switches start off, and only then", () => {
+    const scopes = ["stella:read", "stella:matters_write"];
+    const why = en.consent.switchesStartOff;
+    expect(render(scopes, { startOff: true, verified: false })).toContain(why);
+    expect(render(scopes, { verified: false })).not.toContain(why);
+    expect(render(scopes)).not.toContain(why);
   });
 
   test("an unknown permission is shown as it was asked for", () => {

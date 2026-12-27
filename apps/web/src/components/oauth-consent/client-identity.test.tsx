@@ -32,6 +32,7 @@ const info = (client: OAuthConsentClient): OAuthConsentInfo => ({
   redirectTargets: ["connector.example"],
   clientIdHost: null,
   aiClientAccess: "allowed",
+  heldScopes: [],
 });
 
 const renderEn = (node: ReactNode) =>
@@ -94,6 +95,7 @@ describe("consent client identity", () => {
       redirectTargets: ["127.0.0.1", "localhost"],
       clientIdHost: "stella.example",
       aiClientAccess: "allowed",
+      heldScopes: [],
     } as const satisfies OAuthConsentInfo;
     const dom = new Window();
     try {
@@ -117,7 +119,12 @@ describe("consent client identity", () => {
     ] as const) {
       const client = { type: "verified", brand } as const;
       expect(resolveConsentClientIdentity(info(client), FALLBACK_NAME)).toEqual(
-        { type: "verified", brand, name, publisher },
+        {
+          type: "verified",
+          brand,
+          name,
+          publisher,
+        },
       );
       const markup = renderClientHeader(client);
       expect(markup).toContain(VERIFIED_MARK);
@@ -136,7 +143,12 @@ describe("consent client identity", () => {
     ] as const) {
       const client = { type: "verified", brand } as const;
       expect(resolveConsentClientIdentity(info(client), FALLBACK_NAME)).toEqual(
-        { type: "verified", brand, name, publisher: "stella" },
+        {
+          type: "verified",
+          brand,
+          name,
+          publisher: "stella",
+        },
       );
       const markup = renderClientHeader(client);
       expect(markup).toContain("Verified app by stella");

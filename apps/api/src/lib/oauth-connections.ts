@@ -54,6 +54,31 @@ export const findOAuthGrantIdentity = async ({
     .limit(1)
     .then((rows) => rows.at(0));
 
+/** What the person already granted the app in the session's organization. */
+export const readHeldOAuthScopes = async ({
+  clientId,
+  session: { activeOrganizationId, userId },
+}: {
+  clientId: string;
+  session: { activeOrganizationId?: string | null | undefined; userId: string };
+}): Promise<string[]> => {
+  if (!activeOrganizationId) {
+    return [];
+  }
+  const rows = await rootDb
+    .select({ scopes: oauthConsent.scopes })
+    .from(oauthConsent)
+    .where(
+      and(
+        eq(oauthConsent.clientId, clientId),
+        eq(oauthConsent.userId, userId),
+        eq(oauthConsent.referenceId, activeOrganizationId),
+      ),
+    )
+    .limit(1);
+  return rows.at(0)?.scopes ?? [];
+};
+
 /**
  * Records the session a grant was just authorized from, so a token refreshed
  * after that session expired is still decided by the session that granted it.

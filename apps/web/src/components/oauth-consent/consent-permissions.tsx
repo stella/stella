@@ -4,12 +4,20 @@ import type { ComponentType } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  canSwitchOAuthScopeGroups,
+  isSwitchableOAuthScopeGroup,
+  keptOAuthScopes,
+  type OAuthScopeGroup,
+  type SwitchableOAuthScopeGroup,
+} from "@stll/api-contract/oauth-consent-scopes";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { SwitchFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
 import {
@@ -26,13 +34,8 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
 import {
-  canSwitchOAuthScopeGroups,
   groupOAuthScopeDisplayEntries,
-  isSwitchableOAuthScopeGroup,
-  keptOAuthScopes,
   type OAuthScopeDisplayEntry,
-  type OAuthScopeGroup,
-  type SwitchableOAuthScopeGroup,
   toOAuthScopeDisplayEntries,
   translateOAuthScopeEntry,
   translateOAuthScopeSummary,
@@ -141,10 +144,13 @@ const usePermissionLines = (scopes: readonly string[]) => {
   };
 };
 
-type ScopeSwitches = {
+export type ScopeSwitches = {
   disabled: boolean;
   onSwitch: (group: SwitchableOAuthScopeGroup, on: boolean) => void;
+  /** Whether some start off, which the page then explains. */
+  startOff: boolean;
   switchedOff: ReadonlySet<SwitchableOAuthScopeGroup>;
+  verified: boolean;
 };
 
 /**
@@ -157,14 +163,36 @@ export const ConsentPermissions = ({
   switches,
 }: {
   scopes: readonly string[];
-  switches: ScopeSwitches;
+  /** Null until the server has said how the switches start. */
+  switches: ScopeSwitches | null;
 }) => {
   const t = useTranslations();
   const lines = usePermissionLines(scopes);
   const groups = groupOAuthScopeDisplayEntries(
     toOAuthScopeDisplayEntries(scopes),
   );
-  const switchable = canSwitchOAuthScopeGroups(scopes);
+  const controlOf = (group: OAuthScopeGroup, title: string) => {
+    if (!isSwitchableOAuthScopeGroup(group)) {
+      return undefined;
+    }
+    if (switches === null) {
+      return <SwitchFace />;
+    }
+    if (!canSwitchOAuthScopeGroups({ scopes, verified: switches.verified })) {
+      return undefined;
+    }
+    return (
+      <Switch
+        aria-label={title}
+        checked={!switches.switchedOff.has(group)}
+        disabled={switches.disabled}
+        disabledReason={t("consent.savingDecision")}
+        onCheckedChange={(on) => {
+          switches.onSwitch(group, on);
+        }}
+      />
+    );
+  };
   const row = (group: OAuthScopeGroup) => {
     const entries = rowEntries(groups[group]);
     if (entries.length === 0) {
@@ -174,19 +202,7 @@ export const ConsentPermissions = ({
     const title = t(label);
     return (
       <PermissionRow
-        control={
-          switchable && isSwitchableOAuthScopeGroup(group) ? (
-            <Switch
-              aria-label={title}
-              checked={!switches.switchedOff.has(group)}
-              disabled={switches.disabled}
-              disabledReason={t("consent.savingDecision")}
-              onCheckedChange={(on) => {
-                switches.onSwitch(group, on);
-              }}
-            />
-          ) : undefined
-        }
+        control={controlOf(group, title)}
         icon={icon}
         key={group}
         line={lines(group, entries).map((line) => (
@@ -202,8 +218,15 @@ export const ConsentPermissions = ({
     <ConsentPermissionsLayout
       all={
         <AllPermissions
-          scopes={keptOAuthScopes(scopes, switches.switchedOff)}
+          scopes={
+            switches === null
+              ? scopes
+              : keptOAuthScopes({ ...switches, scopes })
+          }
         />
+      }
+      note={
+        switches?.startOff === true ? t("consent.switchesStartOff") : undefined
       }
       rows={PERMISSION_ROW_ORDER.map(row)}
     />

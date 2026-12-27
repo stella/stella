@@ -7,6 +7,11 @@ import {
   MCP_DEFAULT_RESOURCE_SCOPES,
   MCP_OAUTH_PROTOCOL_SCOPES,
 } from "@stll/api-contract";
+import {
+  isVerifiedOAuthConsentClient,
+  startingSwitchedOffGroups,
+} from "@stll/api-contract/oauth-consent-scopes";
+import type { SwitchableOAuthScopeGroup } from "@stll/api-contract/oauth-consent-scopes";
 import { Button } from "@stll/ui/button";
 
 import {
@@ -21,7 +26,6 @@ import {
 import { ConsentPermissions } from "@/components/oauth-consent/consent-permissions";
 import { ConsentStepShell } from "@/components/oauth-consent/consent-step.pending";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
-import type { SwitchableOAuthScopeGroup } from "@/lib/oauth-scopes";
 
 type Request = { info: OAuthConsentInfo; scopes: readonly string[] };
 
@@ -37,6 +41,7 @@ const REQUESTS = {
       redirectTargets: ["claude.ai"],
       clientIdHost: "claude.ai",
       aiClientAccess: "allowed",
+      heldScopes: [],
     },
     scopes: DEFAULT_SCOPES,
   },
@@ -46,6 +51,7 @@ const REQUESTS = {
       redirectTargets: ["chatgpt.com"],
       clientIdHost: null,
       aiClientAccess: "allowed",
+      heldScopes: [],
     },
     scopes: DEFAULT_SCOPES,
   },
@@ -55,6 +61,7 @@ const REQUESTS = {
       redirectTargets: ["connector.example"],
       clientIdHost: null,
       aiClientAccess: "allowed",
+      heldScopes: [],
     },
     scopes: ["stella:read", "stella:search"],
   },
@@ -64,18 +71,32 @@ const REQUESTS = {
       redirectTargets: ["connector.example"],
       clientIdHost: "identity.example",
       aiClientAccess: "allowed",
+      heldScopes: [],
     },
     scopes: [...MCP_ADVANCED_RESOURCE_SCOPES, ...MCP_OAUTH_PROTOCOL_SCOPES],
   },
 } as const satisfies Record<string, Request>;
+
+const startingSwitches = ({ info, scopes }: Request) => {
+  const verified = isVerifiedOAuthConsentClient(info.client);
+  return {
+    switchedOff: startingSwitchedOffGroups({
+      heldScopes: info.heldScopes,
+      scopes,
+      verified,
+    }),
+    verified,
+  };
+};
 
 export const OAuthConsentPlayground = () => {
   const t = useTranslations("consent");
   const [request, setRequest] = useState<Request>(REQUESTS.Claude);
   const [switchedOff, setSwitchedOff] = useState<
     ReadonlySet<SwitchableOAuthScopeGroup>
-  >(new Set());
+  >(startingSwitches(request).switchedOff);
   const { info, scopes } = request;
+  const starting = startingSwitches(request);
   const identity = resolveConsentClientIdentity(info, t("defaultClientName"));
   return (
     <section className="w-full" data-playground-section="oauth-consent">
@@ -86,7 +107,7 @@ export const OAuthConsentPlayground = () => {
             variant="ghost"
             onClick={() => {
               setRequest(value);
-              setSwitchedOff(new Set());
+              setSwitchedOff(startingSwitches(value).switchedOff);
             }}
           >
             {label}
@@ -97,7 +118,7 @@ export const OAuthConsentPlayground = () => {
         <ConsentStepShell
           decision={
             <ConsentDecision
-              allowDisabled={false}
+              allowBlocked={null}
               hasError={false}
               isPending={false}
               onAccountSwitch={() => undefined}
@@ -129,7 +150,9 @@ export const OAuthConsentPlayground = () => {
                     : new Set([...current, group]),
                 );
               },
+              startOff: starting.switchedOff.size > 0,
               switchedOff,
+              verified: starting.verified,
             }}
           />
         </ConsentStepShell>

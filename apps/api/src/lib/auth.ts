@@ -380,6 +380,7 @@ import type { SessionLookup } from "@/api/lib/auth/stored-session-guard";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
 import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
+import { createUnnamedOAuthConsentPlugin } from "@/api/lib/auth/unnamed-oauth-consent";
 import { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
 import { validateUserLocale } from "@/api/lib/auth/user-locale";
 import { createUserProjectionUpdateHook } from "@/api/lib/auth/user-projection-updates";
@@ -3627,6 +3628,8 @@ export const createAuth = (
           },
         },
       ),
+      // After the provider, whose own hook checks the request's signature.
+      createUnnamedOAuthConsentPlugin([env.FRONTEND_URL, getAuthIssuerUrl()]),
       narrowedOAuthConsentPlugin,
       oauthUiFragmentBridgePlugin,
       createSocialLinkHintPlugin(getOAuthState),

@@ -197,7 +197,9 @@ const activateConsentOrganization = async (
   );
   const activated = await api.post(
     `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
-    { data: { organizationId } },
+    {
+      data: { organizationId },
+    },
   );
   expect(activated.ok(), await activated.text()).toBe(true);
   const jurisdiction = await api.post(
@@ -250,6 +252,7 @@ const loadConsentFixture = async (page: Page, release: Promise<undefined>) => {
           redirectTargets: ["https://example.test/callback"],
           clientIdHost: null,
           aiClientAccess: "allowed",
+          heldScopes: [],
         }),
       );
     },
@@ -374,7 +377,9 @@ for (const locale of ["en", "cs"] as const) {
           await Promise.all([
             client.waitForRequest(
               (request) => new URL(request.url()).pathname === flow.waitOn,
-              { signal: requestWaits.signal },
+              {
+                signal: requestWaits.signal,
+              },
             ),
             pushRouterPath(client, flow.href),
           ]);

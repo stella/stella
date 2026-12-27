@@ -60,13 +60,24 @@ export const ConsentClientOriginShell = ({
 /** The permission rows and the full list behind them. */
 export const ConsentPermissionsLayout = ({
   all,
+  note,
   rows,
 }: {
   all: ReactNode;
+  /** Why the rows stand as they do, right under them. */
+  note?: ReactNode;
   rows: ReactNode;
 }) => (
   <div className="flex flex-col gap-1">
     <List>{rows}</List>
+    {note !== undefined && (
+      <p
+        className="text-muted-foreground pt-2 text-sm text-pretty"
+        data-slot="consent-permissions-note"
+      >
+        {note}
+      </p>
+    )}
     {all}
   </div>
 );

@@ -11,6 +11,7 @@ const info = (redirectTargets: string[]): OAuthConsentInfo => ({
   redirectTargets,
   clientIdHost: null,
   aiClientAccess: "allowed",
+  heldScopes: [],
 });
 
 describe("the address an app returns to", () => {

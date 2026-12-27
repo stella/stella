@@ -432,7 +432,9 @@ test("organization picker names the signed-in account and switches it without lo
   });
   await expect(
     page.getByText(`Second organization ${id}`, { exact: true }),
-  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  ).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
   const logo = page
     .getByRole("button", { name: `Second organization ${id}` })
     .locator("img");
@@ -538,11 +540,15 @@ test("a client asking for account selection gets the organization step with the 
   // the prompt; with it, the step stays on screen.
   await page.goto(
     authorizeUrlFor({ clientId, id, prompt: "select_account", redirectUri }),
-    { waitUntil: "commit" },
+    {
+      waitUntil: "commit",
+    },
   );
   await expect(
     page.getByText("Select an organization", { exact: true }),
-  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  ).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
   await expect(page).toHaveURL((url) => url.pathname === "/auth/organization");
   await expect(page.getByText(/^Signed in as /u)).toBeVisible();
   await expect(
@@ -611,16 +617,23 @@ test("consent discloses permissions on demand and brands only verified locations
       await expect(
         page.locator('[data-slot="verified-client-mark"]'),
       ).toHaveCount(0);
-      await expect(
-        page.locator('[data-slot="unverified-client-mark"]'),
-      ).toHaveCount(1);
     }
-    await expect(
-      page.locator('[data-slot="consent-summary-line"]'),
-    ).toHaveCount(4);
-    await expect(
-      page.locator('[data-slot="consent-sensitive-access"]'),
-    ).toHaveCount(1);
+    await expect(page.locator('[data-slot="permission-row"]')).toHaveCount(3);
+    // Changing and using start on for an app stella vouches for only.
+    const change = page.getByRole("switch", { name: "Can change" });
+    const use = page.getByRole("switch", { name: "Can use" });
+    const whyOff = page.getByText("Switches start off because");
+    if (scenario.publisher) {
+      await expect(change).toBeChecked();
+      await expect(use).toBeChecked();
+      await expect(whyOff).toHaveCount(0);
+    } else {
+      await expect(change).not.toBeChecked();
+      await expect(use).not.toBeChecked();
+      await expect(whyOff).toBeVisible();
+      await change.click();
+      await expect(change).toBeChecked();
+    }
     const permission = page.getByText(
       "Create, edit, and delete your documents",
       { exact: true },
@@ -633,15 +646,10 @@ test("consent discloses permissions on demand and brands only verified locations
     await expect(permission).toBeVisible();
     await disclosure.click();
     await expect(permission).toBeHidden();
-    const host = page.getByText(new URL(scenario.redirectUri).host, {
-      exact: true,
-    });
-    await expect(host).toBeHidden();
-    const info = page.getByRole("button", { name: "Redirect details" });
-    await info.click();
-    await expect(host).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(host).toBeHidden();
-    await expect(info).toBeFocused();
+    await expect(
+      page.getByText(`Returns you to ${new URL(scenario.redirectUri).host}`, {
+        exact: true,
+      }),
+    ).toBeVisible();
   }
 });

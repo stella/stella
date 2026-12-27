@@ -271,7 +271,7 @@ export const submitOAuthConsent = async ({
   oauthQuery,
 }: {
   accept: boolean;
-  /** What the person left on; null keeps everything the app asked for. */
+  /** What the person left on; null when the app named no permissions. */
   keptScopes: readonly string[] | null;
   oauthQuery: string | null;
 }) => {
