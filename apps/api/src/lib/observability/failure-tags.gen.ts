@@ -691,6 +691,7 @@ export const FAILURE_TAGS = [
   "TranscriptInputError",
   "TypstRendererExitError",
   "UncommittedSideEffectError",
+  "UnknownObjectKeyError",
   "UnknownSkillPromptError",
   "UnnamedDialogError",
   "UnpersistableDecisionFieldError",
