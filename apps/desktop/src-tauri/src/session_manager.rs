@@ -216,8 +216,6 @@ impl DesktopSession {
       .under(&self.session_token)
   }
 
-  /// Starts over on the same copy with what the server says of the session;
-  /// answers to requests sent before no longer count.
   fn restored(
     persisted: PersistedDesktopSession,
     account_owner: AccountOwner,
@@ -257,6 +255,8 @@ impl DesktopSession {
     }
   }
 
+  /// Starts over on the same copy with what the server says of the session;
+  /// answers to requests sent before no longer count.
   fn reopen(&mut self, remote: &OpenFileRemoteSession) {
     self.generation = uuid::Uuid::new_v4();
     self.phase = SessionPhase::ready();
