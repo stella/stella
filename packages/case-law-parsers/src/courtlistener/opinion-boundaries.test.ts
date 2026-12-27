@@ -5,11 +5,13 @@ import { assertProperty } from "@stll/property-testing";
 
 import { COURTLISTENER_HTML_PARSERS } from "./html";
 import {
+  DOM_OPINION_TYPES,
   hasUnprovenBoundaries,
   unitClass,
   unrecognizedOpinionType,
 } from "./opinion-class";
 import { createTextBudget } from "./outcome";
+import { isOpinionType, OPINION_TYPES } from "./vocabulary";
 
 for (const [row, kind] of [
   ["070rehearing", "rehearing"],
@@ -121,6 +123,45 @@ test("encoded entities do not authorize an extra decoding pass", () => {
   expect(prose("<p>A &amp; B.</p>")).toBe("A & B.");
 });
 
-test("a declared dissent in a lead row remains separate", () => {
-  expect(unitClass("020lead", "dissent", "row").body).toBe("dissent");
+test("no separate declaration can become court reasoning", () => {
+  const separate = new Set([
+    "030concurrence",
+    "035concurrenceinpart",
+    "040dissent",
+    "concur",
+    "concurrence",
+    "concurring-in-part-and-dissenting-in-part",
+    "dissent",
+  ]);
+  for (const row of Object.keys(OPINION_TYPES).filter(isOpinionType)) {
+    for (const element of [...DOM_OPINION_TYPES, null, "unclassified"]) {
+      for (const position of ["row", "nested", "sibling"] as const) {
+        const unit = unitClass(row, element, position);
+        const context = JSON.stringify({ row, element, position });
+        if (separate.has(row) || (element !== null && separate.has(element))) {
+          expect(unit.body, context).not.toBe("argumentation");
+          expect(unit.principal, context).toBe(false);
+        }
+        if (position === "sibling" || element === "dissent") {
+          expect(unit.body, context).toBe(
+            element === "dissent" ? "dissent" : "unknown",
+          );
+          expect(unit.principal, context).toBe(false);
+        }
+        if (
+          separate.has(row) &&
+          element !== null &&
+          ["majority", "plurality", "unanimous", "on-the-merits"].includes(
+            element,
+          )
+        ) {
+          expect(unit, context).toEqual({
+            body: "unknown",
+            conflict: true,
+            principal: false,
+          });
+        }
+      }
+    }
+  }
 });

@@ -393,14 +393,14 @@ describe("Harvard XML structure", () => {
     ]);
   });
 
-  test("never reads a concurrence as a dissent", () => {
+  test("keeps a concurrence outside court reasoning and dissent", () => {
     const [block] = blocksOf(
       parse(
         '<opinion type="concurrence"><p>I concur, and I would not dissent from the judgment.</p></opinion>',
         "030concurrence",
       ),
     );
-    expect(block).toMatchObject({ role: "argumentation" });
+    expect(block).toMatchObject({ role: "unknown" });
   });
 
   test("keeps the words of an element it does not know, and counts it", () => {

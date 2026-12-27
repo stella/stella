@@ -691,7 +691,7 @@ describe("principal text ownership", () => {
     const roles = outcome.blocks.map((block) =>
       block.type === "paragraph" ? block.role : null,
     );
-    expect(roles).toEqual(["argumentation", "argumentation", "unknown"]);
+    expect(roles).toEqual(["argumentation", "unknown", "dissent"]);
   });
 });
 
