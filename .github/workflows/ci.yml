@@ -3365,6 +3365,8 @@ jobs:
           API_TEST_SHARD_COUNT: ${{ needs.ci-plan.outputs.api_test_shards }}
           API_TEST_DURATIONS_HASH: ${{ needs.ci-plan.outputs.api_test_durations_hash }}
           API_TEST_DURATIONS_FILE: ${{ runner.temp }}/api-test-durations.json
+          # Every plan with an API shard has api-1, which runs the Tear models.
+          API_TEAR_MODELS: ${{ startsWith(matrix.shard, 'api-') && matrix.shard != 'api-1' && 'other-shard' || '' }}
           # Route tests append each declared read they ran read only.
           ROUTE_EFFECT_PROOF_FILE: ${{ runner.temp }}/route-effect-proofs-${{ matrix.shard }}.txt
         # Not --affected: a suite that reads files outside its own package also
@@ -5332,8 +5334,11 @@ jobs:
         timeout-minutes: 10
         run: bash apps/mobile/scripts/configure-android.sh
 
+      # A pinned run may select a commit that predates this script.
       - name: Test the Android keyboard
-        if: needs.ci-plan.outputs.android_configure_required == 'true'
+        if: >-
+          needs.ci-plan.outputs.android_configure_required == 'true'
+          && (github.event_name != 'workflow_dispatch' || hashFiles('apps/mobile/scripts/test-android-keyboard.sh') != '')
         timeout-minutes: 10
         run: bash apps/mobile/scripts/test-android-keyboard.sh
 

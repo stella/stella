@@ -117,6 +117,9 @@ export const earlierReviewSessionWrites = async (
   }
 };
 
+export const hasReviewSessionWrites = (reviewSessionId: string): boolean =>
+  reviewSessionWrites.get(reviewSessionId) !== undefined;
+
 /**
  * Wait until a review session has no write in flight, including writes that
  * start while earlier ones settle. A failed write counts as settled: its
@@ -125,7 +128,7 @@ export const earlierReviewSessionWrites = async (
 export const settleReviewSessionWrites = async (
   reviewSessionId: string,
 ): Promise<void> => {
-  while (reviewSessionWrites.get(reviewSessionId) !== undefined) {
+  while (hasReviewSessionWrites(reviewSessionId)) {
     await earlierReviewSessionWrites(reviewSessionId);
   }
 };

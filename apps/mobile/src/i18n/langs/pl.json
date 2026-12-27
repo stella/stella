@@ -1114,10 +1114,13 @@
       "flowRunAwaitingApproval": "Przepływ pracy <bdi>{flowName}</bdi> czeka na Twoje zatwierdzenie",
       "flowRunCompleted": "Przepływ pracy <bdi>{flowName}</bdi> został zakończony",
       "flowRunFailed": "Przepływ pracy <bdi>{flowName}</bdi> nie powiódł się",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
       "reportExportFailed": "Eksport raportu nie powiódł się",
       "reportExportSucceeded": "Twój raport jest gotowy",
+      "requestAccepted": "<bdi>{actorName}</bdi>: Twoja prośba została zaakceptowana",
+      "requestDeclined": "<bdi>{actorName}</bdi>: Twoja prośba została odrzucona",
       "taskAssigned": "<bdi>{actorName}</bdi>: nowe zadanie dla Ciebie"
     },
     "loadFailed": "Nie udało się wczytać Twoich powiadomień.",
@@ -1164,6 +1167,10 @@
           "description": "Gdy uruchomiony przez Ciebie przepływ pracy się nie powiedzie.",
           "title": "Nieudane przepływy pracy"
         },
+        "inboxItemPassedOn": {
+          "description": "Gdy ktoś przekaże Ci element.",
+          "title": "Elementy przekazane Tobie"
+        },
         "localRunLimitReset": {
           "description": "Gdy agent programistyczny na Twoim komputerze może kontynuować czat, o który pytałeś.",
           "title": "Agent może kontynuować"
@@ -1179,6 +1186,14 @@
         "reportExportSucceeded": {
           "description": "Gdy uruchomiony przez Ciebie eksport raportu jest gotowy.",
           "title": "Gotowe eksporty raportów"
+        },
+        "requestAccepted": {
+          "description": "Gdy ktoś zaakceptuje Twoją prośbę.",
+          "title": "Zaakceptowane prośby"
+        },
+        "requestDeclined": {
+          "description": "Gdy ktoś odrzuci Twoją prośbę.",
+          "title": "Odrzucone prośby"
         },
         "taskAssigned": {
           "description": "Gdy ktoś przypisze Ci zadanie.",

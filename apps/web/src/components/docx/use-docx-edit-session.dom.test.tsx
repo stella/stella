@@ -57,6 +57,8 @@ const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useReviewStore } =
   await import("@/components/ai-suggestions/review-store");
+const { trackReviewSessionWrite } =
+  await import("@/components/ai-suggestions/review-session-writes");
 const {
   captureDraft,
   createDraftHistoryFollower,
@@ -1278,6 +1280,251 @@ test.each([
   },
 );
 
+/** A review decision on its way to the server until it is `decide`d. */
+const sendDecision = () => {
+  const answer = Promise.withResolvers<undefined>();
+  detached(
+    trackReviewSessionWrite(ENTITY_ID, answer.promise),
+    "test.review-decision",
+  );
+  return {
+    decide: async () => {
+      await act(async () => {
+        answer.resolve(undefined);
+        await answer.promise;
+      });
+    },
+  };
+};
+
+/** Asks to leave; the leave is still under way in what this returns. */
+const startLeave = async (session: LateEditor["session"]) => {
+  let finished = Promise.resolve(false);
+  await act(async () => {
+    finished = session().handleFinalize();
+    await Promise.resolve();
+  });
+  return { finished };
+};
+
+const tokenOf = async (request: Request | undefined) =>
+  (await request?.clone().formData())?.get("sessionToken");
+
+test.each([
+  { moment: "with the save on its way", isAnswered: false },
+  { moment: "after the save", isAnswered: true },
+])(
+  "a page that goes $moment, before a decision lands, has sent all that was typed and ends nothing",
+  async ({ isAnswered }) => {
+    const { leavePage, sentTexts, server, session, type } =
+      await openLateEditor();
+    // An older copy the server could make a version of.
+    type(EARLIER);
+    await act(async () => await session().flushPendingChanges());
+    type(LATE);
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise);
+    const { decide } = sendDecision();
+
+    const { finished } = await startLeave(session);
+    await waitFor(() => expect(server.checkpoints).toHaveLength(2));
+    if (isAnswered) {
+      await act(async () => answer.resolve(confirmed("newest")));
+    }
+    leavePage();
+    await act(async () => answer.resolve(confirmed("newest")));
+    await decide();
+
+    expect(await finished).toBe(false);
+    await settled(server);
+    expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+    expect(server.releases).toEqual([]);
+    expect(server.onClose).not.toHaveBeenCalled();
+  },
+);
+
+test("what is typed while a leave waits is saved last, with the token the first save returned", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  type(EARLIER);
+  const answer = Promise.withResolvers<Response>();
+  server.checkpointAnswers.push(answer.promise);
+  const { decide } = sendDecision();
+  const { finished } = await startLeave(session);
+  await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+
+  type(LATE);
+  await decide();
+  await settled(server);
+  // The first save is still unanswered, so nothing may follow it yet.
+  expect(server.checkpoints).toHaveLength(1);
+  expect(server.releases).toEqual([]);
+
+  await act(async () => {
+    answer.resolve(confirmed("after-first"));
+    expect(await finished).toBe(true);
+  });
+  expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+  expect(await tokenOf(server.checkpoints.at(1))).toBe("after-first");
+  expect(server.finalizedRequests).toHaveLength(1);
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+});
+
+test("typing that starts while a leave waits is saved before the document closes", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  const { decide } = sendDecision();
+  const { finished } = await startLeave(session);
+  expect(server.checkpoints).toHaveLength(0);
+
+  type(LATE);
+  await decide();
+  await act(async () => {
+    expect(await finished).toBe(true);
+  });
+  expect(await sentTexts()).toEqual([LATE]);
+  expect(server.finalizedRequests).toHaveLength(1);
+});
+
+test("a save that fails as a leave waits is sent again before the document closes", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  type(EARLIER);
+  // The page sends a save again by itself once, so both are lost.
+  server.checkpointAnswers.push(
+    new TypeError("connection reset"),
+    new TypeError("connection reset"),
+  );
+  const { decide } = sendDecision();
+  const { finished } = await startLeave(session);
+  await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("failed"));
+  expect(server.releases).toEqual([]);
+  expect(server.onClose).not.toHaveBeenCalled();
+  expect(asksBeforeClosing()).toBe(true);
+
+  type(LATE);
+  await decide();
+  await act(async () => {
+    expect(await finished).toBe(true);
+  });
+  expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+  expect(server.finalizedRequests).toHaveLength(1);
+});
+
+test("text whose save failed before a leave is sent as the leave begins", async () => {
+  const { leavePage, sentTexts, server, session, type } =
+    await openLateEditor();
+  type(LATE);
+  server.checkpointAnswers.push(
+    new TypeError("connection reset"),
+    new TypeError("connection reset"),
+  );
+  await act(async () => await session().flushPendingChanges());
+  const sentBefore = server.checkpoints.length;
+  const { decide } = sendDecision();
+  const { finished } = await startLeave(session);
+  await waitFor(() =>
+    expect(server.checkpoints.length).toBeGreaterThan(sentBefore),
+  );
+  leavePage();
+  await decide();
+  expect(await finished).toBe(false);
+  await settled(server);
+  expect((await sentTexts()).at(-1)).toBe(LATE);
+  expect(server.releases).toEqual([]);
+});
+
+test("a save that keeps failing leaves the document open and says so", async () => {
+  const { server, session, type } = await openLateEditor();
+  type(LATE);
+  server.checkpointAnswers.push(
+    ...Array.from({ length: 6 }, () => new TypeError("connection reset")),
+  );
+  const { decide } = sendDecision();
+  const { finished } = await startLeave(session);
+  await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("failed"));
+  await decide();
+  await act(async () => {
+    expect(await finished).toBe(false);
+  });
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  expect(session().state.status).toBe("editing");
+  expect(asksBeforeClosing()).toBe(true);
+  expect(server.releases).toEqual([]);
+  expect(server.onClose).not.toHaveBeenCalled();
+});
+
+test("a save refused as a leave waits ends in the question about the newest copy", async () => {
+  const { server, session, type } = await openLateEditor();
+  type(EARLIER);
+  server.checkpointAnswers.push(
+    Response.json(
+      { code: "desktop_edit_session_taken_over", message: "Session moved." },
+      { status: 409 },
+    ),
+  );
+  const { decide } = sendDecision();
+  const { finished } = await startLeave(session);
+  await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("failed"));
+  expect(session().conflict).toBeNull();
+  expect(server.onClose).not.toHaveBeenCalled();
+
+  type(LATE);
+  await decide();
+  await waitFor(() => expect(session().conflict).not.toBeNull());
+  expect(await session().conflict?.file.text()).toBe(`${EARLIER}${LATE}`);
+  await act(async () => {
+    session().conflict?.resolve(false);
+    expect(await finished).toBe(false);
+  });
+  expect(server.releases).toEqual([]);
+  expect(server.onClose).not.toHaveBeenCalled();
+});
+
+test("closing the tab while a leave waits asks until the text is saved", async () => {
+  const { server, session, type } = await openLateEditor();
+  type(LATE);
+  const answer = Promise.withResolvers<Response>();
+  server.checkpointAnswers.push(answer.promise);
+  const { decide } = sendDecision();
+  const { finished } = await startLeave(session);
+  await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+
+  expect(asksBeforeClosing()).toBe(true);
+  act(hidePage);
+  expect(server.releases).toEqual([]);
+  await act(async () => answer.resolve(confirmed("renewed")));
+  await waitFor(() => expect(asksBeforeClosing()).toBe(false));
+
+  await decide();
+  await act(async () => {
+    expect(await finished).toBe(true);
+  });
+});
+
+test.each([
+  { wait: "at once", isDeciding: false },
+  { wait: "after a decision", isDeciding: true },
+])(
+  "leaving an unchanged document $wait sends one request, also when asked twice",
+  async ({ isDeciding }) => {
+    const { server, session } = await openLateEditor();
+    const decision = isDeciding ? sendDecision() : null;
+    const { answer, sent } = server.holdFinalizeAnswer();
+    const first = await startLeave(session);
+    const second = await startLeave(session);
+    await decision?.decide();
+    await act(sent);
+    await act(async () => {
+      answer();
+      expect(await Promise.all([first.finished, second.finished])).toEqual([
+        true,
+        true,
+      ]);
+    });
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.releases).toHaveLength(1);
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+  },
+);
+
 const SUGGESTION_ID = "019a0000-0000-7000-8000-000000000021";
 const OTHER_SUGGESTION_ID = "019a0000-0000-7000-8000-000000000022";
 const accepted = (id: string) => ({ id, appliedMode: "direct" }) as const;
@@ -1326,6 +1573,55 @@ const sentSuggestions = async (
   const list = (await request?.formData())?.get("suggestions");
   return typeof list === "string" ? JSON.parse(list) : list;
 };
+
+test("a leave whose finish fails answers everyone who asked, and can be asked again", async () => {
+  const { server, session } = await openLateEditor();
+  const held = server.holdFinalizeAnswer();
+  server.finalizeFailures.push(lostReply(), lostReply());
+  const first = await startLeave(session);
+  await waitFor(() => expect(session().state.status).toBe("saving"));
+  const second = await startLeave(session);
+  await act(async () => {
+    held.answer();
+    expect(await Promise.all([first.finished, second.finished])).toEqual([
+      false,
+      false,
+    ]);
+  });
+  expect(server.finalizedRequests).toHaveLength(2);
+  expect(server.onClose).not.toHaveBeenCalled();
+  await waitFor(() => expect(session().state.status).toBe("editing"));
+
+  const again = await startLeave(session);
+  await act(async () => {
+    expect(await again.finished).toBe(true);
+  });
+  expect(server.finalizedRequests).toHaveLength(3);
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+});
+
+test("each save of a leave names the acceptances whose text it holds", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  type(EARLIER);
+  const { decide } = sendDecision();
+  const { finished } = await startLeave(session);
+  await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+
+  // An acceptance puts its text in and is noted in one step.
+  act(() => {
+    type(LATE);
+    accept(session, SUGGESTION_ID);
+  });
+  await decide();
+  await act(async () => {
+    expect(await finished).toBe(true);
+  });
+  expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+  expect(await Promise.all(server.checkpoints.map(sentSuggestions))).toEqual([
+    [],
+    [accepted(SUGGESTION_ID)],
+  ]);
+});
 
 test("a save sent again names the suggestions its bytes contained", async () => {
   const server = mount();

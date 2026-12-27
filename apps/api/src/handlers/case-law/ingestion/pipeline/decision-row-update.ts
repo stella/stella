@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
@@ -702,6 +703,16 @@ export const describeDecisionRow = ({
   };
 };
 
+const retainsGraph = ({ inputProvenance }: DecisionRowWrite) =>
+  inputProvenance.type === "stored" && !!inputProvenance.replacement;
+
+/** The columns a retained graph is resolved by stay as they are stored. */
+const withoutGraphKeys = ({
+  citationKey: _citationKey,
+  languageGroupKey: _languageGroupKey,
+  ...columns
+}: PgUpdateSetSource<typeof caseLawDecisions>) => columns;
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -751,7 +762,11 @@ export const describeRowUpdateTx = async (
     scopeState,
     writtenMetadata: metadataWrite,
   } = describeDecisionRow({ write, existing, replacedState });
-  const describedColumns = { ...statedColumns, ...provenance };
+  const { citationExtractionVersion: _version, ...parser } = provenance;
+  const describedColumns = {
+    ...statedColumns,
+    ...(retainsGraph(write) ? parser : provenance),
+  };
   const writtenPayload = payloadNeedsGuard ? {} : payloadColumns;
   const contentChanged = sql`(
     ${identifiersRewritten(write.plan, replacedState)}::boolean
@@ -786,8 +801,12 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.sourceHashVersion} IS DISTINCT FROM ${write.sourceFingerprintVersion}
   )`;
   const set = {
-    ...describedColumns,
-    ...(preservesExistingDetail ? {} : { docketFamilyKey }),
+    ...(retainsGraph(write)
+      ? withoutGraphKeys(describedColumns)
+      : describedColumns),
+    ...(preservesExistingDetail || retainsGraph(write)
+      ? {}
+      : { docketFamilyKey }),
     ...(metadataWrite === undefined ? {} : { metadata: metadataWrite }),
     ...(preservesExistingDetail
       ? {}
@@ -1014,12 +1033,14 @@ export const finishRefreshedRowTx = async ({
     shape: { incomingCarriesDocument },
     plan: { citations },
   } = write;
-  await writeDecisionReviews(tx, {
-    decisionId: existing.id,
-    country: write.result.country,
-    previousIdentity: replacedState,
-    reviews: write.plan.reviews,
-  });
+  if (!retainsGraph(write)) {
+    await writeDecisionReviews(tx, {
+      decisionId: existing.id,
+      country: write.result.country,
+      previousIdentity: replacedState,
+      reviews: write.plan.reviews,
+    });
+  }
 
   // Citations are read out of the document, so a refresh that
   // carries no document has nothing to say about them either.
@@ -1048,12 +1069,14 @@ export const finishRefreshedRowTx = async ({
     });
   }
 
-  await rewriteStoredDecisionCitationsTx(tx, {
-    decisionId: existing.id,
-    citations,
-    observedAt,
-  });
-
+  // A checked re-read retains the reviewed graph attached to the same decision.
+  if (!retainsGraph(write)) {
+    await rewriteStoredDecisionCitationsTx(tx, {
+      decisionId: existing.id,
+      citations,
+      observedAt,
+    });
+  }
   await runDecisionWriteExtension(tx, existing.id, {
     payload: {
       ...write.plan.corpusPayload,

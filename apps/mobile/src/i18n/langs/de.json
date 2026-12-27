@@ -1114,10 +1114,13 @@
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
       "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> abgeschlossen",
       "flowRunFailed": "Workflow <bdi>{flowName}</bdi> fehlgeschlagen",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
       "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
       "reportExportFailed": "Ihr Berichtsexport ist fehlgeschlagen",
       "reportExportSucceeded": "Ihr Bericht ist bereit",
+      "requestAccepted": "<bdi>{actorName}</bdi> hat Ihre Anfrage angenommen",
+      "requestDeclined": "<bdi>{actorName}</bdi> hat Ihre Anfrage abgelehnt",
       "taskAssigned": "<bdi>{actorName}</bdi> hat Ihnen eine Aufgabe zugewiesen"
     },
     "loadFailed": "Ihre Benachrichtigungen konnten nicht geladen werden.",
@@ -1164,6 +1167,10 @@
           "description": "Wenn ein von Ihnen gestarteter Workflow fehlschlägt.",
           "title": "Fehlgeschlagene Workflows"
         },
+        "inboxItemPassedOn": {
+          "description": "Wenn Ihnen jemand einen Eintrag weitergibt.",
+          "title": "An Sie weitergegebene Einträge"
+        },
         "localRunLimitReset": {
           "description": "Wenn der Coding-Agent auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
           "title": "Agent kann fortfahren"
@@ -1179,6 +1186,14 @@
         "reportExportSucceeded": {
           "description": "Wenn ein von Ihnen gestarteter Berichtsexport fertig ist.",
           "title": "Fertige Berichtsexporte"
+        },
+        "requestAccepted": {
+          "description": "Wenn jemand Ihre Anfrage annimmt.",
+          "title": "Angenommene Anfragen"
+        },
+        "requestDeclined": {
+          "description": "Wenn jemand Ihre Anfrage ablehnt.",
+          "title": "Abgelehnte Anfragen"
         },
         "taskAssigned": {
           "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",

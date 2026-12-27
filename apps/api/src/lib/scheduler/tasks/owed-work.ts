@@ -13,6 +13,7 @@ import { drainOwedWork, type OwedWork } from "@/api/lib/idempotency/owed-work";
 import { commentMentionWork } from "@/api/lib/lists/comment-mention-work";
 import { tokenRevocationWork } from "@/api/lib/mcp-upstream/token-revocation-work";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
+import { signalEventWork } from "@/api/lib/signals/event-notifications";
 import { taskAssignedWork } from "@/api/lib/tasks/assignment-notifications";
 
 export const RUN_OWED_WORK_TASK = "owedWork.run" as const;
@@ -32,6 +33,7 @@ export const OWED_WORKS = {
   chat_comment: chatCommentWork,
   chat_shared: chatSharedWork,
   document_comment_mention: documentCommentMentionWork,
+  signal_event: signalEventWork,
 } satisfies Record<OwedWorkKind, OwedWork>;
 
 export const createOwedWorkTask =

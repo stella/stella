@@ -4,9 +4,13 @@ import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { sleep } from "@stll/concurrency/sleep";
+import { useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
-import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
+import {
+  hasReviewSessionWrites,
+  settleReviewSessionWrites,
+} from "@/components/ai-suggestions/review-session-writes";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
@@ -14,6 +18,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 
 import {
   checkpointBeforeLeave,
+  type FinishAfterCheckpoints,
   type FinishAfterDrain,
 } from "./checkpoint-protocol";
 import { shouldFinalizeEditSession } from "./docx-browser-editor.logic";
@@ -118,7 +123,7 @@ export const useDocxEditSession = ({
   });
 
 export type UseDocxSessionFinishOptions = {
-  finishAfterCheckpoints: (finish: FinishAfterDrain) => Promise<boolean>;
+  finishAfterCheckpoints: FinishAfterCheckpoints;
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "cancelCollaboration"
@@ -217,6 +222,9 @@ export const useDocxSessionFinish = ({
     }
   };
 
+  // The document can change while the leave waits.
+  const isDirtyNow = useLatestCallback(() => isDirty);
+
   const finalize: FinishAfterDrain = async (prepare) => {
     // Soft, non-blocking reminder: if AI suggestions are still pending
     // for this entity, note it once before finalizing. Purely
@@ -251,7 +259,7 @@ export const useDocxSessionFinish = ({
     const ref = editorRef.current;
     if (
       !shouldFinalizeEditSession({
-        isDirty,
+        isDirty: isDirtyNow(),
         hasSessionChanges: hasSessionChangesRef.current,
         hasPendingEditorChanges: holdsUnwrittenChanges(ref),
       })
@@ -332,10 +340,12 @@ export const useDocxSessionFinish = ({
       // A decision that comes back refused still changes the document, so one
       // on its way gets a moment. The last save names an acceptance nobody has
       // answered yet, and the version accepts it with its text.
-      await Promise.race([
-        settleReviewSessionWrites(entityId),
-        sleep(PENDING_DECISIONS_WAIT_MS),
-      ]);
+      const decisions = hasReviewSessionWrites(entityId)
+        ? Promise.race([
+            settleReviewSessionWrites(entityId),
+            sleep(PENDING_DECISIONS_WAIT_MS),
+          ])
+        : undefined;
       const draft = activeDraft(state);
       return await finishAfterCheckpoints(
         draft === null
@@ -344,6 +354,7 @@ export const useDocxSessionFinish = ({
             // that save leaves the draft to the version as well.
             async (prepare) =>
               await finishDocxDraft(draft, async () => await finalize(prepare)),
+        decisions,
       );
     },
   };

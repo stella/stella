@@ -68,6 +68,8 @@ export const API_ALL_RULES = {
   database: /^apps\/api\/src\/db\//u,
   runner:
     /^apps\/api\/scripts\/(?:(?:run-tests|build-pglite-snapshot|run-postgres-tests|run-valkey-tests|run-corpus-engine-suites|corpus-engine-test-env|run-perf-tests|prepare-postgres-tests|refresh-test-durations|generate-capability-runtime|load-test-env|shared-test-postgres|migrate-shared-test-template)\.ts|lib\/)/u,
+  // No test imports the runner of the Tear models, which an API shard runs.
+  models: /^scripts\/run-tear\.ts$/u,
   selector:
     /^(?:scripts\/(?:test-scope|test-shards|api-test-impact|derived-output-changes|ci-api-test-plan|ci-postgres-test-plan|ci-postgres-shard-plan|ci-postgres-selector-miss)\.(?:test\.)?ts|packages\/scripts\/src\/test-shard-planning\.ts)$/u,
   environment: /^apps\/api\/\.env/u,

@@ -901,7 +901,6 @@
     "statedLinksImportHint": "Grāmatu var importēt tādu, kāda tā ir. Neatrasta atsauce paliek tāda, kā to uzrakstījis autors.",
     "statedLinksNotStored": "Grāmata ir importēta un tās teksts ir saglabāts, bet tās atsauces uz tiesību avotiem netika saglabātas.",
     "statedLinksSummary": "Atsauces: {stated}. Atrastas: {found}. Nav atrastas: {notFound}. Nav pārbaudītas: {notChecked}.",
-    "statedLinksTruncated": "Redzamas tikai pirmās {count}.",
     "statedLinksUnavailable": "Atsauces pašlaik nevarēja pārbaudīt. Importējot tās tiks pārbaudītas vēlreiz.",
     "statusLinkingFailed": "Trūkst saišu uz tiesību aktiem",
     "statusLinkingLaw": "Notiek saistīšana ar tiesību aktiem…",

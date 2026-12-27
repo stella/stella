@@ -103,6 +103,8 @@ import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-ho
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
+import { replacementProof } from "../reread-proof";
+
 /**
  * The columns of a row inserted already settled: the pointers to its staged
  * payloads, the payload columns as the storage mode leaves them once those
@@ -424,6 +426,9 @@ const refreshDecisionRowTx = async (
     });
   }
 
+  if (inputProvenance.type === "stored" && inputProvenance.replacement) {
+    return null;
+  }
   const refreshedAliases = fallbackAliasRows(write, existing.id, existing);
   if (refreshedAliases.length > 0) {
     await tx
@@ -821,12 +826,24 @@ const writeDecisionRow = async (
       });
       if (status === DECISION_ROW_WRITE_STATUS.APPLIED) {
         if (replacement !== undefined && prior !== null) {
+          // A worker can disappear before it even reserves the mirror. Bind the
+          // complete first commit independently of the settled audit receipt.
+          const [proof] = await tx
+            .select(replacementProof)
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, existing.id));
+          const priorSnapshot = {
+            ...prior,
+            ...(proof ?? panic("Missing replacement")),
+          };
           await settleReplacementTx(tx, replacement.item, {
             state: "done",
-            priorSnapshot: prior,
+            priorSnapshot,
           });
         }
-        await clearOwnedUnreadDetail(tx, unread);
+        if (!replacement) {
+          await clearOwnedUnreadDetail(tx, unread);
+        }
       }
       return status;
     }

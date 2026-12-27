@@ -1,5 +1,13 @@
 import { panic, Result } from "better-result";
-import { and, eq, getColumns, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  getColumns,
+  inArray,
+  isNull,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
@@ -23,6 +31,7 @@ import {
   fileChatThreads,
   folioCollabRooms,
   legalHolds,
+  outboundActions,
   pdfSigningSessions,
   PENDING_UPLOAD_RECOVERABLE_STATUSES,
   pendingUploads,
@@ -39,6 +48,7 @@ import {
   lockOrganizationRowWithLegalHoldFence,
   readLockedLegalHolds,
 } from "@/api/lib/db/aggregate-lock";
+import { NEVER_SENT_OUTBOUND_ACTION_STATUSES } from "@/api/lib/email/outbound-action-delivery";
 import { objectKeyOwner } from "@/api/lib/files/object-key-owner";
 import { typedPgArray } from "@/api/lib/search/sql";
 
@@ -370,6 +380,13 @@ const pendingUploadRetained = holdIsOnOwnMatter(pendingUploads.workspaceId);
 const fileChatThreadRetained = sql`${legalHolds.organizationId} = ${fileChatThreads.organizationId} AND ${retainsChatThreads(sql`ARRAY[${fileChatThreads.chatThreadId}]`)}`;
 
 /**
+ * Whether the hold row in scope retains the `outbound_actions` row in scope:
+ * it retains the chat the action was prepared in, and the action was sent or
+ * may have been. A prepared email that never left goes with its person.
+ */
+const outboundActionRetained = sql`${legalHolds.organizationId} = ${outboundActions.organizationId} AND ${notInArray(outboundActions.status, NEVER_SENT_OUTBOUND_ACTION_STATUSES)} AND ${retainsChatThreads(sql`ARRAY[${outboundActions.chatThreadId}]`)}`;
+
+/**
  * Whether the hold row in scope retains the `user_files` row in scope: it
  * retains the chat the file was added to, which names the organization.
  */
@@ -437,6 +454,7 @@ export const fileChatThreadHeld = retainedByActiveHold(fileChatThreadRetained);
 export const folioCollabRoomHeld = retainedByActiveHold(
   folioCollabRoomRetained,
 );
+export const outboundActionHeld = retainedByActiveHold(outboundActionRetained);
 export const pendingUploadHeld = retainedByActiveHold(pendingUploadRetained);
 export const userFileHeld = retainedByActiveHold(userFileRetained);
 
@@ -576,6 +594,7 @@ const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   UNION ALL SELECT 1 FROM ${chatSubagentRuns} WHERE ${chatSubagentRuns.userId} = ${userId} AND (${subagentRunMatterPredicate})
   UNION ALL SELECT 1 FROM ${userFiles} WHERE ${userFiles.userId} = ${userId} AND ${userFileRetained}
   UNION ALL SELECT 1 FROM ${fileChatThreads} WHERE ${fileChatThreads.userId} = ${userId} AND ${fileChatThreadRetained}
+  UNION ALL SELECT 1 FROM ${outboundActions} WHERE ${outboundActions.userId} = ${userId} AND ${outboundActionRetained}
   UNION ALL SELECT 1 FROM ${folioCollabRooms} WHERE ${folioCollabRooms.seedClaimedBy} = ${userId} AND ${folioCollabRoomRetained}
   UNION ALL SELECT 1 FROM ${desktopEditSessions} WHERE ${desktopEditSessions.createdBy} = ${userId} AND ${desktopEditSessionRetained}
   UNION ALL SELECT 1 FROM ${unsavedDocumentCopies} WHERE ${unsavedDocumentCopies.createdBy} = ${userId} AND ${unsavedCopyRetained}
@@ -976,6 +995,7 @@ const holdsAccountContent = ({
   const accountOrganizations = sql`SELECT organization_id FROM ${chatThreads} WHERE user_id = ${userId}
     UNION SELECT ct.organization_id FROM ${chatThreads} ct JOIN ${userFiles} uf ON uf.thread_id = ct.id WHERE uf.user_id = ${userId}
     UNION SELECT organization_id FROM ${fileChatThreads} WHERE user_id = ${userId}
+    UNION SELECT organization_id FROM ${outboundActions} WHERE user_id = ${userId}
     UNION SELECT organization_id FROM ${chatSubagentRuns} WHERE user_id = ${userId}
     UNION SELECT organization_id FROM ${aiMemories} WHERE user_id = ${userId} OR created_by = ${userId}
     UNION SELECT organization_id FROM ${pendingUploads} WHERE user_id = ${userId}
