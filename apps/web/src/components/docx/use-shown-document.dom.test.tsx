@@ -107,15 +107,12 @@ test("a load that ends as the next one starts does not stand for it", () => {
 });
 
 test("a citation scroll only supplies a starting position for a later load", () => {
-  const useOpening = ({
-    buffer,
-    saved,
-  }: {
-    buffer: ArrayBuffer;
-    saved: number | undefined;
-  }) => useOpeningScrollTop(buffer, saved);
+  type Opening = { buffer: ArrayBuffer; saved: number | undefined };
+  const useOpening = ({ buffer, saved }: Opening) =>
+    useOpeningScrollTop(buffer, saved);
+  const initialProps: Opening = { buffer: PREVIEW, saved: undefined };
   const { result, rerender, unmount } = renderHook(useOpening, {
-    initialProps: { buffer: PREVIEW, saved: undefined },
+    initialProps,
   });
   rerender({ buffer: PREVIEW, saved: 633 });
   expect(result.current).toBeUndefined();
