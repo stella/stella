@@ -236,6 +236,7 @@ import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-re
 import {
   admitOAuthCode,
   admitStoredTokenCode,
+  consentSessionLookup,
   createOAuthConsentAnswerPlugin,
 } from "@/api/lib/auth/oauth-consent-answer";
 import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
@@ -2055,25 +2056,61 @@ export const createAuth = (
   };
 
   const rawAuthAdapter = createAuthenticationAdapter(rootDb);
+  const liveSessionWhere = ({ sessionId, userId }: SessionLookup) =>
+    and(
+      eq(authSession.id, sessionId),
+      eq(authSession.userId, userId),
+      liveSessionPredicate(new Date()),
+    );
+
   /** Whether the stored session a cached snapshot names still holds. */
-  const hasLiveSession = async ({
-    sessionId,
-    userId,
-  }: SessionLookup): Promise<boolean> => {
+  const hasLiveSession = async (lookup: SessionLookup): Promise<boolean> => {
     const rows = await rawAuthAdapter
       .reader()
       .select({ id: authSession.id })
       .from(authSession)
-      .where(
-        and(
-          eq(authSession.id, sessionId),
-          eq(authSession.userId, userId),
-          liveSessionPredicate(new Date()),
-        ),
-      )
+      .where(liveSessionWhere(lookup))
       .limit(1);
     return rows.length === 1;
   };
+
+  const checkSessionForConsent =
+    (consent: NonNullable<ReturnType<typeof consentSessionLookup>>) =>
+    async (lookup: SessionLookup) => {
+      const [row] = await rawAuthAdapter
+        .reader()
+        .select({
+          organizationId: authSession.activeOrganizationId,
+          heldId: oauthConsent.id,
+          heldScopes: oauthConsent.scopes,
+        })
+        .from(authSession)
+        .leftJoin(
+          oauthConsent,
+          and(
+            eq(oauthConsent.clientId, consent.clientId),
+            eq(oauthConsent.userId, authSession.userId),
+            eq(oauthConsent.referenceId, authSession.activeOrganizationId),
+          ),
+        )
+        .where(liveSessionWhere(lookup))
+        .limit(1);
+      if (!row) {
+        return false;
+      }
+      consent.remember({
+        userId: lookup.userId,
+        organizationId: row.organizationId,
+        held:
+          row.heldId === null
+            ? null
+            : {
+                id: row.heldId,
+                scopes: row.heldScopes ?? panic("A stored grant has scopes"),
+              },
+      });
+      return true;
+    };
   /**
    * The account and grant a provider token is issued under. Tokens without a
    * user (client credentials) carry no account credential.
@@ -3627,7 +3664,15 @@ export const createAuth = (
           return undefined;
         }
         // First, so a refused request has reached nothing else.
-        valueOrThrow(await requireStoredSession({ ctx, hasLiveSession }));
+        const consent = consentSessionLookup(ctx);
+        valueOrThrow(
+          await requireStoredSession({
+            ctx,
+            hasLiveSession: consent
+              ? checkSessionForConsent(consent)
+              : hasLiveSession,
+          }),
+        );
         valueOrThrow(await requirePageMember(ctx));
         if (demoConfig.email) {
           const body: unknown = ctx.body;
@@ -3725,6 +3770,10 @@ export const createAuth = (
         // The endpoint goes by the session just read from storage, whose
         // organization can be newer than the browser's snapshot.
         valueOrThrow(await requirePageMember(ctx));
+        // A change between the two session reads must stop before storage.
+        if (consent && !consent.matches(ctx.context.session)) {
+          throw new APIError("UNAUTHORIZED", { message: "Unauthorized" });
+        }
         if (authoritative) {
           return authoritative;
         }

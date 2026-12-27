@@ -13,11 +13,9 @@ import {
   getOAuthConsentInfo,
   getVerifiedOAuthOrigins,
 } from "@/api/lib/auth/oauth-consent-info";
-import { admittedSession } from "@/api/lib/auth/stored-session-guard";
 import {
   type HeldOAuthGrant,
   isCoveredBy,
-  readHeldOAuthGrant,
   readOAuthCodeGrant,
   settleAnsweredOAuthGrant,
 } from "@/api/lib/oauth-connections";
@@ -62,6 +60,42 @@ const acceptedConsent = (body: unknown): AcceptedConsent | null => {
   };
 };
 
+type ConsentSnapshot = {
+  clientId: string;
+  userId: string;
+  organizationId: string | null;
+  held: HeldOAuthGrant | null;
+};
+
+/** The provider overwrites the grant, so keep the one read with the live session. */
+const heldBefore = new WeakMap<Request, ConsentSnapshot>();
+
+export const consentSessionLookup = (ctx: HookEndpointContext) => {
+  const request = ctx.request;
+  const answer =
+    ctx.path === "/oauth2/consent" && request
+      ? acceptedConsent(ctx.body)
+      : null;
+  if (!answer || !request) {
+    return null;
+  }
+  const { clientId } = answer;
+  return {
+    clientId,
+    matches: (active: HookEndpointContext["context"]["session"]) => {
+      const held = heldBefore.get(request);
+      return (
+        held !== undefined &&
+        held.userId === active?.user.id &&
+        held.organizationId === (active.session["activeOrganizationId"] ?? null)
+      );
+    },
+    remember: (snapshot: Omit<ConsentSnapshot, "clientId">) => {
+      heldBefore.set(request, { clientId, ...snapshot });
+    },
+  };
+};
+
 /**
  * Holds an accepting answer to what the consent page shows.
  *
@@ -74,10 +108,8 @@ const acceptedConsent = (body: unknown): AcceptedConsent | null => {
  */
 export const createOAuthConsentAnswerPlugin = (
   configuredUrls: readonly string[],
-) => {
-  /** What the app held when the answer arrived; the provider overwrites it. */
-  const heldBefore = new WeakMap<Request, HeldOAuthGrant | null>();
-  return {
+) =>
+  ({
     id: "stella-oauth-consent-answer",
     hooks: {
       before: [
@@ -87,17 +119,12 @@ export const createOAuthConsentAnswerPlugin = (
             acceptedConsent(ctx.body) !== null,
           handler: createAuthMiddleware(async (ctx) => {
             const answer = acceptedConsent(ctx.body);
-            const active = ctx.request ? admittedSession(ctx.request) : null;
-            if (answer === null || active === null || !ctx.request) {
-              // The stored-session guard refuses any other request before.
+            const snapshot = ctx.request && heldBefore.get(ctx.request);
+            if (!answer || !snapshot || snapshot.clientId !== answer.clientId) {
               return panic("An answer arrives with an admitted session");
             }
             const { clientId, scopes } = answer;
-            const held = await readHeldOAuthGrant({
-              clientId,
-              session: active.session,
-            });
-            heldBefore.set(ctx.request, held);
+            const { held } = snapshot;
             if (answer.keptScopes !== null) {
               return undefined;
             }
@@ -143,15 +170,21 @@ export const createOAuthConsentAnswerPlugin = (
             ) {
               return;
             }
-            const held = ctx.request && heldBefore.get(ctx.request);
-            if (!ctx.request || held === undefined) {
+            const snapshot = ctx.request && heldBefore.get(ctx.request);
+            if (
+              !ctx.request ||
+              !snapshot ||
+              snapshot.clientId !== answer.clientId ||
+              snapshot.userId !== active.user.id ||
+              snapshot.organizationId !== referenceId
+            ) {
               return panic("An answer was stored without what came before it");
             }
             const kept = new Set(answer.keptScopes);
             await settleAnsweredOAuthGrant({
               clientId: answer.clientId,
               declinedScopes: answer.scopes.filter((scope) => !kept.has(scope)),
-              held,
+              held: snapshot.held,
               keptScopes: answer.keptScopes,
               referenceId: brandPersistedOrganizationId(referenceId),
               request: ctx.request,
@@ -161,8 +194,7 @@ export const createOAuthConsentAnswerPlugin = (
         },
       ],
     },
-  } satisfies BetterAuthPlugin;
-};
+  }) satisfies BetterAuthPlugin;
 
 /**
  * Refuses an authorization code that reaches further than what the person
