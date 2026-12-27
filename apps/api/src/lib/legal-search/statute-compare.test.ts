@@ -274,6 +274,35 @@ const multiMoveTarget = [
   paragraph("target-beta", "beta new"),
 ];
 
+test.each([
+  { ends: ["movedFrom"] },
+  { ends: ["movedTo"] },
+  { ends: ["movedFrom", "movedTo", "movedFrom"] },
+  { ends: ["movedTo", "movedFrom", "movedTo"] },
+])(
+  "declines a move with incomplete or repeated endpoints: $ends",
+  ({ ends }) => {
+    const valid = multiBlockMoveAdapter(undefined);
+    const adapter = {
+      ...valid,
+      compare: (options) =>
+        valid
+          .compare(options)
+          .map((events) =>
+            ends.flatMap((end) => events.filter((event) => event.type === end)),
+          ),
+    } satisfies StatuteComparisonAdapter<ComparisonFailure>;
+
+    const result = compareStatuteBlocks({
+      older: multiMoveSource,
+      newer: multiMoveTarget,
+      adapter,
+    });
+
+    expect(result.isErr()).toBe(true);
+  },
+);
+
 test("a multi-block move keeps every endpoint block when wording is unchanged", () => {
   const rows = compareStatuteBlocks({
     older: multiMoveSource,
