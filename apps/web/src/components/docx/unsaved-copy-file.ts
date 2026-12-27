@@ -7,8 +7,22 @@ import {
 import { createDocx, createEmptyDocument } from "@stll/folio-react";
 import type { Document, DocxEditorRef } from "@stll/folio-react";
 
+type ShownDocument = {
+  content: { size: number };
+  textBetween: (
+    from: number,
+    to: number,
+    blockSeparator: string,
+    leafText: string,
+  ) => string;
+};
+
 /** What building a copy asks of the editor. */
-export type CopiedEditor = Pick<DocxEditorRef, "getDocument" | "getEditorRef">;
+export type CopiedEditor = Pick<DocxEditorRef, "getDocument"> & {
+  getEditorRef: () => {
+    getState: () => { doc: ShownDocument } | null;
+  } | null;
+};
 
 export type UnsavedCopyFormat = "docx" | "editor-state";
 

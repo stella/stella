@@ -1,0 +1,636 @@
+import { panic, Result } from "better-result";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
+import { createTestClock } from "@stll/test-kit";
+
+import { member, user } from "@/api/db/auth-schema";
+import { rlsDb, rootDb } from "@/api/db/root";
+import { safeDbFromScoped } from "@/api/db/safe-db";
+import {
+  bufferObjectCleanupIntents,
+  entityDeletionCleanupRequests,
+  legalHolds,
+  organizationFileUsage,
+  unsavedDocumentCopies,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
+import { checkpointDesktopEditSessionHandler } from "@/api/handlers/entities/checkpoint-desktop-edit-session";
+import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
+import openDesktopEditSession from "@/api/handlers/entities/open-desktop-edit-session";
+import { isHttpStatusResponse } from "@/api/http/status";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
+import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
+import {
+  readScalingViolations,
+  writeScalingViolations,
+} from "@/api/tests/read-scaling/measurement";
+import {
+  unsavedCopyDownloadScalingScenario,
+  unsavedCopyListScalingScenario,
+} from "@/api/tests/read-scaling/unsaved-copies";
+
+import deleteCopy from "./delete";
+import downloadCopy from "./download";
+import keepCopy from "./keep";
+import listCopies from "./list";
+
+const clock = createTestClock();
+const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+type Author = SafeId<"user">;
+type CopyId = SafeId<"unsavedDocumentCopy">;
+
+const docx = async (text: string) =>
+  new Uint8Array(Result.unwrap(await markdownToStellaDocx(text)));
+
+const prepare = async () => {
+  const f = storedDocumentConsumerFixture();
+  const store = startFakeS3();
+  const colleagueId = mintAuthProviderId<"user">();
+  await f.seed();
+  await rootDb.insert(user).values({
+    id: colleagueId,
+    name: "Markéta Dvorská",
+    email: `${colleagueId}@example.test`,
+  });
+  await rootDb.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId: f.organizationId,
+    userId: colleagueId,
+    role: "member",
+    createdAt: new Date(clock.now()),
+  });
+  const joinMatter = async () => {
+    await rootDb.insert(workspaceMembers).values({
+      id: createSafeId<"workspaceMember">(),
+      workspaceId: f.workspaceId,
+      userId: colleagueId,
+    });
+  };
+  await joinMatter();
+  const document = await f.addDocument({
+    fileName: "Retainer.docx",
+    mimeType: DOCX_MIME_TYPE,
+  });
+  const { entityId } = document;
+  const base = await docx("Original terms.");
+  store.put(envBase.S3_BUCKET, document.key, base, DOCX_MIME_TYPE);
+
+  const scopedFor = (as: Author) =>
+    createScopedDb(rlsDb, [f.workspaceId], f.organizationId, as);
+  const context = (as: Author) => {
+    const scopedDb = scopedFor(as);
+    return {
+      scopedDb,
+      safeDb: safeDbFromScoped(scopedDb),
+      audit: f.recordAuditEvent,
+      workspaceId: f.workspaceId,
+      session: { activeOrganizationId: f.organizationId },
+      user: { id: as },
+      request: new Request("https://example.test/unsaved-copies"),
+    };
+  };
+  const copyInput = (as: Author, copyId: CopyId) => ({
+    ...context(as),
+    params: { workspaceId: f.workspaceId, entityId, copyId },
+  });
+  const listInput = (as: Author) =>
+    createTestHandlerContext<Parameters<typeof listCopies.handler>[0]>({
+      ...context(as),
+      params: { workspaceId: f.workspaceId, entityId },
+    });
+  const downloadInput = (as: Author, copyId: CopyId) =>
+    createTestHandlerContext<Parameters<typeof downloadCopy.handler>[0]>(
+      copyInput(as, copyId),
+    );
+  const keep = async (
+    as: Author,
+    copyId: CopyId,
+    revision: number,
+    bytes: Uint8Array,
+    format: "docx" | "editor-state" = "docx",
+  ) => {
+    const answer = await keepCopy.handler(
+      createTestHandlerContext<Parameters<typeof keepCopy.handler>[0]>({
+        ...copyInput(as, copyId),
+        body: {
+          file: new File([new Uint8Array(bytes)], "Retainer.docx"),
+          format,
+          revision,
+        },
+      }),
+    );
+    return isHttpStatusResponse(answer) ? answer.code : 200;
+  };
+  const rows = async () =>
+    await rootDb
+      .select()
+      .from(unsavedDocumentCopies)
+      .where(eq(unsavedDocumentCopies.workspaceId, f.workspaceId));
+  const keyOf = (row: Awaited<ReturnType<typeof rows>>[number]) =>
+    unsavedCopyObjectKey({
+      organizationId: f.organizationId,
+      workspaceId: f.workspaceId,
+      fileId: row.fileId,
+      format: row.format,
+    });
+  return {
+    f,
+    store,
+    base,
+    documentKey: document.key,
+    entityId,
+    author: f.userId,
+    colleagueId,
+    keep,
+    rows,
+    keyOf,
+    joinMatter,
+    listInput,
+    downloadInput,
+    scopedFor,
+    stored: (key: string) => store.objects.has(`${envBase.S3_BUCKET}/${key}`),
+    leaveMatter: async (who: Author) => {
+      await rootDb
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, f.workspaceId),
+            eq(workspaceMembers.userId, who),
+          ),
+        );
+    },
+    seen: async (as: Author) => {
+      const answer = await listCopies.handler(listInput(as));
+      return isHttpStatusResponse(answer)
+        ? panic(`The list was refused with ${answer.code}`)
+        : answer.copies.map(({ id, revision }) => ({ id, revision }));
+    },
+    download: async (as: Author, copyId: CopyId) => {
+      const answer = await downloadCopy.handler(downloadInput(as, copyId));
+      return answer instanceof Response
+        ? new Uint8Array(await answer.arrayBuffer())
+        : answer.code;
+    },
+    drop: async (as: Author, copyId: CopyId, revision: number) => {
+      const answer = await deleteCopy.handler(
+        createTestHandlerContext<Parameters<typeof deleteCopy.handler>[0]>({
+          ...copyInput(as, copyId),
+          body: { revision },
+        }),
+      );
+      return isHttpStatusResponse(answer) ? answer.code : 200;
+    },
+    /** Opens the document for editing and answers with a way to save it. */
+    edit: async (as: Author) => {
+      const opened = await openDesktopEditSession.handler(
+        createTestHandlerContext<
+          Parameters<typeof openDesktopEditSession.handler>[0]
+        >({
+          ...context(as),
+          body: {
+            entityId,
+            propertyId:
+              (
+                await rootDb.query.properties.findFirst({
+                  where: { workspaceId: { eq: f.workspaceId } },
+                })
+              )?.id ?? panic("The matter has no file column"),
+            onExpiry: "finalize",
+            force: true,
+          },
+        }),
+      );
+      if (isHttpStatusResponse(opened)) {
+        return panic(`The edit session did not open: ${opened.code}`);
+      }
+      let { sessionToken } = opened;
+      let latest = sessionToken;
+      return {
+        save: async (
+          bytes: Uint8Array,
+          held?: { id: CopyId; revision: number },
+          { replay = false }: { replay?: boolean } = {},
+        ) => {
+          const saved = await checkpointDesktopEditSessionHandler({
+            sessionId: opened.sessionId,
+            body: {
+              file: new File([new Uint8Array(bytes)], "Retainer.docx", {
+                type: DOCX_MIME_TYPE,
+              }),
+              sessionToken: replay ? sessionToken : latest,
+              ...(held !== undefined && {
+                unsavedCopyId: held.id,
+                unsavedCopyRevision: held.revision,
+              }),
+            },
+            request: new Request("http://localhost/desktop-edit/checkpoint", {
+              method: "POST",
+            }),
+            server: null,
+          });
+          if (isHttpStatusResponse(saved)) {
+            return saved.code;
+          }
+          if (!replay) {
+            sessionToken = latest;
+            latest = saved.rotatedSessionToken;
+          }
+          return 200;
+        },
+      };
+    },
+    dispose: async () => {
+      try {
+        await f.dispose();
+        await rootDb.delete(user).where(eq(user.id, colleagueId));
+      } finally {
+        store.stop();
+      }
+    },
+  };
+};
+
+describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
+  let fixture: Awaited<ReturnType<typeof prepare>>;
+  let first: Uint8Array;
+  let second: Uint8Array;
+  const copyId = () => createSafeId<"unsavedDocumentCopy">();
+
+  beforeEach(async () => {
+    [first, second] = await Promise.all([docx("First."), docx("Second.")]);
+    fixture = await prepare();
+  });
+  afterEach(async () => {
+    await fixture.dispose();
+  });
+
+  test("only its author reads it, and only while they may open the document", async () => {
+    const { author, colleagueId, keep, seen, download, drop } = fixture;
+    const mine = copyId();
+    const theirs = copyId();
+    expect(await keep(author, mine, 1, first)).toBe(200);
+    expect(await keep(colleagueId, theirs, 1, second)).toBe(200);
+
+    expect(await seen(author)).toEqual([{ id: mine, revision: 1 }]);
+    expect(await seen(colleagueId)).toEqual([{ id: theirs, revision: 1 }]);
+    expect(await download(colleagueId, theirs)).toEqual(second);
+    expect(await download(colleagueId, mine)).toBe(404);
+    expect(await drop(colleagueId, mine, 1)).toBe(404);
+    // The id of a colleague's copy cannot be taken over either.
+    expect(await keep(colleagueId, mine, 2, second)).toBe(409);
+    expect(await download(author, mine)).toEqual(first);
+
+    await fixture.leaveMatter(colleagueId);
+    expect(await seen(colleagueId)).toEqual([]);
+    expect(await download(colleagueId, theirs)).toBe(404);
+    expect(await keep(colleagueId, theirs, 2, second)).toBe(404);
+    expect(await drop(colleagueId, theirs, 1)).toBe(404);
+    // Closed, not lost: it is there again with the access.
+    await fixture.joinMatter();
+    expect(await download(colleagueId, theirs)).toEqual(second);
+  });
+
+  test("the database refuses a change of a colleague's row", async () => {
+    const { author, colleagueId, f, keep, rows, scopedFor } = fixture;
+    expect(await keep(author, copyId(), 1, first)).toBe(200);
+    const before = await rows();
+    const changed = await scopedFor(colleagueId)(async (tx) => ({
+      updated: await tx
+        .update(unsavedDocumentCopies)
+        .set({ createdBy: colleagueId })
+        .where(eq(unsavedDocumentCopies.workspaceId, f.workspaceId))
+        .returning({ id: unsavedDocumentCopies.id }),
+      deleted: await tx
+        .delete(unsavedDocumentCopies)
+        .where(eq(unsavedDocumentCopies.workspaceId, f.workspaceId))
+        .returning({ id: unsavedDocumentCopies.id }),
+    }));
+    expect(changed).toEqual({ updated: [], deleted: [] });
+    expect(await rows()).toEqual(before);
+  });
+
+  test("a newer state of the same run replaces it, an older one does not", async () => {
+    const { author, keep, download, rows, keyOf, seen, stored } = fixture;
+    const id = copyId();
+    expect(await keep(author, id, 2, first)).toBe(200);
+    const replaced = (await rows()).map(keyOf);
+    expect(await keep(author, id, 1, second)).toBe(200);
+    expect(await download(author, id)).toEqual(first);
+    expect(await keep(author, id, 3, second)).toBe(200);
+    expect(await seen(author)).toEqual([{ id, revision: 3 }]);
+    expect(await download(author, id)).toEqual(second);
+    // The old object is recorded for removal, the current one is not.
+    const doomed = await rootDb
+      .select({ key: bufferObjectCleanupIntents.objectKey })
+      .from(bufferObjectCleanupIntents)
+      .where(eq(bufferObjectCleanupIntents.workspaceId, fixture.f.workspaceId));
+    const current = (await rows()).map(keyOf);
+    expect(doomed.map(({ key }) => key)).toEqual(
+      expect.arrayContaining(replaced),
+    );
+    expect(doomed.map(({ key }) => key)).not.toContain(current[0]);
+    expect(current.every(stored)).toBe(true);
+  });
+
+  test("states of one run sent at once leave the newest and its file", async () => {
+    const { author, keep, download, rows, keyOf, stored } = fixture;
+    const id = copyId();
+    const states = await Promise.all(
+      [1, 2, 3, 4, 5].map(async (n) => await docx(`State ${n}.`)),
+    );
+    const answers = await Promise.all(
+      states.map(async (bytes, at) => await keep(author, id, at + 1, bytes)),
+    );
+    expect(answers).toEqual([200, 200, 200, 200, 200]);
+    expect(await download(author, id)).toEqual(
+      states.at(-1) ?? panic("No state was sent"),
+    );
+    expect((await rows()).map(keyOf).every(stored)).toBe(true);
+  });
+
+  test("only a save of the same run that holds this state ends it", async () => {
+    const { author, base, colleagueId, edit, keep, seen } = fixture;
+    const mine = copyId();
+    const other = copyId();
+    expect(await keep(author, mine, 3, first)).toBe(200);
+    expect(await keep(author, other, 1, second)).toBe(200);
+    const kept = [
+      { id: mine, revision: 3 },
+      { id: other, revision: 1 },
+    ];
+    const sorted = async () =>
+      (await seen(author)).toSorted((a, b) => b.revision - a.revision);
+
+    // A colleague saves, also when they name the copy as their own.
+    const theirs = await edit(colleagueId);
+    expect(await theirs.save(first)).toBe(200);
+    expect(await theirs.save(second, { id: mine, revision: 9 })).toBe(200);
+    expect(await sorted()).toEqual(kept);
+
+    // Another tab or device of the author, which never had this text.
+    const anotherTab = await edit(author);
+    expect(await anotherTab.save(base)).toBe(200);
+    expect(await sorted()).toEqual(kept);
+
+    // The same run, with a draft from before the kept state.
+    const session = await edit(author);
+    expect(await session.save(first, { id: mine, revision: 2 })).toBe(200);
+    expect(await sorted()).toEqual(kept);
+
+    expect(await session.save(second, { id: mine, revision: 3 })).toBe(200);
+    expect(await seen(author)).toEqual([{ id: other, revision: 1 }]);
+  });
+
+  test("a save repeated after a lost answer ends the copy as well", async () => {
+    const { author, edit, keep, seen } = fixture;
+    const id = copyId();
+    const session = await edit(author);
+    expect(await session.save(first)).toBe(200);
+    expect(await keep(author, id, 1, first)).toBe(200);
+    expect(
+      await session.save(first, { id, revision: 1 }, { replay: true }),
+    ).toBe(200);
+    expect(await seen(author)).toEqual([]);
+  });
+
+  test("a refused save leaves it", async () => {
+    const { author, edit, keep, seen } = fixture;
+    const id = copyId();
+    const session = await edit(author);
+    expect(await keep(author, id, 1, first)).toBe(200);
+    expect(
+      await session.save(new Uint8Array([1, 2, 3]), { id, revision: 1 }),
+    ).toBeGreaterThanOrEqual(400);
+    expect(await seen(author)).toEqual([{ id, revision: 1 }]);
+  });
+
+  test("its author deletes the state they saw, never a newer one", async () => {
+    const { author, drop, keep, seen } = fixture;
+    const id = copyId();
+    expect(await keep(author, id, 2, first)).toBe(200);
+    expect(await drop(author, id, 1)).toBe(409);
+    expect(await seen(author)).toEqual([{ id, revision: 2 }]);
+    expect(await drop(author, id, 2)).toBe(200);
+    expect(await seen(author)).toEqual([]);
+  });
+
+  test("a file that was not stored leaves no row and the earlier copy", async () => {
+    const { author, download, keep, rows, store } = fixture;
+    const id = copyId();
+    expect(await keep(author, id, 1, first)).toBe(200);
+    store.failNext({ method: "PUT", status: 403, code: "AccessDenied" });
+    expect(await keep(author, id, 2, second)).toBeGreaterThanOrEqual(500);
+    expect((await rows()).map(({ revision }) => revision)).toEqual([1]);
+    expect(await download(author, id)).toEqual(first);
+  });
+
+  test("a file whose row never came is recorded for removal", async () => {
+    const { colleagueId, keep, leaveMatter, rows, store } = fixture;
+    // The access ends while the file is on its way.
+    const held = store.holdNext({ method: "PUT", keyIncludes: "/" });
+    const keeping = keep(colleagueId, copyId(), 1, first);
+    await held.reached;
+    await leaveMatter(colleagueId);
+    held.release();
+    expect(await keeping).toBe(404);
+    expect(await rows()).toEqual([]);
+    const written = [...store.objects.keys()].filter(
+      (key) => key !== `${envBase.S3_BUCKET}/${fixture.documentKey}`,
+    );
+    const doomed = await rootDb
+      .select({ key: bufferObjectCleanupIntents.objectKey })
+      .from(bufferObjectCleanupIntents)
+      .where(eq(bufferObjectCleanupIntents.workspaceId, fixture.f.workspaceId));
+    for (const key of written) {
+      expect(
+        doomed.some((intent) => `${envBase.S3_BUCKET}/${intent.key}` === key),
+      ).toBe(true);
+    }
+  });
+
+  test("an organization over its storage plan still keeps the text", async () => {
+    const { author, download, f, keep } = fixture;
+    await rootDb
+      .insert(organizationFileUsage)
+      .values({ organizationId: f.organizationId, committedBytes: 2n ** 50n })
+      .onConflictDoUpdate({
+        target: organizationFileUsage.organizationId,
+        set: { committedBytes: 2n ** 50n },
+      });
+    const id = copyId();
+    expect(await keep(author, id, 1, first)).toBe(200);
+    expect(await download(author, id)).toEqual(first);
+  });
+
+  test("the document as the editor keeps it is stored and answered as it was", async () => {
+    const { author, download, keep } = fixture;
+    const id = copyId();
+    const state = new TextEncoder().encode('{"version":1,"lines":["Text"]}');
+    expect(await keep(author, id, 1, state, "editor-state")).toBe(200);
+    expect(await download(author, id)).toEqual(state);
+    const broken = new TextEncoder().encode("[1");
+    expect(await keep(author, id, 2, broken, "editor-state")).toBe(422);
+    expect(await keep(author, id, 2, state)).toBe(422);
+    expect(await download(author, id)).toEqual(state);
+  });
+
+  test("a legal hold refuses its deletion", async () => {
+    const { author, drop, entityId, f, keep, seen } = fixture;
+    const id = copyId();
+    expect(await keep(author, id, 1, first)).toBe(200);
+    const holdId = createSafeId<"legalHold">();
+    await rootDb.insert(legalHolds).values({
+      id: holdId,
+      organizationId: f.organizationId,
+      scopeType: "entity",
+      entityId,
+      placedBy: author,
+      reason: "Preserve matter evidence",
+    });
+    try {
+      expect(await drop(author, id, 1)).toBe(409);
+      expect(await seen(author)).toEqual([{ id, revision: 1 }]);
+    } finally {
+      await rootDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+    }
+    expect(await drop(author, id, 1)).toBe(200);
+  });
+
+  test("the document cannot leave its matter before the author decided", async () => {
+    const { author, colleagueId, drop, entityId, f, keep, scopedFor } = fixture;
+    const id = copyId();
+    expect(await keep(author, id, 1, first)).toBe(200);
+    const move = async () =>
+      await scopedFor(colleagueId)(
+        async (tx) =>
+          await validateEntityRemovalState({
+            tx,
+            workspaceId: f.workspaceId,
+            entityIds: [entityId],
+            operation: "move",
+            now: new Date(clock.now()),
+          }),
+      );
+    const refused = await move();
+    expect(Result.isError(refused) && refused.error.code).toBe(
+      "entity_transfer_source_unsaved_copy",
+    );
+    expect(await drop(author, id, 1)).toBe(200);
+    expect(Result.isOk(await move())).toBe(true);
+  });
+
+  test("deleting the document names the copies of everyone for removal", async () => {
+    const { author, colleagueId, entityId, f, keep, keyOf, rows, scopedFor } =
+      fixture;
+    expect(await keep(author, copyId(), 1, first)).toBe(200);
+    expect(await keep(colleagueId, copyId(), 1, second)).toBe(200);
+    const keys = (await rows()).map(keyOf);
+    expect(keys).toHaveLength(2);
+    const deleted = await Result.gen(() =>
+      deleteEntitiesHandler({
+        safeDb: safeDbFromScoped(scopedFor(colleagueId)),
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+        recordAuditEvent: f.recordAuditEvent,
+        body: { entityIds: [entityId] },
+        enqueueCleanup: async () => await Promise.resolve(),
+        flushSearchRepairs: async () =>
+          await Promise.resolve({ failed: 0, repaired: 0 }),
+      }),
+    );
+    expect(Result.isOk(deleted)).toBe(true);
+    expect(await rows()).toEqual([]);
+    const requests = await rootDb
+      .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+      .from(entityDeletionCleanupRequests)
+      .where(eq(entityDeletionCleanupRequests.workspaceId, f.workspaceId));
+    expect(requests.flatMap(({ s3Keys }) => s3Keys)).toEqual(
+      expect.arrayContaining(keys),
+    );
+  });
+
+  test("the text stays with the document when its author's account goes", async () => {
+    const { colleagueId, keep, keyOf, rows, seen, stored } = fixture;
+    expect(await keep(colleagueId, copyId(), 1, second)).toBe(200);
+    await rootDb.delete(member).where(eq(member.userId, colleagueId));
+    await rootDb.delete(user).where(eq(user.id, colleagueId));
+    const left = await rows();
+    expect(left.map(({ createdBy }) => createdBy)).toEqual([null]);
+    expect(left.map(keyOf).every(stored)).toBe(true);
+    expect(await seen(fixture.author)).toEqual([]);
+  });
+
+  test("reads cost the same however many copies there are", async () => {
+    const { author, downloadInput, entityId, f, keep, listInput } = fixture;
+    const id = copyId();
+    expect(await keep(author, id, 1, first)).toBe(200);
+    const measureWith = async (more: number) => {
+      await rootDb.insert(unsavedDocumentCopies).values(
+        Array.from({ length: more }, () => ({
+          id: copyId(),
+          workspaceId: f.workspaceId,
+          entityId,
+          createdBy: author,
+          fileName: "Retainer.docx",
+          revision: 1,
+          format: "docx" as const,
+          fileId: createSafeId<"userFile">(),
+          sizeBytes: 1,
+          sha256Hex: "a".repeat(64),
+        })),
+      );
+      return {
+        page: await unsavedCopyListScalingScenario.measure(listInput(author)),
+        file: await unsavedCopyDownloadScalingScenario.measure(
+          downloadInput(author, id),
+        ),
+      };
+    };
+    const small = await measureWith(9);
+    const large = await measureWith(90);
+    expect(small.page.rows).toBe(10);
+    expect(large.page.rows).toBe(100);
+    expect(
+      readScalingViolations({
+        small: small.page,
+        large: large.page,
+        budget: { maxStatements: 8, maxTransactionRoundTrips: 4 },
+      }),
+    ).toEqual([]);
+    expect(
+      writeScalingViolations({
+        small: small.file,
+        large: large.file,
+        budget: { maxStatements: 16, maxTransactionRoundTrips: 6 },
+      }),
+    ).toEqual([]);
+    // One more is refused, the earlier ones stay.
+    expect(await keep(author, copyId(), 1, second)).toBe(409);
+    expect(await keep(author, id, 2, second)).toBe(200);
+  });
+
+  test("a matter that goes takes the rows with it", async () => {
+    const { author, f, keep, rows } = fixture;
+    expect(await keep(author, copyId(), 1, first)).toBe(200);
+    await rootDb
+      .delete(workspaces)
+      .where(inArray(workspaces.id, [f.workspaceId]));
+    expect(await rows()).toEqual([]);
+  });
+});

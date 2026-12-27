@@ -1,0 +1,204 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import messages from "@/i18n/langs/en.json";
+import type { UnsavedCopy } from "@/lib/workspaces/queries/unsaved-copies";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
+
+GlobalRegistrator.register({ url: "http://localhost:3000" });
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const { stellaToast } = await import("@stll/ui/toast");
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { toSafeId } = await import("@/lib/safe-id");
+const { UnsavedCopiesNotice } = await import("./unsaved-copies-notice");
+
+const workspaceId = "019a0000-0000-7000-8000-000000000101";
+const entityId = "019a0000-0000-7000-8000-000000000102";
+const path = `/v1/entities/${workspaceId}/entity/${entityId}/unsaved-copies`;
+const user = {
+  activeOrganizationId: "organization",
+  email: "member@example.test",
+  id: "member",
+  name: "Rosa Villalba",
+  preferredName: null,
+  image: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+const copy = {
+  id: toSafeId<"unsavedDocumentCopy">("019a0000-0000-7000-8000-000000000103"),
+  fileName: "Lease.docx",
+  format: "editor-state",
+  keptAt: "2026-04-04T12:15:00Z",
+  parentId: null,
+  revision: 4,
+  sizeBytes: 10,
+} satisfies UnsavedCopy;
+const { folio } = messages;
+const clients: InstanceType<typeof QueryClient>[] = [];
+
+afterEach(() => {
+  cleanup();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
+  mock.restore();
+});
+afterAll(async () => await unregisterDomEnvironment());
+
+type MountOptions = {
+  canEdit?: boolean;
+  copyInHand?: UnsavedCopy["id"];
+  finishEditing?: () => Promise<boolean>;
+  reply?: (request: Request) => Response;
+};
+
+const mount = ({
+  canEdit = true,
+  copyInHand,
+  finishEditing,
+  reply = () => Response.json({ message: "Unexpected" }, { status: 500 }),
+}: MountOptions = {}) => {
+  const client = new QueryClient();
+  clients.push(client);
+  const calls: string[] = [];
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: Parameters<typeof globalThis.fetch>[1],
+      ) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        calls.push(`${request.method} ${pathname}`);
+        return request.method === "GET" && pathname === path
+          ? Response.json({ copies: [copy] })
+          : reply(request);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <AuthenticatedUserProvider user={user}>
+          <QueryClientProvider client={client}>
+            <UnsavedCopiesNotice
+              canEdit={canEdit}
+              copyInHand={copyInHand ?? null}
+              entityId={entityId}
+              finishEditing={finishEditing ?? null}
+              workspaceId={workspaceId}
+            />
+          </QueryClientProvider>
+        </AuthenticatedUserProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  const button = async (name: string) =>
+    await view.findByRole("button", { name });
+  return { button, calls, view };
+};
+
+test("the author sees the copy and every way to use it", async () => {
+  const { button, view } = mount();
+  await view.findByText(folio.unsavedCopyMayDiffer);
+  for (const name of [
+    messages.clauses.saveAsVersion,
+    folio.unsavedCopySaveSeparately,
+    messages.common.downloadCopy,
+    folio.unsavedCopyDelete,
+  ]) {
+    await button(name);
+  }
+});
+
+test("somebody who may only read can take the copy out, not save it", async () => {
+  const { button, view } = mount({ canEdit: false });
+  await button(messages.common.downloadCopy);
+  for (const name of [
+    messages.clauses.saveAsVersion,
+    folio.unsavedCopySaveSeparately,
+  ]) {
+    expect(view.queryByRole("button", { name })).toBeNull();
+  }
+});
+
+test("the text the open editor still shows is not offered as a copy", async () => {
+  const { calls, view } = mount({ copyInHand: copy.id });
+  await waitFor(() => expect(calls).toEqual([`GET ${path}`]));
+  expect(view.queryByText(folio.unsavedCopyMayDiffer)).toBeNull();
+});
+
+test("a copy in the editor's own form is downloaded as a Word file", async () => {
+  using downloads = observeDownloads();
+  const warned = spyOn(stellaToast, "add").mockReturnValue("words");
+  const { button, calls } = mount({
+    reply: () =>
+      Response.json({ version: 1, lines: ["Kept text"], document: null }),
+  });
+  fireEvent.click(await button(messages.common.downloadCopy));
+  const file = await waitFor(() => downloads.singleBlob(copy.fileName));
+  expect(file.type).toBe(DOCX_MIME_TYPE);
+  expect(warned.mock.calls.map(([{ title }]) => title)).toEqual([
+    folio.unsavedCopyWordsOnly,
+  ]);
+  expect(calls).toContain(`GET ${path}/${copy.id}`);
+  expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+});
+
+test("deleting asks first and names the state the person saw", async () => {
+  const bodies: Promise<unknown>[] = [];
+  const { button, calls, view } = mount({
+    reply: (request) => {
+      bodies.push(request.json());
+      return Response.json({ ok: true });
+    },
+  });
+  fireEvent.click(await button(folio.unsavedCopyDelete));
+  await view.findByText(folio.unsavedCopyDeleteTitle);
+  expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+  const confirm =
+    view.getAllByRole("button", { name: folio.unsavedCopyDelete }).at(-1) ??
+    panic("Nothing confirms the deletion");
+  fireEvent.click(confirm);
+  await waitFor(() => expect(calls).toContain(`DELETE ${path}/${copy.id}`));
+  expect(await Promise.all(bodies)).toEqual([{ revision: copy.revision }]);
+});
+
+test.each([
+  { name: messages.clauses.saveAsVersion, finished: true },
+  { name: messages.clauses.saveAsVersion, finished: false },
+  { name: folio.unsavedCopySaveSeparately, finished: true },
+])(
+  "a copy that found no other place is never deleted ($name, $finished)",
+  async ({ name, finished }) => {
+    spyOn(stellaToast, "add").mockReturnValue("failure");
+    const finishEditing = mock(async () => finished);
+    const { button, calls, view } = mount({
+      finishEditing,
+      reply: (request) =>
+        request.url.endsWith(copy.id)
+          ? Response.json({ version: 1, lines: ["Kept text"], document: null })
+          : Response.json({ message: "Down" }, { status: 503 }),
+    });
+    const action = await button(name);
+    fireEvent.click(action);
+    await waitFor(() => expect(calls).toContain(`GET ${path}/${copy.id}`));
+    await waitFor(() => expect(isDisabledControl(action)).toBe(false));
+    expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+    await view.findByText(folio.unsavedCopyMayDiffer);
+  },
+);

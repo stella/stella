@@ -21,7 +21,10 @@ import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { SnapshotEditor } from "./editor-snapshot";
-import { createTypingEditor } from "./editor-snapshot.test-fixtures";
+import {
+  changedEditor,
+  createTypingEditor,
+} from "./editor-snapshot.test-fixtures";
 
 registerDomEnvironment({
   url: "http://localhost:3000/workspaces/matter-fixture",
@@ -69,6 +72,7 @@ const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession, useDocxSessionFinish } =
   await import("./use-docx-session-finish");
 const { activeDraft } = await import("./use-edit-session.logic");
+const { createCopiedEditor } = await import("./unsaved-copy.test-fixtures");
 const { useEndedSession } = await import("./use-ended-session");
 
 afterEach(async () => {
@@ -92,6 +96,7 @@ const FINALIZED = {
   versionId: "019a0000-0000-7000-8000-000000000005",
   versionNumber: 3,
 } as const;
+const TYPED = "Text the document cannot hold.";
 const DOWNLOAD_URL = "https://files.example.test/engagement-letter.docx";
 
 type EditSession = ReturnType<typeof useDocxEditSession> &
@@ -182,6 +187,8 @@ const Editor = ({
       hasSessionChangesRef,
       isCollaborativeEditing: false,
       isUnlocked,
+      keepUnwritten: async () =>
+        await editSession.keepUnwritten(createCopiedEditor(TYPED)),
       record: editSession.record,
       saveCheckpoint: editSession.saveCheckpoint,
       draft: activeDraft(editSession.state),
@@ -251,6 +258,8 @@ const mount = (
   const checkpoints: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
   const checkpointAnswers: (Response | Error | Promise<Response>)[] = [];
+  const copies: Request[] = [];
+  const copyAnswers: (Response | Error)[] = [];
   const autosaveStatuses: AutosaveStatus[] = [];
   const finalizeFailures: Error[] = [];
   const releases: string[] = [];
@@ -301,6 +310,14 @@ const mount = (
           );
         }
         return confirmed("renewed");
+      }
+      if (pathname.includes("/unsaved-copies/")) {
+        copies.push(request);
+        const answer = copyAnswers.shift();
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        return answer ?? Response.json({ kept: true });
       }
       if (pathname.endsWith("/finalize")) {
         finalizedRequests.push({ request, keepalive: init?.keepalive });
@@ -443,6 +460,8 @@ const mount = (
     sessionRef,
     checkpoints,
     checkpointAnswers,
+    copies,
+    copyAnswers,
     autosaveStatuses,
     finalizeFailures,
     finalizedRequests,
@@ -1474,4 +1493,101 @@ test("an ended session keeps text only this tab has, every time it is reported",
   await waitFor(() => expect(session().state.status).toBe("released"));
   expect(server.leave).toHaveBeenCalledTimes(2);
   unfollow();
+});
+
+/** An editor whose document cannot be written until `repair` runs. */
+const unwritableEditor = () => {
+  let isBroken = true;
+  const editor = changedEditor(async () =>
+    isBroken ? null : new ArrayBuffer(4),
+  );
+  return {
+    editor,
+    repair: () => {
+      isBroken = false;
+    },
+  };
+};
+
+/** The copy a request sent, and the state of the text it stands for. */
+const sentCopy = async (request: Request | undefined) => {
+  const form = (await request?.formData()) ?? panic("No copy was sent");
+  return {
+    path: new URL(request?.url ?? "").pathname,
+    format: form.get("format"),
+    revision: form.get("revision"),
+  };
+};
+
+test("text a document cannot hold goes to a copy, which the next good save names", async () => {
+  const { editor, repair } = unwritableEditor();
+  const server = mount(FINALIZED, undefined, editor);
+  const session = await server.opened();
+  await act(async () => await session().flushPendingChanges());
+  const sent = await Promise.all(server.copies.map(sentCopy));
+  expect(sent.length).toBeGreaterThan(0);
+  // Every state of the text has a higher number than the one before.
+  expect(sent.map(({ revision }) => revision)).toEqual(
+    sent.map((_, at) => String(at + 1)),
+  );
+  expect(new Set(sent.map(({ format }) => format))).toEqual(new Set(["docx"]));
+  expect(server.checkpoints).toHaveLength(0);
+  expect(server.autosaveStatuses.at(-1)).toBe("kept");
+  // One copy for the whole session.
+  expect(new Set(sent.map(({ path }) => path)).size).toBe(1);
+
+  repair();
+  await act(async () => await session().flushPendingChanges());
+  const saved = await server.checkpoints.at(0)?.formData();
+  expect(server.copies.at(0)?.url).toEndWith(
+    String(saved?.get("unsavedCopyId")),
+  );
+  expect(saved?.get("unsavedCopyRevision")).toBe(String(sent.length));
+});
+
+test("another session never names the copy of the one before", async () => {
+  const { editor, repair } = unwritableEditor();
+  const server = mount({ outcome: "no_changes" }, undefined, editor);
+  const session = await server.opened();
+  await act(async () => {
+    expect(await session().handleFinalize()).toBe(true);
+  });
+  expect(server.copies.length).toBeGreaterThan(0);
+  repair();
+  await server.opened();
+  await act(async () => await session().flushPendingChanges());
+  const saved = await server.checkpoints.at(-1)?.formData();
+  expect(saved?.get("unsavedCopyId")).toBeNull();
+});
+
+test("a copy that reaches no server keeps the document open", async () => {
+  const server = mount(FINALIZED, undefined, unwritableEditor().editor);
+  const session = await server.opened();
+  server.copyAnswers.push(lostReply(), lostReply());
+  await act(async () => {
+    expect(await session().handleFinalize()).toBe(false);
+  });
+  expect(server.finalizedRequests).toHaveLength(0);
+  expect(server.onClose).not.toHaveBeenCalled();
+  expect(session().state.status).toBe("editing");
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+});
+
+test("text the server may not take after a lost right is offered to the person", async () => {
+  const server = mount(FINALIZED, undefined, unwritableEditor().editor);
+  const session = await server.opened();
+  server.copyAnswers.push(
+    Response.json({ message: "Document not found." }, { status: 404 }),
+  );
+  let leaving = Promise.resolve(true);
+  act(() => {
+    leaving = session().handleFinalize();
+  });
+  await waitFor(() => expect(session().conflict).not.toBeNull());
+  expect(session().conflict?.file.size).toBeGreaterThan(0);
+  await act(async () => {
+    session().conflict?.resolve(false);
+    expect(await leaving).toBe(false);
+  });
+  expect(session().state.status).toBe("editing");
 });

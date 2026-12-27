@@ -221,6 +221,7 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "time_entries",
   "time_entry_suggestions",
   "two_factor",
+  "unsaved_document_copies",
   "usage_allocations",
   "usage_entitlements",
   "usage_events",

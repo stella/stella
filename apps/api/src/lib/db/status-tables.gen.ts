@@ -727,6 +727,7 @@ export const ENUM_COLUMNS = {
   templates: ["kind", "origin_type"],
   time_entries: ["activity_group", "invoice_attachment", "source"],
   timer_activity_devices: ["bundle_id", "environment"],
+  unsaved_document_copies: ["format"],
   usage_allocations: ["reason", "source_type"],
   usage_entitlements: ["source"],
   usage_events: ["action_type", "lane", "service_tier"],

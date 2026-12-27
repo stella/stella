@@ -5,8 +5,8 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { DocxDraft, DraftApply } from "./docx-draft-suggestions";
-import type { SnapshotEditor } from "./editor-snapshot";
-import { UNWATCHED } from "./editor-snapshot.test-fixtures";
+import type { SnapshotEditor, UnwrittenText } from "./editor-snapshot";
+import { neverUnwritten, UNWATCHED } from "./editor-snapshot.test-fixtures";
 import type { EditSession } from "./use-edit-session";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
@@ -60,6 +60,7 @@ test("a settled edit checkpoints without requestIdleCallback", async () => {
         hasSessionChangesRef,
         isCollaborativeEditing: false,
         isUnlocked: true,
+        keepUnwritten: neverUnwritten,
         draft: DRAFT,
         record: UNWATCHED,
         saveCheckpoint,
@@ -94,6 +95,7 @@ test("continuous typing checkpoints before the user pauses", async () => {
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
+      keepUnwritten: neverUnwritten,
       draft: DRAFT,
       record: UNWATCHED,
       saveCheckpoint: async () => ({ type: "saved" }),
@@ -174,6 +176,7 @@ const delayedUpload = (retry?: CheckpointOutcome) => {
         hasSessionChangesRef: { current: false },
         isCollaborativeEditing: false,
         isUnlocked: true,
+        keepUnwritten: neverUnwritten,
         record: UNWATCHED,
         saveCheckpoint,
         draft,
@@ -334,6 +337,7 @@ test("reconnecting retries a lost checkpoint once without waiting for another ed
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
+      keepUnwritten: neverUnwritten,
       draft: DRAFT,
       record: UNWATCHED,
       saveCheckpoint: async () =>
@@ -378,6 +382,7 @@ test("an acceptance made during a save goes out with the next one", async () => 
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
+      keepUnwritten: neverUnwritten,
       record: UNWATCHED,
       saveCheckpoint,
       draft,
@@ -406,4 +411,53 @@ test("an acceptance made during a save goes out with the next one", async () => 
   );
   await act(async () => jest.advanceTimersByTime(10_000));
   expect(saveCheckpoint).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), []);
+});
+
+const unwritable = (keepUnwritten: () => Promise<UnwrittenText>) => {
+  const setAutosaveStatus = mock(() => {});
+  const saveCheckpoint = mock(async () => offline());
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: { current: editorOf(async () => null) },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      keepUnwritten,
+      record: UNWATCHED,
+      saveCheckpoint,
+      draft: DRAFT,
+      setAutosaveStatus,
+      timingSurface: "full-view",
+    }),
+  );
+  return { result, saveCheckpoint, setAutosaveStatus };
+};
+
+test("a document that cannot be written is kept as a copy and says so", async () => {
+  const keepUnwritten = mock(async (): Promise<UnwrittenText> => ({
+    type: "kept",
+    end: null,
+  }));
+  const { result, saveCheckpoint, setAutosaveStatus } =
+    unwritable(keepUnwritten);
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(keepUnwritten).toHaveBeenCalledTimes(1);
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+});
+
+test("text no server has is not called saved and is sent on reconnecting", async () => {
+  let text: UnwrittenText = { type: "onScreen", error: new Error("offline") };
+  const keepUnwritten = mock(async () => text);
+  const { result, setAutosaveStatus } = unwritable(keepUnwritten);
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("failed");
+  text = { type: "kept", end: null };
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(keepUnwritten).toHaveBeenCalledTimes(2);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
 });

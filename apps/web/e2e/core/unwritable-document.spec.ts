@@ -1,0 +1,256 @@
+import type { Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
+import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
+import {
+  findFileFieldForProperty,
+  plainDocumentText,
+  readDocumentXml,
+  readEntity,
+} from "../helpers/docx";
+import { openSavedView } from "../helpers/saved-views";
+import { expect, test as base } from "../helpers/test";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
+import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
+
+const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
+const name = "Unwritable.docx";
+const typed = "KEPTTEXT";
+const copy = {
+  notice: messages.folio.unsavedCopyMayDiffer,
+  status: messages.folio.unsavedCopyStatus,
+};
+
+/**
+ * Every part of a Word file is packed through this browser class. While the
+ * page carries the mark no file can be built, neither from the document's own
+ * file nor anew.
+ */
+const refuseWriting = async (page: Page, on: boolean) => {
+  await page.evaluate((value) => {
+    Reflect.set(globalThis, "refuseWriting", value);
+  }, on);
+};
+
+const prepareRefusal = async (page: Page) => {
+  await page.addInitScript(() => {
+    const Native = globalThis.CompressionStream;
+    globalThis.CompressionStream = class extends Native {
+      constructor(format: CompressionFormat) {
+        if (Reflect.get(globalThis, "refuseWriting") === true) {
+          throw new Error("The part cannot be written");
+        }
+        super(format);
+      }
+    };
+  });
+};
+
+type Opened = {
+  /** Shows the document in a page, for reading. */
+  show: (page: Page) => Promise<void>;
+  /** Types into the document while it cannot be written. */
+  typeUnwritable: () => Promise<void>;
+  close: () => Promise<void>;
+  /** The text of the document's current version. */
+  storedText: () => Promise<string>;
+};
+
+const test = base.extend<{ opened: Opened }>({
+  opened: async ({ browserErrors, page, request }, provide, testInfo) => {
+    browserErrors.expectCaptured(/action-failure\] docx-editor/u);
+    await prepareRefusal(page);
+    const workspace = await createTestWorkspace(request, "unwritable");
+    try {
+      const { entityId } = await apiUploadDocx(
+        request,
+        workspace.id,
+        workspace.filePropertyId,
+        {
+          name,
+          mimeType: DOCX_MIME_TYPE,
+          buffer: await readFile(
+            path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
+          ),
+        },
+      );
+      const show = async (tab: Page) => {
+        await tab.goto(`/workspaces/${workspace.id}/${workspace.viewId}`);
+        await openSavedView(tab, "Table", ready);
+        await tab
+          .getByRole("grid")
+          .getByRole("button", { exact: true, name })
+          .click(ready);
+        await expect(
+          tab.locator(".layout-run-text", {
+            hasText: "Stella E2E test document.",
+          }),
+        ).toBeVisible(ready);
+      };
+      await show(page);
+      await provide({
+        show,
+        typeUnwritable: async () => {
+          const line = page.locator(".layout-run-text", {
+            hasText: "Stella E2E test document.",
+          });
+          await line.click(ready);
+          await expect(
+            page.locator(
+              '[aria-label="Document content"][contenteditable="true"]',
+            ),
+          ).toBeVisible(ready);
+          await refuseWriting(page, true);
+          await line.click();
+          await page.keyboard.press("End");
+          await page.keyboard.type(typed);
+          await expect(
+            page.locator(".layout-run-text", { hasText: typed }),
+          ).toBeVisible(ready);
+        },
+        close: async () =>
+          await page
+            .locator('[data-slot="inspector-panel-header"]')
+            .getByRole("button", { exact: true, name: "Close" })
+            .click(ready),
+        storedText: async () => {
+          const field = findFileFieldForProperty(
+            await readEntity(request, workspace.id, entityId),
+            workspace.filePropertyId,
+          );
+          return plainDocumentText(
+            await readDocumentXml(
+              await apiDownloadFileField(
+                request,
+                workspace.id,
+                field?.id ?? "",
+              ),
+            ),
+          );
+        },
+      });
+    } finally {
+      await deleteTestWorkspace(request, workspace.id, {
+        leave: { page, testInfo },
+      });
+    }
+  },
+});
+
+test("text a document cannot hold outlives closing, a reload and a second tab", async ({
+  context,
+  opened,
+  page,
+}, testInfo) => {
+  const picture = async (tab: Page, title: string) =>
+    await testInfo.attach(title, {
+      body: await tab.screenshot(),
+      contentType: "image/png",
+    });
+  await opened.typeUnwritable();
+  await expect(page.getByText(copy.status).first()).toBeVisible(ready);
+  await picture(page, "kept");
+  await test.step("a second tab shows that the copy exists", async () => {
+    const second = await context.newPage();
+    await opened.show(second);
+    await expect(second.getByText(copy.notice)).toBeVisible(ready);
+    await picture(second, "second-tab");
+    await second.close();
+  });
+  await test.step("closing says what happened and changes nothing", async () => {
+    await opened.close();
+    await expect(
+      page.getByText(messages.folio.unsavedCopyKeptTitle).first(),
+    ).toBeVisible(ready);
+    await picture(page, "closed");
+    expect(await opened.storedText()).not.toContain(typed);
+  });
+  await test.step("the text is there after a reload", async () => {
+    await page.reload();
+    await opened.show(page);
+    await expect(page.getByText(copy.notice)).toBeVisible(ready);
+    await picture(page, "reopened");
+  });
+  await test.step("it can be downloaded", async () => {
+    const downloading = page.waitForEvent("download", ready);
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: messages.common.downloadCopy,
+      })
+      .click(ready);
+    const file = await (await downloading).path();
+    expect(
+      plainDocumentText(await readDocumentXml(await readFile(file))),
+    ).toContain(typed);
+  });
+  await test.step("it becomes a document of its own beside the original", async () => {
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: messages.folio.unsavedCopySaveSeparately,
+      })
+      .click(ready);
+    await expect(page.getByText(copy.notice)).toBeHidden(ready);
+    expect(await opened.storedText()).not.toContain(typed);
+    await expect(
+      page.getByRole("grid").getByRole("button", { name: /Unwritable/u }),
+    ).toHaveCount(2, ready);
+    await picture(page, "separate-document");
+  });
+});
+
+test("text that reaches no server keeps the document open", async ({
+  opened,
+  page,
+}, testInfo) => {
+  await page.route("**/unsaved-copies/**", async (route) => {
+    await route.abort();
+  });
+  await opened.typeUnwritable();
+  await expect(
+    page.getByRole("alert").filter({ hasText: messages.common.notSaved }),
+  ).toBeVisible(ready);
+  await opened.close();
+  await expect(
+    page.getByText(messages.folio.unsavedCopyNotKeptTitle).first(),
+  ).toBeVisible(ready);
+  await expect(
+    page.locator(".layout-run-text", { hasText: typed }),
+  ).toBeVisible(ready);
+  await testInfo.attach("not-kept", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+  await test.step("once the document can be written, closing saves it", async () => {
+    await refuseWriting(page, false);
+    await opened.close();
+    await expect
+      .poll(async () => await opened.storedText(), ready)
+      .toContain(typed);
+  });
+});
+
+test("the next good save of the same edit ends the copy", async ({
+  opened,
+  page,
+}) => {
+  await opened.typeUnwritable();
+  await expect(page.getByText(copy.status).first()).toBeVisible(ready);
+  await refuseWriting(page, false);
+  await opened.close();
+  await expect
+    .poll(async () => await opened.storedText(), ready)
+    .toContain(typed);
+  await page.reload();
+  const listed = page.waitForResponse(
+    (response) => response.url().endsWith("/unsaved-copies"),
+    ready,
+  );
+  await opened.show(page);
+  expect(await (await listed).json()).toEqual({ copies: [] });
+});
