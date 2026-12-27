@@ -75,6 +75,7 @@ export const SkillAccess = ({ skillId }: { skillId: string }) => {
           groups.type === "items" && (
             <SkillAccessList
               mode="skill"
+              groups={groups.items.groups}
               grants={view.items.grants}
               management={
                 groups.refetchError !== undefined ||

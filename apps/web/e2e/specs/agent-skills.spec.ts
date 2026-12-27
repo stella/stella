@@ -201,7 +201,7 @@ test(
       // change that.
       await expect(
         page.getByRole("combobox", { name: EVERYONE, exact: true }),
-      ).toContainText("Can view");
+      ).toContainText("Can see");
       await expect(
         page.getByRole("button", { name: `Remove ${EVERYONE}`, exact: true }),
       ).toBeVisible();
@@ -347,7 +347,7 @@ test(
         const memberAccess = memberPage
           .getByRole("listitem")
           .filter({ hasText: EVERYONE });
-        await expect(memberAccess).toContainText("Can view");
+        await expect(memberAccess).toContainText("Can see");
         await expect(memberAccess.getByRole("combobox")).toHaveCount(0);
         await expect(memberAccess.getByRole("button")).toHaveCount(0);
         await expect(
@@ -381,7 +381,7 @@ test(
             timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
           });
           await openSkillSettings(page);
-          await expect(everyoneTier).toContainText("Can view");
+          await expect(everyoneTier).toContainText("Can see");
         };
         const storedAccess = async () => {
           const { grants } = await apiGet<SkillGrants>(
@@ -412,7 +412,7 @@ test(
           "set",
           page.getByRole("button", { name: "Add", exact: true }),
         );
-        await expect(memberTier).toContainText("Can view");
+        await expect(memberTier).toContainText("Can see");
         await memberTier.click();
         await changeAccess(
           page,

@@ -65,6 +65,7 @@ const mount = ({
       <TooltipProvider>
         <SkillAccessList
           mode={mode}
+          groups={[{ id: groupId, name: groupName, userIds: ["lucie"] }]}
           grants={grants.map((grant) => ({
             granteeName: null,
             skillName: null,
@@ -115,10 +116,24 @@ test("a viewer sees grants without controls to change them", () => {
     ],
   });
   expect(screen.getByText(groupName)).toBeDefined();
-  expect(screen.getByText(labels.accessAdmin)).toBeDefined();
+  expect(screen.getByText(messages.organization.roles.admin)).toBeDefined();
   expect(screen.getByText(labels.accessEdit)).toBeDefined();
   expect(screen.queryAllByRole("combobox")).toHaveLength(0);
   expect(screen.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("a stronger group grant is shown beside the person's direct level", () => {
+  mount({
+    grants: [
+      { ...person, tier: "edit" },
+      { ...group, tier: "admin" },
+    ],
+  });
+  const control = screen.getByRole("combobox", { name: "Lucie Vlčková" });
+  expect(control.textContent).toContain(messages.organization.roles.admin);
+  expect(
+    screen.getByText("Through Litigation committee. Own access: Can edit."),
+  ).toBeDefined();
 });
 
 test("an inherited tier stays read-only beside an editable direct grant", async () => {
@@ -134,7 +149,7 @@ test("an inherited tier stays read-only beside an editable direct grant", async 
     fireEvent.mouseDown(select, { button: 0 });
   });
   const option = await screen.findByRole("option", {
-    name: labels.accessAdmin,
+    name: messages.organization.roles.admin,
   });
   await act(async () => {
     fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });

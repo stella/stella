@@ -82,9 +82,7 @@ export const SkillSettingsPanel = ({
     if (boundWorkspaceId !== null) {
       return tSettings("whoMatter");
     }
-    return boundClientId === null
-      ? tSettings("whoTeam")
-      : tSettings("whoClient");
+    return boundClientId === null ? null : tSettings("whoClient");
   })();
   return (
     <ScrollArea className="min-h-0 flex-1">
@@ -111,42 +109,60 @@ export const SkillSettingsPanel = ({
             )}
           </SettingsRow>
           <SettingsRow
-            description={canEditContent ? t("knowledge.skills.commandHelp") : undefined}
+            description={
+              canEditContent ? t("knowledge.skills.commandHelp") : undefined
+            }
             footer={
               commandError !== null && (
                 <p className="text-destructive text-xs">{commandError}</p>
               )
             }
-            title={canEditContent ? tSettings("command") : t("knowledge.skills.commandName")}
+            title={
+              canEditContent
+                ? tSettings("command")
+                : t("knowledge.skills.commandName")
+            }
           >
-            {canEditContent ? <SkillCommandInput
-              invalid={commandError !== null}
-              onBlur={onCommitCommand}
-              onChange={onChangeCommand}
-              readOnly={false}
-              value={command}
-            /> : <bdi>{command}</bdi>}
+            {canEditContent ? (
+              <SkillCommandInput
+                invalid={commandError !== null}
+                onBlur={onCommitCommand}
+                onChange={onChangeCommand}
+                readOnly={false}
+                value={command}
+              />
+            ) : (
+              <bdi>{command}</bdi>
+            )}
           </SettingsRow>
           <SettingsRow
             description={t(SKILL_INVOCATION_HELP[invocation])}
             title={t("common.whenToUse")}
           >
-            {canEditContent ? <SkillInvocationSelect
-              disabled={saving}
-              onChange={onChangeInvocation}
-              value={invocation}
-            /> : <span>{tSettings(invocation)}</span>}
+            {canEditContent ? (
+              <SkillInvocationSelect
+                disabled={saving}
+                onChange={onChangeInvocation}
+                value={invocation}
+              />
+            ) : (
+              <span>{tSettings(invocation)}</span>
+            )}
           </SettingsRow>
         </SettingsSection>
         <SettingsSection>
-          {scope === "team" ? <SkillAccess skillId={skillId} /> : <SettingsRow
-            description={tSettings("whoFixed")}
-            title={tSettings("who")}
-          >
-            <span className="text-sm">{audience}</span>
-          </SettingsRow>}
+          {audience && (
+            <SettingsRow
+              description={tSettings("whoFixed")}
+              title={tSettings("who")}
+            >
+              <span className="text-sm">{audience}</span>
+            </SettingsRow>
+          )}
           <SettingsRow
-            description={canEditContent ? tSkills("availabilityFixedHelp") : undefined}
+            description={
+              canEditContent ? tSkills("availabilityFixedHelp") : undefined
+            }
             title={tSkills("availabilityLabel")}
           >
             <SkillAvailabilitySummary
@@ -155,6 +171,7 @@ export const SkillSettingsPanel = ({
             />
           </SettingsRow>
         </SettingsSection>
+        {scope === "team" && <SkillAccess skillId={skillId} />}
         <SettingsSection>
           <SettingsRow
             description={tSettings("downloadBody")}

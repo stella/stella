@@ -1,0 +1,30 @@
+import type { ReactNode } from "react";
+
+import { ListItem, ListItemActions, ListItemContent } from "@stll/ui/list";
+
+type SkillAccessRowProps = {
+  media: ReactNode;
+  name: string;
+  detail?: ReactNode;
+  children: ReactNode;
+};
+
+export const SkillAccessRow = ({
+  media,
+  name,
+  detail,
+  children,
+}: SkillAccessRowProps) => (
+  <ListItem>
+    {media}
+    <ListItemContent>
+      <bdi className="text-sm font-medium wrap-anywhere">{name}</bdi>
+      {detail && (
+        <span className="text-muted-foreground text-xs wrap-anywhere">
+          {detail}
+        </span>
+      )}
+    </ListItemContent>
+    <ListItemActions>{children}</ListItemActions>
+  </ListItem>
+);

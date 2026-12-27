@@ -62,7 +62,9 @@ const { skillBlindTestsOptions } =
   await import("@/lib/knowledge/skill-blind-test-queries");
 const { skillCitationCheckOptions } =
   await import("@/lib/knowledge/skill-build-queries");
-const { organizationOptions } = await import("@/lib/organization/queries");
+const { organizationGroupsOptions, organizationOptions } =
+  await import("@/lib/organization/queries");
+const { skillAccessOptions } = await import("@/lib/knowledge/skill-access");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
@@ -518,6 +520,20 @@ const mount = ({
       .queryKey,
     { items: [] },
   );
+  if (scope === "team") {
+    const identity = {
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    };
+    client.setQueryData(organizationGroupsOptions(identity).queryKey, {
+      groups: [],
+    });
+    client.setQueryData(
+      skillAccessOptions({ ...identity, type: "skill", skillId: SKILL_ID })
+        .queryKey,
+      { canAdmin: false, grants: [] },
+    );
+  }
   client.setQueryData(organizationOptions(user.activeOrganizationId).queryKey, {
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     id: user.activeOrganizationId,
@@ -1106,8 +1122,9 @@ test("the icon beside the name opens the set, finds one by its name and saves it
 });
 
 test("someone who cannot edit the skill reads its settings as text", async () => {
-  mount({ ownerUserId: "someone-else" });
+  const { patches } = mount({ ownerUserId: "someone-else" });
   await openSettings();
+  expect(patches).toEqual([]);
   expect(
     screen.getByText(messages.knowledge.agentSkills.settingsPage.auto),
   ).toBeTruthy();
@@ -2798,10 +2815,12 @@ const fileAddress = (path: string) =>
   `${skillAddress}?${new URLSearchParams({ file: path }).toString()}`;
 
 test("a skill that is no longer the reader's to open leaves nothing of it on the page or in its panel", async () => {
-  const { answer, client } = mount({
+  const { answer, client } = mountWithEditor({
+    opensText: false,
     history: router.createMemoryHistory({ initialEntries: [skillAddress] }),
     panelBeside: true,
   });
+  await openTextOnPage();
   expect(await screen.findAllByRole("textbox")).not.toHaveLength(0);
   answer.readStatus = 404;
   await act(async () => {

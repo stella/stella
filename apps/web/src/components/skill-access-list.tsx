@@ -26,10 +26,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import { SettingsRow } from "@stll/ui/settings";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
+import { SkillAccessRow } from "@/components/skill-access-row";
+import {
+  type SkillAccessGroup,
+  skillGrantLabels,
+} from "@/components/skill-grant-labels.logic";
 import { UserIdentity, UserIdentityAvatar } from "@/components/user-avatar";
 import type { TranslationKey } from "@/i18n/types";
 import type {
@@ -41,7 +45,7 @@ import type {
 
 type Tier = SkillGrant["tier"];
 const TIER_LABELS = {
-  admin: "knowledge.agentSkills.accessAdmin",
+  admin: "organization.roles.admin",
   edit: "knowledge.agentSkills.accessEdit",
   view: "knowledge.agentSkills.accessView",
 } as const satisfies Record<Tier, TranslationKey>;
@@ -71,11 +75,13 @@ const optionKey = (target: GrantTarget, mode: Mode) =>
 const TierSelect = ({
   label,
   value,
+  effective = value,
   disabled,
   onChange,
 }: {
   label: string;
   value: Tier;
+  effective?: Tier;
   disabled: boolean;
   onChange: (tier: Tier) => void;
 }) => {
@@ -90,8 +96,8 @@ const TierSelect = ({
         }
       }}
     >
-      <SelectTrigger aria-label={label} className="w-44">
-        <SelectValue>{t(TIER_LABELS[value])}</SelectValue>
+      <SelectTrigger aria-label={label} className="w-auto max-w-36">
+        <SelectValue>{t(TIER_LABELS[effective])}</SelectValue>
       </SelectTrigger>
       <SelectPopup>
         {Object.entries(TIER_LABELS).map(([tier, key]) => (
@@ -287,11 +293,13 @@ export const SkillAccessPending = ({ mode }: { mode: Mode }) => {
 export const SkillAccessList = ({
   mode,
   grants,
+  groups,
   options,
   management,
 }: {
   mode: Mode;
   grants: readonly ListedGrant[];
+  groups?: readonly SkillAccessGroup[];
   options: AccessOption[];
   management: Management | null;
 }) => {
@@ -317,6 +325,7 @@ export const SkillAccessList = ({
     mode === "group" && grant.skillId === null
       ? -1
       : TIERS_FROM_HIGHEST.indexOf(grant.tier);
+  const display = skillGrantLabels(grants, groups ?? []);
   const shown = grants.toSorted((a, b) => place(a) - place(b));
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -331,14 +340,30 @@ export const SkillAccessList = ({
               option?.name ||
               (mode === "group" ? skillName : granteeName) ||
               t("common.unknownUser");
+            const effective = mode === "skill" ? display(grant) : undefined;
+            const via = effective?.source;
+            let source = null;
+            if (via?.kind === "group") {
+              source = via.name;
+            } else if (via?.kind === "organization") {
+              source = t("knowledge.skills.form.scopeTeam");
+            } else if (via?.kind === "allSkills") {
+              source = t("knowledge.agentSkills.accessAll");
+            }
+            const detail = readOnly
+              ? t("knowledge.agentSkills.accessInherited")
+              : option?.description;
             return (
-              <SettingsRow
+              <SkillAccessRow
                 key={JSON.stringify([key, target.skillId])}
-                title={<bdi>{name}</bdi>}
-                description={
-                  readOnly
-                    ? t("knowledge.agentSkills.accessInherited")
-                    : option?.description
+                name={name}
+                detail={
+                  source
+                    ? t("knowledge.agentSkills.accessThrough", {
+                        source,
+                        level: t(TIER_LABELS[tier]),
+                      })
+                    : detail
                 }
                 // In a group every row is a skill, so an icon says nothing.
                 media={
@@ -351,6 +376,7 @@ export const SkillAccessList = ({
                     <TierSelect
                       label={name}
                       value={tier}
+                      effective={effective?.tier ?? tier}
                       disabled={management.pending}
                       onChange={(next) =>
                         management.write({
@@ -375,10 +401,10 @@ export const SkillAccessList = ({
                   </>
                 ) : (
                   <span className="text-muted-foreground text-sm">
-                    {t(TIER_LABELS[tier])}
+                    {t(TIER_LABELS[effective?.tier ?? tier])}
                   </span>
                 )}
-              </SettingsRow>
+              </SkillAccessRow>
             );
           })}
         </List>
