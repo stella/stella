@@ -18,6 +18,8 @@ apps/api/src/lib/conditions/parse-stored.ts
 apps/api/src/lib/corpus-index/core.ts
 apps/api/src/lib/data-export/queue.ts
 apps/api/src/lib/data-export/version-scope.ts
+apps/api/src/lib/db/member-admission/admit-member.ts
+apps/api/src/lib/db/member-admission/member-limits.ts
 apps/api/src/lib/db/operator-activity/calendar.ts
 apps/api/src/lib/db/operator-activity/read.ts
 apps/api/src/lib/db/operator-registrations/read.ts

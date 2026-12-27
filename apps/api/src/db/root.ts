@@ -1204,12 +1204,9 @@ export const createOrganizationForAccount = async (
   });
 };
 
-export const provisionOrgSsoMemberByProviderRecord = async (params: {
-  ssoProviderRecordId: string;
-  userId: SafeId<"user">;
-  email: string;
-  name?: string | null;
-}) => await provisionSsoMemberByProviderRecord(rootDb, params);
+export const provisionOrgSsoMemberByProviderRecord = async (
+  params: Parameters<typeof provisionSsoMemberByProviderRecord>[1],
+) => await provisionSsoMemberByProviderRecord(rootDb, params);
 
 /**
  * Metadata-only security email dispatch log. Stored outside row security

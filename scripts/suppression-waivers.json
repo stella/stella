@@ -19,6 +19,16 @@
       "count": 1,
       "reason": "the account an assertion's address names, looked up only once its domain is one this organization verified; membership in the organization is decided next, by the SSO provisioning owner",
       "evidence": "apps/api/src/lib/auth/auto-connect-grant.db.test.ts"
+    },
+    {
+      "id": "SW-0036",
+      "kind": "permanent",
+      "rule": "security-guards/no-unscoped-user-query",
+      "file": "apps/api/src/lib/db/member-admission/admit-member.ts",
+      "symbol": "lockAdmission",
+      "count": 1,
+      "reason": "the one person asking to be admitted, whose membership is decided after this read; every caller names them from a completed sign-in, their stored request or the directory's own entry",
+      "evidence": "apps/api/src/lib/db/member-admission/member-admission.db.test.ts"
     }
   ]
 }

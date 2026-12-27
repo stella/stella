@@ -16,16 +16,16 @@ import { scim } from "@better-auth/scim";
 import { panic } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 
-import {
-  member,
-  organizationSsoPolicy,
-  scimUser,
-  user,
-} from "@/api/db/auth-schema";
+import { member, scimUser, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/types";
 import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  admitMember,
+  lockAdmission,
+} from "@/api/lib/db/member-admission/admit-member";
+import type { AdmissionOutcome } from "@/api/lib/db/member-admission/admit-member";
 import { isOrganizationVerifiedDomain } from "@/api/lib/db/sso-management";
 import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
@@ -130,12 +130,23 @@ const scimUserRequestOf = (
   return authenticatedScimConnection(ctx.context);
 };
 
+/** What the directory reads when it cannot add a person. */
+const DIRECTORY_REFUSAL_MESSAGE = {
+  account_deleted: "This person's account is being deleted.",
+  seat_limit_reached: "Organization seat limit reached.",
+  member_limit_reached:
+    "The organization has as many members as it can have. Remove a member first.",
+} as const satisfies Record<
+  Extract<AdmissionOutcome, { status: "refused" }>["reason"],
+  string
+>;
+
 /**
- * The directory connection removing a member. Reconciliation runs inside the
- * SCIM request that authenticated it; the server-only replay endpoints carry no
- * connection and are not used here.
+ * The directory connection adding or removing a member. Reconciliation runs
+ * inside the SCIM request that authenticated it; the server-only replay
+ * endpoints carry no connection and are not used here.
  */
-const removingScimConnection = (
+const reconcilingScimConnection = (
   organizationId: SafeId<"organization">,
 ): string => {
   const endpoint =
@@ -360,40 +371,36 @@ export const createScimProvisioningPlugin = ({
       if (existingMember) {
         return;
       }
-      // Acquire a row-level lock on the organization inside the SCIM
-      // transaction so concurrent provisioning requests cannot oversubscribe
-      // the configured seat limit.
-      await context.database.update({
-        model: "organization",
-        where: [{ field: "id", value: organizationId }],
-        update: { id: organizationId },
-      });
-      const [policy] = await requireAuthAdapterTransaction()
-        .select({ seatLimit: organizationSsoPolicy.seatLimit })
-        .from(organizationSsoPolicy)
-        .where(eq(organizationSsoPolicy.organizationId, organizationId))
-        .limit(1);
-      const seatLimit = policy?.seatLimit ?? null;
-      if (seatLimit !== null) {
-        const activeCount = await context.database.count({
-          model: "member",
-          where: [{ field: "organizationId", value: organizationId }],
-        });
-        if (activeCount >= seatLimit) {
-          throw new APIError("FORBIDDEN", {
-            message: "Organization seat limit reached.",
-          });
-        }
-      }
-      await context.database.create({
-        model: "member",
-        data: {
-          organizationId,
-          userId,
-          role: "member",
-          createdAt: new Date(),
+      const tx = requireAuthAdapterTransaction();
+      const admission = await lockAdmission(tx, {
+        organizationId,
+        userId,
+        heldBy: {
+          type: "directory_subject",
+          // Acquire a row-level lock on the organization inside the SCIM
+          // transaction so concurrent provisioning requests cannot
+          // oversubscribe the member limits.
+          holdOrganization: async () =>
+            await context.database.update({
+              model: "organization",
+              where: [{ field: "id", value: organizationId }],
+              update: { id: organizationId },
+            }),
         },
       });
+      const outcome = await admitMember(tx, {
+        admission,
+        route: {
+          type: "directory",
+          connectionId: reconcilingScimConnection(organizationId),
+        },
+        now: new Date(),
+      });
+      if (outcome.status === "refused") {
+        throw new APIError("FORBIDDEN", {
+          message: DIRECTORY_REFUSAL_MESSAGE[outcome.reason],
+        });
+      }
       return;
     }
 
@@ -415,7 +422,7 @@ export const createScimProvisioningPlugin = ({
       userId,
       actor: {
         type: "directory",
-        connectionId: removingScimConnection(organizationId),
+        connectionId: reconcilingScimConnection(organizationId),
       },
     });
     // Streams are authorized at connect time; close them once the removal
