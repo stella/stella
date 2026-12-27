@@ -63,6 +63,10 @@ export const isGenericInspectorTab = (
   tab: InspectorTab,
 ): tab is Extract<InspectorTab, { type: "view" }> => tab.type === "view";
 
+export const isWindowLocalTab = (tab: InspectorTab): boolean =>
+  isGenericInspectorTab(tab) ||
+  (tab.type === "chat" && tab.ownerRouteId !== undefined);
+
 // A view tab with an owner route belongs to that page: it closes when the
 // route leaves the match set and is never persisted.
 const isMainViewBoundTab = (tab: InspectorTab): boolean => {
@@ -942,6 +946,7 @@ export const createInspectorTabsSlice = (
             activeLegalKey: args.activeLegalKey,
             activeSkill: args.activeSkill,
             started: args.started,
+            ownerRouteId: args.ownerRouteId,
           },
         ];
       } else if (existing.type === "chat") {
@@ -1206,7 +1211,7 @@ export const createInspectorTabsSlice = (
       const removed = new Set<string>();
       const tabs = state.tabs.filter((tab) => {
         if (
-          !isGenericInspectorTab(tab) ||
+          (tab.type !== "view" && tab.type !== "chat") ||
           tab.ownerRouteId === undefined ||
           routeIds.has(tab.ownerRouteId)
         ) {
@@ -1766,8 +1771,17 @@ export const reconcileSharedInspectorTabs = (
   groups: InspectorTabsStore["groups"] = state.groups,
   groupAssignments: InspectorTabsStore["groupAssignments"] = state.groupAssignments,
 ): SharedInspectorTabsState => {
+  // Once another window opens the same conversation independently, it
+  // belongs to the shared tabs even after this window leaves its page.
+  const sharedChatIds = new Set(
+    sharedTabs.flatMap((tab) => (tab.type === "chat" ? [tab.id] : [])),
+  );
   const localTabs = [
-    ...state.tabs.filter(isGenericInspectorTab),
+    ...state.tabs.filter(
+      (tab) =>
+        isWindowLocalTab(tab) &&
+        (tab.type !== "chat" || !sharedChatIds.has(tab.id)),
+    ),
     ...unsavedTabsMissingFrom(state.tabs, sharedTabs),
   ];
   // A file tab's lane follows the route of the window it lives in, so the
@@ -1777,16 +1791,31 @@ export const reconcileSharedInspectorTabs = (
       tab.type === "pdf" ? [[tab.id, tab.metadataLane] as const] : [],
     ),
   );
-  const tabs: InspectorTab[] = sharedTabs.map((tab) => {
-    if (tab.type !== "pdf") {
-      return tab;
-    }
-    const { metadataLane: _metadataLane, ...shared } = tab;
-    const metadataLane = localMetadataLanes.get(tab.id);
-    return metadataLane === undefined ? shared : { ...shared, metadataLane };
-  });
-  pushEach(tabs, localTabs);
+  // Moving a thread into the pane can omit its skill. As in openChat, an
+  // omitted skill does not clear the one already known for this thread.
+  const knownSkills = new Map(
+    state.tabs.flatMap((tab) =>
+      tab.type === "chat" && tab.activeSkill !== undefined
+        ? [[tab.id, tab.activeSkill] as const]
+        : [],
+    ),
+  );
   const localTabIds = new Set(localTabs.map((tab) => tab.id));
+  const tabs: InspectorTab[] = sharedTabs
+    .filter((tab) => !localTabIds.has(tab.id))
+    .map((tab) => {
+      if (tab.type === "chat" && tab.activeSkill === undefined) {
+        const activeSkill = knownSkills.get(tab.id);
+        return activeSkill === undefined ? tab : { ...tab, activeSkill };
+      }
+      if (tab.type !== "pdf") {
+        return tab;
+      }
+      const { metadataLane: _metadataLane, ...shared } = tab;
+      const metadataLane = localMetadataLanes.get(tab.id);
+      return metadataLane === undefined ? shared : { ...shared, metadataLane };
+    });
+  pushEach(tabs, localTabs);
   const mergedGroupAssignments = {
     ...groupAssignments,
     ...Object.fromEntries(
