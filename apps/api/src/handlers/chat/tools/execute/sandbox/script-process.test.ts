@@ -136,6 +136,20 @@ describe("a script process that fails", () => {
     expect(result.isErr() && result.error.reason).toBe("runtime");
   });
 
+  test("is ended when it sends bytes that are not UTF-8", async () => {
+    await useWorker(
+      `${say({ type: "started" })}
+      process.stdout.write(Buffer.concat([
+        Buffer.from('{"type":"returned","ranMs":1,"json":"\\\\"'),
+        Buffer.from([0xff]),
+        Buffer.from('\\\\""}\\n'),
+      ]));
+      ${STAY}`,
+    );
+    const result = await run();
+    expect(result.isErr() && result.error.reason).toBe("runtime");
+  });
+
   test("has a value above the limit refused, whatever it counted itself", async () => {
     await useWorker(
       `console.log(JSON.stringify({ type: "started" })); console.log(JSON.stringify({ type: "returned", json: JSON.stringify("x".repeat(100_000)), ranMs: 1 })); ${STAY}`,

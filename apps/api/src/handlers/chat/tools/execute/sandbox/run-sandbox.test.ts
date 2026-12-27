@@ -23,6 +23,7 @@ import {
   type SandboxFunctionRegistry,
 } from "@/api/handlers/chat/tools/execute/sandbox/script-process";
 import { LIMITS } from "@/api/lib/limits";
+import { readWorkPoolMetrics } from "@/api/lib/load/work-admission";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 registerSandboxTestHygiene();
@@ -1100,14 +1101,22 @@ describe("runSandbox", () => {
     // The third user takes the slot this frees, so the first wait goes on in
     // the process's queue. It began first, so it ends first; a limit that
     // started again there would end last.
+    const refusedBefore = readWorkPoolMetrics()["chat-script"].refusedBusy;
     gate.release("mine");
+    await mine;
+    // The user's own queue is empty now, so this is the process's.
+    await whenSandboxAdmissionQueued("waits-twice");
     const reasons = await Promise.all([waitsTwice, waitsOnce]);
+    const refusedInPool =
+      readWorkPoolMetrics()["chat-script"].refusedBusy - refusedBefore;
     // Released before the assertions, so a failure leaves no slot held.
     await gate.whenStarted("third");
     gate.release("other");
     gate.release("third");
     expect(reasons).toEqual(["busy", "busy"]);
     expect(refused).toEqual(["waits-twice", "waits-once"]);
+    // Operators see both as a lack of capacity, not as cancelled scripts.
+    expect(refusedInPool).toBe(2);
     for (const held of [mine, other, third]) {
       expect((await held).isOk()).toBe(true);
     }
@@ -1229,8 +1238,8 @@ describe("runSandbox", () => {
       expect(logs).toHaveLength(3);
       expect(logs.at(0)).toBe("😀 žluťoučký kůň");
       // The engine hands a lone surrogate to the console as replacements.
-      expect(logs.at(1)).toMatch(/^lone .+ end$/u);
-      expect(logs.at(2)).toStartWith("😀".repeat(900));
+      expect(logs.at(1)).toMatch(/^lone \uFFFD+ end$/u);
+      expect(logs.at(2)).toBe(`${"😀".repeat(1000)}… [truncated]`);
     }
   });
 
