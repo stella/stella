@@ -368,32 +368,38 @@ test("a later font request can virtualize the mark without changing the page cou
   }
 });
 
-test("a font reflow during a smooth jump keeps its destination", async () => {
-  const fonts = pendingFonts();
-  try {
-    const { container, root, show } = reader();
-    show([800, 600, 900]);
-    const line = document.createElement("span");
-    line.className = "folio-passage-highlight";
-    let y = 1100;
-    line.getBoundingClientRect = () =>
-      new DOMRect(0, y - root.scrollTop, 100, 10);
-    root.append(line);
-    root.scrollTop = 620;
-    const place = createDocxReadingPlace(container);
-    const release = place.attach("file", undefined);
-    place.navigated(() => {
-      throw new Error("The mark is still visible");
-    });
-    await nextPaint();
-    root.scrollTop = 750;
-    y += 120;
-    fonts.finish();
-    root.dispatchEvent(new Event("scrollend"));
-    await nextPaint();
-    expect(root.scrollTop).toBe(870);
-    release();
-  } finally {
-    fonts.reset();
-  }
-});
+test.each([true, false])(
+  "a smooth jump keeps its destination through font reflow with stale scrollend %s",
+  async (stale) => {
+    const fonts = pendingFonts();
+    try {
+      const { container, root, show } = reader();
+      show([800, 600, 900]);
+      const line = document.createElement("span");
+      line.className = "folio-passage-highlight";
+      let y = 1100;
+      line.getBoundingClientRect = () =>
+        new DOMRect(0, y - root.scrollTop, 100, 10);
+      root.append(line);
+      root.scrollTop = stale ? 100 : 620;
+      const place = createDocxReadingPlace(container);
+      const release = place.attach("file", undefined);
+      place.navigated(() => {
+        throw new Error("The mark is still visible");
+      });
+      await nextPaint();
+      if (stale) {
+        root.dispatchEvent(new Event("scrollend"));
+      }
+      root.scrollTop = 750;
+      y += 120;
+      fonts.finish();
+      root.dispatchEvent(new Event("scrollend"));
+      await nextPaint();
+      expect(root.scrollTop).toBe(870);
+      release();
+    } finally {
+      fonts.reset();
+    }
+  },
+);

@@ -62,7 +62,7 @@ const markPosition = (root: HTMLElement) => {
   }
   const rect = mark.getBoundingClientRect();
   const top = rect.top - root.getBoundingClientRect().top - root.clientTop;
-  return { top, contentTop: top + root.scrollTop };
+  return { top, bottom: top + rect.height, contentTop: top + root.scrollTop };
 };
 
 /** Preserve the location the initial jump gave the marked line. If reflow
@@ -84,7 +84,7 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
       (!before || Math.abs(current.contentTop - before.contentTop) < 1)
     ) {
       before = current;
-      if (event) {
+      if (event && current.top >= 0 && current.bottom <= root.clientHeight) {
         destination = current.top;
       }
     }
