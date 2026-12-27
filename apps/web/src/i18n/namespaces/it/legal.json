@@ -685,35 +685,6 @@
           }
         },
         "title": "Revisione in tabella"
-      },
-      "workflows": {
-        "description": "Concatena i passaggi in un flusso di lavoro ripetibile",
-        "steps": {
-          "create": {
-            "body": "Crea apre una bozza di flusso di lavoro non salvata. I passaggi successivi definiscono quando parte, che cosa fa e dove una persona deve decidere se proseguire.",
-            "title": "Avvia una bozza di flusso di lavoro"
-          },
-          "overview": {
-            "body": "Un flusso di lavoro collega un trigger a una sequenza di azioni, così un processo di routine si svolge ogni volta allo stesso modo. Può preparare il lavoro in automatico lasciando il giudizio a un revisore dove serve.",
-            "title": "Automatizza un processo ripetibile",
-            "when": "Automatizza il lavoro con un trigger stabile, passaggi ripetibili e un responsabile chiaro per le eccezioni. Mantieni manuale il lavoro variabile o che richiede molto giudizio finché il processo non si è assestato."
-          },
-          "reviewGate": {
-            "body": "Un punto di revisione mette in pausa l’esecuzione finché una persona non la approva o la rifiuta. Inseriscilo prima della prima azione che non dovrebbe avvenire solo sulla base di un risultato automatico.",
-            "title": "Lascia il giudizio a un revisore",
-            "when": "Usa un passaggio di verifica prima di inviare, depositare, escalare o comunque finalizzare un risultato rilevante. Salta questo passaggio solo quando il passo successivo è facilmente reversibile e non richiede alcun giudizio umano."
-          },
-          "steps": {
-            "body": "I passaggi vengono eseguiti in quest’ordine e si trasmettono il lavoro svolto. Affida a ogni passaggio una sola azione chiara, così gli errori sono comprensibili e la sequenza è facile da modificare.",
-            "title": "Costruisci la sequenza"
-          },
-          "trigger": {
-            "body": "Il trigger decide quando parte un’esecuzione: manualmente, a una data pianificata o quando vengono caricati file corrispondenti. Restringi le condizioni su pratica e file, così attività estranee non avviano mai il flusso di lavoro.",
-            "title": "Scegli cosa avvia il flusso di lavoro",
-            "when": "Usa l’avvio manuale finché il processo è nuovo, la pianificazione per le attività periodiche e il caricamento di file solo quando l’arrivo di un documento è il segnale affidabile per iniziare."
-          }
-        },
-        "title": "Automatizza un flusso di lavoro"
       }
     },
     "unavailable": "Questa guida non è disponibile al momento",
@@ -1107,6 +1078,16 @@
         "fromTemplate": "Parti da un modello",
         "fromYourLibrary": "Dalla tua biblioteca",
         "haveFiles": "Ho già i file",
+        "interview": {
+          "check": "3. Verifica",
+          "choose": "Scegli una risposta o scrivi la tua.",
+          "colleagues": "4. Colleghi",
+          "own": "La mia risposta",
+          "ownHint": "Descrivi un altro ruolo o approccio.",
+          "sources": "2. Fonti",
+          "task": "1. Attività",
+          "write": "Prima scrivi la tua risposta."
+        },
         "keptAsTheyAre": "Restano come sono",
         "lawAsOf": "Normativa al {date}",
         "letStellaBuild": "Preferisco che la crei stella",
@@ -1777,9 +1758,6 @@
       "tools": {
         "description": "Skill, integrazioni e strumenti sempre disponibili che l’AI può usare in chat",
         "title": "Strumenti"
-      },
-      "workflows": {
-        "description": "Automatizza il lavoro sui documenti con flussi di lavoro riutilizzabili in più passaggi."
       }
     },
     "skills": {

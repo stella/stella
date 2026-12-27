@@ -90,9 +90,6 @@
       "chatComment": "<bdi>{actorName}</bdi> komentēja tērzēšanā",
       "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
       "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
-      "flowRunAwaitingApproval": "Darbplūsma <bdi>{flowName}</bdi> gaida jūsu apstiprinājumu",
-      "flowRunCompleted": "Darbplūsma <bdi>{flowName}</bdi> ir pabeigta",
-      "flowRunFailed": "Darbplūsma <bdi>{flowName}</bdi> neizdevās",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
       "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
       "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
@@ -131,18 +128,6 @@
         "comment": {
           "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
           "title": "Uzdevumu komentāri"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
-          "title": "Apstiprinājumi"
-        },
-        "flowRunCompleted": {
-          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
-          "title": "Pabeigtās darbplūsmas"
-        },
-        "flowRunFailed": {
-          "description": "Kad jūsu palaista darbplūsma neizdodas.",
-          "title": "Neizdevušās darbplūsmas"
         },
         "inboxItemPassedOn": {
           "description": "Kad kāds jums nodod vienumu.",
@@ -487,7 +472,7 @@
       "confirmDelete": "Apstiprināt konta dzēšanu",
       "dangerZone": "Bīstamā zona",
       "deleteAccount": "Dzēst kontu",
-      "deleteAccountConfirmDescription": "Vai tiešām vēlaties dzēst savu kontu? Piekļuvi zaudēsiet neatgriezeniski.",
+      "deleteAccountConfirmDescription": "Jūs neatgriezeniski zaudēsiet piekļuvi. Tiks dzēstas arī nesaglabātās izmaiņas dokumentos, ja vien tām nav noteikta juridiskā saglabāšana. Vispirms lejupielādējiet to, ko vēlaties paturēt.",
       "deleteAccountConfirmationLabel": "Lai turpinātu, ievadiet šo frāzi",
       "deleteAccountConfirmationPhrase": "Dzēšana ir neatgriezeniska.",
       "deleteAccountOtpDescription": "Mēs nosūtījām 6 ciparu apstiprinājuma kodu uz jūsu e-pastu. Ievadiet to zemāk, lai apstiprinātu dzēšanu.",
@@ -731,8 +716,11 @@
     "organization": {
       "aiClientsAllMembers": "Visi dalībnieki",
       "aiClientsAllMembersHint": "Dalībnieki, kuriem atļausiet kolonnā AI asistenti tabulā augstāk, saglabās savienojumus arī pēc piekļuves ierobežošanas.",
+      "aiClientsAllMembersMenuHint": "Dalībnieka izvēlnē … augstāk atlasiet “Var pievienot AI asistentus”. Ierobežojot piekļuvi, atlasītie dalībnieki saglabās savienojumus.",
       "aiClientsAllowedMembers": "Tikai dalībnieki, kuriem atļaujat",
       "aiClientsAllowedMembersHint": "Atļaujiet dalībniekiem kolonnā AI asistenti tabulā augstāk. Dalībnieki bez atļaujas zaudē savus pievienotos AI asistentus.",
+      "aiClientsAllowedMembersMenuHint": "Dalībnieka izvēlnē … augstāk atlasiet “Var pievienot AI asistentus”. Noņemot atzīmi, šī dalībnieka asistenti tiks atvienoti.",
+      "aiClientsCanConnect": "Var pievienot AI asistentus",
       "aiClientsDisconnected": "{count, plural, zero {Atvienoti # AI asistentu savienojumi.} one {Atvienots # AI asistenta savienojums.} other {Atvienoti # AI asistentu savienojumi.}}",
       "aiClientsLimitConfirm": "Ierobežot piekļuvi",
       "aiClientsLimitDescription": "{count, plural, =0 {Neviens dalībnieks nezaudēs AI asistenta savienojumu.} zero {# dalībnieki bez atļaujas zaudēs savus pievienotos AI asistentus.} one {# dalībnieks bez atļaujas zaudēs savus pievienotos AI asistentus.} other {# dalībnieki bez atļaujas zaudēs savus pievienotos AI asistentus.}} Jauniem dalībniekiem nav atļaujas, kamēr to nepiešķirat.",

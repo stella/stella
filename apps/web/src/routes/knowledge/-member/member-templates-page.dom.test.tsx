@@ -69,6 +69,8 @@ const USER: AuthenticatedUser = {
   wordEditShortcut: null,
 };
 
+const UPDATED_AT = "2026-12-01T09:00:00.000Z";
+const SAVED_AT = "2026-12-02T09:00:00.000Z";
 const TEMPLATES = [
   { id: "44444444-4444-4444-8444-444444444441", name: "Lease" },
   { id: "44444444-4444-4444-8444-444444444442", name: "Power of attorney" },
@@ -112,7 +114,7 @@ type ServerOptions = {
   /** Answers a template's document, instead of the stored one. */
   onDocument?: (id: string) => Promise<Response | undefined>;
   /** Answers a rename. */
-  onRename?: () => Promise<Response>;
+  onRename?: (request: Request) => Promise<Response>;
   /** Answers a save, instead of storing the document. */
   onSave?: () => Promise<Response | undefined>;
   /** Answers a request for field suggestions. */
@@ -169,11 +171,11 @@ const templateServer = async ({
           return refusal;
         }
         saved.set(template.id, await docxToMarkdown(await file.arrayBuffer()));
-        return Response.json({ id: template.id });
+        return Response.json({ id: template.id, updatedAt: SAVED_AT });
       }
       if (pathname.endsWith(`/templates/${template.id}`)) {
         if (request.method !== "GET" && onRename) {
-          return await onRename();
+          return await onRename(request);
         }
         return Response.json({
           id: template.id,
@@ -183,6 +185,7 @@ const templateServer = async ({
           languages: [],
           manifest: null,
           createdAt: "2026-12-01T09:00:00.000Z",
+          updatedAt: UPDATED_AT,
           download: {
             downloadUrl: `${STORAGE}/${template.id}`,
             sha256: template.id,
@@ -467,7 +470,11 @@ test("a rename answered after its template was left opens no tab", async () => {
   const asked = Promise.withResolvers<undefined>();
   const renamed = Promise.withResolvers<Response>();
   const { openPowerOfAttorney } = await openLease({
-    onRename: async () => {
+    onRename: async (request) => {
+      expect(await request.json()).toEqual({
+        name: "Sublease",
+        expectedUpdatedAt: UPDATED_AT,
+      });
       asked.resolve(undefined);
       return await renamed.promise;
     },
@@ -480,7 +487,7 @@ test("a rename answered after its template was left opens no tab", async () => {
   await openPowerOfAttorney();
 
   await act(async () => {
-    renamed.resolve(Response.json({ id: LEASE.id }));
+    renamed.resolve(Response.json({ id: LEASE.id, updatedAt: SAVED_AT }));
     await renamed.promise;
   });
   await screen.findByText(messages.templates.templateRenamed);

@@ -1,8 +1,10 @@
 import type { DocxEditorRef } from "@stll/folio-react";
 
+import type { CopiedEditor } from "./unsaved-copy-file";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
-export type SnapshotEditor = Pick<DocxEditorRef, "hasPendingChanges" | "save">;
+export type SnapshotEditor = Pick<DocxEditorRef, "hasPendingChanges" | "save"> &
+  Partial<CopiedEditor>;
 
 /**
  * Whether the editor holds changes it has not written, the ones it has not
@@ -89,6 +91,18 @@ export const createDocumentRecord = (
  */
 export type UnsavedPart = "nothing" | "written" | "newer";
 
+/** What became of the text of a document the editor could not write. */
+export type UnwrittenText =
+  /**
+   * The server keeps it as a copy beside the document. `end` leaves a session
+   * the server had already given up, which has nothing left to finish.
+   */
+  | { type: "kept"; end: (() => void) | null }
+  /** Only this window has it. */
+  | { type: "onScreen"; error: Error }
+  /** Only this window has it, and the server will not take it from here. */
+  | { type: "recover"; recover: () => Promise<boolean> };
+
 export type SnapshotResult =
   /** What the server said of the document, and what it lacks of it now. */
   | {
@@ -98,7 +112,7 @@ export type SnapshotResult =
       unsaved: UnsavedPart;
     }
   /** The editor could not write the document. */
-  | { type: "unwritten" }
+  | { type: "unwritten"; text: UnwrittenText }
   /** It was stored, and the editor holds newer changes by now, or left. */
   | { type: "superseded" }
   /** The session or the document moved on: it says nothing of either now. */
@@ -117,6 +131,8 @@ type StoreEditorDocumentOptions<TContent> = {
   wasChanged: () => boolean;
   /** Reads what the server is told of the document beside its bytes. */
   captureContent: () => TContent;
+  /** Keeps the text another way when the document cannot be written. */
+  keepUnwritten: () => Promise<UnwrittenText | null>;
   /** Null once the session the document belongs to is no longer open. */
   upload: (
     buffer: ArrayBuffer,
@@ -136,6 +152,7 @@ export const storeEditorDocument = async <TContent>({
   record,
   wasChanged,
   captureContent,
+  keepUnwritten,
   upload,
 }: StoreEditorDocumentOptions<TContent>): Promise<SnapshotResult> => {
   if (holdsUnwrittenChanges(editor)) {
@@ -147,7 +164,20 @@ export const storeEditorDocument = async <TContent>({
   const content = captureContent();
   const buffer = await writing;
   if (!buffer) {
-    return { type: "unwritten" };
+    // The document itself still lacks the text, kept or not.
+    // A failed write leaves hasPendingChanges true even for the state just
+    // kept. The immutable document changes immediately, before onChange.
+    const shown = () => editor.getEditorRef?.()?.getState()?.doc;
+    const before = shown();
+    const text = await keepUnwritten();
+    if (text === null) {
+      return { type: "outdated" };
+    }
+    if (wasChanged() || shown() !== before) {
+      record.markUnsaved();
+      return { type: "superseded" };
+    }
+    return { type: "unwritten", text };
   }
   const checkpoint = await upload(buffer, content);
   if (checkpoint === null) {

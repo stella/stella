@@ -252,6 +252,7 @@ if (!databaseUrl || !runPostgresTests) {
                   sourceWorkspaceId,
                   sourceSnapshot,
                   savedText: { savedRooms: [], recoveryDrafts: [], files: [] },
+                  confirmedTaskLinks: 0,
                 },
                 fieldMapping: { type: "omit" },
                 dependencies: {

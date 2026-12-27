@@ -271,13 +271,6 @@
           "hourly": "Klient platí <amount></amount> za každú hodinu práce.",
           "parties": "Túto zmluvu uzatvára klient <client></client>.",
           "title": "Zmluva o poskytovaní služieb"
-        },
-        "workflows": {
-          "approve": "Schváliť",
-          "compare": "3 ustanovenia sa líšia od vášho štandardu",
-          "read": "NDA je prečítaná",
-          "saved": "Uložené do spisu",
-          "yourTurn": "Vaše schválenie"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Web",
     "whenToUse": "Kedy použiť",
     "workflow": "Pracovný postup",
-    "workflows": "Pracovné postupy",
     "you": "Vy",
     "zoomIn": "Priblížiť",
     "zoomOut": "Oddialiť"
@@ -685,7 +677,6 @@
       "encryptedContent": "Obsah šifrovaného dokumentu nie je možné extrahovať. Odstráňte zo súboru heslo a skúste to znova.",
       "filePropertyTypeImmutable": "Typ súborovej vlastnosti nie je možné zmeniť. Ponechajte existujúci typ; pre iné hodnoty vytvorte vlastnú vlastnosť.",
       "fileSecurityRejected": "Súbor neprešiel bezpečnostnou kontrolou. Odstráňte označený obsah a nahrajte upravenú kópiu.",
-      "flowReviewStepChanged": "Tento krok kontroly už nie je otvorený. Skôr než rozhodnete, pozrite si aktuálny krok pracovného postupu.",
       "forbidden": "Na túto akciu nemáte oprávnenie.",
       "hostedCheckoutOpen": "Pre túto organizáciu je už otvorená objednávka. Dokončite ju alebo začnite novú, keď vyprší.",
       "hostedSubscriptionLive": "Táto organizácia už má predplatné. Zmeňte ho v časti Spravovať hostované využitie.",
@@ -797,6 +788,7 @@
       "ssoInvalidConfig": "Nastavenie pripojenia nie je platné. Skontrolujte hodnoty od poskytovateľa identity.",
       "ssoInvalidUrl": "Zadajte platnú adresu https.",
       "ssoLastProviderWhileRequired": "Toto je posledný poskytovateľ identity a SSO je vyžadované. Najprv nastavte SSO ako možnosť.",
+      "ssoMemberLimitReached": "Vaša organizácia už má najvyšší možný počet členov. Ak chcete schváliť ďalšieho človeka, niekoho odoberte.",
       "ssoMembersNotSignedIn": "Niektorí členovia sa zatiaľ neprihlásili cez SSO. Kým bude možné SSO vyžadovať, musí sa cez neho každý raz prihlásiť.",
       "ssoOidcInvalidDocument": "Adresa nevrátila platnú konfiguráciu OpenID Connect.",
       "ssoOidcIssuerMismatch": "Vydavateľ v konfigurácii poskytovateľa nezodpovedá zadanej adrese.",
@@ -805,6 +797,7 @@
       "ssoProviderLimitReached": "Limit poskytovateľov identity je vyčerpaný. Najprv odstráňte poskytovateľa, ktorého už nepoužívate.",
       "ssoProviderRequired": "Kým začnete SSO vyžadovať, pripojte poskytovateľa identity.",
       "ssoProviderUnreachable": "Poskytovateľa identity sa nepodarilo kontaktovať. Skúste to znova o chvíľu.",
+      "ssoRequestProviderRemoved": "Poskytovateľ identity, cez ktorého sa tento človek prihlásil, bol odobratý. Žiadosť zamietnite a pošlite mu pozvánku.",
       "ssoSamlMetadataInvalidDocument": "Súbor ani adresa neobsahujú platné metadáta SAML.",
       "ssoSeatLimitReached": "Limit miest je vyčerpaný. Na schválenie ďalších ľudí ho zvýšte.",
       "ssoSignInMethodRequired": "Vaša organizácia vyžaduje SSO a inak sa do nej prihlásiť nemôžete. Požiadajte správcu, aby najprv nastavil SSO ako možnosť.",

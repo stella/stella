@@ -831,6 +831,91 @@ describe("comments in a chat", () => {
     });
   });
 
+  test("a chat names a comment's author through membership, and the comment stays as written", async () => {
+    await withFixture(async (fixture) => {
+      const { db, people } = fixture;
+      const thread = await seedThread(fixture, { workspaceId: fixture.matter });
+      await share(fixture, thread, "colleague");
+      const image = "https://images.example.test/face.png";
+      await db
+        .update(user)
+        .set({ image })
+        .where(inArray(user.id, [people.owner, people.colleague]));
+      const question = naming(fixture, "colleague");
+      const reply = naming(fixture, "owner");
+      written(await write(fixture, "owner", thread, question));
+      written(await write(fixture, "colleague", thread, reply));
+      // The row policies decide on the reader's own connection.
+      const [connection] = (
+        await safeDbOf(
+          fixture,
+          "owner",
+        )(
+          async (tx) =>
+            await tx
+              .select({
+                role: sql<string>`current_user`,
+                secured: sql<boolean>`pg_catalog.row_security_active('"user"'::regclass)`,
+              })
+              .from(sql`(SELECT 1) AS connection`),
+        )
+      ).unwrap();
+      expect(connection).toEqual({ role: "stella", secured: true });
+      const shown = async () =>
+        (
+          await call(
+            listThreadComments,
+            fixture,
+            "owner",
+            "/v1/chat/threads/:threadId/comments",
+            { params: { threadId: thread.threadId }, query: {} },
+          )
+        ).value;
+      const theirs = {
+        authorId: people.colleague,
+        body: reply.body,
+        mentions: reply.mentions,
+        messageId: thread.answerId,
+        mine: false,
+      };
+      const own = {
+        authorId: people.owner,
+        authorImage: image,
+        authorName: PEOPLE.owner,
+        body: question.body,
+        mentions: question.mentions,
+        mine: true,
+      };
+      expect(await shown()).toMatchObject({
+        items: [
+          own,
+          { ...theirs, authorImage: image, authorName: PEOPLE.colleague },
+        ],
+      });
+
+      await db.delete(member).where(eq(member.userId, people.colleague));
+      // The account keeps its name; the reader's connection does not read it.
+      expect(
+        await db
+          .select({ name: user.name })
+          .from(user)
+          .where(eq(user.id, people.colleague)),
+      ).toEqual([{ name: PEOPLE.colleague }]);
+      const left = { ...theirs, authorImage: null, authorName: null };
+      expect(await shown()).toMatchObject({ items: [own, left] });
+
+      // A member of another organization only is not named here either.
+      await db.insert(member).values({
+        id: mintAuthProviderIdValue(),
+        organizationId: fixture.otherOrganizationId,
+        userId: people.colleague,
+        role: "member",
+        createdAt,
+      });
+      expect(await shown()).toMatchObject({ items: [own, left] });
+    });
+  });
+
   test("neither the matter nor the organization is enough to see a private chat's comments", async () => {
     await withFixture(async (fixture) => {
       const inMatter = await seedThread(fixture, {

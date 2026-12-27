@@ -2183,6 +2183,7 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...(error.matters ? { matters: error.matters } : {}),
   ...(error.attachments ? { attachments: error.attachments } : {}),
   ...(error.unsavedText ? { unsavedText: error.unsavedText } : {}),
+  ...(error.taskLinks ? { taskLinks: error.taskLinks } : {}),
 });
 
 /**

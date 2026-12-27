@@ -67,6 +67,7 @@ let theirMimeType: string = MARKDOWN_MIME_TYPE;
 /** The document after someone else saved it, as a refused save reads it. */
 const entityAnswer = () =>
   ({
+    hasUnsavedCopies: false,
     entityId: toSafeId<"entity">("entity"),
     kind: "document",
     name: "original.md",

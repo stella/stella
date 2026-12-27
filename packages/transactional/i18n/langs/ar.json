@@ -56,8 +56,7 @@
     "mentionedBy": "تمت الإشارة بواسطة",
     "report": "التقرير",
     "sharedBy": "مشاركة من",
-    "task": "المهمة",
-    "workflow": "سير العمل"
+    "task": "المهمة"
   },
   "notificationEmail": {
     "action": "فتح في stella",
@@ -65,9 +64,6 @@
     "line": {
       "announcement": "افتح stella لقراءته.",
       "chatShared": "افتح stella لقراءة الدردشة.",
-      "flowRunAwaitingApproval": "افتح stella لمراجعة الخطوة والموافقة عليها.",
-      "flowRunCompleted": "افتح stella لعرض النتيجة.",
-      "flowRunFailed": "افتح stella لمعرفة ما الخطأ الذي حدث.",
       "inboxItem": "افتح stella لعرض التفاصيل.",
       "localRunLimitReset": "افتح stella لمتابعة الدردشة.",
       "mention": "افتح stella لقراءة التعليق.",
@@ -99,9 +95,6 @@
     "chatComment": "هناك تعليق جديد في دردشة",
     "chatShared": "تمت مشاركة دردشة معك",
     "comment": "هناك تعليق جديد على مهمة",
-    "flowRunAwaitingApproval": "مسار عمل بانتظار موافقتك",
-    "flowRunCompleted": "اكتمل مسار عمل",
-    "flowRunFailed": "فشل مسار عمل",
     "inboxItemPassedOn": "تمت إحالة عنصر إليك",
     "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
     "mention": "تمت الإشارة إليك في تعليق",

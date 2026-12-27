@@ -840,6 +840,7 @@ const VERSION_WRITERS = {
   },
   "a file replaced from the browser": async (room) => {
     const member = memberOf(room);
+    const expectedCurrentVersionId = (await readDocument(room)).current;
     const uploadId = createSafeId<"pendingUpload">();
     const claimRequestId = Bun.randomUUIDv7();
     const declaredSha256Hex = sha256Hex(uploadedBytes);
@@ -849,7 +850,11 @@ const VERSION_WRITERS = {
       organizationId: ids.orgA,
       userId: ids.userA1,
       purpose: "entity_version",
-      purposeData: { type: "entity_version", entityId: room.entityId },
+      purposeData: {
+        type: "entity_version",
+        entityId: room.entityId,
+        expectedCurrentVersionId,
+      },
       declaredName: UPLOADED_NAME,
       declaredMime: DOCX_MIME_TYPE,
       declaredSize: uploadedBytes.byteLength,
@@ -884,7 +889,11 @@ const VERSION_WRITERS = {
             intentId: intent.unwrap(),
           });
         },
-        purposeData: { type: "entity_version", entityId: room.entityId },
+        purposeData: {
+          type: "entity_version",
+          entityId: room.entityId,
+          expectedCurrentVersionId,
+        },
         scanned: testScannedFile({
           bytes: fileBuffer,
           mimeType: DOCX_MIME_TYPE,

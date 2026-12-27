@@ -1213,7 +1213,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   VITE_SELFHOST: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SEO_INDEXABLE: ENV_CREDENTIAL_KIND.notCredential,
   VITE_TERMS_URL: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_WORKFLOWS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   WEB_FETCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
   WEB_SEARCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
 } as const satisfies Record<
@@ -1307,7 +1306,7 @@ const sectionFor = (name: string) => {
     return "Email and feedback";
   }
   if (
-    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_WORKFLOWS|VITE_SEO)/u.test(
+    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_SEO)/u.test(
       name,
     )
   ) {

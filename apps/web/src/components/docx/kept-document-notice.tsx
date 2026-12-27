@@ -34,7 +34,10 @@ export const KeptDocumentNotice = ({
           detached(onOpenCurrentVersion(), "kept-document.open-current");
         }}
         reasons={[
-          { id: reason, label: t(WHAT_HAPPENED[reason]) },
+          {
+            id: reason,
+            label: t(WHAT_HAPPENED[reason]),
+          },
           { id: "keepCopy", label: t("folio.unsentKeepCopy") },
         ]}
         secondaryAction={

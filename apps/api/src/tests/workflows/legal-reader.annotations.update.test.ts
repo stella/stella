@@ -1,5 +1,8 @@
+import { panic } from "better-result";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { legalReaderAnnotations } from "@/api/db/schema";
 import changeMark from "@/api/handlers/legal-reader/annotations/update";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { statuteMarks } from "@/api/tests/helpers/reader-mark-workflow";
@@ -25,6 +28,10 @@ testRlsWriteWorkflow(
       visibility: "private",
     } as const;
     const otherId = await comment(other);
+    const opened = await actors.testDb
+      .select({ updatedAt: legalReaderAnnotations.updatedAt })
+      .from(legalReaderAnnotations)
+      .where(eq(legalReaderAnnotations.id, id));
     const input = (by: keyof typeof people) =>
       request(changeMark, {
         by,
@@ -32,6 +39,9 @@ testRlsWriteWorkflow(
         route: "/v1/reader/annotations/:annotationId",
         params: { annotationId: id },
         body: v.parse(changeMark.config.body, {
+          expectedUpdatedAt:
+            opened.at(0)?.updatedAt.toISOString() ??
+            panic("Missing annotation"),
           change: "body",
           body: "Counts from receipt",
         }),

@@ -139,6 +139,8 @@ export type AppOnlyWriteId =
   | "usage.hosted.management.create"
   | "workspaces.bounding-boxes.create"
   | "workspaces.infosoud.agenda.import"
+  | "documents.unsaved-copies.keep"
+  | "documents.unsaved-copies.delete"
   | "memories.bulk"
   | "memories.use-everywhere"
   | "workspaces.infosoud.lookup";

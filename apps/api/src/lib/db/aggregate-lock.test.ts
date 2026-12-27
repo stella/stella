@@ -15,7 +15,6 @@ import {
   aggregateFences as fences,
 } from "@/api/tests/fixtures/aggregate-lock-order";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   savepointDouble,
   transactionDouble,
@@ -33,7 +32,6 @@ import {
   lockLeasedDispatchSource,
   lockRequestReceiptPrincipalRows,
   withAggregateLock,
-  withAutomatedFlowRunCapLock,
   withInvoiceMatterLocks,
   withSkipLockedBatch,
 } from "./aggregate-lock";
@@ -272,56 +270,6 @@ describe("case-law source lock order", () => {
   });
 });
 
-test("the flow cap owner opens one transaction and holds the organization, then its fence, before running the decision", async () => {
-  const events: string[] = [];
-  const statements: string[] = [];
-  const tx = transactionDouble({
-    execute: async (statement: SQL) => {
-      events.push("locked");
-      statements.push(new PgDialect().sqlToQuery(statement).sql);
-      return aggregateExecutionRows(statement);
-    },
-  });
-  const database = asTestRaw<
-    Parameters<typeof withAutomatedFlowRunCapLock>[0]["database"]
-  >({
-    transaction: async (
-      run: (transaction: Transaction) => Promise<unknown>,
-    ) => {
-      events.push("opened");
-      const result = await run(tx);
-      events.push("committed");
-      return result;
-    },
-  });
-  const result = await withAutomatedFlowRunCapLock(
-    {
-      definitionId: createSafeId<"flowDefinition">(),
-      organizationId: mintAuthProviderId<"organization">(),
-      database,
-    },
-    async (transaction) => {
-      expect(transaction).toBe(tx);
-      expect(events).toEqual(["opened", "locked", "locked"]);
-      events.push("decision");
-      return "started";
-    },
-  );
-  expect(result).toBe("started");
-  expect(events).toEqual([
-    "opened",
-    "locked",
-    "locked",
-    "decision",
-    "committed",
-  ]);
-  // The organization's row first, in a mode a change of its sign-in
-  // requirements (which holds it for no-key update) waits on; then the cap
-  // fence.
-  expect(statements.at(0)).toMatch(/FOR SHARE\s*$/u);
-  expect(statements.at(1)).toContain("pg_advisory_xact_lock(");
-});
-
 test("skip-locked batches preserve their bound and close the blocking acquisition path", async () => {
   const fixture = fences();
   const tx = {
@@ -371,7 +319,7 @@ test("skip-locked batches preserve their bound and close the blocking acquisitio
   ).toMatchObject({ message: "Aggregate savepoint transaction is closed" });
 });
 
-test("migrated fences retain workspace share mode, signal scope, and flow cap keys", async () => {
+test("migrated fences retain workspace share mode and signal scope", async () => {
   const fixture = fences();
   const dialect = new PgDialect();
   const statements: ReturnType<typeof dialect.sqlToQuery>[] = [];
@@ -383,7 +331,6 @@ test("migrated fences retain workspace share mode, signal scope, and flow cap ke
   };
   await withAggregateLock({ ...fixture.workspace, mode: "share", tx });
   await withAggregateLock({ ...fixture.signal, tx });
-  await withAggregateLock({ ...fixture.automatedFlowRunCap, tx });
   const workspace =
     statements.at(0) ?? panic("Workspace lock was not executed");
   expect(workspace.sql).toContain("FOR SHARE");
@@ -396,14 +343,6 @@ test("migrated fences retain workspace share mode, signal scope, and flow cap ke
   expect(signal.params).toEqual([
     fixture.signal.id.id,
     fixture.signal.id.organizationId,
-  ]);
-  const cap = statements.at(2) ?? panic("Flow cap lock was not executed");
-  expect(cap.sql).toContain("pg_advisory_xact_lock");
-  expect(cap.params).toEqual([
-    0x0f_10_cc_a9,
-    fixture.automatedFlowRunCap.id,
-    0x0f_10_cc_a9,
-    fixture.automatedFlowRunCap.id,
   ]);
 });
 
@@ -426,7 +365,7 @@ test("organization settings locks retain the unique organization row identity", 
   expect(settings.params).toEqual([fixture.organizationSettings.id]);
 });
 
-test("definition admission and automated run caps use separate advisory namespaces", async () => {
+test("definition admission keeps its advisory namespace", async () => {
   const fixture = fences();
   const dialect = new PgDialect();
   const statements: ReturnType<typeof dialect.sqlToQuery>[] = [];
@@ -437,9 +376,7 @@ test("definition admission and automated run caps use separate advisory namespac
     },
   };
   await withAggregateLock({ ...fixture.definitionCap, tx });
-  await withAggregateLock({ ...fixture.automatedFlowRunCap, tx });
   expect(statements.at(0)?.params.at(0)).toBe(0x0f_10_cc_ab);
-  expect(statements.at(1)?.params.at(0)).toBe(0x0f_10_cc_a9);
 });
 
 const assertUniqueAdvisoryNamespaces = (namespaces: readonly unknown[]) => {

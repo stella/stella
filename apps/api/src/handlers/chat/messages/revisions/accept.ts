@@ -31,8 +31,8 @@ const config = {
   effect: "write",
   contract: "replace",
   precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/chat/messages/revisions/accept.ts",
+    type: "revision",
+    fields: ["baseRevision", "selectedTextHash"],
   },
   description:
     "Accept an edit to a settled assistant answer with optimistic concurrency and a retained snapshot.",
@@ -85,6 +85,7 @@ export const revisionResult = (
       return Result.err(
         new HandlerError({
           status: 409,
+          code: "version_conflict",
           message:
             "Message revision changed; reload the message before editing",
         }),

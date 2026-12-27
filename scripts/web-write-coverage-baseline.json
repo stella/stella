@@ -220,9 +220,6 @@
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog.tsx#ExistingFileOrganizerBody/requestAiSuggestions POST /v1/entities/:/organize-suggestions": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog.tsx#deleteEmptyFolders DELETE /v1/entities/:": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog.tsx#ensureFolders PUT /v1/entities/:": 1,
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/flows/run-detail.tsx#ReviewGateCard/submit POST /v1/workspaces/:/flows/runs/:/review": 1,
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/flows/run-detail.tsx#RunDetailContent/handleCancel POST /v1/workspaces/:/flows/runs/:/cancel": 1,
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/flows/run-launcher.tsx#RunLauncher/handleStart POST /v1/workspaces/:/flows/runs": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#KanbanView/handleCreate PUT /v1/tasks/:": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#KanbanView/patchTaskStatus PATCH /v1/tasks/:": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog.tsx#ExportReportDialogBody/handleCustomize POST /v1/workspaces/:/reports/templates/clone-builtin": 1,
@@ -252,9 +249,6 @@
   "apps/web/src/routes/auth/-two-factor.page.tsx#TwoFactorPage POST /two-factor/verify-backup-code": 1,
   "apps/web/src/routes/auth/-two-factor.page.tsx#TwoFactorPage POST /two-factor/verify-totp": 1,
   "apps/web/src/routes/knowledge/-components/blueprint-gallery-sheet.tsx#BlueprintGallerySheetBody POST /v1/skills/from-blueprint": 1,
-  "apps/web/src/routes/knowledge/-components/flow-editor.tsx#useFlowEditorDraft/handleDelete DELETE /v1/flows/:": 1,
-  "apps/web/src/routes/knowledge/-components/flow-editor.tsx#useFlowEditorDraft/handleSave POST /v1/flows": 1,
-  "apps/web/src/routes/knowledge/-components/flow-editor.tsx#useFlowEditorDraft/handleSave PUT /v1/flows/:": 1,
   "apps/web/src/routes/knowledge/-components/import-skill-dialog.tsx#ImportSkillDialogBody POST /v1/skills/discover-url": 1,
   "apps/web/src/routes/knowledge/-components/import-skill-dialog.tsx#ImportSkillDialogBody POST /v1/skills/import-urls": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor DELETE /v1/skills/:/resources": 1,
@@ -262,6 +256,5 @@
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor POST /v1/skills/:/resources/rename": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor POST /v1/skills/:/resources/upload": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor/sendMetadata PATCH /v1/skills/:": 1,
-  "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx#ResolvedTemplateStudioChat/rotateThread POST /v1/chat/template-thread/rotate": 1,
-  "apps/web/src/routes/knowledge/-member/workflows.page.tsx#RouteComponent/handleToggleEnabled PUT /v1/flows/:": 1
+  "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx#ResolvedTemplateStudioChat/rotateThread POST /v1/chat/template-thread/rotate": 1
 }

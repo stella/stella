@@ -28,6 +28,7 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 const TEMPLATE = {
+  updatedAt: "2026-12-01T09:00:00.000Z",
   id: "44444444-4444-4444-8444-444444444444",
   whenToUse: "Leases",
   whenNotToUse: "Consumer contracts",
@@ -38,7 +39,9 @@ const mountDialog = () => {
   const patches: unknown[] = [];
   const opens: boolean[] = [];
   let answer = async () =>
-    await Promise.resolve(Response.json({ id: TEMPLATE.id }));
+    await Promise.resolve(
+      Response.json({ id: TEMPLATE.id, updatedAt: "2026-12-02T09:00:00.000Z" }),
+    );
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -88,10 +91,15 @@ const mountDialog = () => {
 
 test("a language edit leaves guidance another member saved meanwhile alone", async () => {
   const dialog = mountDialog();
-  dialog.refresh({ whenToUse: "Office leases" });
+  dialog.refresh({
+    updatedAt: "2026-12-01T10:00:00.000Z",
+    whenToUse: "Office leases",
+  });
   fireEvent.click(screen.getByRole("button", { name: messages.common.remove }));
   await dialog.save();
-  expect(dialog.patches).toEqual([{ languages: [] }]);
+  expect(dialog.patches).toEqual([
+    { expectedUpdatedAt: TEMPLATE.updatedAt, languages: [] },
+  ]);
 });
 
 test("one edited note is the only field sent", async () => {
@@ -100,7 +108,9 @@ test("one edited note is the only field sent", async () => {
     target: { value: " " },
   });
   await dialog.save();
-  expect(dialog.patches).toEqual([{ whenNotToUse: null }]);
+  expect(dialog.patches).toEqual([
+    { expectedUpdatedAt: TEMPLATE.updatedAt, whenNotToUse: null },
+  ]);
 });
 
 test("saving an unchanged dialog sends nothing", async () => {

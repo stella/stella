@@ -16,7 +16,6 @@ import {
   MattersPreview,
   TemplatesPreview,
   TimePreview,
-  WorkflowsPreview,
 } from "@/components/empty-screen-scenes";
 import type { TranslationKey } from "@/i18n/types";
 
@@ -45,11 +44,6 @@ const SCREENS = [
     description: "correspondence.emptyDescription",
     label: "correspondence.createAddress",
     scene: <MailPreview />,
-  },
-  {
-    description: "flows.emptyDescription",
-    label: "flows.createFlow",
-    scene: <WorkflowsPreview />,
   },
   {
     description: "contacts.emptyDescription",

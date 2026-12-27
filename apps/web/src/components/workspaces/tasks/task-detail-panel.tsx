@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -180,6 +179,11 @@ const TaskDetailPanelContent = ({
         .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .patch({
           ...taskUpdateBody(update),
+          expectedUpdatedAt:
+            update.expectedUpdatedAt ??
+            task?.updatedAt ??
+            task?.createdAt ??
+            panic("Task must be open before editing"),
           taskId: toSafeId<"entity">(update.taskId),
         });
       return unwrapApiResponse(response);
@@ -419,13 +423,19 @@ const TaskDetailPanelContent = ({
   const handleRename = (
     value: string,
     showError: (message: string) => boolean,
+    expectedUpdatedAt: string,
   ) => {
     // `mutateAsync`, not a per-call `onError`: that one is dropped when another
     // edit starts first, and the refused name would lose its reason.
     const saveName = async () => {
       const saved = await Result.tryPromise(
         async () =>
-          await updateMutation.mutateAsync({ taskId, type: "name", value }),
+          await updateMutation.mutateAsync({
+            taskId,
+            type: "name",
+            value,
+            expectedUpdatedAt,
+          }),
       );
       if (Result.isError(saved)) {
         showError(
@@ -687,6 +697,7 @@ const TaskDetailPanelContent = ({
           <TaskNameField
             autoEdit={isNewTask}
             name={task.name}
+            updatedAt={task.updatedAt ?? task.createdAt}
             onRename={handleRename}
           />
         </div>
@@ -787,24 +798,6 @@ const TaskDetailPanelContent = ({
                   <span dir="auto">{sourceLabel}</span>
                 </span>
               </MetadataRow>
-
-              {task.flowReview !== null && (
-                <MetadataRow label={tCommon("workflow")}>
-                  <Button
-                    render={
-                      <Link
-                        params={{ workspaceId }}
-                        search={{ run: task.flowReview.runId }}
-                        to="/workspaces/$workspaceId/workflows"
-                      />
-                    }
-                    size="sm"
-                    variant="outline"
-                  >
-                    {t("openWorkflowRun")}
-                  </Button>
-                </MetadataRow>
-              )}
 
               <MetadataRow label={t("delegationReason")}>
                 <Input

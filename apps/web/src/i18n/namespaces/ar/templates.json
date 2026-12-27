@@ -194,155 +194,23 @@
     }
   },
   "flows": {
-    "createFlow": "إنشاء مسار عمل",
-    "created": "تم إنشاء مسار العمل",
-    "deleteFailed": "تعذّر حذف مسار العمل.",
-    "deleteFlow": "حذف مسار العمل",
-    "deleted": "تم حذف مسار العمل",
-    "descriptionPlaceholder": "ما الذي يقوم به مسار العمل هذا",
-    "disableFlow": "تعطيل مسار العمل",
-    "editor": {
-      "newFlowIntro": "حدِّد الخطوات مرة واحدة، ثم شغِّل مسار العمل هذا من أي ملف قانوني. تتوقف عمليات التشغيل عند نقاط المراجعة لحين الموافقة."
-    },
-    "empty": "لا توجد مسارات عمل بعد",
-    "emptyDescription": "صِف مراجعة تجريها كثيرًا، مثل مراجعة اتفاقية عدم إفصاح واردة، وستجهّزها لك stella في كل مرة.",
-    "emptyState": {
-      "blankAction": "البدء من الصفر",
-      "description": "شغّله من تبويب سير العمل في الملف القانوني، أو وفق جدول زمني، أو تلقائيًا عند رفع الملفات. لا شيء نهائي حتى يعتمده شخص ما، ويمكنك حفظ النتيجة في الملف القانوني كمستند.",
-      "examplesTitle": "البدء من مثال",
-      "title": "احفظ الخطوات مرة واحدة ثم شغّلها على مستندات أي ملف قانوني. الذكاء الاصطناعي ينجز العمل، وفريقك يراجعه، وكل تشغيل يخرج بالنتيجة نفسها."
-    },
-    "enableFlow": "تفعيل مسار العمل",
-    "enabledDescription": "لا يمكن تشغيل مسارات العمل المعطّلة أو تفعيل مشغّلاتها.",
-    "enabledLabel": "مُفعَّل",
-    "examples": {
-      "documentSummary": {
-        "createStepName": "إنشاء الملخص",
-        "description": "تلخيص مستندات الملف القانوني لزميل لم يقرأها.",
-        "documentTitle": "ملخص المستندات",
-        "name": "ملخص مستندات الملف",
-        "summaryStepName": "تلخيص المستندات",
-        "summaryStepPrompt": "لخِّص كل مستند من مستندات الإدخال، بما يشمل الأطراف والموضوع والتواريخ الرئيسية والالتزامات والنقاط العالقة. اكتب لزميل لم يقرأ المستند."
-      },
-      "dueDiligence": {
-        "createStepName": "إنشاء التقرير",
-        "description": "إبراز مخاطر تغيير السيطرة والتنازل والمسؤولية في جميع مستندات غرفة البيانات.",
-        "documentTitle": "تقرير مؤشرات الخطر",
-        "name": "مؤشرات الخطر في العناية الواجبة",
-        "reviewGateInstructions": "تحقَّق من مؤشرات الخطر قبل إنشاء التقرير.",
-        "reviewGateStepName": "التحقق من مؤشرات الخطر",
-        "reviewStepName": "استخراج مؤشرات الخطر",
-        "reviewStepPrompt": "اقرأ مستندات الإدخال وأعد تقريرًا بمؤشرات الخطر، يشمل تغيير السيطرة وقيود التنازل وحقوق الإنهاء والحصرية وحدود المسؤولية. اقتبس النص ذا الصلة."
-      },
-      "ndaIntake": {
-        "createStepName": "إنشاء المذكرة",
-        "description": "تحديد البنود غير المعتادة في اتفاقية عدم الإفصاح قبل أن يعتمد عليها فريقك.",
-        "documentTitle": "مذكرة مراجعة اتفاقية عدم الإفصاح",
-        "name": "مراجعة اتفاقية عدم الإفصاح الواردة",
-        "reviewGateInstructions": "تحقَّق من البنود المحددة قبل إنشاء المذكرة.",
-        "reviewGateStepName": "التحقق من البنود المحددة",
-        "reviewStepName": "مراجعة اتفاقية عدم الإفصاح",
-        "reviewStepPrompt": "راجع اتفاقية عدم الإفصاح المرفقة مقارنةً بالمعايير الشائعة في السوق، بما يشمل المدة ونطاق السرية والاستثناءات والقانون الحاكم. حدِّد البنود غير المعتادة مع درجة خطورتها واستشهد بالبند."
-      }
-    },
-    "fileUpload": {
-      "allWorkspaces": "جميع الملفات القانونية",
-      "anyExtension": "أي نوع ملف",
-      "extensions": "أنواع الملفات",
-      "extensionsPlaceholder": "أضف نوع ملف (مثل pdf) واضغط Enter"
-    },
     "loadFailed": "تعذّر تحميل مسارات العمل.",
     "loading": "جارٍ تحميل مسار العمل…",
-    "namePlaceholder": "مثال: مراجعة استلام اتفاقية عدم إفصاح",
-    "nameRequired": "أدخل اسم مسار العمل.",
-    "reloadToSave": "أعد تحميل سير العمل لحفظ التغييرات.",
     "runs": {
-      "activeSublabel": "نشط",
-      "cancel": "إلغاء التشغيل",
-      "cancelFailed": "تعذّر إلغاء التشغيل.",
-      "cancelled": "تم إلغاء التشغيل",
-      "confirmCancel": "هل تريد إلغاء هذا التشغيل؟ يتم الاحتفاظ بالخطوات المكتملة.",
-      "createdDocument": "المستند المُنشأ",
-      "empty": "لا توجد عمليات تشغيل بعد",
-      "emptyDescription": "ستظهر هنا عمليات التشغيل التي تبدأها.",
-      "history": "سجل عمليات التشغيل",
-      "inputDocuments": "مستندات الإدخال",
-      "launch": "تشغيل مسار عمل",
-      "loadFailed": "تعذّر تحميل هذا التشغيل.",
-      "noEnabledFlows": "لا توجد مسارات عمل مُفعَّلة. أنشئ واحدًا في {sectionName} › مسارات العمل.",
-      "openDocument": "فتح المستند",
-      "review": {
-        "approve": "موافقة",
-        "approved": "تمت الموافقة",
-        "failed": "تعذّر إرسال المراجعة.",
-        "note": "ملاحظة (اختياري)",
-        "notePlaceholder": "أضف ملاحظة للسجل",
-        "priorOutput": "المُخرَج السابق",
-        "reject": "رفض",
-        "rejected": "تم الرفض",
-        "title": "المراجعة مطلوبة"
-      },
-      "selectFlow": "اختر مسار عمل",
-      "sizeConfirmTitle": "تشغيل سير عمل كبير",
-      "startFailed": "تعذّر بدء مسار العمل.",
-      "started": "تم بدء مسار العمل",
-      "starting": "جارٍ بدء سير العمل…",
-      "tooManyInputDocuments": "اختر حتى {max} مستند لتشغيل مسار العمل هذا."
-    },
-    "saveFailed": "تعذّر حفظ مسار العمل.",
-    "schedule": {
-      "daily": "يوميًا",
-      "dayOfMonth": "يوم من الشهر",
-      "dayOfWeek": "يوم من الأسبوع",
-      "frequency": "التكرار",
-      "hour": "الساعة (بالتوقيت العالمي المنسّق)",
-      "monthly": "شهريًا",
-      "utcHint": "الأوقات المجدولة بالتوقيت العالمي المنسّق (UTC).",
-      "weekly": "أسبوعيًا",
-      "workspaceRequired": "اختر ملفًا قانونيًا للجدولة."
+      "openDocument": "فتح المستند"
     },
     "status": {
       "awaitingReview": "في انتظار المراجعة",
       "cancelled": "أُلغي",
       "completed": "اكتمل",
       "failed": "فشل",
-      "pending": "قيد الانتظار",
-      "running": "قيد التشغيل",
-      "skipped": "تم التخطي"
+      "running": "قيد التشغيل"
     },
     "steps": {
-      "add": "إضافة خطوة:",
-      "ai": "خطوة ذكاء اصطناعي",
-      "aiHelp": "ينشئ نصًا وفق تعليماتك، ويمكنه قراءة مستندات الإدخال المحددة.",
-      "createDocument": "إنشاء مستند",
-      "createDocumentHelp": "يحفظ أحدث ناتج للذكاء الاصطناعي كمستند في الملف القانوني الذي بدأ فيه التشغيل.",
-      "documentTitlePlaceholder": "مثال: مذكرة ملخّص",
-      "documentTitleRequired": "أدخل عنوان المستند.",
-      "empty": "أضف خطوة واحدة على الأقل.",
-      "includeDocuments": "تضمين مستندات الإدخال",
-      "instructions": "التعليمات",
-      "instructionsPlaceholder": "ما الذي ينبغي أن يتحقق منه المراجع",
-      "namePlaceholder": "مثال: مراجعة اتفاقية عدم الإفصاح",
-      "nameRequired": "أدخل اسمًا لكل خطوة.",
-      "prompt": "المُوجَّه",
-      "promptPlaceholder": "مثال: راجِع اتفاقية عدم الإفصاح المرفقة مقارنةً بالشروط المعتادة في السوق، وأشِر إلى البنود غير المألوفة",
-      "promptRequired": "أدخل مُوجَّهًا لخطوة الذكاء الاصطناعي.",
-      "required": "أضف خطوة واحدة على الأقل.",
-      "reviewGate": "بوابة المراجعة",
-      "reviewGateHelp": "يوقف التشغيل حتى يوافق شخص أو يرفض.",
-      "title": "الخطوات"
+      "instructions": "التعليمات"
     },
     "trigger": {
-      "fileUpload": "رفع ملف",
-      "manual": "يدوي",
-      "manualHint": "شغّل مسار العمل هذا عند الطلب من أحد الملفات القانونية.",
-      "schedule": "جدولة",
-      "title": "المُشغّل",
-      "typeLabel": "نوع المُشغّل"
-    },
-    "updated": "تم تحديث مسار العمل",
-    "validation": {
-      "tooManySteps": "يمكن أن يتضمّن سير العمل هذا ما يصل إلى {max} من الخطوات."
+      "manual": "يدوي"
     }
   },
   "folio": {
@@ -473,8 +341,6 @@
     "saveCheckpointFailedTitle": "تعذّر رفع الحفظ",
     "saveEditorUnavailableDescription": "المحرر غير جاهز بعد. انتظر حتى ينتهي تحميل المستند، ثم حاول الحفظ مرة أخرى.",
     "saveEditorUnavailableTitle": "المحرر غير جاهز",
-    "saveSerializeFailedDescription": "تعذّر على Folio إنتاج ملف DOCX آمن من التعديل الحالي. لا تزال جلستك مفتوحة.",
-    "saveSerializeFailedTitle": "تعذّر إنشاء ملف DOCX",
     "savingDocument": "جارٍ الحفظ…",
     "showDetails": "إظهار التفاصيل",
     "somethingWentWrong": "حدث خطأ ما. حاول مرة أخرى، أو أعد تحميل الصفحة إذا تكرر ذلك.",
@@ -495,6 +361,25 @@
     "undoShortcut": "تراجع (Ctrl+Z)",
     "unlockFile": "إلغاء قفل الملف",
     "unlockForEditing": "إلغاء القفل للتعديل",
+    "unsavedCopyActionFailedDescription": "ما زالت موجودة هنا. حاول مرة أخرى.",
+    "unsavedCopyActionFailedTitle": "تعذّر استخدام النسخة",
+    "unsavedCopyCheckFailed": "تعذّر التحقق من وجود نسخ محفوظة لاستعادة التغييرات.",
+    "unsavedCopyDelete": "حذف النسخة",
+    "unsavedCopyDeleteDescription": "لا يمكن استرجاع التغييرات الموجودة فيها. يبقى المستند كما هو.",
+    "unsavedCopyDeleteTitle": "هل تريد حذف هذه النسخة؟",
+    "unsavedCopyDetails": "تعذّر حفظ التغييرات في {target, select, main {هذا المستند} other {{file}}} بتاريخ {time}، فاحتفظ تطبيق stella بنسخة لا يراها سواك. قد ينقصها بعض التنسيق.",
+    "unsavedCopyDownloadText": "أمكن تنزيل النص فقط، من دون تنسيق.",
+    "unsavedCopyEarlier": "نسخة سابقة، {time}",
+    "unsavedCopyKeptDescription": "تعذّر حفظها في المستند. افتحه مرة أخرى لاختيار ما تريد فعله بها.",
+    "unsavedCopyKeptTitle": "تم الاحتفاظ بتغييراتك كنسخة",
+    "unsavedCopyNotDeleted": "تعذّر حذف النسخة",
+    "unsavedCopyNotKeptDescription": "أحدث تغييراتك موجودة في هذه النافذة فقط. أبقها مفتوحة وحاول مرة أخرى.",
+    "unsavedCopyNotKeptTitle": "لم يُحفظ بعد",
+    "unsavedCopySafe": "تغييراتك بأمان",
+    "unsavedCopySaveSeparately": "الحفظ كمستند منفصل",
+    "unsavedCopyShowEarlier": "عرض النسخ السابقة",
+    "unsavedCopyStatus": "محفوظ كنسخة",
+    "unsavedCopyWordsOnly": "أمكنت استعادة النص فقط، من دون تنسيقه",
     "unsentKeepCopy": "نزّل نسخة قبل المتابعة، وإلا فقد تفقدها.",
     "unsentNewerVersion": "أصبح لهذا المستند إصدار أحدث لا يتضمن تغييراتك الأخيرة.",
     "unsentStopped": "توقف التحرير المشترك، وربما لم تُرسَل تغييراتك الأخيرة.",

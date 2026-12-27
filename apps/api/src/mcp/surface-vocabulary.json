@@ -237,16 +237,6 @@
       "fields.column-flag.update": 37,
       "fields.kanban-placement.update": 11,
       "fields.upsert": 10,
-      "flows.create": 8,
-      "flows.delete": 1,
-      "flows.get": 1,
-      "flows.list": 1,
-      "flows.runs.cancel": 1,
-      "flows.runs.get": 1,
-      "flows.runs.list": 2,
-      "flows.runs.review": 2,
-      "flows.runs.start": 2,
-      "flows.update": 9,
       "invoices.create": 4,
       "invoices.delete": 1,
       "invoices.entries.add": 2,
@@ -758,20 +748,7 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {
-      "capabilityNonCalendarDateInputs.clauses.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "capabilityNonCalendarDateInputs.clauses.variants.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "capabilityNonCalendarDateInputs.entity-views.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "capabilityNonCalendarDateInputs.fields.kanban-placement.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "capabilityNonCalendarDateInputs.legal-reader.annotations.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "capabilityNonCalendarDateInputs.properties.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "capabilityNonCalendarDateInputs.tasks.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "capabilityNonCalendarDateInputs.templates.document.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "capabilityNonCalendarDateInputs.templates.update.body.expectedUpdatedAt": "the editor replacement inputs in the next change",
-      "idInputNames.expected_field_id": "the editor replacement inputs in the next change",
-      "nonCalendarDateInputs.save_task.expected_updated_at": "the editor replacement inputs in the next change",
-      "nonCalendarDateInputs.update_reader_annotation.expected_updated_at": "the editor replacement inputs in the next change"
-    },
+    "awaitingFirstUse": {},
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
@@ -788,7 +765,6 @@
       "expenses.delete.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "expenses.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "fields.kanban-placement.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
-      "flows.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "invoices.transition.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "legal-reader.annotations.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "organization-settings.billing-drafts.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
@@ -970,9 +946,7 @@
       "check_counterparty.subject.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
       "list_audit_log.date_from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "list_audit_log.date_to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
-      "save_contact.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
-      "save_task.expected_updated_at": "the task update timestamp from the last read, an ISO date-time compared exactly on edit",
-      "update_reader_annotation.expected_updated_at": "the annotation update timestamp from the last read, an ISO date-time compared exactly on edit"
+      "save_contact.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date"
     },
     "outputIdNames": {
       "advanceInvoiceId": "the advance invoice a deduction draws on",

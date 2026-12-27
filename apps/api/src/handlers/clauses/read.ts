@@ -267,6 +267,7 @@ export const getClauseHandler = async function* ({
               label: true,
               body: true,
               sortOrder: true,
+              updatedAt: true,
               createdAt: true,
             },
             orderBy: { sortOrder: "asc", createdAt: "asc", id: "asc" },

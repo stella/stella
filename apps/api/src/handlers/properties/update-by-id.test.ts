@@ -35,13 +35,13 @@ const createContext = ({
   scopedDb,
   recordAuditEvent = async () => {},
 }: {
-  body: UpdatePropertyCtx["body"];
+  body: Omit<UpdatePropertyCtx["body"], "expectedUpdatedAt">;
   safeDb: UpdatePropertyCtx["safeDb"];
   scopedDb: UpdatePropertyCtx["scopedDb"];
   recordAuditEvent?: UpdatePropertyCtx["recordAuditEvent"];
 }): UpdatePropertyCtx =>
   asTestRaw<UpdatePropertyCtx>({
-    body,
+    body: { ...body, expectedUpdatedAt: new Date(0).toISOString() },
     request: new Request(
       "https://example.test/v1/properties/workspace_test/property/property_test",
       { method: "POST" },
@@ -118,6 +118,7 @@ describe("updateProperty", () => {
           where: () => ({
             for: async () => [
               {
+                updatedAt: new Date(0),
                 id: toSafeId<"property">("property_test"),
                 name: "Old name",
                 content: { version: 1, type: "text" },
@@ -203,6 +204,7 @@ describe("updateProperty", () => {
             where: () => ({
               for: async () => [
                 {
+                  updatedAt: new Date(0),
                   id: toSafeId<"property">("property_test"),
                   name: "Summary",
                   content,
@@ -249,6 +251,7 @@ describe("updateProperty", () => {
           where: () => ({
             for: async () => [
               {
+                updatedAt: new Date(0),
                 id: toSafeId<"property">("property_test"),
                 name: "Ordinary",
                 content: { version: 1, type: "text" },
@@ -338,6 +341,7 @@ describe("updateProperty", () => {
           where: () => ({
             for: async () => [
               {
+                updatedAt: new Date(0),
                 id: toSafeId<"property">("property_test"),
                 name: "Type de document",
                 content: {
@@ -420,6 +424,7 @@ describe("updateProperty", () => {
           where: () => ({
             for: async () => [
               {
+                updatedAt: new Date(0),
                 id: toSafeId<"property">("property_test"),
                 name: "Document Type",
                 content,
@@ -495,6 +500,7 @@ describe("updateProperty", () => {
           where: () => ({
             for: async () => [
               {
+                updatedAt: new Date(0),
                 id: toSafeId<"property">("property_legacy"),
                 name: "Document Type",
                 content,
@@ -578,6 +584,7 @@ describe("updateProperty", () => {
           where: () => ({
             for: async () => [
               {
+                updatedAt: new Date(0),
                 id: toSafeId<"property">("property_legacy"),
                 name: "Document Type",
                 content,
@@ -650,6 +657,7 @@ describe("updateProperty", () => {
           where: () => ({
             for: async () => [
               {
+                updatedAt: new Date(0),
                 id: toSafeId<"property">("property_test"),
                 name: "Type de document",
                 content: {
@@ -760,6 +768,7 @@ describe("updateProperty", () => {
             where: () => ({
               for: async () => [
                 {
+                  updatedAt: new Date(0),
                   id: toSafeId<"property">("property_test"),
                   name: "Summary",
                   content,

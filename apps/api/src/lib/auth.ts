@@ -316,6 +316,7 @@ import {
   refuseScimEmailChangeOutsideOrganization,
   refuseScimUserOutsideVerifiedDomains,
 } from "@/api/lib/auth/scim-provisioning";
+import { scimRemovalAddressPlugin } from "@/api/lib/auth/scim-removal-address";
 import { getServiceOAuthClaims } from "@/api/lib/auth/service-client";
 import {
   carriesSessionCredential,
@@ -3103,16 +3104,26 @@ export const createAuth = (
               typeof ssoProviderRecordId === "string" &&
               ssoProviderRecordId.length > 0
             ) {
-              const ssoUser = await ctx?.context.internalAdapter.findUserById(
-                session.userId,
-              );
-              if (ssoUser !== null && ssoUser !== undefined) {
-                await provisionOrgSsoMemberByProviderRecord({
-                  ssoProviderRecordId,
-                  userId: toSafeId<"user">(session.userId),
-                  email: ssoUser.email,
-                  name: ssoUser.name,
-                });
+              const outcome = await provisionOrgSsoMemberByProviderRecord({
+                ssoProviderRecordId,
+                userId: toSafeId<"user">(session.userId),
+              });
+              switch (outcome.status) {
+                case "activated":
+                case "already_member":
+                  break;
+                // Signed in, but not into this organization: the session
+                // reaches nothing of it.
+                case "pending":
+                case "invite_only":
+                case "provider_removed":
+                  logger.info("auth.company_sign_in_not_admitted", {
+                    "sso.admission_status": outcome.status,
+                  });
+                  break;
+                default:
+                  outcome satisfies never;
+                  panic("Unhandled company sign-in outcome");
               }
             }
             // Where the session signed in from, recorded only when the request
@@ -3406,6 +3417,7 @@ export const createAuth = (
       createScimProvisioningPlugin({
         credentialHashSecret: scimCredentialHashSecret(),
       }),
+      scimRemovalAddressPlugin,
       // Holds the organization endpoints to the same SSO decision.
       createSsoOrganizationGuardPlugin(),
       createMemberInvitationSectionsPlugin(

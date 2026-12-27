@@ -194,155 +194,23 @@
     }
   },
   "flows": {
-    "createFlow": "Create workflow",
-    "created": "Workflow created",
-    "deleteFailed": "Couldn't delete the workflow.",
-    "deleteFlow": "Delete workflow",
-    "deleted": "Workflow deleted",
-    "descriptionPlaceholder": "What this workflow does",
-    "disableFlow": "Disable workflow",
-    "editor": {
-      "newFlowIntro": "Define the steps once, then run this workflow from any matter. Runs pause at review checkpoints for approval."
-    },
-    "empty": "No workflows yet",
-    "emptyDescription": "Describe a check you do often, such as reviewing an incoming NDA, and stella prepares it for you each time.",
-    "emptyState": {
-      "blankAction": "Start blank",
-      "description": "Run it from a matter's Workflows tab, on a schedule, or whenever files are uploaded. Nothing is final until someone approves it, and you can save the result to the matter as a document.",
-      "examplesTitle": "Start from an example",
-      "title": "Save the steps once, then run them on any matter's documents. AI does the work, your team checks it, and every run comes out the same."
-    },
-    "enableFlow": "Enable workflow",
-    "enabledDescription": "Disabled workflows can't be run or triggered.",
-    "enabledLabel": "Enabled",
-    "examples": {
-      "documentSummary": {
-        "createStepName": "Create the summary",
-        "description": "Summarize the matter's documents for a colleague who has not read them.",
-        "documentTitle": "Document summary",
-        "name": "Document summary for the file",
-        "summaryStepName": "Summarize the documents",
-        "summaryStepPrompt": "Summarize each input document: parties, subject, key dates, obligations, and open points. Write for a colleague who has not read it."
-      },
-      "dueDiligence": {
-        "createStepName": "Create the report",
-        "description": "Surface change-of-control, assignment, and liability risks across a data room.",
-        "documentTitle": "Red-flag report",
-        "name": "Due diligence red flags",
-        "reviewGateInstructions": "Check the red flags before the report is created.",
-        "reviewGateStepName": "Check the red flags",
-        "reviewStepName": "Find red flags",
-        "reviewStepPrompt": "Read the input documents and produce a red-flag report: change-of-control, assignment restrictions, termination rights, exclusivity, and liability caps. Quote the relevant language."
-      },
-      "ndaIntake": {
-        "createStepName": "Create the memo",
-        "description": "Flag unusual clauses in an NDA before your team relies on it.",
-        "documentTitle": "NDA review memo",
-        "name": "NDA intake review",
-        "reviewGateInstructions": "Check the flagged clauses before the memo is created.",
-        "reviewGateStepName": "Check the flagged clauses",
-        "reviewStepName": "Review the NDA",
-        "reviewStepPrompt": "Review the attached NDA against common market standards: term, confidentiality scope, carve-outs, and governing law. Flag unusual clauses with a severity rating and cite the clause."
-      }
-    },
-    "fileUpload": {
-      "allWorkspaces": "All matters",
-      "anyExtension": "Any file type",
-      "extensions": "File types",
-      "extensionsPlaceholder": "Add a file type (e.g. pdf) and press Enter"
-    },
     "loadFailed": "Couldn't load workflows.",
     "loading": "Loading workflow…",
-    "namePlaceholder": "e.g. NDA intake review",
-    "nameRequired": "Enter a workflow name.",
-    "reloadToSave": "Reload the workflow to save changes.",
     "runs": {
-      "activeSublabel": "active",
-      "cancel": "Cancel run",
-      "cancelFailed": "Couldn't cancel the run.",
-      "cancelled": "Run cancelled",
-      "confirmCancel": "Cancel this run? Completed steps are kept.",
-      "createdDocument": "Created document",
-      "empty": "No runs yet",
-      "emptyDescription": "Runs you start will appear here.",
-      "history": "Run history",
-      "inputDocuments": "Input documents",
-      "launch": "Run a workflow",
-      "loadFailed": "Couldn't load this run.",
-      "noEnabledFlows": "No enabled workflows. Create one in {sectionName} › Workflows.",
-      "openDocument": "Open document",
-      "review": {
-        "approve": "Approve",
-        "approved": "Approved",
-        "failed": "Couldn't submit the review.",
-        "note": "Note (optional)",
-        "notePlaceholder": "Add a note for the record",
-        "priorOutput": "Previous output",
-        "reject": "Reject",
-        "rejected": "Rejected",
-        "title": "Review required"
-      },
-      "selectFlow": "Choose a workflow",
-      "sizeConfirmTitle": "Large flow run",
-      "startFailed": "Couldn't start the workflow.",
-      "started": "Workflow started",
-      "starting": "Starting the workflow…",
-      "tooManyInputDocuments": "Select up to {max} documents to run this workflow."
-    },
-    "saveFailed": "Couldn't save the workflow.",
-    "schedule": {
-      "daily": "Daily",
-      "dayOfMonth": "Day of month",
-      "dayOfWeek": "Day of week",
-      "frequency": "Frequency",
-      "hour": "Hour (UTC)",
-      "monthly": "Monthly",
-      "utcHint": "Scheduled times are in UTC.",
-      "weekly": "Weekly",
-      "workspaceRequired": "Select a matter for the schedule."
+      "openDocument": "Open document"
     },
     "status": {
       "awaitingReview": "Awaiting review",
       "cancelled": "Cancelled",
       "completed": "Completed",
       "failed": "Failed",
-      "pending": "Pending",
-      "running": "Running",
-      "skipped": "Skipped"
+      "running": "Running"
     },
     "steps": {
-      "add": "Add step:",
-      "ai": "AI step",
-      "aiHelp": "Writes text from your instructions and can read the selected input documents.",
-      "createDocument": "Create document",
-      "createDocumentHelp": "Saves the most recent AI output as a document in the matter where the run started.",
-      "documentTitlePlaceholder": "e.g. Summary memo",
-      "documentTitleRequired": "Enter a document title.",
-      "empty": "Add at least one step.",
-      "includeDocuments": "Include input documents",
-      "instructions": "Instructions",
-      "instructionsPlaceholder": "What the reviewer should check",
-      "namePlaceholder": "e.g. Review the NDA",
-      "nameRequired": "Enter a name for each step.",
-      "prompt": "Prompt",
-      "promptPlaceholder": "e.g. Review the attached NDA against market-standard terms and flag unusual clauses",
-      "promptRequired": "Enter a prompt for the AI step.",
-      "required": "Add at least one step.",
-      "reviewGate": "Review gate",
-      "reviewGateHelp": "Pauses the run until a person approves or rejects.",
-      "title": "Steps"
+      "instructions": "Instructions"
     },
     "trigger": {
-      "fileUpload": "File upload",
-      "manual": "Manual",
-      "manualHint": "Run this workflow on demand from a matter.",
-      "schedule": "Schedule",
-      "title": "Trigger",
-      "typeLabel": "Trigger type"
-    },
-    "updated": "Workflow updated",
-    "validation": {
-      "tooManySteps": "This workflow can have up to {max} steps."
+      "manual": "Manual"
     }
   },
   "folio": {
@@ -473,8 +341,6 @@
     "saveCheckpointFailedTitle": "Could not upload save",
     "saveEditorUnavailableDescription": "The editor is not ready yet. Wait for the document to finish loading, then try saving again.",
     "saveEditorUnavailableTitle": "Editor not ready",
-    "saveSerializeFailedDescription": "Folio could not produce a safe DOCX file from the current edit. Your session is still open.",
-    "saveSerializeFailedTitle": "Could not create DOCX",
     "savingDocument": "Saving…",
     "showDetails": "Show details",
     "somethingWentWrong": "Something went wrong. Try again, or reload the page if it keeps happening.",
@@ -495,6 +361,25 @@
     "undoShortcut": "Undo (Ctrl+Z)",
     "unlockFile": "Unlock file",
     "unlockForEditing": "Unlock to edit",
+    "unsavedCopyActionFailedDescription": "It is still here. Try again.",
+    "unsavedCopyActionFailedTitle": "The copy could not be used",
+    "unsavedCopyCheckFailed": "Could not check for recovery copies.",
+    "unsavedCopyDelete": "Delete copy",
+    "unsavedCopyDeleteDescription": "The changes in it cannot be brought back. The document stays as it is.",
+    "unsavedCopyDeleteTitle": "Delete this copy?",
+    "unsavedCopyDetails": "They could not be saved into {target, select, main {this document} other {{file}}} on {time}, so stella kept a copy that only you can see. Some formatting may be missing.",
+    "unsavedCopyDownloadText": "Only the text could be downloaded, without formatting.",
+    "unsavedCopyEarlier": "Earlier copy, {time}",
+    "unsavedCopyKeptDescription": "They could not be saved into the document. Open it again to choose what to do with them.",
+    "unsavedCopyKeptTitle": "Your changes are kept as a copy",
+    "unsavedCopyNotDeleted": "The copy could not be deleted",
+    "unsavedCopyNotKeptDescription": "Your latest changes are only in this window. Keep it open and try again.",
+    "unsavedCopyNotKeptTitle": "Not saved yet",
+    "unsavedCopySafe": "Your changes are safe",
+    "unsavedCopySaveSeparately": "Save as separate document",
+    "unsavedCopyShowEarlier": "Show earlier copies",
+    "unsavedCopyStatus": "Kept as a copy",
+    "unsavedCopyWordsOnly": "Only the text could be restored, without its formatting",
     "unsentKeepCopy": "Download a copy before you go on, or you may lose them.",
     "unsentNewerVersion": "This document now has a newer version, without your latest changes.",
     "unsentStopped": "Shared editing has stopped, and your latest changes may not have been sent.",

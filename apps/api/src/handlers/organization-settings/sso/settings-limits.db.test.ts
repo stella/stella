@@ -19,6 +19,7 @@ import {
   createOrganizationScimTokenResponseSchema,
   organizationSsoSettingsResponseSchema,
 } from "@stll/api-contract/sso";
+import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import {
   account,
@@ -378,6 +379,8 @@ type Change = {
   read: (state: StoredState) => unknown;
   becomes: unknown;
   entry: { action: string; setting: string };
+  /** Entries stored before `entry`, for what a new member starts with. */
+  startingEntries?: number;
 };
 
 const readProviders = ({ providers }: StoredState) =>
@@ -504,10 +507,18 @@ const CHANGES: Change[] = [
   },
   ...(
     [
-      { decision: "approve", becomes: [{ status: "approved", joined: true }] },
-      { decision: "reject", becomes: [{ status: "rejected", joined: false }] },
+      {
+        decision: "approve",
+        becomes: [{ status: "approved", joined: true }],
+        startingEntries: STARTER_SKILLS.length,
+      },
+      {
+        decision: "reject",
+        becomes: [{ status: "rejected", joined: false }],
+        startingEntries: 0,
+      },
     ] as const
-  ).map(({ decision, becomes }) => ({
+  ).map(({ decision, becomes, startingEntries }) => ({
     name: `answering a request to join: ${decision}`,
     prepare: async (firm: Firm): Promise<SettingsRequest> => {
       const id = (await seedRequests(firm, 1)).at(0) ?? panic("no request");
@@ -516,6 +527,7 @@ const CHANGES: Change[] = [
     read: readRequests,
     becomes,
     entry: { action: "update", setting: "sso_pending_member" },
+    startingEntries,
   })),
   {
     name: "creating the first directory token",
@@ -549,7 +561,7 @@ const CHANGES: Change[] = [
 describe("a sign-in settings change and its audit entry", () => {
   test.each(CHANGES)(
     "are stored together: $name",
-    async ({ prepare, read, becomes, entry }) => {
+    async ({ prepare, read, becomes, entry, startingEntries = 0 }) => {
       const firm = await createFirm();
       const request = await prepare(firm);
       const before = await storedState(firm);
@@ -566,7 +578,9 @@ describe("a sign-in settings change and its audit entry", () => {
       expect(saved.status, saved.text).toBe(200);
       const after = await storedState(firm);
       expect(read(after)).toEqual(becomes);
-      expect(after.audit).toHaveLength(before.audit.length + 1);
+      expect(after.audit).toHaveLength(
+        before.audit.length + startingEntries + 1,
+      );
       expect(after.audit.at(-1)).toMatchObject({
         action: entry.action,
         resourceType: "organization_settings",

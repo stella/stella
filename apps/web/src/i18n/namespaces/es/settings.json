@@ -90,9 +90,6 @@
       "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
       "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
       "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
-      "flowRunAwaitingApproval": "El flujo de trabajo <bdi>{flowName}</bdi> espera tu aprobación",
-      "flowRunCompleted": "El flujo de trabajo <bdi>{flowName}</bdi> ha finalizado",
-      "flowRunFailed": "El flujo de trabajo <bdi>{flowName}</bdi> ha fallado",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
       "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
       "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
@@ -131,18 +128,6 @@
         "comment": {
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",
           "title": "Comentarios en tareas"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Cuando un flujo de trabajo espera tu aprobación.",
-          "title": "Aprobaciones"
-        },
-        "flowRunCompleted": {
-          "description": "Cuando termina un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo finalizados"
-        },
-        "flowRunFailed": {
-          "description": "Cuando falla un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo fallidos"
         },
         "inboxItemPassedOn": {
           "description": "Cuando alguien te pasa un elemento.",
@@ -487,7 +472,7 @@
       "confirmDelete": "Confirmar eliminación de cuenta",
       "dangerZone": "Zona de peligro",
       "deleteAccount": "Eliminar cuenta",
-      "deleteAccountConfirmDescription": "¿Está seguro de que desea eliminar su cuenta? Perderá el acceso de forma permanente.",
+      "deleteAccountConfirmDescription": "Perderás el acceso para siempre. También se eliminarán los cambios sin guardar en los documentos, salvo si se aplica una retención legal. Descarga primero lo que quieras conservar.",
       "deleteAccountConfirmationLabel": "Escriba esta frase para continuar",
       "deleteAccountConfirmationPhrase": "La eliminación es irreversible.",
       "deleteAccountOtpDescription": "Hemos enviado un código de verificación de 6 dígitos a su correo electrónico. Ingréselo a continuación para confirmar la eliminación.",
@@ -731,8 +716,11 @@
     "organization": {
       "aiClientsAllMembers": "Todos los miembros",
       "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
+      "aiClientsAllMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Los miembros seleccionados conservarán sus conexiones al limitar el acceso.",
       "aiClientsAllowedMembers": "Solo los miembros que permitas",
       "aiClientsAllowedMembersHint": "Permite a los miembros en la columna Asistentes de IA de la tabla de arriba. Los miembros sin permiso pierden los asistentes de IA que conectaron.",
+      "aiClientsAllowedMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Si desmarcas la opción, se desconectarán los asistentes de ese miembro.",
+      "aiClientsCanConnect": "Puede conectar asistentes de IA",
       "aiClientsDisconnected": "{count, plural, one {Se desconectó # conexión de asistente de IA.} other {Se desconectaron # conexiones de asistentes de IA.} many {Se desconectaron # conexiones de asistentes de IA.}}",
       "aiClientsLimitConfirm": "Limitar el acceso",
       "aiClientsLimitDescription": "{count, plural, =0 {Ningún miembro pierde una conexión de asistente de IA.} one {# miembro sin permiso pierde los asistentes de IA que conectó.} many {# miembros sin permiso pierden los asistentes de IA que conectaron.} other {# miembros sin permiso pierden los asistentes de IA que conectaron.}} Los miembros nuevos no tienen permiso hasta que se lo des.",

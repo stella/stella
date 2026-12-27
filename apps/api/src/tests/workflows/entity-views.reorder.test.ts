@@ -23,12 +23,17 @@ testRlsWriteWorkflow(
     const third = await views.ownView("lawyer", "Leases", 2);
     const colleague = await views.ownView("owner", "Everything", 0);
     const wanted = [second, first, third];
-    const input = (by: keyof typeof people, order = wanted) =>
+    const input = (
+      by: keyof typeof people,
+      order = wanted,
+      opened = [first, second, third],
+    ) =>
       request(reorderViews, {
         by,
         method: "POST",
         route: "/v1/entity-views/reorder",
         body: v.parse(reorderViews.config.body, {
+          expectedOrder: opened.map((view) => view.id).join(","),
           viewIds: order.map(({ id }) => id),
         }),
       });
@@ -69,7 +74,7 @@ testRlsWriteWorkflow(
       },
     });
     await expectNoChange(reorderViews, read, {
-      input: input("lawyer"),
+      input: input("lawyer", wanted, wanted),
       value: {},
     });
   },

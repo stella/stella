@@ -83,6 +83,7 @@ const templateServer = () => {
       return Response.json({
         id: TEMPLATE,
         name: "Lease",
+        updatedAt: "2026-03-16T00:00:00.000Z",
         download: { downloadUrl: "https://storage.example.test", sha256: hash },
       });
     },
@@ -143,6 +144,7 @@ test("a template edit is read again without its clause links or the recipes", as
     async () =>
       await write.current({
         templateId: TEMPLATE,
+        version: { current: "2026-03-16T00:00:00.000Z" },
         patch: { name: "Sublease" },
       }),
   );
@@ -163,7 +165,11 @@ test("one template's quick edits reach the server in the order they were made", 
     }
     return null;
   });
-  const edit = { templateId: TEMPLATE, patch: { name: "Sublease" } };
+  const edit = {
+    templateId: TEMPLATE,
+    version: { current: "2026-03-16T00:00:00.000Z" },
+    patch: { name: "Sublease" },
+  };
   const saves = [write.current.list(edit), write.current.studio(edit)];
   // Another template does not wait for this one.
   const other = write.current.list({ ...edit, templateId: LINKS.first });
@@ -183,7 +189,11 @@ test("a refused template edit rejects and reads nothing again", async () => {
   let failure: unknown = null;
   await act(async () => {
     await write
-      .current({ templateId: TEMPLATE, patch: { name: "Sublease" } })
+      .current({
+        templateId: TEMPLATE,
+        version: { current: "2026-03-16T00:00:00.000Z" },
+        patch: { name: "Sublease" },
+      })
       .catch((error: unknown) => {
         failure = error;
       });
@@ -256,6 +266,7 @@ test("a document save is read back only after its last slot rename", async () =>
     return null;
   });
   const saving = write.current({
+    expectedUpdatedAt: "2026-03-16T00:00:00.000Z",
     file: new File(["docx"], "lease.docx"),
     slotRenames: [rename(LINKS.first, "a"), rename(LINKS.second, "b")],
   });
@@ -294,6 +305,7 @@ test("a refused slot rename stops the later ones and keeps the stored document's
   ];
   await act(async () => {
     const saved = await write.current({
+      expectedUpdatedAt: "2026-03-16T00:00:00.000Z",
       file: new File(["docx"], "lease.docx"),
       slotRenames: steps,
     });
@@ -320,6 +332,7 @@ test("a slot rename refused for lost access stays pending", async () => {
   );
   await act(async () => {
     const saved = await write.current({
+      expectedUpdatedAt: "2026-03-16T00:00:00.000Z",
       file: new File(["docx"], "lease.docx"),
       slotRenames: [rename(LINKS.first, "a")],
     });

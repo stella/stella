@@ -13,6 +13,7 @@ import {
   folioCollabRooms,
   legalHolds,
   pendingUploads,
+  unsavedDocumentCopies,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
@@ -25,6 +26,7 @@ import {
   deleteOrganizationFilesWithSignal,
   deleteOrganizationFileWithSignal,
 } from "@/api/lib/files/delete-organization-file";
+import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { legacyTmpUploadKey, tmpUploadKey } from "@/api/lib/uploads/runtime";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
@@ -214,6 +216,40 @@ const NAMED_OBJECTS: [name: string, name: () => Promise<Named>][] = [
           await db
             .delete(desktopEditSessions)
             .where(eq(desktopEditSessions.id, id));
+        },
+      };
+    },
+  ],
+  [
+    "a person's unsaved copy",
+    async () => {
+      const id = createSafeId<"unsavedDocumentCopy">();
+      const fileId = createSafeId<"userFile">();
+      await db.insert(unsavedDocumentCopies).values({
+        id,
+        workspaceId: ids.wsA1,
+        entityId: ids.entityA1,
+        sessionId: createSafeId<"desktopEditSession">(),
+        propertyId: createSafeId<"property">(),
+        createdBy: ids.userA1,
+        fileName: "Lease",
+        revision: 1,
+        format: "docx",
+        fileId,
+        sizeBytes: 1,
+        sha256Hex: "a".repeat(64),
+      });
+      return {
+        key: unsavedCopyObjectKey({
+          organizationId: ids.orgA,
+          workspaceId: ids.wsA1,
+          fileId,
+          format: "docx",
+        }),
+        forget: async () => {
+          await db
+            .delete(unsavedDocumentCopies)
+            .where(eq(unsavedDocumentCopies.id, id));
         },
       };
     },

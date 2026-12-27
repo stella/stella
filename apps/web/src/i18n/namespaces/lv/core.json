@@ -271,13 +271,6 @@
           "hourly": "Klients maksā <amount></amount> par katru darba stundu.",
           "parties": "Šis līgums ir noslēgts ar klientu <client></client>.",
           "title": "Pakalpojumu līgums"
-        },
-        "workflows": {
-          "approve": "Apstiprināt",
-          "compare": "3 klauzulas atšķiras no jūsu standarta",
-          "read": "Konfidencialitātes līgums izlasīts",
-          "saved": "Saglabāts lietā",
-          "yourTurn": "Jūsu apstiprinājums"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Vietne",
     "whenToUse": "Kad izmantot",
     "workflow": "Darbplūsma",
-    "workflows": "Darbplūsmas",
     "you": "Jūs",
     "zoomIn": "Tuvināt",
     "zoomOut": "Tālināt"
@@ -685,7 +677,6 @@
       "encryptedContent": "Šifrēta dokumenta saturu nevar izgūt. Noņemiet failam paroli un mēģiniet vēlreiz.",
       "filePropertyTypeImmutable": "Faila īpašības tipu nevar mainīt. Saglabājiet pašreizējo tipu; citām vērtībām izveidojiet pielāgotu īpašību.",
       "fileSecurityRejected": "Drošības pārbaude noraidīja failu. Noņemiet atzīmēto saturu un augšupielādējiet attīrītu kopiju.",
-      "flowReviewStepChanged": "Šis pārbaudes solis vairs nav atvērts. Pirms lēmuma pieņemšanas apskatiet darbplūsmas pašreizējo soli.",
       "forbidden": "Jums nav atļaujas veikt šo darbību.",
       "hostedCheckoutOpen": "Šai organizācijai jau ir atvērta apmaksa. Pabeidziet to vai sāciet jaunu pēc tās derīguma beigām.",
       "hostedSubscriptionLive": "Šai organizācijai jau ir abonements. Mainiet to sadaļā “Pārvaldīt mitināto lietojumu”.",
@@ -797,6 +788,7 @@
       "ssoInvalidConfig": "Savienojuma iestatījumi nav derīgi. Pārbaudiet identitātes nodrošinātāja vērtības.",
       "ssoInvalidUrl": "Ievadiet derīgu https adresi.",
       "ssoLastProviderWhileRequired": "Šis ir pēdējais identitātes nodrošinātājs, bet SSO ir obligāts. Vispirms padariet SSO par izvēli.",
+      "ssoMemberLimitReached": "Jūsu organizācijā jau ir lielākais iespējamais dalībnieku skaits. Lai apstiprinātu vēl kādu, noņemiet kādu dalībnieku.",
       "ssoMembersNotSignedIn": "Daži dalībnieki vēl nav pieteikušies ar SSO. Lai SSO varētu pieprasīt, ikvienam ar to ir jāpiesakās vienreiz.",
       "ssoOidcInvalidDocument": "Adrese neatgrieza derīgu OpenID Connect konfigurāciju.",
       "ssoOidcIssuerMismatch": "Nodrošinātāja konfigurācijā norādītais izdevējs neatbilst ievadītajai adresei.",
@@ -805,6 +797,7 @@
       "ssoProviderLimitReached": "Identitātes nodrošinātāju ierobežojums ir sasniegts. Vispirms noņemiet nodrošinātāju, ko vairs neizmantojat.",
       "ssoProviderRequired": "Pirms pieprasāt SSO, pievienojiet identitātes nodrošinātāju.",
       "ssoProviderUnreachable": "Neizdevās sazināties ar identitātes nodrošinātāju. Mēģiniet vēlreiz pēc brīža.",
+      "ssoRequestProviderRemoved": "Identitātes nodrošinātājs, ar kuru šī persona pieteicās, ir noņemts. Noraidiet pieprasījumu un nosūtiet uzaicinājumu.",
       "ssoSamlMetadataInvalidDocument": "Failā vai adresē nav derīgu SAML metadatu.",
       "ssoSeatLimitReached": "Vietu ierobežojums ir sasniegts. Palieliniet to, lai apstiprinātu vairāk cilvēku.",
       "ssoSignInMethodRequired": "Jūsu organizācijā SSO ir obligāts, un šis ir jūsu vienīgais veids, kā tajā pieteikties. Vispirms lūdziet administratoram padarīt SSO par izvēli.",

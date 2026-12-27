@@ -685,35 +685,6 @@
           }
         },
         "title": "Przegląd w tabeli"
-      },
-      "workflows": {
-        "description": "Połącz kroki w powtarzalny przepływ pracy",
-        "steps": {
-          "create": {
-            "body": "Opcja Utwórz otwiera niezapisaną wersję roboczą przepływu pracy. Kolejne kroki określają, kiedy przepływ się uruchamia, co robi i w którym miejscu człowiek musi zdecydować, czy może być kontynuowany.",
-            "title": "Rozpocznij wersję roboczą przepływu pracy"
-          },
-          "overview": {
-            "body": "Przepływ pracy łączy wyzwalacz z sekwencją działań, dzięki czemu rutynowy proces za każdym razem przebiega tak samo. Może automatycznie przygotować pracę, pozostawiając w razie potrzeby decyzję osobie przeprowadzającej przegląd.",
-            "title": "Zautomatyzuj powtarzalny proces",
-            "when": "Automatyzuj pracę, która ma stabilny wyzwalacz, powtarzalne kroki i jasno wskazaną osobę odpowiedzialną za wyjątki. Pracę zmienną lub wymagającą dużej dozy osądu wykonuj ręcznie, dopóki sam proces się nie ustabilizuje."
-          },
-          "reviewGate": {
-            "body": "Punkt zatwierdzenia wstrzymuje wykonanie, dopóki ktoś go nie zatwierdzi lub nie odrzuci. Umieść go przed pierwszym działaniem, którego nie należy podejmować wyłącznie na podstawie automatycznego wyniku.",
-            "title": "Pozostaw decyzję osobie przeprowadzającej przegląd",
-            "when": "Użyj punktu zatwierdzenia przed wysłaniem, zarejestrowaniem, eskalacją lub innym ostatecznym przyjęciem wyniku o istotnych skutkach. Pomiń go tylko wtedy, gdy następny krok można bezpiecznie cofnąć i nie wymaga ludzkiej oceny."
-          },
-          "steps": {
-            "body": "Kroki są wykonywane w tej kolejności i przekazują wyniki pracy dalej. Każdy krok powinien odpowiadać za jedno jasno określone działanie, aby błędy były zrozumiałe, a kolejność łatwa do zmiany.",
-            "title": "Zbuduj sekwencję kroków"
-          },
-          "trigger": {
-            "body": "Wyzwalacz określa, kiedy rozpoczyna się wykonanie: ręcznie, według harmonogramu lub po przesłaniu pasujących plików. Zawęź warunki dotyczące sprawy i plików, aby niepowiązana praca nigdy nie uruchomiła przepływu.",
-            "title": "Wybierz, co uruchamia przepływ pracy",
-            "when": "Gdy proces jest nowy, uruchamiaj go ręcznie; w rutynowych działaniach zależnych od czasu użyj harmonogramu, a przesyłania pliku tylko wtedy, gdy przychodzący dokument stanowi wiarygodny sygnał do rozpoczęcia."
-          }
-        },
-        "title": "Zautomatyzuj przepływ pracy"
       }
     },
     "unavailable": "Ten przewodnik jest obecnie niedostępny",
@@ -1107,6 +1078,16 @@
         "fromTemplate": "Zacznij od szablonu",
         "fromYourLibrary": "Z Twojej biblioteki",
         "haveFiles": "Mam już pliki",
+        "interview": {
+          "check": "3. Kontrola",
+          "choose": "Wybierz odpowiedź lub wpisz własną.",
+          "colleagues": "4. Zespół",
+          "own": "Własna odpowiedź",
+          "ownHint": "Opisz inną rolę lub inne podejście.",
+          "sources": "2. Źródła",
+          "task": "1. Zadanie",
+          "write": "Najpierw wpisz odpowiedź."
+        },
         "keptAsTheyAre": "Pozostają bez zmian",
         "lawAsOf": "Stan prawny na {date}",
         "letStellaBuild": "Niech utworzy ją stella",
@@ -1777,9 +1758,6 @@
       "tools": {
         "description": "Umiejętności, integracje i zawsze dostępne narzędzia, z których AI może korzystać na czacie",
         "title": "Narzędzia"
-      },
-      "workflows": {
-        "description": "Zautomatyzuj pracę z dokumentami za pomocą wielokrokowych przepływów pracy wielokrotnego użytku."
       }
     },
     "skills": {

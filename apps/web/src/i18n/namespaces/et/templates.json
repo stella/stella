@@ -194,155 +194,23 @@
     }
   },
   "flows": {
-    "createFlow": "Loo töövoog",
-    "created": "Töövoog loodud",
-    "deleteFailed": "Töövoogu ei õnnestunud kustutada.",
-    "deleteFlow": "Kustuta töövoog",
-    "deleted": "Töövoog kustutatud",
-    "descriptionPlaceholder": "Mida see töövoog teeb",
-    "disableFlow": "Keela töövoog",
-    "editor": {
-      "newFlowIntro": "Määrake sammud üks kord ja käivitage seejärel töövoog mis tahes toimikust. Käitamine peatub heakskiitmiseks ülevaatuse kontrollpunktides."
-    },
-    "empty": "Töövoogusid veel pole",
-    "emptyDescription": "Kirjeldage kontrolli, mida teete sageli, näiteks saabunud NDA läbivaatamist, ja stella valmistab selle teile iga kord ette.",
-    "emptyState": {
-      "blankAction": "Alusta tühjalt lehelt",
-      "description": "Käivitage see toimiku vahekaardilt „Töövood“, ajakava järgi või automaatselt failide üleslaadimisel. Miski pole lõplik, enne kui keegi selle kinnitab, ja tulemuse saate salvestada toimikusse dokumendina.",
-      "examplesTitle": "Alusta näitest",
-      "title": "Salvestage sammud korra ja käivitage need mis tahes toimiku dokumentidel. Töö teeb AI, teie meeskond kontrollib, ja iga käivitus annab sama tulemuse."
-    },
-    "enableFlow": "Luba töövoog",
-    "enabledDescription": "Keelatud töövoogusid ei saa käivitada ega vallandada.",
-    "enabledLabel": "Lubatud",
-    "examples": {
-      "documentSummary": {
-        "createStepName": "Koosta kokkuvõte",
-        "description": "Tee toimiku dokumentidest kokkuvõte kolleegile, kes pole neid lugenud.",
-        "documentTitle": "Dokumentide kokkuvõte",
-        "name": "Toimiku dokumentide kokkuvõte",
-        "summaryStepName": "Tee dokumentidest kokkuvõte",
-        "summaryStepPrompt": "Tee igast sisenddokumendist kokkuvõte: pooled, ese, olulised kuupäevad, kohustused ja lahtised küsimused. Kirjuta kolleegile, kes pole dokumenti lugenud."
-      },
-      "dueDiligence": {
-        "createStepName": "Koosta aruanne",
-        "description": "Tuvasta andmeruumis kontrolli muutumise, loovutamise ja vastutusega seotud riskid.",
-        "documentTitle": "Ohukohtade aruanne",
-        "name": "Õigusliku auditi ohukohad",
-        "reviewGateInstructions": "Kontrolli ohukohti enne aruande koostamist.",
-        "reviewGateStepName": "Kontrolli ohukohti",
-        "reviewStepName": "Leia ohukohad",
-        "reviewStepPrompt": "Loe sisenddokumente ja koosta ohukohtade aruanne, mis käsitleb kontrolli muutumist, loovutamispiiranguid, lõpetamisõigusi, ainuõigust ja vastutuse ülempiire. Tsiteeri asjakohast sõnastust."
-      },
-      "ndaIntake": {
-        "createStepName": "Koosta memo",
-        "description": "Märgi konfidentsiaalsuslepingus ebatavalised klauslid enne, kui teie meeskond sellele tugineb.",
-        "documentTitle": "Konfidentsiaalsuslepingu ülevaatuse memo",
-        "name": "Konfidentsiaalsuslepingu esmane ülevaatus",
-        "reviewGateInstructions": "Kontrolli märgitud klausleid enne memo koostamist.",
-        "reviewGateStepName": "Kontrolli märgitud klausleid",
-        "reviewStepName": "Vaata konfidentsiaalsusleping üle",
-        "reviewStepPrompt": "Vaata lisatud konfidentsiaalsusleping üle tavapäraste turustandardite alusel: kehtivusaeg, konfidentsiaalsuskohustuse ulatus, erandid ja kohaldatav õigus. Märgi ebatavalised klauslid koos raskusastmega ja tsiteeri klauslit."
-      }
-    },
-    "fileUpload": {
-      "allWorkspaces": "Kõik toimikud",
-      "anyExtension": "Mis tahes failitüüp",
-      "extensions": "Failitüübid",
-      "extensionsPlaceholder": "Lisa failitüüp (nt pdf) ja vajuta Enter"
-    },
     "loadFailed": "Töövoogusid ei õnnestunud laadida.",
     "loading": "Töövoo laadimine…",
-    "namePlaceholder": "nt NDA vastuvõtu ülevaatus",
-    "nameRequired": "Sisesta töövoo nimi.",
-    "reloadToSave": "Muudatuste salvestamiseks laadige töövoog uuesti.",
     "runs": {
-      "activeSublabel": "aktiivne",
-      "cancel": "Tühista käivitus",
-      "cancelFailed": "Käivitust ei õnnestunud tühistada.",
-      "cancelled": "Käivitus tühistatud",
-      "confirmCancel": "Kas tühistada see käivitus? Lõpetatud sammud säilitatakse.",
-      "createdDocument": "Loodud dokument",
-      "empty": "Käivitusi veel pole",
-      "emptyDescription": "Teie käivitatud käivitused ilmuvad siia.",
-      "history": "Käivituste ajalugu",
-      "inputDocuments": "Sisenddokumendid",
-      "launch": "Käivita töövoog",
-      "loadFailed": "Seda käivitust ei õnnestunud laadida.",
-      "noEnabledFlows": "Lubatud töövoogusid pole. Loo see jaotises {sectionName} › Töövood.",
-      "openDocument": "Ava dokument",
-      "review": {
-        "approve": "Kinnita",
-        "approved": "Kinnitatud",
-        "failed": "Ülevaatust ei õnnestunud esitada.",
-        "note": "Märkus (valikuline)",
-        "notePlaceholder": "Lisa märkus dokumenteerimiseks",
-        "priorOutput": "Eelmine tulemus",
-        "reject": "Lükka tagasi",
-        "rejected": "Tagasi lükatud",
-        "title": "Ülevaatus on nõutav"
-      },
-      "selectFlow": "Vali töövoog",
-      "sizeConfirmTitle": "Mahukas töövoo käivitus",
-      "startFailed": "Töövoogu ei õnnestunud käivitada.",
-      "started": "Töövoog käivitatud",
-      "starting": "Töövoo käivitamine…",
-      "tooManyInputDocuments": "Valige selle töövoo käivitamiseks kuni {max} dokumenti."
-    },
-    "saveFailed": "Töövoogu ei õnnestunud salvestada.",
-    "schedule": {
-      "daily": "Iga päev",
-      "dayOfMonth": "Kuupäev",
-      "dayOfWeek": "Nädalapäev",
-      "frequency": "Sagedus",
-      "hour": "Tund (UTC)",
-      "monthly": "Iga kuu",
-      "utcHint": "Ajastatud ajad on UTC-s.",
-      "weekly": "Iga nädal",
-      "workspaceRequired": "Vali ajastuse jaoks toimik."
+      "openDocument": "Ava dokument"
     },
     "status": {
       "awaitingReview": "Ootab ülevaatust",
       "cancelled": "Tühistatud",
       "completed": "Lõpetatud",
       "failed": "Ebaõnnestus",
-      "pending": "Ootel",
-      "running": "Töötab",
-      "skipped": "Vahele jäetud"
+      "running": "Töötab"
     },
     "steps": {
-      "add": "Lisa samm:",
-      "ai": "AI samm",
-      "aiHelp": "Koostab teie juhiste järgi teksti ja saab lugeda valitud sisenddokumente.",
-      "createDocument": "Loo dokument",
-      "createDocumentHelp": "Salvestab uusima tehisintellekti väljundi dokumendina toimikusse, millest käitamine alustati.",
-      "documentTitlePlaceholder": "nt Kokkuvõtte memo",
-      "documentTitleRequired": "Sisesta dokumendi pealkiri.",
-      "empty": "Lisa vähemalt üks samm.",
-      "includeDocuments": "Kaasa sisenddokumendid",
-      "instructions": "Juhised",
-      "instructionsPlaceholder": "Mida ülevaataja peaks kontrollima",
-      "namePlaceholder": "nt Vaata konfidentsiaalsusleping üle",
-      "nameRequired": "Sisesta igale sammule nimi.",
-      "prompt": "Viip",
-      "promptPlaceholder": "nt Vaata lisatud konfidentsiaalsusleping turul tavapäraste tingimuste alusel üle ja märgi ebatavalised klauslid",
-      "promptRequired": "Sisesta AI sammu jaoks viip.",
-      "required": "Lisa vähemalt üks samm.",
-      "reviewGate": "Ülevaatuse värav",
-      "reviewGateHelp": "Peatab käitamise, kuni inimene selle heaks kiidab või tagasi lükkab.",
-      "title": "Sammud"
+      "instructions": "Juhised"
     },
     "trigger": {
-      "fileUpload": "Faili üleslaadimine",
-      "manual": "Käsitsi",
-      "manualHint": "Käivita see töövoog vajadusel toimikust.",
-      "schedule": "Ajastus",
-      "title": "Käivitaja",
-      "typeLabel": "Käivitaja tüüp"
-    },
-    "updated": "Töövoog uuendatud",
-    "validation": {
-      "tooManySteps": "Selles töövoos võib olla kuni {max} sammu."
+      "manual": "Käsitsi"
     }
   },
   "folio": {
@@ -473,8 +341,6 @@
     "saveCheckpointFailedTitle": "Salvestust ei saanud üles laadida",
     "saveEditorUnavailableDescription": "Redaktor pole veel valmis. Oota, kuni dokument on laadinud, ja proovi siis uuesti salvestada.",
     "saveEditorUnavailableTitle": "Redaktor pole valmis",
-    "saveSerializeFailedDescription": "Folio ei suutnud praegusest muudatusest turvalist DOCX-faili luua. Teie seanss on endiselt avatud.",
-    "saveSerializeFailedTitle": "DOCX-i ei saanud luua",
     "savingDocument": "Salvestamine…",
     "showDetails": "Näita üksikasju",
     "somethingWentWrong": "Midagi läks valesti. Proovige uuesti või laadige leht uuesti, kui see kordub.",
@@ -495,6 +361,25 @@
     "undoShortcut": "Võta tagasi (Ctrl+Z)",
     "unlockFile": "Ava fail",
     "unlockForEditing": "Ava muutmiseks",
+    "unsavedCopyActionFailedDescription": "See on endiselt alles. Proovige uuesti.",
+    "unsavedCopyActionFailedTitle": "Koopiat ei õnnestunud kasutada",
+    "unsavedCopyCheckFailed": "Taastekoopiate olemasolu ei saanud kontrollida.",
+    "unsavedCopyDelete": "Kustuta koopia",
+    "unsavedCopyDeleteDescription": "Selles olevaid muudatusi ei saa taastada. Dokument jääb selliseks, nagu see on.",
+    "unsavedCopyDeleteTitle": "Kas kustutada see koopia?",
+    "unsavedCopyDetails": "Muudatusi ({time}) ei saanud salvestada {target, select, main {sellesse dokumenti} other {faili {file}}}. Rakendus stella säilitas koopia, mida näete ainult teie. Osa vormindusest võib puududa.",
+    "unsavedCopyDownloadText": "Alla sai laadida ainult teksti, ilma vorminguta.",
+    "unsavedCopyEarlier": "Varasem koopia, {time}",
+    "unsavedCopyKeptDescription": "Neid ei õnnestunud dokumenti salvestada. Avage see uuesti ja otsustage, mida nendega teha.",
+    "unsavedCopyKeptTitle": "Teie muudatused on alles koopiana",
+    "unsavedCopyNotDeleted": "Koopiat ei õnnestunud kustutada",
+    "unsavedCopyNotKeptDescription": "Teie viimased muudatused on ainult selles aknas. Hoidke see avatuna ja proovige uuesti.",
+    "unsavedCopyNotKeptTitle": "Veel salvestamata",
+    "unsavedCopySafe": "Teie muudatused on alles",
+    "unsavedCopySaveSeparately": "Salvesta eraldi dokumendina",
+    "unsavedCopyShowEarlier": "Näita varasemaid koopiaid",
+    "unsavedCopyStatus": "Alles koopiana",
+    "unsavedCopyWordsOnly": "Taastada õnnestus ainult tekst, ilma vorminguta",
     "unsentKeepCopy": "Enne jätkamist laadige koopia alla, muidu võivad need kaotsi minna.",
     "unsentNewerVersion": "Sellel dokumendil on nüüd uuem versioon, milles teie viimaseid muudatusi ei ole.",
     "unsentStopped": "Ühine muutmine peatus ja teie viimased muudatused võisid jääda saatmata.",

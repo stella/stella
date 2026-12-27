@@ -99,6 +99,10 @@ test(
     await expect(editor).toBeVisible(ready);
     await expect(editor).toContainText(ORIGINAL_TEXT, ready);
 
+    const opened = await apiGet<ApiOk<"v1/clauses/:clauseId", "get">>(
+      colleague.api,
+      `/clauses/${clause.id}`,
+    );
     // Edit locally, then a second editor saves a competing revision.
     await editor.click(ready);
     await page.keyboard.press("ControlOrMeta+a");
@@ -109,6 +113,7 @@ test(
       path: "v1/clauses/:clauseId",
       params: { clauseId: clause.id },
       body: {
+        expectedUpdatedAt: opened.updatedAt,
         body: [{ text: COLLEAGUE_TEXT }],
         snapshotVersion: true,
       },
@@ -163,6 +168,11 @@ test(
     });
     await expect(syncButton).toBeVisible(ready);
     await syncButton.click(ready);
+    // The loading indicator changes the button's accessible name before
+    // the sync finishes. Wait for the confirmation before leaving the page.
+    await expect(
+      page.getByText("Synced to latest version", { exact: true }),
+    ).toBeVisible(ready);
     await expect(
       syncButton,
       "syncing leaves the page nothing to sync",

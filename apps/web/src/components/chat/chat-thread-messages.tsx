@@ -3520,11 +3520,14 @@ const openPlaybookAction = ({
 const ThreadAskUserCard = (
   props: Omit<ComponentProps<typeof AskUserCard>, "answer" | "onUnsentWords">,
 ) => {
-  const { questionAnswers, threadRef } = useChatApproval();
+  const { questionAnswers, threadRef, buildPicks } = useChatApproval();
   const { appendParagraphToThread } = useChatEditorManager();
   return (
     <AskUserCard
       {...props}
+      initialDrafts={
+        buildPicks?.toolCallId === props.part.id ? buildPicks.picks : undefined
+      }
       answer={questionAnswers.get(props.part.id)}
       onUnsentWords={(words) => appendParagraphToThread(threadRef, words)}
     />

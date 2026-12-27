@@ -7901,12 +7901,12 @@ const config = {
               {
                 file: "apps/api/src/lib/workspaces/author-identities.ts",
                 reason:
-                  "author ids come only from rows already scoped to the authorized matter; a membership join would erase retained attribution after membership ends",
+                  "author ids come only from rows already scoped to the authorized matter, and the row policy of `user` decides whose identity the scoped connection reads",
               },
               {
                 file: "apps/api/src/handlers/workspaces/read-overview-activity-actors.query.ts",
                 reason:
-                  "actor ids come only from audit rows already scoped to the authorized organization and workspace; a membership join would erase retained attribution after membership ends",
+                  "actor ids come only from audit rows already scoped to the authorized organization and workspace, and the row policy of `user` decides whose identity the scoped connection reads",
               },
             ],
           },

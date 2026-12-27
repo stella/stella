@@ -1070,7 +1070,7 @@ export const aggregateLockBaseline = (
           ? "Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
           : /pg_(?:try_)?advisory_(?:lock|unlock)/iu.test(site.primitive)
             ? "Existing session coordination remains with its connection owner."
-            : /entity-cap-lock|lock-for-write|flow-executor|write-file-version/iu.test(
+            : /entity-cap-lock|lock-for-write|write-file-version/iu.test(
                   site.file,
                 )
               ? "Existing acquisition sequence; migrate together with its aggregate order."

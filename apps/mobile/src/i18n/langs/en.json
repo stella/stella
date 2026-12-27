@@ -1111,9 +1111,6 @@
       "chatComment": "<bdi>{actorName}</bdi> commented in a chat",
       "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
       "comment": "<bdi>{actorName}</bdi> commented on a task",
-      "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
-      "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> finished",
-      "flowRunFailed": "Workflow <bdi>{flowName}</bdi> failed",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
       "localRunLimitReset": "The coding agent on your computer can continue your chat",
       "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
@@ -1154,18 +1151,6 @@
         "comment": {
           "description": "When someone comments on your task or on one you commented on.",
           "title": "Task comments"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "When a workflow is waiting for your approval.",
-          "title": "Approvals"
-        },
-        "flowRunCompleted": {
-          "description": "When a workflow you started finishes.",
-          "title": "Finished workflows"
-        },
-        "flowRunFailed": {
-          "description": "When a workflow you started fails.",
-          "title": "Failed workflows"
         },
         "inboxItemPassedOn": {
           "description": "When someone passes an item on to you.",

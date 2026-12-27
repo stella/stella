@@ -271,13 +271,6 @@
           "hourly": "El cliente paga <amount></amount> por cada hora de trabajo.",
           "parties": "Este contrato se celebra con <client></client>.",
           "title": "Contrato de servicios"
-        },
-        "workflows": {
-          "approve": "Aprobar",
-          "compare": "3 cláusulas se apartan de tu estándar",
-          "read": "Acuerdo de confidencialidad leído",
-          "saved": "Guardado en el asunto",
-          "yourTurn": "Tu aprobación"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Sitio web",
     "whenToUse": "Cuándo usar",
     "workflow": "Flujo de trabajo",
-    "workflows": "Flujos de trabajo",
     "you": "Tú",
     "zoomIn": "Acercar",
     "zoomOut": "Alejar"
@@ -685,7 +677,6 @@
       "encryptedContent": "No se puede extraer el contenido de un documento cifrado. Quita la contraseña del archivo y vuelve a intentarlo.",
       "filePropertyTypeImmutable": "No se puede cambiar el tipo de una propiedad de archivo. Mantén el tipo actual; crea una propiedad personalizada para otros valores.",
       "fileSecurityRejected": "Una comprobación de seguridad rechazó el archivo. Quita el contenido señalado y sube una copia limpia.",
-      "flowReviewStepChanged": "Este paso de revisión ya no está abierto. Consulta el paso actual del flujo de trabajo antes de decidir.",
       "forbidden": "No tienes permiso para hacer esto.",
       "hostedCheckoutOpen": "Ya hay un pago abierto para esta organización. Complételo o inicie uno nuevo cuando caduque.",
       "hostedSubscriptionLive": "Esta organización ya tiene una suscripción. Cámbiela en «Gestionar uso alojado».",
@@ -797,6 +788,7 @@
       "ssoInvalidConfig": "La configuración de la conexión no es válida. Revisa los valores de tu proveedor de identidad.",
       "ssoInvalidUrl": "Introduce una dirección https válida.",
       "ssoLastProviderWhileRequired": "Es el último proveedor de identidad y el SSO es obligatorio. Primero haz que el SSO sea opcional.",
+      "ssoMemberLimitReached": "Tu organización ya tiene el máximo de miembros posible. Elimina a alguien para aprobar a otra persona.",
       "ssoMembersNotSignedIn": "Algunos miembros aún no han iniciado sesión mediante SSO. Todos deben iniciar sesión una vez mediante SSO antes de poder exigirlo.",
       "ssoOidcInvalidDocument": "La dirección no devolvió una configuración de OpenID Connect válida.",
       "ssoOidcIssuerMismatch": "El emisor de la configuración del proveedor no coincide con la dirección introducida.",
@@ -805,6 +797,7 @@
       "ssoProviderLimitReached": "Se ha alcanzado el límite de proveedores de identidad. Elimina primero un proveedor que ya no uses.",
       "ssoProviderRequired": "Conecta un proveedor de identidad antes de exigir el SSO.",
       "ssoProviderUnreachable": "No se pudo contactar con el proveedor de identidad. Inténtalo de nuevo en un momento.",
+      "ssoRequestProviderRemoved": "Se ha eliminado el proveedor de identidad con el que esta persona inició sesión. Rechaza la solicitud y envíale una invitación.",
       "ssoSamlMetadataInvalidDocument": "El archivo o la dirección no contiene metadatos SAML válidos.",
       "ssoSeatLimitReached": "Se ha alcanzado el límite de puestos. Auméntalo para aprobar a más personas.",
       "ssoSignInMethodRequired": "Tu organización exige el SSO y esta es tu única forma de iniciar sesión en ella. Pide primero a un administrador que haga que el SSO sea opcional.",

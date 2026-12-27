@@ -76,6 +76,7 @@ const mountRow = (task: { entityId: string; status: "open" } | null = null) => {
         >
           <ul>
             <SidebarEntityRow
+              updatedAt="2026-01-01T00:00:00.000Z"
               entityId={task?.entityId ?? "entity-1"}
               entityKind={task === null ? "document" : "task"}
               name={NAME}
@@ -201,7 +202,11 @@ describe("SidebarEntityRow task status", () => {
       expect(patches).toEqual([
         {
           pathname: "/v1/tasks/workspace-1",
-          body: { status: "in_progress", taskId: "task-1" },
+          body: {
+            status: "in_progress",
+            taskId: "task-1",
+            expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          },
         },
       ]);
     });

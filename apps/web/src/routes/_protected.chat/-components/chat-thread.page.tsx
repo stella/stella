@@ -295,7 +295,7 @@ export const ChatThreadPage = ({
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
-  const cachedSkill = useThreadActiveSkill(threadRef);
+  const cachedSkill = useThreadActiveSkill(threadRef, activeOrganizationId);
 
   // A thread can be opened (e.g. via "Move to main" from the inspector)
   // before its first message has reached the server, so the row may not

@@ -261,6 +261,7 @@ const DEFAULT_STEP_OUTPUTS: Record<string, Record<string, string>> = {
   "patch-id": {
     patch_id: "",
     entry_base_sha: "",
+    entry_chain: "[]",
     workflow_version: "",
     tested_tree: "",
     workflow_tree: "",

@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { pushEach } from "@stll/collections";
 
 import { forgetDocxDocuments } from "@/components/docx/docx-document-cache";
+import { requestDocxEditorLeave } from "@/components/docx/docx-editor-host-store";
 import {
   CASE_DECISION_PLACEMENT,
   CASE_DECISION_VIEW,
@@ -61,6 +62,10 @@ export const buildSkillResourceTabId = ({
 export const isGenericInspectorTab = (
   tab: InspectorTab,
 ): tab is Extract<InspectorTab, { type: "view" }> => tab.type === "view";
+
+export const isWindowLocalTab = (tab: InspectorTab): boolean =>
+  isGenericInspectorTab(tab) ||
+  (tab.type === "chat" && tab.ownerRouteId !== undefined);
 
 // A view tab with an owner route belongs to that page: it closes when the
 // route leaves the match set and is never persisted.
@@ -401,6 +406,10 @@ const openTabs = (
   });
 };
 
+// Only an explicit field replacement continues a pending close. Opening
+// another file of the same entity must never inherit it.
+const fileReplacements = new WeakMap<FileTab, FileTab>();
+
 /**
  * Whether the tab a leave asked about is still the one to close. A renamed
  * file is a new object under the same id; a view answers for its payload.
@@ -418,6 +427,25 @@ const isSameTab = (
 type RequestInspectorLeavesOptions = {
   tabs: readonly InspectorTab[];
   proceed: () => void;
+};
+
+/** Goes on once nothing the tab shows would be lost with it. */
+const requestTabLeave = (tab: InspectorTab, proceed: () => void) => {
+  requestMarkdownDraftLeave({
+    tabId: tab.id,
+    proceed:
+      tab.type === "pdf"
+        ? () =>
+            requestDocxEditorLeave({
+              document: {
+                workspaceId: tab.workspaceId,
+                entityId: tab.entityId,
+                fileFieldId: tab.id,
+              },
+              proceed,
+            })
+        : proceed,
+  });
 };
 
 const requestInspectorLeaves = ({
@@ -441,7 +469,7 @@ const requestInspectorLeaves = ({
     });
     return;
   }
-  requestMarkdownDraftLeave({ tabId: tab.id, proceed: next });
+  requestTabLeave(tab, next);
 };
 
 export const createInspectorTabsSlice = (
@@ -918,6 +946,7 @@ export const createInspectorTabsSlice = (
             activeLegalKey: args.activeLegalKey,
             activeSkill: args.activeSkill,
             started: args.started,
+            ownerRouteId: args.ownerRouteId,
           },
         ];
       } else if (existing.type === "chat") {
@@ -1182,7 +1211,7 @@ export const createInspectorTabsSlice = (
       const removed = new Set<string>();
       const tabs = state.tabs.filter((tab) => {
         if (
-          !isGenericInspectorTab(tab) ||
+          (tab.type !== "view" && tab.type !== "chat") ||
           tab.ownerRouteId === undefined ||
           routeIds.has(tab.ownerRouteId)
         ) {
@@ -1214,6 +1243,14 @@ export const createInspectorTabsSlice = (
         ? getInspectorView(existing.viewType)
         : undefined;
     const proceed = () => {
+      if (existing?.type === "pdf") {
+        const replacement = fileReplacements.get(existing);
+        if (replacement && get().tabs.includes(replacement)) {
+          // A new editor may already have work of its own.
+          get().closeTab(replacement.id, options);
+          return;
+        }
+      }
       if (
         !isSameTab(
           existing,
@@ -1288,7 +1325,11 @@ export const createInspectorTabsSlice = (
       });
       return;
     }
-    requestMarkdownDraftLeave({ tabId: id, proceed });
+    if (existing === undefined) {
+      proceed();
+      return;
+    }
+    requestTabLeave(existing, proceed);
   },
 
   closeOthers: (id) => {
@@ -1477,6 +1518,9 @@ export const createInspectorTabsSlice = (
           next.pdfFileId !== undefined ? next.pdfFileId : tab.pdfFileId,
         propertyId: next.propertyId ?? tab.propertyId,
       });
+      if (idChanged && updated.propertyId === tab.propertyId) {
+        fileReplacements.set(tab, updated);
+      }
       const tabs: InspectorTab[] = [];
       for (const candidate of state.tabs) {
         if (candidate === tab) {
@@ -1727,8 +1771,17 @@ export const reconcileSharedInspectorTabs = (
   groups: InspectorTabsStore["groups"] = state.groups,
   groupAssignments: InspectorTabsStore["groupAssignments"] = state.groupAssignments,
 ): SharedInspectorTabsState => {
+  // Once another window opens the same conversation independently, it
+  // belongs to the shared tabs even after this window leaves its page.
+  const sharedChatIds = new Set(
+    sharedTabs.flatMap((tab) => (tab.type === "chat" ? [tab.id] : [])),
+  );
   const localTabs = [
-    ...state.tabs.filter(isGenericInspectorTab),
+    ...state.tabs.filter(
+      (tab) =>
+        isWindowLocalTab(tab) &&
+        (tab.type !== "chat" || !sharedChatIds.has(tab.id)),
+    ),
     ...unsavedTabsMissingFrom(state.tabs, sharedTabs),
   ];
   // A file tab's lane follows the route of the window it lives in, so the
@@ -1738,16 +1791,31 @@ export const reconcileSharedInspectorTabs = (
       tab.type === "pdf" ? [[tab.id, tab.metadataLane] as const] : [],
     ),
   );
-  const tabs: InspectorTab[] = sharedTabs.map((tab) => {
-    if (tab.type !== "pdf") {
-      return tab;
-    }
-    const { metadataLane: _metadataLane, ...shared } = tab;
-    const metadataLane = localMetadataLanes.get(tab.id);
-    return metadataLane === undefined ? shared : { ...shared, metadataLane };
-  });
-  pushEach(tabs, localTabs);
+  // Moving a thread into the pane can omit its skill. As in openChat, an
+  // omitted skill does not clear the one already known for this thread.
+  const knownSkills = new Map(
+    state.tabs.flatMap((tab) =>
+      tab.type === "chat" && tab.activeSkill !== undefined
+        ? [[tab.id, tab.activeSkill] as const]
+        : [],
+    ),
+  );
   const localTabIds = new Set(localTabs.map((tab) => tab.id));
+  const tabs: InspectorTab[] = sharedTabs
+    .filter((tab) => !localTabIds.has(tab.id))
+    .map((tab) => {
+      if (tab.type === "chat" && tab.activeSkill === undefined) {
+        const activeSkill = knownSkills.get(tab.id);
+        return activeSkill === undefined ? tab : { ...tab, activeSkill };
+      }
+      if (tab.type !== "pdf") {
+        return tab;
+      }
+      const { metadataLane: _metadataLane, ...shared } = tab;
+      const metadataLane = localMetadataLanes.get(tab.id);
+      return metadataLane === undefined ? shared : { ...shared, metadataLane };
+    });
+  pushEach(tabs, localTabs);
   const mergedGroupAssignments = {
     ...groupAssignments,
     ...Object.fromEntries(
