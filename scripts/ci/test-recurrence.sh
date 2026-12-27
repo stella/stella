@@ -50,7 +50,7 @@ prior=()
 while read -r id run; do
   [[ $id =~ ^[0-9]+$ && $run =~ ^[0-9]+$ ]] || continue
   if api "actions/artifacts/$id/zip" >"$dir/previous.zip" &&
-    unzip -p "$dir/previous.zip" ci-failures.json | head -c 4194304 >"$dir/$run.json" &&
+    (ulimit -f 4096 && unzip -p "$dir/previous.zip" ci-failures.json >"$dir/$run.json") &&
     jq -e --arg run "$run" '.run_id == $run and .change != null' "$dir/$run.json" >/dev/null; then
     prior+=("$dir/$run.json")
   fi
