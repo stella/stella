@@ -251,6 +251,9 @@ const fieldRecord = ({
     raw,
     structure,
   );
+  if (ranges?.nestedNote) {
+    return "nested-note";
+  }
   if (!ranges || ranges.invalid) {
     return "Unrecorded structure";
   }

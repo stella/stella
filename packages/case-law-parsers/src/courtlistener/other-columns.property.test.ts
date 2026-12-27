@@ -202,6 +202,36 @@ describe("columns of one opinion", () => {
     }
   });
 
+  for (const format of ["html", "xml_harvard"] as const) {
+    for (const position of ["before", "after"]) {
+      test(`${format} refuses returns ${position} a nested note`, () => {
+        const back = '<a class="footnote" href="#r">1</a>';
+        for (const text of ["", "<p>In.</p>"]) {
+          const inner =
+            format === "xml_harvard" && !text
+              ? '<footnote label="2"/>'
+              : `<div class="footnote" id="n2" label="2">${text}</div>`;
+          const body =
+            position === "before"
+              ? `<p>Outer.</p>${back}${inner}`
+              : inner + back;
+          const source = `<opinion type="majority"><p>T<a class="footnote" id="r" href="#n">1</a></p><div class="footnote" id="n" label="1">${body}</div><div class="footnote" id="n3" label="1"><p>Next.</p></div></opinion>`;
+          const row = opinionRow({ [format]: source });
+          const opinions = [{ row, type: "020lead" }] as const;
+          const ordinary = composeCourtListenerText(opinions);
+          expect(ordinary.status).toBe("parsed");
+          const result = composeCourtListenerText(opinions, {}, () =>
+            panic("Published a nested note"),
+          );
+          expect(result).toMatchObject({
+            status: "scope-defect",
+            defect: "nested-note",
+          });
+        }
+      });
+    }
+  }
+
   test("recording places reciprocal returns in their own note", () => {
     assertProperty(
       "recording places reciprocal returns in their own note",
@@ -211,7 +241,8 @@ describe("columns of one opinion", () => {
         fc.array(fc.tuple(fc.nat(5), fc.boolean(), fc.boolean()), {
           maxLength: 3,
         }),
-        (label, empty, links) => {
+        fc.option(fc.boolean()),
+        (label, empty, links, inner) => {
           for (const format of ["html", "xml_harvard"] as const) {
             const calls = ["r1", "r2"]
               .map(
@@ -251,7 +282,11 @@ describe("columns of one opinion", () => {
             const body = empty
               ? before
               : `${before}<p>${NOTE}${first}</p>${between}<p>${own}</p><p>Further ${second}reasons.</p>${after}`;
-            const source = `<opinion type="majority"><p>${FACTS}${calls}</p><div class="footnote" id="n" label="${label}">${body}</div><p>${ORDER}</p></opinion>`;
+            const nestedNote =
+              inner === null
+                ? ""
+                : `<div class="footnote" label="2">${inner ? "<p>In.</p>" : ""}</div>`;
+            const source = `<opinion type="majority"><p>${FACTS}${calls}</p><div class="footnote" id="n" label="${label}">${body}${nestedNote}</div><p>${ORDER}</p></opinion>`;
             const row = opinionRow({
               [format]: xmlNote ? source : `<div>${source}</div>`,
             });
@@ -280,6 +315,14 @@ describe("columns of one opinion", () => {
                 }
               },
             );
+            if (inner !== null) {
+              expect(recorded).toMatchObject({
+                status: "scope-defect",
+                defect: "nested-note",
+              });
+              expect(actual).toEqual([]);
+              continue;
+            }
             expect(recorded).toEqual(ordinary);
             expect(actual).toEqual(expected);
           }
@@ -294,6 +337,7 @@ describe("columns of one opinion", () => {
               [0, false, true],
               [5, true, false],
             ],
+            null,
           ],
         ],
       },

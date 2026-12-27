@@ -65,26 +65,29 @@ export class WalkRanges {
   readonly spans = new Map<number, Range>();
   private readonly returns = new WeakMap<Element, RemovedReturn[]>();
   remove({ note, ...entry }: RemovedReturn & { note: Element }) {
+    this.invalid ||= !entry.anchor.sourceCodeLocation;
     const removed = this.returns.get(note) ?? [];
     removed.push(entry);
     this.returns.set(note, removed);
   }
   private removed: RemovedReturn[] = [];
   private next = 0;
-  begin(note: Element) {
+  begin(note: Element, nested: boolean) {
+    this.nestedNote ||= nested;
     this.removed = this.returns.get(note) ?? [];
     this.next = 0;
   }
   // HTML detached these anchors before the walk. Feed them back in source
   // order, including anchors after the last word inside a paragraph.
   through(node?: AnyNode) {
-    const end = node?.sourceCodeLocation?.endOffset ?? Infinity;
+    const end = node ? node.sourceCodeLocation?.endOffset : Infinity;
     while (this.next < this.removed.length) {
       const entry = this.removed[this.next];
-      if (
-        !entry ||
-        (entry.anchor.sourceCodeLocation?.startOffset ?? 0) >= end
-      ) {
+      if (!entry?.anchor.sourceCodeLocation || end === undefined) {
+        this.invalid = true;
+        return;
+      }
+      if (entry.anchor.sourceCodeLocation.startOffset >= end) {
         break;
       }
       this.next++;
@@ -101,11 +104,13 @@ export class WalkRanges {
     this.through();
     this.removed = [];
     this.commit(noteId, { last });
+    this.finish();
   }
   private pending: Range[] = [];
   private cell = 0;
   private readonly shift: (offset: number) => number;
   invalid = false;
+  nestedNote = false;
   private pendingStart = 0;
   constructor(
     raw: string,
@@ -221,6 +226,10 @@ export class WalkRanges {
     this.cell++;
   }
   commit(block: string, closing?: { last: Block | undefined }) {
+    if (this.nestedNote || this.invalid) {
+      this.pending = [];
+      return;
+    }
     const last = closing?.last;
     const cell = last?.type === "table" ? last.rows.flat().length - 1 : 0;
     this.pending = this.pending.filter((span) => {
@@ -240,9 +249,8 @@ export class WalkRanges {
     this.pendingStart = 0;
     this.cell = 0;
   }
-  finish(block: string | undefined) {
-    if (block) {
-      this.commit(block);
-    }
+  finish() {
+    this.invalid ||= this.pending.length > 0;
+    this.pending = [];
   }
 }

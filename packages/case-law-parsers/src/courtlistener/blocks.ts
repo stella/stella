@@ -480,7 +480,8 @@ export const createUnitBuilder = ({
      * Blocks emitted until `endNote` are one footnote, anchored at its id;
      * `endNote` tells whether it kept a block, and so has that anchor.
      */
-    beginNote: (label: string): string => {
+    beginNote: (label: string, element: Element): string => {
+      ranges?.begin(element, note !== null);
       noteNumber += 1;
       note = { label, noteId: `${prefix}-fn${noteNumber}`, blocks: 0 };
       return note.noteId;
@@ -510,7 +511,7 @@ export const createUnitBuilder = ({
         counts.pageAnchors += pending.length;
         pending = [];
       }
-      ranges?.finish(last?.id);
+      ranges?.finish();
       // Only the row's own first opinion can open with its root title.
       return {
         units: buildTextUnits(units, boundaries),
@@ -1297,8 +1298,7 @@ export const walkBody = ({
   };
 
   const walkNote = (element: Element, label: string, inherited: DraftRole) => {
-    const noteId = builder.beginNote(label);
-    builder.ranges?.begin(element);
+    const noteId = builder.beginNote(label, element);
     walkContainer(element, inherited, (child) => {
       if (!vocabulary.backlink(child)) {
         return false;
