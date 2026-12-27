@@ -411,17 +411,17 @@ const applyListItemTypeTransition = async ({
         resourceId: entityId,
         metadata: { cause: "list_item_type_change" },
       });
-      return;
+      break;
     }
     case "adds_obligation": {
       // Runs after the entity update: the bridge derives the obligation from
       // the stored row, which only becomes eligible once the new discriminator
       // is written.
       await ensureLegacyWorkObligation({ tx, entityId, workspaceId });
-      return;
+      break;
     }
     case "none":
-      return;
+      break;
     default: {
       transition satisfies never;
       return panic(`Unhandled transition: ${String(transition)}`);

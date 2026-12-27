@@ -332,27 +332,27 @@ export const PropertyPopover = ({
           title: t("workspaces.workflow.startedSuccessfully"),
           type: "success",
         });
-        return;
+        break;
       case "already-running":
         stellaToast.add({
           title: t("common.running"),
           type: "info",
         });
-        return;
+        break;
       case "skipped":
         stellaToast.add({
           title: t("workspaces.workflow.noFieldsToProcess"),
           type: "info",
         });
-        return;
+        break;
       case "ai-unavailable":
         // Running a column is an explicit request, so say why nothing
         // happened; the side-effect call sites stay quiet on this one.
         notifyUserProblem("workflow-start", t("errors.failedToStartWorkflow"));
-        return;
+        break;
       case "failed":
         // Already reported by `useStartWorkflow`, error included.
-        return;
+        break;
       default: {
         status satisfies never;
         panic(`Unhandled workflow start status: ${String(status)}`);
