@@ -1,6 +1,10 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
-import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
+import {
+  useKeyedState,
+  useLatestCallback,
+  useLayoutSyncEffect,
+} from "@stll/ui/effects";
 
 import type {
   DocxDocumentLoad,
@@ -62,15 +66,26 @@ export const useOpeningScrollTop = (
   savedScrollTop: number | undefined,
   onScrollTopChange?: (top: number) => void,
 ) => {
-  const [initialScrollTop, setInitialScrollTop] = useState(savedScrollTop);
-  const lastScroll = useRef<number | undefined>(undefined);
+  // The host can move this same mounted editor into full view, where the
+  // inspector no longer owns either the opening position or scroll reports.
+  const bound = onScrollTopChange !== undefined;
+  const [initialScrollTop, setInitialScrollTop] = useKeyedState(
+    bound,
+    savedScrollTop,
+  );
+  const lastScroll = useRef<number | null>(null);
+  useLayoutSyncEffect(() => {
+    if (!bound) {
+      lastScroll.current = null;
+    }
+  }, [bound]);
   const noteScroll = (top: number) => {
     lastScroll.current = top;
     onScrollTopChange?.(top);
   };
   const noteDocumentLoaded = () => {
     setInitialScrollTop(lastScroll.current ?? savedScrollTop);
-    lastScroll.current = undefined;
+    lastScroll.current = null;
   };
   return {
     initialScrollTop,

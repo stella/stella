@@ -139,3 +139,19 @@ test("the outgoing document can still scroll while its replacement loads", () =>
   });
   expect(result.current.initialScrollTop).toBe(815);
 });
+
+test("a full-view load does not restore a position from the inspector", () => {
+  const { result, rerender } = renderHook(
+    (docked: boolean) =>
+      useOpeningScrollTop(
+        docked ? 420 : undefined,
+        docked ? () => undefined : undefined,
+      ),
+    { initialProps: true },
+  );
+  act(() => result.current.noteDocumentLoaded());
+  act(() => result.current.onScrollTopChange?.(815));
+  rerender(false);
+  act(() => result.current.noteDocumentLoaded());
+  expect(result.current.initialScrollTop).toBeUndefined();
+});
