@@ -26,36 +26,35 @@ import { routePresentation } from "@/routes/-route-presentation";
 export const Route = createFileRoute("/_protected/chat_/new")({
   staticData: { presentation: routePresentation({ type: "inherit" }) },
   validateSearch: newChatSearch,
-  loaderDeps: ({ search }) => ({ skill: search.skill, matter: search.matter }),
-  // A repeated link must check today's permissions before the redirect.
-  preloadStaleTime: 0,
-  gcTime: 0,
-  loader: {
-    staleReloadMode: "blocking",
-    handler: async ({ context, deps, abortController }) => {
-      if (deps.skill === undefined && deps.matter === undefined) {
-        return null;
-      }
-      const { user } = context;
-      const selection = await resolveChatLink(deps, async (workspaceId) => {
-        const matter =
-          workspaceId === null
-            ? {}
-            : { workspaceId: toSafeId<"workspace">(workspaceId) };
-        const { skills } = unwrapApiResponse(
-          await api.ai["email-skills"].get({
-            query: { ...matter, purpose: "chat" },
-            fetch: { signal: abortController.signal },
-          }),
-        );
-        return { skills };
-      });
-      return {
+  // Check access on each navigation, even after a link was preloaded.
+  beforeLoad: async ({ context, search, abortController, preload }) => {
+    if (
+      preload ||
+      (search.skill === undefined && search.matter === undefined)
+    ) {
+      return { chatLink: null };
+    }
+    const { user } = context;
+    const selection = await resolveChatLink(search, async (workspaceId) => {
+      const matter =
+        workspaceId === null
+          ? {}
+          : { workspaceId: toSafeId<"workspace">(workspaceId) };
+      const { skills } = unwrapApiResponse(
+        await api.ai["email-skills"].get({
+          query: { ...matter, purpose: "chat" },
+          fetch: { signal: abortController.signal },
+        }),
+      );
+      return { skills };
+    });
+    return {
+      chatLink: {
         selection,
         organizationId: user.activeOrganizationId,
         userId: user.id,
-      };
-    },
+      },
+    };
   },
   head: () => ({
     meta: [{ title: pageTitle("navigation.chat") }],
@@ -72,7 +71,7 @@ export const Route = createFileRoute("/_protected/chat_/new")({
 // (ssr: false, null pendingComponent) shows nothing, leaving cold
 // direct loads of /chat/new on a blank page.
 function NewChatNavigator() {
-  const link = Route.useLoaderData();
+  const link = Route.useRouteContext({ select: (ctx) => ctx.chatLink });
   const user = Route.useRouteContext({ select: (ctx) => ctx.user });
   const selection =
     link === null ||
