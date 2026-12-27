@@ -224,6 +224,25 @@ describe("a person a thread knows", () => {
     ).toBe("Zapsal [PERSON_2]\n\n[PERSON_3] se");
   });
 
+  test("is found in any letter case when known in small letters", async () => {
+    for (const written of [
+      "tomáš vrbický",
+      "Tomáš Vrbický",
+      "TOMÁŠ VRBICKÝ",
+      "TOMÁŠ\u00A0VRBICKÝ",
+    ]) {
+      const request = requestOf([
+        { original: "tomáš vrbický", placeholder: "[PERSON_1]" },
+      ]);
+      const text = `Podepsal ${written}, jednatel.`;
+      // await-in-loop: each spelling is a thread of its own.
+      const sent = await send(request, text);
+
+      expect(sent).toMatch(/^Podepsal \[PERSON_[12]\], jednatel\.$/u);
+      expect(restored(request, sent)).toBe(text);
+    }
+  });
+
   test("is known by a value in any spelling", async () => {
     for (const original of [
       "Tomáš\u00A0Vrbický",
