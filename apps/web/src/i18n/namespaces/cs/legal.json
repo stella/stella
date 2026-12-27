@@ -901,7 +901,6 @@
     "statedLinksImportHint": "Knihu můžete importovat tak, jak je. Nenalezený odkaz zůstane tak, jak ho autor napsal.",
     "statedLinksNotStored": "Kniha se importovala a její text je uložený, ale její odkazy na právo se neuložily.",
     "statedLinksSummary": "Odkazy: {stated}. Nalezeno: {found}. Nenalezeno: {notFound}. Neověřeno: {notChecked}.",
-    "statedLinksTruncated": "Zobrazeno je jen prvních {count}.",
     "statedLinksUnavailable": "Odkazy teď nešlo ověřit. Import je ověří znovu.",
     "statusLinkingFailed": "Chybí odkazy na předpisy",
     "statusLinkingLaw": "Propojuje se s předpisy…",

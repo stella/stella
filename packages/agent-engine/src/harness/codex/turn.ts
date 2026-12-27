@@ -98,6 +98,7 @@ import {
   isCodexNotificationMethod,
   isCodexServerRequestMethod,
   METHOD_NOT_FOUND,
+  summaryAnswer,
   TurnStartResponseSchema,
   TurnSteerResponseSchema,
 } from "./protocol";
@@ -836,12 +837,24 @@ export class CodexTurnSession {
       (typeof CODEX_NOTIFICATIONS)["turn/completed"]
     > | null,
   ) {
-    if (parsed === null || parsed.turn.id !== this.turnId) {
+    if (
+      parsed === null ||
+      parsed.threadId !== this.threadId ||
+      parsed.turn.id !== this.turnId
+    ) {
       return;
     }
     const { turn } = parsed;
     switch (turn.status) {
-      case "completed":
+      case "completed": {
+        const answer = summaryAnswer(turn.items ?? []);
+        if (answer !== undefined) {
+          this.emit({
+            type: "text.completed",
+            messageId: answer.id,
+            text: answer.text,
+          });
+        }
         this.refusePending();
         // The thread holds every earlier continuation of this turn before
         // this one, so the turn's end is this native turn's id.
@@ -851,6 +864,7 @@ export class CodexTurnSession {
           boundary: harnessBoundary(turn.id),
         });
         return;
+      }
       case "interrupted":
         this.emit({ type: "turn.interrupted" });
         return;

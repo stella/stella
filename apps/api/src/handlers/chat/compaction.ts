@@ -45,11 +45,12 @@ import {
   MAX_TEXT_PART_CHARS,
   MESSAGE_OVERHEAD_TOKENS,
   renderTaggedValue,
-  safeStringify,
+  stringifyForModel,
   truncateForCompaction,
 } from "@/api/lib/chat/compaction-tokens";
 import { HISTORY_TRIMMED_NOTICE } from "@/api/lib/chat/context-notice";
 import { createSkillSummaryProjection } from "@/api/lib/chat/skill-summary-projection";
+import { withoutLedgerContent } from "@/api/lib/chat/step-ledger-provider-copy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -1113,7 +1114,7 @@ const estimatePartTokens = (
     }
   }
 
-  return estimateTextTokens(safeStringify(part));
+  return estimateTextTokens(stringifyForModel(part));
 };
 
 const startsWithUserMessage = (
@@ -1129,23 +1130,31 @@ const estimateModelMessagesTokens = (
   );
 
 const estimateModelMessageTokens = (message: ModelMessage): number => {
-  const { content, fileCount } = contentWithoutFilePayloads(message.content);
+  const { content, fileCount } = modelReadContent(message);
   return (
     MESSAGE_OVERHEAD_TOKENS +
     fileCount * FILE_PART_ESTIMATED_TOKENS +
-    estimateTextTokens(safeStringify({ ...message, content }))
+    estimateTextTokens(stringifyForModel({ ...message, content }))
   );
 };
 
 /**
- * Message content with each file's payload left out. A file carries its bytes
- * inline, and the length of that encoding is not what a model reads of it.
+ * What a model reads of a message's content: a tool result without its step
+ * ledger, and each file's payload left out. A file carries its bytes inline,
+ * and the length of that encoding is not what a model reads of it.
  */
-const contentWithoutFilePayloads = (
-  content: ModelMessage["content"],
-): { content: unknown; fileCount: number } => {
+const modelReadContent = ({
+  content,
+  role,
+}: ModelMessage): { content: unknown; fileCount: number } => {
   if (!Array.isArray(content)) {
-    return { content, fileCount: 0 };
+    return {
+      content:
+        role === "tool" && typeof content === "string"
+          ? withoutLedgerContent(content)
+          : content,
+      fileCount: 0,
+    };
   }
   return {
     content: content.map((part) =>
@@ -1194,32 +1203,35 @@ const renderPartForCompaction = (
   if (isChatToolPart(part)) {
     return renderTaggedValue(
       "tool",
-      truncateForCompaction(safeStringify(part), MAX_STRUCTURED_PART_CHARS),
+      truncateForCompaction(stringifyForModel(part), MAX_STRUCTURED_PART_CHARS),
     );
   }
 
   return renderTaggedValue(
     partType,
-    truncateForCompaction(safeStringify(part), MAX_STRUCTURED_PART_CHARS),
+    truncateForCompaction(stringifyForModel(part), MAX_STRUCTURED_PART_CHARS),
   );
 };
 
 /** Each part and call is cut on its own, so a long text hides no other part. */
 const renderModelMessageParts = (message: ModelMessage): string[] => {
-  const { content } = contentWithoutFilePayloads(message.content);
+  const { content } = modelReadContent(message);
   const maxChars =
     message.role === "tool" ? MAX_STRUCTURED_PART_CHARS : MAX_TEXT_PART_CHARS;
   return [
     ...(Array.isArray(content) ? content : [content]).map((part: unknown) =>
       renderTaggedValue(
         "content",
-        truncateForCompaction(safeStringify(part), maxChars),
+        truncateForCompaction(stringifyForModel(part), maxChars),
       ),
     ),
     ...arrayOrEmpty(message.toolCalls).map((call) =>
       renderTaggedValue(
         "tool",
-        truncateForCompaction(safeStringify(call), MAX_STRUCTURED_PART_CHARS),
+        truncateForCompaction(
+          stringifyForModel(call),
+          MAX_STRUCTURED_PART_CHARS,
+        ),
       ),
     ),
   ];

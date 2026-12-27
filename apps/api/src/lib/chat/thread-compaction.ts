@@ -58,7 +58,7 @@ import {
   MAX_TEXT_PART_CHARS,
   MESSAGE_OVERHEAD_TOKENS,
   renderTaggedValue,
-  safeStringify,
+  stringifyForModel,
   truncateForCompaction,
 } from "@/api/lib/chat/compaction-tokens";
 import { chatMessageCursorCodec } from "@/api/lib/chat/message-cursor";
@@ -1143,7 +1143,7 @@ const estimateDeltaPartTokens = (part: unknown): number => {
   if (isPersistedAttachmentPart(part)) {
     return FILE_PART_ESTIMATED_TOKENS;
   }
-  return estimateTextTokens(safeStringify(part));
+  return estimateTextTokens(stringifyForModel(part));
 };
 
 const deltaMessageParts = (message: DeltaMessage): unknown[] => {
@@ -1200,7 +1200,7 @@ const renderDeltaPart = (part: unknown): string => {
 
   return renderTaggedValue(
     partTypeTag(part),
-    truncateForCompaction(safeStringify(part), MAX_TEXT_PART_CHARS),
+    truncateForCompaction(stringifyForModel(part), MAX_TEXT_PART_CHARS),
   );
 };
 

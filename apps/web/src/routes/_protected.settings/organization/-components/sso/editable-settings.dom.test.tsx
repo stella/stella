@@ -101,7 +101,11 @@ for (const field of [
         <IntlProvider locale="en" messages={messages}>
           <FormattingProvider locale="en" timeZone="UTC">
             {field.key === "domain" ? (
-              <SsoDomains domains={[]} onChanged={onChanged} />
+              <SsoDomains
+                domains={[]}
+                domainsTruncated={false}
+                onChanged={onChanged}
+              />
             ) : (
               <Issuers />
             )}
