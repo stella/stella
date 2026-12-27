@@ -4,6 +4,7 @@ import fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { assertProperty } from "@stll/property-testing";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   createChatThirdPartyBoundary,
@@ -179,5 +180,102 @@ test("a spelling shares a placeholder exactly where the table says so", async ()
     expect(`${name}: ${sent}`).toBe(
       `${name}: x [ORGANIZATION_${placeholder === "shared" ? 1 : 2}] y`,
     );
+  }
+});
+
+const PERSON = { original: "Tomáš Vrbický", placeholder: "[PERSON_1]" };
+
+describe("a person a thread knows", () => {
+  for (const [spelling, written] of [
+    ["another form", "s Tomášem Vrbickým"],
+    ["no-break space", "s Tomášem\u00A0Vrbickým"],
+    ["thin space", "s Tomášem\u2009Vrbickým"],
+    ["wide gap", "s Tomášem     Vrbickým"],
+    ["line break", "s Tomášem \r\n Vrbickým"],
+    ["soft hyphens", "s Tomá\u00ADšem Vrbic\u00ADkým"],
+    ["zero-width space", "s To\u200Bmášem Vrbickým"],
+    ["decomposed", normalizeUnicode("s Tomášem Vrbickým", "NFD")],
+    ["capitals", "s TOMÁŠEM VRBICKÝM"],
+    ["small letters", "s tomášem vrbickým"],
+  ] as const) {
+    test(`has one placeholder: ${spelling}`, async () => {
+      const text = `Jednali jsme ${written} o ceně.`;
+      const request = requestOf([PERSON]);
+      const sent = await send(request, text);
+
+      expect(sent).toBe("Jednali jsme s [PERSON_2] o ceně.");
+      expect(restored(request, sent)).toBe(text);
+    });
+  }
+
+  test("is found beside what a character without width parts", async () => {
+    expect(
+      await send(requestOf([PERSON]), "Dle smlouvy\u200BVrbickému platí."),
+    ).toBe("Dle smlouvy\u200B[PERSON_2] platí.");
+  });
+
+  test("is two places over a blank line", async () => {
+    expect(
+      await send(requestOf([PERSON]), "Zapsal Tomášem\n\nVrbickým se"),
+    ).toBe("Zapsal [PERSON_2]\n\n[PERSON_3] se");
+  });
+
+  test("is known by a value in any spelling", async () => {
+    for (const original of [
+      "Tomáš\u00A0Vrbický",
+      "Tomáš\nVrbický",
+      "Tomáš Vrbic\u00ADký",
+      normalizeUnicode(PERSON.original, "NFD"),
+    ]) {
+      // await-in-loop: each spelling is a thread of its own.
+      expect(
+        await send(requestOf([{ ...PERSON, original }]), "s Vrbickým dnes"),
+      ).toBe("s [PERSON_2] dnes");
+    }
+  });
+});
+
+test("the values the detector finds are replaced in later spellings", async () => {
+  const first = requestOf([], anonymizeTextFields);
+  await send(
+    first,
+    "Smlouvu podepsal Tomáš Vrbický, narozen 1. 2. 1980. Dodavatelem je Harbourline s.r.o.",
+  );
+  const thread = [...first.redactionMap].map(([placeholder, original]) => ({
+    original,
+    placeholder,
+  }));
+  for (const [text, expected] of [
+    [
+      "Dodavatelem je HARBOURLINE S.R.O. a platí to.",
+      "Dodavatelem je [ORGANIZATION] a platí to.",
+    ],
+    [
+      "Dodavatelem je Harbour\u00ADline\ns.r.o. a platí to.",
+      "Dodavatelem je [ORGANIZATION] a platí to.",
+    ],
+    [
+      "Dodavatelem je Harbourline  s.r.o. a platí to.",
+      "Dodavatelem je [ORGANIZATION] a platí to.",
+    ],
+    [
+      "Jednali jsme s TOMÁŠEM VRBICKÝM o ceně.",
+      "Jednali jsme s [PERSON] o ceně.",
+    ],
+    [
+      "Jednali jsme s Tomášem\r\nVrbickým o ceně.",
+      "Jednali jsme s [PERSON] o ceně.",
+    ],
+    [
+      normalizeUnicode("Jednali jsme s Tomášem Vrbickým o ceně.", "NFD"),
+      normalizeUnicode("Jednali jsme s [PERSON] o ceně.", "NFD"),
+    ],
+  ] as const) {
+    const later = requestOf(thread, anonymizeTextFields);
+    // await-in-loop: each text is a request of its own.
+    const sent = await send(later, text);
+
+    expect(sent.replaceAll(/_\d+\]/gu, "]")).toBe(expected);
+    expect(restored(later, sent)).toBe(text);
   }
 });

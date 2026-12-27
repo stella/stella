@@ -85,7 +85,10 @@ export const SPELLING_DIFFERENCES = [
     name: "decomposed",
     example: ["\u00E1", "a\u0301"],
     placeholder: "own",
-    read: (text) => normalizeUnicode(text, "NFC"),
+    // The one capital whose small letter is longer stays in two parts, so
+    // letter case moves no position.
+    read: (text) =>
+      normalizeUnicode(text, "NFC").replaceAll("\u0130", "I\u0307"),
   },
   {
     name: "noBreakHyphen",
@@ -105,6 +108,9 @@ export const SPELLING_DIFFERENCES = [
 const SHARED_DIFFERENCES: readonly SpellingDifference[] =
   SPELLING_DIFFERENCES.filter(({ placeholder }) => placeholder === "shared");
 
+const DIFFERENCES_BUT_CASE: readonly SpellingDifference[] =
+  SPELLING_DIFFERENCES.filter(({ name }) => name !== LETTER_CASE.name);
+
 const readWithout = (
   text: string,
   differences: readonly SpellingDifference[],
@@ -120,6 +126,9 @@ const readWithout = (
 export const valueKey = (value: string): string =>
   readWithout(value, SPELLING_DIFFERENCES);
 
+/** `text` in small letters, each as long as it was in a text already read. */
+export const inSmallLetters = (text: string): string => LETTER_CASE.read(text);
+
 /** What all spellings that share one placeholder have in common. */
 export const sharedSpellingOf = (value: string): string =>
   readWithout(value, SHARED_DIFFERENCES);
@@ -127,36 +136,38 @@ export const sharedSpellingOf = (value: string): string =>
 /** What takes no width, or is a space other than the ordinary one. */
 const GAP = String.raw`\t-\r\u0085\u00A0\u00AD\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF`;
 const GAP_CHUNK = `[${GAP}][ ${GAP}]*| [ ${GAP}]+`;
-/** The parts of a composed text that are read in another way, apart from
- *  letters whose small one is as long. */
+/** The parts of a composed text that are read in another way. */
 const COMPOSED_CHUNK = new RegExp(`${GAP_CHUNK}|[\\u0130\\u2011\\u2019]`, "gu");
 const CHUNK = new RegExp(
   `${GAP_CHUNK}|[\\u1100-\\u11FF]+|[^ ${GAP}\\p{M}]\\p{M}+|[^ ${GAP}\\p{ASCII}]`,
   "gu",
 );
 
-/** A text as `valueKey` reads it, with the parts that changed. */
-type ReadText = {
+/** A text without its spelling differences, except for letter case. */
+export type ReadText = {
+  /** The parts that are read in another way than they are written. */
   changes: { read: TextRange; written: TextRange }[];
   text: string;
+  written: string;
 };
 
 export const readTextOf = (written: string): ReadText => {
   const changes: ReadText["changes"] = [];
-  const keyOfChunk = new Map<string, string>();
+  const readOfChunk = new Map<string, string>();
   const pattern =
     normalizeUnicode(written, "NFC") === written ? COMPOSED_CHUNK : CHUNK;
   let text = "";
   let from = 0;
   for (const { 0: chunk, index } of written.matchAll(pattern)) {
-    const key = keyOfChunk.get(chunk) ?? valueKey(chunk);
-    keyOfChunk.set(chunk, key);
-    if (key === chunk) {
+    const read =
+      readOfChunk.get(chunk) ?? readWithout(chunk, DIFFERENCES_BUT_CASE);
+    readOfChunk.set(chunk, read);
+    if (read === chunk) {
       continue;
     }
     text += written.slice(from, index);
     const start = text.length;
-    text += key;
+    text += read;
     from = index + chunk.length;
     changes.push({
       read: { end: text.length, start },
@@ -164,12 +175,12 @@ export const readTextOf = (written: string): ReadText => {
     });
   }
   text += written.slice(from);
-  return { changes, text: LETTER_CASE.read(text) };
+  return { changes, text, written };
 };
 
-/** Where `ranges` of the text as read stand in the text as written. */
-const writtenRangesOf = (
-  changes: ReadText["changes"],
+/** Where `ranges` of the text as read, in order, stand in it as written. */
+export const writtenRangesOf = (
+  { changes }: ReadText,
   ranges: readonly TextRange[],
 ): TextRange[] => {
   let next = 0;
@@ -249,17 +260,17 @@ export const valueSpellingsOf = (
 };
 
 const readRangesIn = (
-  text: string,
+  text: ReadText,
   { read, startingSmall }: ValueSpellings,
 ): TextRange[] => {
-  const { changes, text: readText } = readTextOf(text);
+  const readText = inSmallLetters(text.text);
   const matches: TextRange[] = [];
   for (const { 0: key, index } of readText.matchAll(read)) {
     matches.push({ end: index + key.length, start: index });
   }
-  return writtenRangesOf(changes, matches).filter(
+  return writtenRangesOf(text, matches).filter(
     ({ end, start }, index) =>
-      !startsSmall(text.slice(start, end)) ||
+      !startsSmall(text.written.slice(start, end)) ||
       startingSmall.has(
         readText.slice(matches[index]?.start, matches[index]?.end),
       ),
@@ -306,13 +317,15 @@ export const inOrder = (ranges: readonly TextRange[]): TextRange[] =>
  * beside it, and around it where it reaches further.
  */
 export const spelledRangesIn = (
-  text: string,
+  text: ReadText,
   spellings: ValueSpellings,
 ): TextRange[] => {
-  const written = [...text.matchAll(spellings.written)].map((match) => ({
-    end: match.index + match[0].length,
-    start: match.index,
-  }));
+  const written = [...text.written.matchAll(spellings.written)].map(
+    (match) => ({
+      end: match.index + match[0].length,
+      start: match.index,
+    }),
+  );
   const read = withOverlaps(readRangesIn(text, spellings), written).flatMap(
     ({ overlaps, range }) =>
       overlaps.every(

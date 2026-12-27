@@ -12,6 +12,7 @@ import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
+  inSmallLetters,
   readTextOf,
   sharedSpellingOf,
   spelledRangesIn,
@@ -25,7 +26,7 @@ const foundIn = (text: string, ...values: string[]): string[] => {
   const spellings = valueSpellingsOf(values);
   return spellings === undefined
     ? []
-    : spelledRangesIn(text, spellings).map(({ end, start }) =>
+    : spelledRangesIn(readTextOf(text), spellings).map(({ end, start }) =>
         text.slice(start, end),
       );
 };
@@ -117,8 +118,9 @@ describe("a text", () => {
     assertProperty(
       "is read as a value is",
       fc.property(passage, (text) => {
-        expect(readTextOf(text).text).toBe(valueKey(text));
+        expect(inSmallLetters(readTextOf(text).text)).toBe(valueKey(text));
         expect(valueKey(valueKey(text))).toBe(valueKey(text));
+        expect(readTextOf(text).text).toHaveLength(valueKey(text).length);
         expect(valueKey(normalizeUnicode(text, "NFD"))).toBe(valueKey(text));
       }),
     );
@@ -151,7 +153,7 @@ describe("a text", () => {
 
         expect(
           spellings !== undefined &&
-            spelledRangesIn(text, spellings).some(
+            spelledRangesIn(readTextOf(text), spellings).some(
               (range) =>
                 range.start <= start && start + value.length <= range.end,
             ),

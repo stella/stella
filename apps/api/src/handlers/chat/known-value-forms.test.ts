@@ -20,6 +20,7 @@ import {
   prepareTextForThirdParty,
 } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
+import { readTextOf } from "@/api/lib/anonymization/same-value";
 import type { TextRange } from "@/api/lib/anonymization/same-value";
 import { toSafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
@@ -295,7 +296,7 @@ describe("a name known in its base form", () => {
 
 describe("the forms of a name", () => {
   const formsIn = (text: string, ...names: string[]) =>
-    namePlacesIn(text, knownNamesOf(names)).map(({ end, start }) =>
+    namePlacesIn(readTextOf(text), knownNamesOf(names)).map(({ end, start }) =>
       text.slice(start, end),
     );
 
@@ -720,7 +721,7 @@ test("200 known names are found in 300 pages within the CPU budget", () => {
   const text = words.join(" ");
 
   const started = process.cpuUsage();
-  const found = namePlacesIn(text, knownNamesOf(names));
+  const found = namePlacesIn(readTextOf(text), knownNamesOf(names));
   const { system, user } = process.cpuUsage(started);
 
   expect(found.length).toBeGreaterThan(1000);
@@ -733,7 +734,7 @@ test("text without spaces takes no longer than text with them", () => {
   for (const part of ["a", "a.", "a-", "Vrbický."]) {
     const text = part.repeat(200_000);
     const started = process.cpuUsage();
-    namePlacesIn(text, known);
+    namePlacesIn(readTextOf(text), known);
     const { system, user } = process.cpuUsage(started);
     expect((system + user) / 1000).toBeLessThan(1500);
   }
@@ -821,7 +822,7 @@ const detectedIn = async (text: string) => {
 type Search = (text: string, people: readonly string[]) => TextRange[];
 
 const searchForms: Search = (text, people) =>
-  namePlacesIn(text, knownNamesOf(people));
+  namePlacesIn(readTextOf(text), knownNamesOf(people));
 
 const wordsIn = (text: string): string[] => text.match(/\p{L}+/gu) ?? [];
 
