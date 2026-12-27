@@ -207,7 +207,7 @@ test(
       for (const asked of [unprinted, code]) {
         await outside.page.goto(`/verify/${asked}`, { waitUntil: "commit" });
         await expect(
-          outside.page.getByText(UNKNOWN),
+          outside.page.getByRole("heading", { name: UNKNOWN, exact: true }),
           "a reference names nothing outside the matter",
         ).toBeVisible(ready);
         await expect(outside.page.getByText(matter.name)).toHaveCount(0);
