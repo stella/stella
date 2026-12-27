@@ -915,13 +915,14 @@ if (!databaseUrl || !runPostgresTests) {
         }
       }
       const { ctx } = fixtures.at(0) ?? panic("Missing fixture");
+      // The batch transfer stores every new generation in this shared store.
       const corpus = {
         ...ctx.corpus,
         readBytes: {
           readObject: async (options) =>
-            await (
-              readers.get(options.key) ?? panic("Unexpected address")
-            ).readObject(options),
+            await (readers.get(options.key) ?? ctx.corpus.readBytes).readObject(
+              options,
+            ),
         },
       } satisfies CaseLawCorpusDependencies;
       const decisionIds = fixtures.map(({ row }) => row.id);
