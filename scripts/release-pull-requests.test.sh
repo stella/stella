@@ -7,7 +7,7 @@ subject="$script_dir/release-pull-requests.sh"
 stub_dir="$(mktemp -d)"
 trap 'rm -rf "$stub_dir"' EXIT
 
-cat > "$stub_dir/gh" <<'EOF'
+cat >"$stub_dir/gh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 for argument in "$@"; do

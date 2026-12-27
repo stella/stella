@@ -47,8 +47,8 @@ record_required_jobs() {
       pass_through_reason: ($pass_through | nonempty),
       required: [$counted[] | {job: ., conclusion: ($needs[.].result // "missing")}],
       not_required: ([keys[] | select(. != "ci-plan")] - $counted),
-      verdict: (if $status == "0" then "success" else "failure" end)}' <<< "$RECORDED_NEEDS") || return 1
-  echo "required_summary=$record" >> "${GITHUB_OUTPUT:-}"
+      verdict: (if $status == "0" then "success" else "failure" end)}' <<<"$RECORDED_NEEDS") || return 1
+  echo "required_summary=$record" >>"${GITHUB_OUTPUT:-}"
 }
 # Install this before reading inputs so an evaluator failure still
 # has a record.
@@ -64,7 +64,7 @@ PLAN=$(cat "$PLAN_FILE")
 code_run_record() {
   local run=$1 dir
   dir=$(mktemp -d)
-  bash "$GH_RETRY_SCRIPT" run download "$run" -R "$REPO" -n ci-required-summary -D "$dir" > /dev/null || return 1
+  bash "$GH_RETRY_SCRIPT" run download "$run" -R "$REPO" -n ci-required-summary -D "$dir" >/dev/null || return 1
   jq -ce --argjson run "$run" 'select(.version == 1 and .run_id == $run)' "$dir/ci-required-summary.json"
 }
 # What a code run's record proves about this head: only an evaluated
@@ -106,10 +106,10 @@ mirror_metadata_code_run() {
       | sort_by(.run_number, .id) | reverse | .[]
       | select(.status | type == "string")
       | "\(.id) \(.status)"
-      ' <<< "$runs") || {
-      echo "::error::Metadata mirror received invalid CI run data."
-      return 1
-    }
+      ' <<<"$runs") || {
+        echo "::error::Metadata mirror received invalid CI run data."
+        return 1
+      }
     running=false
     while read -r candidate run_status; do
       [[ -n "$candidate" ]] || continue
@@ -117,10 +117,10 @@ mirror_metadata_code_run() {
         echo "::error::Metadata mirror could not inspect code run $candidate."
         return 1
       }
-      plan_name=$(jq -er '[.[].jobs[] | select(.name == "ci-plan" or .name == "ci-metadata-plan") | .name] | first // ""' <<< "$jobs") || return 1
+      plan_name=$(jq -er '[.[].jobs[] | select(.name == "ci-plan" or .name == "ci-metadata-plan") | .name] | first // ""' <<<"$jobs") || return 1
       # Historical metadata runs used a distinct result name; new
       # runs carry the classification on their ci-plan job.
-      if [[ "$plan_name" == ci-metadata-plan ]] || jq -e 'any(.[].jobs[]; .name == "ci-metadata-result")' <<< "$jobs" >/dev/null; then
+      if [[ "$plan_name" == ci-metadata-plan ]] || jq -e 'any(.[].jobs[]; .name == "ci-metadata-result")' <<<"$jobs" >/dev/null; then
         continue
       fi
       # GitHub lists a job only once it is queued: a queued run has
@@ -133,7 +133,7 @@ mirror_metadata_code_run() {
         fi
         continue
       fi
-      result=$(jq -cr '[.[].jobs[] | select(.name == "ci-result")] | sort_by(.id) | last' <<< "$jobs") || return 1
+      result=$(jq -cr '[.[].jobs[] | select(.name == "ci-result")] | sort_by(.id) | last' <<<"$jobs") || return 1
       if [[ "$result" == null ]]; then
         if [[ "$run_status" != completed ]]; then
           running=true
@@ -142,36 +142,36 @@ mirror_metadata_code_run() {
         echo "::error::Code run $candidate completed without a ci-result job."
         return 1
       fi
-      status=$(jq -er '.status | select(type == "string")' <<< "$result") || return 1
+      status=$(jq -er '.status | select(type == "string")' <<<"$result") || return 1
       if [[ "$status" != completed ]]; then
         running=true
         break
       fi
       # The record decides, never the ci-result conclusion: a run
       # that passed through succeeds without evaluating its jobs.
-      attempt=$(jq -er '.run_attempt | select(type == "number")' <<< "$result") || return 1
+      attempt=$(jq -er '.run_attempt | select(type == "number")' <<<"$result") || return 1
       evidence_run="$candidate"
       for _ in 1 2 3; do
         # A run a reuse names is held to the same bar: its latest
         # attempt completed and wrote the record.
         if [[ "$evidence_run" != "$candidate" ]]; then
           jobs=$(bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/$REPO/actions/runs/$evidence_run/jobs?per_page=100") || return 1
-          result=$(jq -cr '[.[].jobs[] | select(.name == "ci-result")] | sort_by(.id) | last' <<< "$jobs") || return 1
-          if [[ "$result" == null ]] || ! jq -e '.status == "completed"' <<< "$result" > /dev/null; then
+          result=$(jq -cr '[.[].jobs[] | select(.name == "ci-result")] | sort_by(.id) | last' <<<"$jobs") || return 1
+          if [[ "$result" == null ]] || ! jq -e '.status == "completed"' <<<"$result" >/dev/null; then
             echo "::error::Metadata mirror: run $evidence_run, which run $candidate reused, has no completed ci-result. Re-run CI run $candidate to evaluate head $HEAD_SHA."
             return 1
           fi
-          attempt=$(jq -er '.run_attempt | select(type == "number")' <<< "$result") || return 1
+          attempt=$(jq -er '.run_attempt | select(type == "number")' <<<"$result") || return 1
         fi
         record=$(code_run_record "$evidence_run") || {
           echo "::error::Metadata mirror: run $evidence_run has no readable required-jobs record. Re-run CI run $candidate to evaluate head $HEAD_SHA."
           return 1
         }
-        if ! jq -e --argjson attempt "$attempt" '.run_attempt == $attempt' <<< "$record" > /dev/null; then
+        if ! jq -e --argjson attempt "$attempt" '.run_attempt == $attempt' <<<"$record" >/dev/null; then
           echo "::error::Metadata mirror: the record of run $evidence_run is not from its latest attempt ($attempt). Re-run CI run $candidate to evaluate head $HEAD_SHA."
           return 1
         fi
-        evidence=$(record_evidence <<< "$record") || return 1
+        evidence=$(record_evidence <<<"$record") || return 1
         [[ "$evidence" == reused\ * ]] || break
         evidence_run="${evidence#reused }"
       done
@@ -193,7 +193,7 @@ mirror_metadata_code_run() {
           return 1
           ;;
       esac
-    done <<< "$candidates"
+    done <<<"$candidates"
     if [[ "$running" == false ]]; then
       if [[ -n "$passed_through" ]]; then
         echo "::error::Metadata mirror: no code run evaluated head $HEAD_SHA. Re-run CI run $passed_through to evaluate it."
@@ -220,7 +220,7 @@ fi
 heavy_skippable='[]'
 if [[ "$EVENT" == merge_group && "${HEAVY_PROOF:-}" == false ]]; then
   heavy_skippable=$(jq -cn --argjson heavy "$HEAVY_PROOF_JOBS" --argjson keep "$MERGE_GROUP_HEAVY_KEEP" '$heavy - $keep') || exit 1
-  echo "Queue-only suites proven by armed pull request run ${ARMED_PROOF_SOURCE_RUN_ID:-unknown}; this group skips them." >> "$GITHUB_STEP_SUMMARY"
+  echo "Queue-only suites proven by armed pull request run ${ARMED_PROOF_SOURCE_RUN_ID:-unknown}; this group skips them." >>"$GITHUB_STEP_SUMMARY"
 fi
 if [[ "$QUEUE_DEPTH" == thin ]]; then
   THIN_JOBS=$(jq -cn --argjson thin "$THIN_JOBS" --argjson required "$QUEUE_REQUIRED_JOBS" '$thin + $required | unique') || exit 1
@@ -233,32 +233,32 @@ fi
 # neither a result nor reusable completion evidence.
 if [[ "$EVENT" == pull_request ]]; then
   quick_checks_job=pr-heavy-gate
-  NEEDS=$(jq -ce 'del(."ci-quick-checks")' <<< "$NEEDS") || exit 1
+  NEEDS=$(jq -ce 'del(."ci-quick-checks")' <<<"$NEEDS") || exit 1
 else
   quick_checks_job=ci-quick-checks
-  NEEDS=$(jq -ce 'del(."pr-heavy-gate")' <<< "$NEEDS") || exit 1
+  NEEDS=$(jq -ce 'del(."pr-heavy-gate")' <<<"$NEEDS") || exit 1
 fi
 FAST_REQUIRED=$(jq -cn --argjson required "$FAST_REQUIRED" --arg active "$quick_checks_job" '$required - ["ci-quick-checks", "pr-heavy-gate"] + [$active] | unique') || exit 1
 # The Postgres opt-in runs the service suites on the pull request once
 # armed, with the other queue-only suites; an unarmed push skips them.
-if [[ "$EVENT" == pull_request && "${HEAVY_PROOF:-}" == true ]] && jq -e '.postgres_pr_required == "true"' <<< "$PLAN" >/dev/null; then
+if [[ "$EVENT" == pull_request && "${HEAVY_PROOF:-}" == true ]] && jq -e '.postgres_pr_required == "true"' <<<"$PLAN" >/dev/null; then
   FAST_REQUIRED=$(jq -cn --argjson required "$FAST_REQUIRED" '$required + ["service-suites", "postgres-service-suites"] | unique') || exit 1
 fi
 # ci-plan proved this head only merges the base into one whose run
 # passed with the same patch id, so the heavy suites skip by design.
 if [[ "$EVENT" == pull_request && "${PR_HEAVY_SUITES:-}" == reused ]]; then
   if [[ ! "${PR_HEAVY_SOURCE_RUN_ID:-}" =~ ^[1-9][0-9]*$ || ! "${PR_HEAVY_SOURCE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] ||
-    ! jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' <<< "$PR_HEAVY_JOBS" > /dev/null; then
+    ! jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' <<<"$PR_HEAVY_JOBS" >/dev/null; then
     echo "::error::Invalid heavy-suite reuse evidence."
     exit 1
   fi
   FAST_REQUIRED=$(jq -cn --argjson required "$FAST_REQUIRED" --argjson heavy "$PR_HEAVY_JOBS" '$required - $heavy') || exit 1
   heavy_reason="Heavy suites skipped: this head only merges the base into $PR_HEAVY_SOURCE_SHA, whose run $PR_HEAVY_SOURCE_RUN_ID passed with the same patch id; the merge queue re-certifies the combination."
   echo "$heavy_reason"
-  printf '%s\n' "$heavy_reason" >> "$GITHUB_STEP_SUMMARY"
+  printf '%s\n' "$heavy_reason" >>"$GITHUB_STEP_SUMMARY"
 fi
 if [[ "$QUEUE_VALIDATION" == true && "$EVENT" == pull_request && "$PR_ACTION" == enqueued ]] &&
-  jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" >/dev/null; then
+  jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" >/dev/null; then
   # Keep a direct reference to the evaluated record: repeated queue
   # entries must not bury the head's proof behind pass-through runs.
   mirror_metadata_code_run || exit $?
@@ -278,7 +278,7 @@ case "$EVENT" in
   *) code_group="" ;;
 esac
 runner_lost_jobs='[]'
-if jq -e 'any(.[]; .result == "cancelled" or .result == "failure" or .result == "timed_out")' <<< "$NEEDS" > /dev/null; then
+if jq -e 'any(.[]; .result == "cancelled" or .result == "failure" or .result == "timed_out")' <<<"$NEEDS" >/dev/null; then
   cancelled_jobs=$(bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/$REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100") || {
     echo "::error::Cancelled CI job failed-step lookup was unavailable."
     exit 1
@@ -288,7 +288,7 @@ if jq -e 'any(.[]; .result == "cancelled" or .result == "failure" or .result == 
         and (any((.steps // [])[]; .conclusion == "failure") | not)
         and all((.steps // [])[]; (.status // "completed") == "completed")
         and (((.steps // []) | length) == 0 or any((.steps // [])[]; .conclusion == "cancelled")))
-    | .name] | unique' <<< "$cancelled_jobs") || exit 1
+    | .name] | unique' <<<"$cancelled_jobs") || exit 1
   # Job deadlines can appear as cancelled or failure in needs.
   # Inspect runner annotations before a generic cancellation masks them.
   while IFS=$'\t' read -r job_name conclusion url; do
@@ -302,7 +302,7 @@ if jq -e 'any(.[]; .result == "cancelled" or .result == "failure" or .result == 
       echo "::error::CI job timeout lookup was unavailable: $job_name"
       exit 1
     }
-    timed_out=$(jq -r 'flatten | any(.[]; (.message // "") | (contains("has exceeded the maximum execution time") or test("^The action .* has timed out after [0-9]+ minutes[.]$")))' <<< "$annotations") || {
+    timed_out=$(jq -r 'flatten | any(.[]; (.message // "") | (contains("has exceeded the maximum execution time") or test("^The action .* has timed out after [0-9]+ minutes[.]$")))' <<<"$annotations") || {
       echo "::error::CI job timeout annotations were invalid: $job_name"
       exit 1
     }
@@ -312,20 +312,20 @@ if jq -e 'any(.[]; .result == "cancelled" or .result == "failure" or .result == 
     fi
     # A cancel through the API or the UI (a capacity yield, a
     # person) names its actor; cancel-in-progress names the group.
-    cancel_actor=$(jq -r 'flatten | [.[] | (.message // "") | (capture("^The run was canceled (forcefully )?by @(?<actor>[^ ]+)[.]$") | .actor)] | first // ""' <<< "$annotations") || {
+    cancel_actor=$(jq -r 'flatten | [.[] | (.message // "") | (capture("^The run was canceled (forcefully )?by @(?<actor>[^ ]+)[.]$") | .actor)] | first // ""' <<<"$annotations") || {
       echo "::error::CI job cancel annotations were invalid: $job_name"
       exit 1
     }
     if [[ -n "$cancel_actor" ]]; then
       cancelled_by="@$cancel_actor ($job_name)"
     fi
-    if [[ -n "$code_group" ]] && jq -e --arg group "$code_group" 'flatten | any(.[]; (.message // "") == "Canceling since a higher priority waiting request for \($group) exists")' <<< "$annotations" > /dev/null; then
+    if [[ -n "$code_group" ]] && jq -e --arg group "$code_group" 'flatten | any(.[]; (.message // "") == "Canceling since a higher priority waiting request for \($group) exists")' <<<"$annotations" >/dev/null; then
       superseded_in_group=true
     fi
   done < <(jq -r '
     .[].jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure" or .conclusion == "timed_out")
     | [.name, .conclusion, (.check_run_url // "missing")] | @tsv
-    ' <<< "$cancelled_jobs")
+    ' <<<"$cancelled_jobs")
   # A failed job hands its run's cancellation off and keeps its
   # failure conclusion (its cancel step succeeded), or a separate
   # -cancel job ends the merge group after it; a job the run's
@@ -343,14 +343,14 @@ if jq -e 'any(.[]; .result == "cancelled" or .result == "failure" or .result == 
     | (.steps // [])[] | select(.conclusion == "failure")
     | "\($job.name) / \(.number): \(.name) (\($job.html_url))"
     | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A")
-    ' <<< "$cancelled_jobs")
+    ' <<<"$cancelled_jobs")
   if [[ -n "$failed_steps" ]]; then
     failure_summary="Merge group failed: ${failed_steps//$'\n'/; }. Other jobs were cancelled to free runners."
     echo "$failure_summary"
-    printf '%s\n' "$failure_summary" >> "$GITHUB_STEP_SUMMARY"
+    printf '%s\n' "$failure_summary" >>"$GITHUB_STEP_SUMMARY"
     while IFS= read -r failed_step; do
       echo "::error::CI job failed: $failed_step"
-    done <<< "$failed_steps"
+    done <<<"$failed_steps"
     exit 1
   fi
 fi
@@ -359,11 +359,11 @@ report_required_runner_losses() {
   names=$(jq -r --argjson required "$required_jobs" --argjson lost "$runner_lost_jobs" '
     . as $needs | $required[] | . as $job
     | select(($lost | index($job)) and $needs[$job].result == "failure")
-    ' <<< "$NEEDS") || return 1
+    ' <<<"$NEEDS") || return 1
   [[ -n "$names" ]] || return 0
   while IFS= read -r job_name; do
     echo "::error::$job_name: the runner was lost before any step failed. A first-attempt pull request run whose only failure is a lost runner re-runs its failed jobs once automatically; otherwise re-run the failed jobs."
-  done <<< "$names"
+  done <<<"$names"
 }
 if [[ "${HEAVY_ONLY:-false}" == true ]]; then
   # No main run may turn a cancellation into successful supersession.
@@ -371,8 +371,8 @@ if [[ "${HEAVY_ONLY:-false}" == true ]]; then
   # and their folded suites are not expected either.
   NEEDS=$(jq -ce --argjson heavy "$HEAVY_JOBS" '
     with_entries(select(.key as $job | $job == "ci-plan" or ($heavy | index($job))))
-    ' <<< "$NEEDS")
-  if jq -e 'any(.[]; .result == "cancelled")' <<< "$NEEDS" > /dev/null; then
+    ' <<<"$NEEDS")
+  if jq -e 'any(.[]; .result == "cancelled")' <<<"$NEEDS" >/dev/null; then
     echo "::error::Main heavy suites were cancelled."
     exit 1
   fi
@@ -389,12 +389,12 @@ cancelled_dependencies_were_superseded() {
     return 1
   fi
   if [[ "$superseded_in_group" == true ]]; then
-    jq -e 'any(.[].jobs[]; .conclusion == "cancelled")' <<< "$cancelled_jobs" > /dev/null
+    jq -e 'any(.[].jobs[]; .conclusion == "cancelled")' <<<"$cancelled_jobs" >/dev/null
     return
   fi
   current=$(bash "$GH_RETRY_SCRIPT" api "repos/$REPO/actions/runs/$GITHUB_RUN_ID") || return 1
-  workflow=$(jq -er '.workflow_id | select(type == "number")' <<< "$current") || return 1
-  created=$(jq -er '.created_at | select(type == "string" and length > 0) | @uri' <<< "$current") || return 1
+  workflow=$(jq -er '.workflow_id | select(type == "number")' <<<"$current") || return 1
+  created=$(jq -er '.created_at | select(type == "string" and length > 0) | @uri' <<<"$current") || return 1
   runs=$(bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/$REPO/actions/workflows/$workflow/runs?event=$EVENT&created=%3E%3D$created&per_page=100") || return 1
   newer=$(jq -r --argjson current "$current" --arg event "$EVENT" --arg pr "$PR_NUMBER" '
     .[].workflow_runs[]
@@ -405,21 +405,21 @@ cancelled_dependencies_were_superseded() {
         elif $event == "pull_request" then any(.pull_requests[]; (.number | tostring) == $pr)
         else false end))
     | .id
-    ' <<< "$runs") || return 1
+    ' <<<"$runs") || return 1
   # A metadata run has its own concurrency group and never cancels
   # a code run, so only a run with a ci-plan job supersedes; a run
   # that lists no job yet proves nothing.
   while read -r candidate; do
     [[ -n "$candidate" ]] || continue
     jobs=$(bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/$REPO/actions/runs/$candidate/jobs?per_page=100") || return 1
-    if jq -e 'any(.[].jobs[]; .name == "ci-plan")' <<< "$jobs" > /dev/null; then
+    if jq -e 'any(.[].jobs[]; .name == "ci-plan")' <<<"$jobs" >/dev/null; then
       superseder="$candidate"
       break
     fi
-  done <<< "$newer"
+  done <<<"$newer"
   [[ -n "$superseder" ]] || return 1
   # Timeout annotations were checked before aggregation above.
-  jq -e 'any(.[].jobs[]; .conclusion == "cancelled")' <<< "$cancelled_jobs" > /dev/null
+  jq -e 'any(.[].jobs[]; .conclusion == "cancelled")' <<<"$cancelled_jobs" >/dev/null
 }
 
 # The plan skips a draft pull request, and every job with it. The
@@ -446,7 +446,7 @@ fi
 # Only a pull request or a manual run is ever superseded by a newer
 # run; a cancelled merge group certifies nothing.
 if [[ "$PLAN_RESULT" == "cancelled" && "$EVENT" != "merge_group" && "${HEAD_REF:-}" != "changeset-release/main" ]]; then
-  if jq -e 'all(.[]; .result == "success" or .result == "skipped" or .result == "cancelled")' <<< "$NEEDS" > /dev/null && cancelled_dependencies_were_superseded; then
+  if jq -e 'all(.[]; .result == "success" or .result == "skipped" or .result == "cancelled")' <<<"$NEEDS" >/dev/null && cancelled_dependencies_were_superseded; then
     echo "CI run was superseded by a newer run (cancel-in-progress). Passing."
     pass_through_reason=superseded
     exit 0
@@ -466,9 +466,9 @@ if [[ "$TRUSTED" != "true" ]]; then
 fi
 
 if [[ "${PR_DEPTH_ONLY:-false}" == true ]]; then
-  required_jobs=$(jq -c --argjson required "$PR_DEPTH_JOBS" '[keys[] | select(. as $job | $required | index($job))]' <<< "$NEEDS") || exit 1
-  violations=$(jq -r --argjson required "$required_jobs" '[to_entries[] | select(.key as $job | $required | index($job)) | select(.value.result != "success") | "\(.key) (\(.value.result))"] | join(", ")' <<< "$NEEDS")
-  if [[ -n "$violations" || $(jq 'length' <<< "$PR_DEPTH_JOBS") -eq 0 ]]; then
+  required_jobs=$(jq -c --argjson required "$PR_DEPTH_JOBS" '[keys[] | select(. as $job | $required | index($job))]' <<<"$NEEDS") || exit 1
+  violations=$(jq -r --argjson required "$required_jobs" '[to_entries[] | select(.key as $job | $required | index($job)) | select(.value.result != "success") | "\(.key) (\(.value.result))"] | join(", ")' <<<"$NEEDS")
+  if [[ -n "$violations" || $(jq 'length' <<<"$PR_DEPTH_JOBS") -eq 0 ]]; then
     echo "::error::Main PR-depth checks did not succeed: $violations"
     exit 1
   fi
@@ -480,7 +480,7 @@ if [[ "$QUEUE_DEPTH" == thin && "$EVENT" != merge_group ]]; then
   echo "::error::Thin queue depth is valid only for merge_group."
   exit 1
 fi
-if [[ "$QUEUE_DEPTH" == thin ]] && ! jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' <<< "$THIN_JOBS" > /dev/null; then
+if [[ "$QUEUE_DEPTH" == thin ]] && ! jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' <<<"$THIN_JOBS" >/dev/null; then
   echo "::error::Thin queue has no derived required job set."
   exit 1
 fi
@@ -493,17 +493,17 @@ if [[ "${ARMED_DELTA:-}" == true ]]; then
   fi
   armed_delta=true
   reused_from_run_id="$NORMAL_SOURCE_RUN_ID"
-  echo "Normal suites reused from run ${NORMAL_SOURCE_RUN_ID}; this run proves the queue-only suites." >> "$GITHUB_STEP_SUMMARY"
+  echo "Normal suites reused from run ${NORMAL_SOURCE_RUN_ID}; this run proves the queue-only suites." >>"$GITHUB_STEP_SUMMARY"
 fi
 if [[ "${RUN_REQUIRED:-true}" == false && "$armed_delta" != true ]]; then
-  if [[ "$EVENT" != pull_request || ! "$COMPLETED_RUN_ID" =~ ^[1-9][0-9]*$ ]] || ! jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null; then
+  if [[ "$EVENT" != pull_request || ! "$COMPLETED_RUN_ID" =~ ^[1-9][0-9]*$ ]] || ! jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" >/dev/null; then
     echo "::error::Invalid completed-depth reuse or unexpected dependency outcome."
     exit 1
   fi
   reused_from_run_id="$COMPLETED_RUN_ID"
   reuse_reason="Not re-tested: run $COMPLETED_RUN_ID already passed this head at this depth; the merge queue validates it on the current base."
   echo "$reuse_reason"
-  printf '%s\n' "$reuse_reason" >> "$GITHUB_STEP_SUMMARY"
+  printf '%s\n' "$reuse_reason" >>"$GITHUB_STEP_SUMMARY"
   pass_through_reason=reused
   exit 0
 fi
@@ -512,7 +512,7 @@ if [[ "$EVENT" == merge_group && "${PR_DEPTH_REUSED:-false}" == true ]]; then
     echo "::error::Invalid PR-depth evidence source."
     exit 1
   fi
-  echo "PR-depth evidence recorded from run ${PR_DEPTH_SOURCE_RUN_ID}; queued checks remain required." >> "$GITHUB_STEP_SUMMARY"
+  echo "PR-depth evidence recorded from run ${PR_DEPTH_SOURCE_RUN_ID}; queued checks remain required." >>"$GITHUB_STEP_SUMMARY"
 fi
 case "$SUITE_DEPTH" in
   full)
@@ -522,7 +522,7 @@ case "$SUITE_DEPTH" in
     required_jobs=$(jq -c --slurpfile plans "$PLAN_FILE" --argjson scopes "$JOB_SCOPES" --arg queue "${QUEUE_DEPTH:-full}" --argjson thin "${THIN_JOBS:-[]}" --argjson skippable "$heavy_skippable" '
       [keys[] | select(. != "ci-plan") | . as $job
         | select(($skippable | index($job) | not) and ($queue != "thin" or ($thin | index($job))) and ($scopes | has($job))
-          and ($scopes[$job] == null or $plans[0][$scopes[$job]] == "true"))]' <<< "$NEEDS") || exit 1
+          and ($scopes[$job] == null or $plans[0][$scopes[$job]] == "true"))]' <<<"$NEEDS") || exit 1
     report_required_runner_losses || exit 1
     violations=$(jq -r --argjson required "$required_jobs" --argjson scopes "$JOB_SCOPES" --arg queue "${QUEUE_DEPTH:-full}" --argjson thin "${THIN_JOBS:-[]}" '
       [to_entries[] | select(.key != "ci-plan") | .key as $job | .value.result as $result
@@ -532,14 +532,14 @@ case "$SUITE_DEPTH" in
           elif $result == "success" or $result == "skipped" then empty
           else "\($job) (\($result))"
           end]
-      | join(", ")' <<< "$NEEDS")
+      | join(", ")' <<<"$NEEDS")
     folded_violations=$(jq -r --slurpfile plans "$PLAN_FILE" --argjson suites "$FOLDED_SUITES" --argjson skippable "$heavy_skippable" '
       . as $needs
       | [$suites | to_entries[] | .key as $job | select($skippable | index($job) | not) | .value | to_entries[]
         | select(($needs | has($job)) and $plans[0][.value] == "true") | .key as $suite
         | ($needs[$job].outputs[$suite] // "missing") as $result
         | select($result != "success") | "\($suite) (planned, \($result))"]
-      | join(", ")' <<< "$NEEDS")
+      | join(", ")' <<<"$NEEDS")
     violations="${violations}${violations:+${folded_violations:+, }}${folded_violations}"
     if [[ -n "$violations" ]]; then
       echo "::error::CI checks did not succeed: $violations"
@@ -569,14 +569,14 @@ case "$SUITE_DEPTH" in
     # time-dependent checks. Keep its heavy-proof scope separate.
     required_jobs=$(jq -c --slurpfile plans "$PLAN_FILE" --argjson scopes "$fast_scopes" --argjson required "$FAST_REQUIRED" --arg current "$quick_checks_job" '
       [keys[] | . as $job | select($job == $current or ($required | index($job)))
-        | select($scopes[$job] == null or $plans[0][$scopes[$job]] == "true")]' <<< "$NEEDS") || exit 1
+        | select($scopes[$job] == null or $plans[0][$scopes[$job]] == "true")]' <<<"$NEEDS") || exit 1
     report_required_runner_losses || exit 1
     if [[ "$EVENT" == "merge_group" ]]; then
       echo "::error::$EVENT run planned suite depth 'fast'; the heavy suites must run."
       exit 1
     fi
     # A failure stands even when a sibling job was cancelled.
-    failed=$(jq -r '[to_entries[] | select(.value.result as $r | ["success", "skipped", "cancelled"] | index($r) | not) | "\(.key) (\(.value.result))"] | join(", ")' <<< "$NEEDS")
+    failed=$(jq -r '[to_entries[] | select(.value.result as $r | ["success", "skipped", "cancelled"] | index($r) | not) | "\(.key) (\(.value.result))"] | join(", ")' <<<"$NEEDS")
     if [[ -n "$failed" ]]; then
       # Plain text: the failure digest below annotates each failed
       # step, and this step's exit is annotated by the runner.
@@ -590,7 +590,7 @@ case "$SUITE_DEPTH" in
           | select($plans[0][.value] == "true") | .key as $suite
           | ($needs[$job].outputs[$suite] // "missing") as $result
           | select($result != "success") | "\($suite) (planned, \($result))"]
-        | join(", ")' <<< "$NEEDS")
+        | join(", ")' <<<"$NEEDS")
       if [[ -n "$folded_violations" ]]; then
         echo "::error::CI checks did not succeed: $folded_violations"
         exit 1
@@ -600,12 +600,12 @@ case "$SUITE_DEPTH" in
       [to_entries[] | .key as $job | select($required | index($job))
         | select(.value.result == "skipped")
         | "\($job) (planned, skipped)"]
-      | join(", ")' <<< "$NEEDS")
+      | join(", ")' <<<"$NEEDS")
     if [[ -n "$skipped" ]]; then
       echo "::error::CI checks did not run: $skipped"
       exit 1
     fi
-    cancelled=$(jq -r '[to_entries[] | select(.value.result == "cancelled") | .key] | join(", ")' <<< "$NEEDS")
+    cancelled=$(jq -r '[to_entries[] | select(.value.result == "cancelled") | .key] | join(", ")' <<<"$NEEDS")
     if [[ -n "$cancelled" ]]; then
       if ! cancelled_dependencies_were_superseded; then
         echo "::error::CI jobs were cancelled without verified supersession: $cancelled"
@@ -640,13 +640,13 @@ if [[ "$EVENT" == pull_request && ("${RUN_REQUIRED:-}" == true || "${ARMED_DELTA
   evidence_args=()
   invalid_evidence_input=""
   for evidence_input in "${evidence_inputs[@]}"; do
-    IFS=: read -r input_name jq_name input_kind <<< "$evidence_input"
+    IFS=: read -r input_name jq_name input_kind <<<"$evidence_input"
     input_value="${!input_name-}"
     input_valid=true
     case "$input_kind" in
-      json-object-file) [[ -r "$input_value" ]] && jq -se 'length == 1 and (.[0] | type == "object")' "$input_value" > /dev/null 2>&1 ;;
-      json-array) jq -se 'length == 1 and (.[0] | type == "array")' <<< "$input_value" > /dev/null 2>&1 ;;
-      json-object) jq -se 'length == 1 and (.[0] | type == "object")' <<< "$input_value" > /dev/null 2>&1 ;;
+      json-object-file) [[ -r "$input_value" ]] && jq -se 'length == 1 and (.[0] | type == "object")' "$input_value" >/dev/null 2>&1 ;;
+      json-array) jq -se 'length == 1 and (.[0] | type == "array")' <<<"$input_value" >/dev/null 2>&1 ;;
+      json-object) jq -se 'length == 1 and (.[0] | type == "object")' <<<"$input_value" >/dev/null 2>&1 ;;
       positive-integer) [[ "$input_value" =~ ^[1-9][0-9]*$ ]] ;;
       optional-positive-integer) [[ -z "$input_value" || "$input_value" =~ ^[1-9][0-9]*$ ]] ;;
       boolean) [[ "$input_value" == true || "$input_value" == false ]] ;;
@@ -697,8 +697,8 @@ if [[ "$EVENT" == pull_request && ("${RUN_REQUIRED:-}" == true || "${ARMED_DELTA
       planned: $planned, jobs: $jobs}') || evidence=""
   fi
   if [[ -n "$evidence" ]]; then
-    echo "evidence=$evidence" >> "$GITHUB_OUTPUT"
-    echo "evidence_sha256=$(printf '%s' "$evidence" | sha256sum | awk '{ print $1 }')" >> "$GITHUB_OUTPUT"
+    echo "evidence=$evidence" >>"$GITHUB_OUTPUT"
+    echo "evidence_sha256=$(printf '%s' "$evidence" | sha256sum | awk '{ print $1 }')" >>"$GITHUB_OUTPUT"
   elif [[ -z "$invalid_evidence_input" ]]; then
     echo "Not every planned CI job succeeded in this run; recording no completion evidence."
   fi
