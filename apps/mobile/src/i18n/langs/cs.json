@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Vaše zpráva je připravena",
       "requestAccepted": "<bdi>{actorName}</bdi>: vaše žádost byla přijata",
       "requestDeclined": "<bdi>{actorName}</bdi>: vaše žádost byla zamítnuta",
+      "requestReopened": "<bdi>{actorName}</bdi>: vaše žádost byla znovu otevřena",
       "taskAssigned": "<bdi>{actorName}</bdi>: nový úkol pro vás"
     },
     "loadFailed": "Vaše oznámení se nepodařilo načíst.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "Když někdo zamítne vaši žádost.",
           "title": "Zamítnuté žádosti"
+        },
+        "requestReopened": {
+          "description": "Když někdo znovu otevře vaši žádost.",
+          "title": "Znovu otevřené žádosti"
         },
         "taskAssigned": {
           "description": "Když vám někdo přidělí úkol.",

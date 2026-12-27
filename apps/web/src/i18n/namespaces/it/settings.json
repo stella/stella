@@ -97,6 +97,7 @@
       "reportExportSucceeded": "Il tuo report è pronto",
       "requestAccepted": "<bdi>{actorName}</bdi> ha accettato la tua richiesta",
       "requestDeclined": "<bdi>{actorName}</bdi> ha rifiutato la tua richiesta",
+      "requestReopened": "<bdi>{actorName}</bdi> ha riaperto la tua richiesta",
       "taskAssigned": "<bdi>{actorName}</bdi> ti ha assegnato un’attività"
     },
     "loadOlder": "Carica le precedenti",
@@ -156,6 +157,10 @@
         "requestDeclined": {
           "description": "Quando qualcuno rifiuta una tua richiesta.",
           "title": "Richieste rifiutate"
+        },
+        "requestReopened": {
+          "description": "Quando qualcuno riapre una tua richiesta.",
+          "title": "Richieste riaperte"
         },
         "taskAssigned": {
           "description": "Quando qualcuno ti assegna un’attività.",

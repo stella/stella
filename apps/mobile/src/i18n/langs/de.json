@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Ihr Bericht ist bereit",
       "requestAccepted": "<bdi>{actorName}</bdi> hat Ihre Anfrage angenommen",
       "requestDeclined": "<bdi>{actorName}</bdi> hat Ihre Anfrage abgelehnt",
+      "requestReopened": "<bdi>{actorName}</bdi> hat Ihre Anfrage wieder geöffnet",
       "taskAssigned": "<bdi>{actorName}</bdi> hat Ihnen eine Aufgabe zugewiesen"
     },
     "loadFailed": "Ihre Benachrichtigungen konnten nicht geladen werden.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "Wenn jemand Ihre Anfrage ablehnt.",
           "title": "Abgelehnte Anfragen"
+        },
+        "requestReopened": {
+          "description": "Wenn jemand Ihre Anfrage wieder öffnet.",
+          "title": "Wieder geöffnete Anfragen"
         },
         "taskAssigned": {
           "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",

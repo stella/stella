@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Votre rapport est prêt",
       "requestAccepted": "<bdi>{actorName}</bdi> a accepté votre demande",
       "requestDeclined": "<bdi>{actorName}</bdi> a refusé votre demande",
+      "requestReopened": "<bdi>{actorName}</bdi> a rouvert votre demande",
       "taskAssigned": "<bdi>{actorName}</bdi> vous a attribué une tâche"
     },
     "loadFailed": "Vos notifications n’ont pas pu être chargées.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "Quand quelqu’un refuse une de vos demandes.",
           "title": "Demandes refusées"
+        },
+        "requestReopened": {
+          "description": "Quand quelqu’un rouvre une de vos demandes.",
+          "title": "Demandes rouvertes"
         },
         "taskAssigned": {
           "description": "Quand quelqu’un vous attribue une tâche.",

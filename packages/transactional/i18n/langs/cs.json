@@ -100,6 +100,7 @@
     "mention": "Někdo vás zmínil v komentáři",
     "requestAccepted": "Vaše žádost byla přijata",
     "requestDeclined": "Vaše žádost byla zamítnuta",
+    "requestReopened": "Vaše žádost je znovu otevřená",
     "taskAssigned": "Byl vám přidělen úkol"
   },
   "reportExportStatus": {

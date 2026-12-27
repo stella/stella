@@ -408,6 +408,11 @@ const useNotificationMessage = (
         actorName: parameter("actorName"),
         bdi,
       });
+    case NOTIFICATION_KIND.REQUEST_REOPENED:
+      return t.rich("requestReopened", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
     case NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED:
       return t("reportExportSucceeded");
     case NOTIFICATION_KIND.REPORT_EXPORT_FAILED:

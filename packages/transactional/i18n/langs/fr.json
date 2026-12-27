@@ -100,6 +100,7 @@
     "mention": "Vous avez été mentionné dans un commentaire",
     "requestAccepted": "Votre demande a été acceptée",
     "requestDeclined": "Votre demande a été refusée",
+    "requestReopened": "Votre demande est de nouveau ouverte",
     "taskAssigned": "Une tâche vous a été attribuée"
   },
   "reportExportStatus": {

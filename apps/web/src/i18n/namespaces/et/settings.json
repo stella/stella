@@ -97,6 +97,7 @@
       "reportExportSucceeded": "Teie aruanne on valmis",
       "requestAccepted": "<bdi>{actorName}</bdi> võttis teie taotluse vastu",
       "requestDeclined": "<bdi>{actorName}</bdi> lükkas teie taotluse tagasi",
+      "requestReopened": "<bdi>{actorName}</bdi> avas teie taotluse uuesti",
       "taskAssigned": "<bdi>{actorName}</bdi> määras teile ülesande"
     },
     "loadOlder": "Laadi vanemad",
@@ -156,6 +157,10 @@
         "requestDeclined": {
           "description": "Kui keegi lükkab teie taotluse tagasi.",
           "title": "Tagasi lükatud taotlused"
+        },
+        "requestReopened": {
+          "description": "Kui keegi avab teie taotluse uuesti.",
+          "title": "Uuesti avatud taotlused"
         },
         "taskAssigned": {
           "description": "Kui keegi määrab teile ülesande.",

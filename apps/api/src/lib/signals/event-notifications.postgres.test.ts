@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 
+import { INBOX_LIST } from "@stll/api-contract/inbox";
+import type { InboxList } from "@stll/api-contract/inbox";
 import {
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
@@ -42,8 +44,12 @@ setDefaultTimeout(120_000);
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-const { INBOX_ITEM_PASSED_ON, REQUEST_ACCEPTED, REQUEST_DECLINED } =
-  NOTIFICATION_KIND;
+const {
+  INBOX_ITEM_PASSED_ON,
+  REQUEST_ACCEPTED,
+  REQUEST_DECLINED,
+  REQUEST_REOPENED,
+} = NOTIFICATION_KIND;
 
 const NOW = new Date("2026-12-28T12:00:00Z");
 
@@ -120,6 +126,10 @@ const ACCEPTED: Change = {
   },
   event: { type: SIGNAL_EVENT_TYPE.ACCEPTED },
 };
+const REOPENED: Change = {
+  set: { status: SIGNAL_STATUS.NEW, dismissReason: null, resolvedAt: null },
+  event: { type: SIGNAL_EVENT_TYPE.REOPENED },
+};
 const SNOOZED: Change = {
   set: {
     status: SIGNAL_STATUS.SNOOZED,
@@ -151,7 +161,11 @@ const changeIn = async (
         visibility: proof,
         signalId: signal,
         actorUserId: actor,
-        from: [SIGNAL_STATUS.NEW, SIGNAL_STATUS.SNOOZED],
+        from: [
+          SIGNAL_STATUS.NEW,
+          SIGNAL_STATUS.SNOOZED,
+          SIGNAL_STATUS.DISMISSED,
+        ],
         set,
         event,
         audit: {
@@ -306,6 +320,65 @@ if (!databaseUrl || !runPostgres) {
         });
       },
     );
+
+    test("a request opened again goes back to whoever had it, and whoever asked hears so", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await firm.matter({
+          name: "Harbour Lane lease",
+          assigned: ["alice", "bob", "iva"],
+        });
+        const item = await firm.signal({
+          matter,
+          evidence: requestEvidence("Please check clause 4."),
+          assignee: "alice",
+          createdBy: "iva",
+        });
+        const on = async (person: FirmPerson, view: InboxList) =>
+          (await firm.inbox(person, view, "2026-12-28")).map(({ id }) => id);
+        await change(firm, "alice", item, DISMISSED);
+        await tell(firm, item);
+        expect(await on("alice", INBOX_LIST.NEEDS_YOU)).toEqual([]);
+
+        await change(firm, "alice", item, REOPENED);
+        await tell(firm, item);
+        await tell(firm, item);
+        expect({
+          alice: await on("alice", INBOX_LIST.NEEDS_YOU),
+          bob: await on("bob", INBOX_LIST.NEEDS_YOU),
+          iva: await on("iva", INBOX_LIST.WITH_OTHERS),
+        }).toEqual({ alice: [item], bob: [], iva: [item] });
+        expect((await bell(firm, "iva")).map(({ kind }) => kind)).toEqual([
+          REQUEST_REOPENED,
+          REQUEST_DECLINED,
+        ]);
+      });
+    });
+
+    test("decided, reopened and decided again before anything is sent is one answer", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await firm.matter({
+          name: "Harbour Lane lease",
+          assigned: ["alice", "iva"],
+        });
+        const item = await firm.signal({
+          matter,
+          evidence: requestEvidence("Please check clause 4."),
+          assignee: "alice",
+          createdBy: "iva",
+        });
+        // One transaction, so nothing is sent before the last change.
+        await firm.write("alice", async (tx) => {
+          for (const wanted of [DISMISSED, REOPENED, DISMISSED]) {
+            // db-await-in-loop: each change needs the state the last one left.
+            await changeIn(tx, firm, "alice", item, wanted);
+          }
+        });
+        await tell(firm, item);
+        expect((await bell(firm, "iva")).map(({ kind }) => kind)).toEqual([
+          REQUEST_DECLINED,
+        ]);
+      });
+    });
 
     test("deciding one's own request, or putting an item off, tells nobody", async () => {
       await withInboxFirm(databaseUrl, async (firm) => {

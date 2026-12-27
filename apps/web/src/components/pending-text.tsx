@@ -415,6 +415,7 @@ type PendingTextMessageKey =
   | "notifications.preferences.kinds.reportExportSucceeded.title"
   | "notifications.preferences.kinds.requestAccepted.title"
   | "notifications.preferences.kinds.requestDeclined.title"
+  | "notifications.preferences.kinds.requestReopened.title"
   | "notifications.preferences.kinds.taskAssigned.title"
   | "notifications.preferences.thisBrowser"
   | "notifications.title"

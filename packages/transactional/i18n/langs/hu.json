@@ -100,6 +100,7 @@
     "mention": "Megemlítették Önt egy hozzászólásban",
     "requestAccepted": "Elfogadták a kérését",
     "requestDeclined": "Elutasították a kérését",
+    "requestReopened": "A kérése újra nyitva van",
     "taskAssigned": "Feladatot rendeltek önhöz"
   },
   "reportExportStatus": {
