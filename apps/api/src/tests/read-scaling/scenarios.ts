@@ -52,6 +52,7 @@ import type { TwoFactorPolicyDb } from "@/api/lib/db/two-factor-policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { measureDesktopBillingDraftSettings } from "@/api/tests/read-scaling/desktop-billing-drafts";
 import { measureDesktopMatterResolve } from "@/api/tests/read-scaling/desktop-matter-resolve";
 import { measureDocumentCitations } from "@/api/tests/read-scaling/document-citations";
@@ -109,6 +110,10 @@ export const readScalingScenarios = [
             session: { activeOrganizationId: organizationId },
             memberRole: sessionMemberRole("owner"),
             safeDb,
+            featureAccessSnapshot: enrolledTimeBillingSnapshot({
+              organizationId,
+              userId,
+            }),
             query: { months: "2026-03" },
             request: new Request(
               "https://example.test/v1/invoices/draft/ai-activity",

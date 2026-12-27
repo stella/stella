@@ -167,11 +167,10 @@
         "anonymization": "anonimizzazione",
         "assistant": "attività dell’assistente",
         "background": "attività in background",
-        "chat": "chat",
+        "chat": "conversazione",
         "count": "{kind} {count, plural, one {# volta} other {# volte}}",
         "privateLine": "Solo tu vedi questi dati: {details} ({month})",
         "research": "ricerca",
-        "review": "revisione di documenti",
         "subtotal": "Subtotale al netto delle imposte",
         "title": "Nota sull’IA",
         "transcription": "trascrizione"

@@ -171,7 +171,6 @@
         "count": "{kind} {count, plural, one {# raz} other {# razy}}",
         "privateLine": "Tylko Ty to widzisz: {details} ({month})",
         "research": "analiza",
-        "review": "przegląd dokumentów",
         "subtotal": "Suma częściowa netto",
         "title": "Informacja o AI",
         "transcription": "transkrypcja"

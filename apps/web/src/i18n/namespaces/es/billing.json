@@ -167,11 +167,10 @@
         "anonymization": "anonimización",
         "assistant": "tareas del asistente",
         "background": "tareas en segundo plano",
-        "chat": "chat",
+        "chat": "conversación",
         "count": "{kind} {count, plural, one {# vez} other {# veces}}",
         "privateLine": "Solo tú ves esto: {details} en {month}",
         "research": "investigación",
-        "review": "revisión de documentos",
         "subtotal": "Subtotal sin impuestos",
         "title": "Nota sobre IA",
         "transcription": "transcripción"

@@ -167,11 +167,10 @@
         "anonymization": "anonymizace",
         "assistant": "úlohy asistenta",
         "background": "úlohy na pozadí",
-        "chat": "chat",
+        "chat": "konverzace",
         "count": "{kind} {count, number}×",
         "privateLine": "Vidíte jen vy: {details} ({month})",
         "research": "rešerše",
-        "review": "kontrola dokumentů",
         "subtotal": "Mezisoučet bez daně",
         "title": "Poznámka o AI",
         "transcription": "přepis"

@@ -171,7 +171,6 @@
         "count": "{kind} {count, plural, one {# time} other {# times}}",
         "privateLine": "Only you see this: {details} in {month}",
         "research": "research",
-        "review": "document review",
         "subtotal": "Subtotal before tax",
         "title": "Note about AI",
         "transcription": "transcription"

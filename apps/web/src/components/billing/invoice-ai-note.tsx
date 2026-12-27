@@ -101,7 +101,7 @@ const NoteEditor = ({
   const format = useFormatter();
   const id = useId();
   const labels = {
-    doc_review: a("review"),
+    doc_review: t("workspaces.overview.activity.targets.documentReview"),
     case_law: a("research"),
     chat: a("chat"),
     anonymise: a("anonymization"),

@@ -62,6 +62,15 @@ export type GrantedReadRoutes = {
             };
           };
         };
+        "ai-activity": {
+          get: {
+            grant: PermissionGrant<{
+              billing: ["read"];
+              invoice: ["create"];
+              workspace: ["read"];
+            }>;
+          };
+        };
         prefill: {
           get: {
             grant: PermissionGrant<{

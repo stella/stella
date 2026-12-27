@@ -171,7 +171,6 @@
         "count": "{kind} {count, number}×",
         "privateLine": "Vidíte len vy: {details} ({month})",
         "research": "rešerš",
-        "review": "kontrola dokumentov",
         "subtotal": "Medzisúčet bez dane",
         "title": "Poznámka o AI",
         "transcription": "prepis"

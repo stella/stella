@@ -171,7 +171,6 @@
         "count": "{kind} {count, number} alkalommal",
         "privateLine": "Csak Ön látja: {details} ({month})",
         "research": "kutatás",
-        "review": "dokumentumok áttekintése",
         "subtotal": "Adó nélküli részösszeg",
         "title": "Megjegyzés az MI-ről",
         "transcription": "átírás"

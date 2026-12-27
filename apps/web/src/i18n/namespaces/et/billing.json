@@ -171,7 +171,6 @@
         "count": "{kind} {count, plural, one {# kord} other {# korda}}",
         "privateLine": "Ainult sulle nähtav: {details} ({month})",
         "research": "uurimistöö",
-        "review": "dokumentide läbivaatus",
         "subtotal": "Vahesumma enne makse",
         "title": "Märkus tehisintellekti kohta",
         "transcription": "transkriptsioon"
