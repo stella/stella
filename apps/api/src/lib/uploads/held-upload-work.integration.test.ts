@@ -1,16 +1,23 @@
 import { panic, Result } from "better-result";
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   bufferObjectCleanupIntents,
+  databaseBackfillStates,
   entities,
   legalHolds,
   owedWork,
   pendingUploads,
+  schedulerJobs,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
@@ -24,8 +31,15 @@ import {
   drainOwedWork,
   OWED_WORK_MAX_ATTEMPTS,
 } from "@/api/lib/idempotency/owed-work";
+import { logger } from "@/api/lib/observability/logger";
 import { TEMP_UPLOAD_TAGGING } from "@/api/lib/s3";
 import { copyObject } from "@/api/lib/s3-presign";
+import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import {
+  BACKFILL_HELD_UPLOADS_TASK,
+  createHeldUploadBackfill,
+} from "@/api/lib/scheduler/tasks/held-upload-backfill";
 import { OWED_WORKS } from "@/api/lib/scheduler/tasks/owed-work";
 import { heldUploadWork } from "@/api/lib/uploads/held-upload-work";
 import { reservePresignedUpload } from "@/api/lib/uploads/reserve-presigned-upload";
@@ -43,6 +57,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -72,7 +87,7 @@ beforeEach(async () => {
   // The fixture's own upload is no part of these cases.
   await testDb
     .delete(pendingUploads)
-    .where(eq(pendingUploads.organizationId, ids.orgA));
+    .where(inArray(pendingUploads.organizationId, [ids.orgA, ids.orgB]));
   store = startFakeS3();
 });
 
@@ -82,7 +97,13 @@ afterEach(async () => {
   await testDb.delete(bufferObjectCleanupIntents);
   await testDb
     .delete(legalHolds)
-    .where(eq(legalHolds.organizationId, ids.orgA));
+    .where(inArray(legalHolds.organizationId, [ids.orgA, ids.orgB]));
+  await testDb
+    .delete(schedulerJobs)
+    .where(eq(schedulerJobs.id, SCHEDULER_BACKFILL_IDS.heldUploads));
+  await testDb
+    .delete(databaseBackfillStates)
+    .where(eq(databaseBackfillStates.name, SCHEDULER_BACKFILL_IDS.heldUploads));
 });
 
 afterAll(async () => {
@@ -112,18 +133,20 @@ type StagedUpload = {
   /** Hours since the upload was reserved. */
   age: number;
   status?: (typeof pendingUploads.$inferInsert)["status"];
+  organizationId?: SafeId<"organization">;
   workspaceId?: SafeId<"workspace">;
 };
 
 const stage = async ({
   age,
   status = "pending",
+  organizationId = ids.orgA,
   workspaceId = ids.wsA1,
 }: StagedUpload) => {
   const id = createSafeId<"pendingUpload">();
   await testDb.insert(pendingUploads).values({
     id,
-    organizationId: ids.orgA,
+    organizationId,
     workspaceId,
     userId: ids.userA1,
     purpose: "entity_create",
@@ -589,4 +612,130 @@ test("the document published from a held upload carries no upload tag", async ()
   Result.unwrap(await copyObject(stagedKey(uploadId), published));
   expect(store.objects.has(stored(published))).toBe(true);
   expect(store.tags.has(stored(published))).toBe(false);
+});
+
+/** A hold as a server that did not owe the keeping of uploads placed it. */
+const holdPlacedBefore = async (
+  organizationId: SafeId<"organization">,
+  workspaceId: SafeId<"workspace">,
+) => {
+  await testDb.insert(legalHolds).values({
+    organizationId,
+    scopeType: "matter",
+    workspaceId,
+    reason: "Preserve matter evidence",
+    placedBy: ids.userA1,
+  });
+};
+
+/** Runs the backfill as the scheduler does, until its job retires. */
+const runBackfill = async () => {
+  const clock = createTestClock();
+  const db = executeRowsDatabase(testDb);
+  const task = createHeldUploadBackfill({
+    pageRows: 2,
+    readVerdict: async () => ({ kind: "normal", signals: [] }),
+    observeStatus: () => {},
+    clock: () => clock.now(),
+    // PGlite has one session and cannot exercise PostgreSQL advisory locks.
+    createRuntime: (options) =>
+      createScriptBackfillRuntime(
+        onSuppliedSlot(options, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
+      ),
+  });
+  await testDb.insert(schedulerJobs).values({
+    id: SCHEDULER_BACKFILL_IDS.heldUploads,
+    task: BACKFILL_HELD_UPLOADS_TASK,
+    description: "Held upload backfill fixture",
+    ...heldSchedulerLease("test-lease"),
+    nextRunAt: new Date(clock.now()),
+    schedule: { type: "interval", everyMs: 60_000 },
+  });
+  for (let runs = 1; runs < 20; runs += 1) {
+    const job =
+      (
+        await testDb
+          .select()
+          .from(schedulerJobs)
+          .where(eq(schedulerJobs.id, SCHEDULER_BACKFILL_IDS.heldUploads))
+      ).at(0) ?? panic("Missing fixture job");
+    if (job.payload?.["completed"] === true) {
+      expect(job.enabled).toBe(false);
+      return;
+    }
+    const outcome = await task({
+      db,
+      job,
+      payload: job.payload,
+      dueAt: DueSlot.of(job),
+      runId: createSafeId<"schedulerJobRun">(),
+      signal: new AbortController().signal,
+      logger,
+      scheduleContinuation: () => {},
+    });
+    if (outcome?.isErr() === true) {
+      panic("The backfill failed", outcome.error);
+    }
+  }
+  panic("The backfill did not retire");
+};
+
+const owedRows = async () =>
+  await testDb.select().from(owedWork).orderBy(owedWork.sourceId);
+
+test("uploads open under a hold from before are owed once, whatever their organization", async () => {
+  const held = [
+    await stage({ age: 0 }),
+    await stage({ age: 3 }),
+    await stage({ age: 20 }),
+    await stage({ age: 20, status: "rejected" }),
+    await stage({
+      age: 20,
+      organizationId: ids.orgB,
+      workspaceId: ids.wsB1,
+    }),
+  ];
+  // Published, gone from the bucket, or of a matter without a hold.
+  await stage({ age: 20, status: "finalized" });
+  await stage({ age: 49 });
+  await stage({ age: 20, workspaceId: ids.wsA2 });
+  await holdPlacedBefore(ids.orgA, ids.wsA1);
+  await holdPlacedBefore(ids.orgB, ids.wsB1);
+  expect(await owedUploads()).toEqual([]);
+
+  await runBackfill();
+  expect((await owedUploads()).toSorted()).toEqual(held.toSorted());
+
+  // A second pass over the same uploads leaves the work as it is.
+  const first = await owedRows();
+  await testDb
+    .delete(schedulerJobs)
+    .where(eq(schedulerJobs.id, SCHEDULER_BACKFILL_IDS.heldUploads));
+  await testDb
+    .delete(databaseBackfillStates)
+    .where(eq(databaseBackfillStates.name, SCHEDULER_BACKFILL_IDS.heldUploads));
+  await runBackfill();
+  expect(await owedRows()).toEqual(first);
+});
+
+test("a hold and an upload from before keep the file past the expiry", async () => {
+  const uploadId = await stage({ age: 20 });
+  const id = put(uploadId);
+  await holdPlacedBefore(ids.orgA, ids.wsA1);
+  await runBackfill();
+  await runOwed();
+  expect(store.tags.get(id)).toBe(HELD_TAGGING);
+  expect(store.objects.has(id)).toBe(true);
+});
+
+test("an organization whose holds are all released owes nothing", async () => {
+  await stage({ age: 20 });
+  const release = await hold();
+  await release();
+  await testDb.delete(owedWork);
+  await runBackfill();
+  expect(await owedUploads()).toEqual([]);
 });

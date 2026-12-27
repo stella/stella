@@ -92,6 +92,10 @@ import { RECEIVE_EMAIL_DELIVERABILITY_TASK } from "@/api/lib/scheduler/tasks/ema
 import { SWEEP_FILE_COMPARISON_UPLOADS_TASK } from "@/api/lib/scheduler/tasks/file-comparison-sweep";
 import { REPAIR_FILE_DERIVATIVES_TASK } from "@/api/lib/scheduler/tasks/file-derivative-repair";
 import { RECONCILE_FLOW_RUN_ORPHANS_TASK } from "@/api/lib/scheduler/tasks/flow-run-orphan-reconcile";
+import {
+  BACKFILL_HELD_UPLOADS_TASK,
+  HELD_UPLOAD_BACKFILL_DELAY_MS,
+} from "@/api/lib/scheduler/tasks/held-upload-backfill";
 import { ERASE_HOSTED_CUSTOMERS_TASK } from "@/api/lib/scheduler/tasks/hosted-customer-erasure";
 import { REDACT_HOSTED_USAGE_WEBHOOK_EVENTS_TASK } from "@/api/lib/scheduler/tasks/hosted-usage-webhook-retention";
 import { RECEIVE_INBOUND_MAIL_TASK } from "@/api/lib/scheduler/tasks/inbound-mail-receive";
@@ -898,6 +902,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: RUN_OWED_WORK_TASK,
     reads: { budget: "scheduled.owedWork.run" },
+  },
+  {
+    description: "Owe the keeping of uploads already open in held matters",
+    id: SCHEDULER_BACKFILL_IDS.heldUploads,
+    mode: "oneShot",
+    payloadUpdate: "preserve",
+    schedule: { type: "interval", everyMs: HELD_UPLOAD_BACKFILL_DELAY_MS },
+    task: BACKFILL_HELD_UPLOADS_TASK,
+    reads: "load-governed",
   },
   {
     description: "End chat turns whose owner stopped renewing its lease",

@@ -39,12 +39,15 @@ const firstExpiry = sql`(date_trunc('day', ${pendingUploads.createdAt} AT TIME Z
 /** From when on no file arrives for the upload any more. */
 const lastArrival = sql`${pendingUploads.expiresAt} + make_interval(hours => ${LATE_PUT_MARGIN_HOURS}::int)`;
 
-type HeldUploads = {
-  organizationId: SafeId<"organization">;
-  workspaceId: SafeId<"workspace">;
-  /** The uploads just reserved; every upload of the matter when left out. */
-  uploadIds?: readonly SafeId<"pendingUpload">[];
-};
+type HeldUploads = { organizationId: SafeId<"organization"> } & (
+  | {
+      workspaceId: SafeId<"workspace">;
+      /** The uploads just reserved; every upload of the matter when left out. */
+      uploadIds?: readonly SafeId<"pendingUpload">[];
+    }
+  /** Uploads of any of the organization's matters. */
+  | { workspaceId?: never; uploadIds: readonly SafeId<"pendingUpload">[] }
+);
 
 /**
  * Owe the keeping of what a hold retains of a matter's staged uploads, in the
@@ -65,7 +68,9 @@ export const oweHeldUploads = async (
   }
   const staged = and(
     eq(pendingUploads.organizationId, organizationId),
-    eq(pendingUploads.workspaceId, workspaceId),
+    workspaceId === undefined
+      ? undefined
+      : eq(pendingUploads.workspaceId, workspaceId),
     uploadIds === undefined
       ? undefined
       : inArray(pendingUploads.id, [...uploadIds]),
