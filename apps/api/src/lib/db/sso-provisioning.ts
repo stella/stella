@@ -13,6 +13,7 @@ import {
   organizationSsoPendingMember,
   organizationSsoPolicy,
   ssoProvider,
+  user,
 } from "@/api/db/auth-schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -142,6 +143,7 @@ export const readOrganizationProvisioningPolicy = async (
  * Evaluates an organization's SSO provisioning policy when a user signs in
  * through one of the organization's SSO providers:
  *
+ * - A deleted account is answered as `invite_only` in every mode.
  * - Existing members pass through untouched.
  * - `invite_only`: no membership or pending request is created.
  * - `jit_active` under `seatLimit` (or unlimited): creates an active `member` row.
@@ -171,13 +173,31 @@ export const provisionSsoMemberOnSignIn = async (
   },
 ): Promise<SsoProvisioningOutcome> =>
   await withAggregateTransaction(db, async (tx) => {
+    // The account before the organization, as account deletion locks it: the
+    // deletion finds everything written here, or this finds it deleted.
+    await withAggregateLock({
+      tx,
+      aggregate: "account",
+      id: params.userId,
+      mode: "share",
+    });
+    const account = (
+      await tx
+        .select({ deletedAt: user.deletedAt })
+        .from(user)
+        .where(eq(user.id, params.userId))
+        .limit(1)
+    ).at(0);
     await withAggregateLock({
       tx,
       aggregate: "organization",
       id: params.organizationId,
       mode: "update",
     });
-    const outcome = await provisionSsoMemberOnSignInLocked(tx, params);
+    const outcome: SsoProvisioningOutcome =
+      account?.deletedAt === null
+        ? await provisionSsoMemberOnSignInLocked(tx, params)
+        : { status: "invite_only" };
     await recordOutcome?.(tx, outcome);
     return outcome;
   });
@@ -242,8 +262,11 @@ const provisionSsoMemberOnSignInLocked = async (
       ? "admin_approval"
       : "seat_limit_reached";
 
-  const existingPending = await db
-    .select({ id: organizationSsoPendingMember.id })
+  const existingRequest = await db
+    .select({
+      id: organizationSsoPendingMember.id,
+      status: organizationSsoPendingMember.status,
+    })
     .from(organizationSsoPendingMember)
     .where(
       and(
@@ -253,12 +276,19 @@ const provisionSsoMemberOnSignInLocked = async (
     )
     .limit(1);
 
-  const existingId = existingPending.at(0)?.id;
-  if (existingId !== undefined) {
+  const existing = existingRequest.at(0);
+  if (existing?.status === "approved") {
+    // An approved request is settled. Whoever is no longer a member asks with
+    // a new one, so a late review of the old request finds nothing to act on.
+    // audit: skip - SSO sign-in lifecycle event recorded at auth boundary
+    await db
+      .delete(organizationSsoPendingMember)
+      .where(eq(organizationSsoPendingMember.id, existing.id));
+  } else if (existing !== undefined) {
     const changed = await transition({
       tx: db,
       spec: SSO_PENDING_MEMBER_TRANSITIONS,
-      id: existingId,
+      id: existing.id,
       options: {
         from: ["pending", "rejected"],
         to: "pending",
@@ -273,9 +303,9 @@ const provisionSsoMemberOnSignInLocked = async (
       recordTransitionAuditEvent: noopTransitionAudit,
     });
     if (changed.type === "stale") {
-      return { status: "already_member" };
+      return panic("A join request changed under the locks its writers take");
     }
-    return { status: "pending", pendingId: existingId, reason };
+    return { status: "pending", pendingId: existing.id, reason };
   }
 
   const pendingId = Bun.randomUUIDv7();

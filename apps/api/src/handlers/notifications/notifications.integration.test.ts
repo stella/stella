@@ -8,9 +8,15 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import fc from "fast-check";
 
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_KIND,
+} from "@stll/api-contract/notifications";
+import type { DocumentCommentRef } from "@stll/api-contract/notifications";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
@@ -20,6 +26,7 @@ import {
   chatThreadShares,
   comments,
   entities,
+  notificationMutes,
   notifications,
 } from "@/api/db/schema";
 import {
@@ -41,6 +48,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
+import type { NotificationPointer } from "@/api/lib/notifications/notification-items";
 import {
   createNotificationsInTransaction,
   fanOutNotifications,
@@ -49,6 +57,7 @@ import {
 } from "@/api/lib/notifications/notifications";
 import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createPushDeliveryDeps } from "@/api/lib/push/push-delivery-worker";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -86,6 +95,8 @@ const seedNotification = async ({
   idempotencyKey,
   readAt = null,
   workspaceId,
+  // Its own item, unless the test says otherwise.
+  entityId = createSafeId<"entity">(),
 }: {
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
@@ -93,6 +104,7 @@ const seedNotification = async ({
   idempotencyKey: string;
   readAt?: Date | null;
   workspaceId?: SafeId<"workspace">;
+  entityId?: SafeId<"entity">;
 }) => {
   const id = createSafeId<"notification">();
   await testDb.insert(notifications).values({
@@ -102,7 +114,7 @@ const seedNotification = async ({
     kind,
     metadata: kind === NOTIFICATION_KIND.MENTION ? { actorName: "Ada" } : {},
     entityType: kind === NOTIFICATION_KIND.MENTION ? "entity" : null,
-    entityId: kind === NOTIFICATION_KIND.MENTION ? ids.entityA1 : null,
+    entityId: kind === NOTIFICATION_KIND.MENTION ? entityId : null,
     workspaceId:
       workspaceId ?? (kind === NOTIFICATION_KIND.MENTION ? ids.wsA1 : null),
     idempotencyKey,
@@ -177,6 +189,7 @@ beforeEach(async () => {
     userId: ids.userA1,
     organizationId: ids.orgA,
     idempotencyKey: "test:unread-a1",
+    entityId: ids.entityA1,
   });
   readA1 = await seedNotification({
     userId: ids.userA1,
@@ -1121,5 +1134,714 @@ describe("push alerts for committed notifications", () => {
       .where(eq(notifications.idempotencyKey, row.idempotencyKey));
     seeded.push(...stored.map(({ id }) => id));
     expect(stored).toHaveLength(1);
+  });
+});
+
+const READ_AT = new Date("2026-08-05T09:00:00.000Z");
+
+describe("one row per item", () => {
+  const actor = () => ({ userId: ids.userA1, organizationId: ids.orgA });
+  const tasks: SafeId<"entity">[] = [];
+
+  afterEach(async () => {
+    await testDb.delete(entities).where(inArray(entities.id, tasks.splice(0)));
+  });
+
+  // Only what each test files.
+  beforeEach(async () => {
+    await testDb
+      .delete(notifications)
+      .where(inArray(notifications.id, seeded.splice(0)));
+  });
+
+  const newTask = async (name: string) => {
+    const id = createSafeId<"entity">();
+    await testDb
+      .insert(entities)
+      .values({ id, workspaceId: ids.wsA1, kind: "task", name });
+    tasks.push(id);
+    return id;
+  };
+
+  const newComment = async (entityId: SafeId<"entity">) => {
+    const id = createSafeId<"comment">();
+    await testDb.insert(comments).values({
+      id,
+      workspaceId: ids.wsA1,
+      entityId,
+      body: "Please check",
+      authorId: ids.userAdmin,
+    });
+    return id;
+  };
+
+  type ItemEvent = {
+    /** Microseconds after a fixed start, finer than a JavaScript date. */
+    at: number;
+    actorName?: string;
+    commentId?: SafeId<"comment">;
+    documentComment?: DocumentCommentRef;
+    inInbox?: boolean;
+    kind?:
+      "chat_comment" | "chat_shared" | "comment" | "mention" | "task_assigned";
+    readAt?: Date;
+  };
+
+  const fileEvent = async (
+    pointer: NotificationPointer,
+    {
+      actorName = "Ada",
+      at,
+      commentId,
+      documentComment,
+      inInbox = true,
+      kind = NOTIFICATION_KIND.COMMENT,
+      readAt,
+    }: ItemEvent,
+  ) => {
+    const id = createSafeId<"notification">();
+    await testDb.insert(notifications).values({
+      id,
+      userId: ids.userA1,
+      organizationId: ids.orgA,
+      kind,
+      metadata: { actorName },
+      ...pointer,
+      commentId: commentId ?? null,
+      documentComment: documentComment ?? null,
+      idempotencyKey: `test:item:${id}`,
+      inInbox,
+      readAt: readAt ?? null,
+      createdAt: sql`timestamptz '2026-12-01 09:00:00Z' + ${at} * interval '1 microsecond'`,
+    });
+    seeded.push(id);
+    return id;
+  };
+
+  const fileTaskEvent = async (taskId: string, event: ItemEvent) =>
+    await fileEvent(
+      {
+        entityId: taskId,
+        entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+        workspaceId: ids.wsA1,
+      },
+      event,
+    );
+
+  const markRead = async (notificationId: SafeId<"notification">) =>
+    await markNotificationRead.handler(
+      asTestRaw<ReadContext>({
+        ...contextFor(actor()),
+        params: { notificationId },
+      }),
+    );
+
+  const unreadIds = async () => {
+    const rows = await testDb
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(inArray(notifications.id, seeded), isNull(notifications.readAt)),
+      );
+    return new Set(rows.map(({ id }) => id));
+  };
+
+  test("everything about a task is one row: its name, its newest news, how much is new and where it opens", async () => {
+    const taskId = await newTask("Draft the lease");
+    const older = await newComment(taskId);
+    const newest = await newComment(taskId);
+    await fileTaskEvent(taskId, {
+      at: 1,
+      kind: "task_assigned",
+      readAt: READ_AT,
+    });
+    await fileTaskEvent(taskId, { at: 2, commentId: older });
+    const last = await fileTaskEvent(taskId, {
+      actorName: "Clara Novak",
+      at: 3,
+      commentId: newest,
+    });
+    const other = await newTask("Send the notice");
+    await fileTaskEvent(other, { at: 4, kind: "task_assigned" });
+
+    const page = await listAs(actor());
+    expect(page.items).toMatchObject([
+      { entityId: other, unreadEventCount: 1, commentId: null },
+      {
+        id: last,
+        kind: "comment",
+        metadata: { actorName: "Clara Novak" },
+        entityId: taskId,
+        commentId: newest,
+        readAt: null,
+        item: { status: "available", name: "Draft the lease" },
+        unreadEventCount: 2,
+      },
+    ]);
+    // Two items, not three events.
+    expect(page.unreadCount).toBe(2);
+  });
+
+  test("an unread mention speaks for its item, and gives way once it is read", async () => {
+    const taskId = await newTask("Draft the lease");
+    const naming = await newComment(taskId);
+    const mention = await fileTaskEvent(taskId, {
+      actorName: "Tom Novak",
+      at: 1,
+      commentId: naming,
+      kind: "mention",
+    });
+    const comment = await newComment(taskId);
+    const last = await fileTaskEvent(taskId, { at: 2, commentId: comment });
+    const line = async () => (await listAs(actor())).items;
+
+    expect(await line()).toMatchObject([
+      {
+        id: last,
+        kind: "mention",
+        metadata: { actorName: "Tom Novak" },
+        // It opens at what it says, not at the comment that came after.
+        commentId: naming,
+        unreadEventCount: 2,
+      },
+    ]);
+    await markRead(mention);
+    expect(await line()).toMatchObject([
+      { id: last, commentId: comment, kind: "comment", unreadEventCount: 1 },
+    ]);
+  });
+
+  test("a mention about no comment opens the item, not somebody else's comment", async () => {
+    const taskId = await newTask("Draft the lease");
+    await fileTaskEvent(taskId, {
+      actorName: "Tom Novak",
+      at: 1,
+      kind: "mention",
+    });
+    await fileTaskEvent(taskId, { at: 2, commentId: await newComment(taskId) });
+    expect((await listAs(actor())).items).toMatchObject([
+      {
+        kind: "mention",
+        metadata: { actorName: "Tom Novak" },
+        commentId: null,
+        unreadEventCount: 2,
+      },
+    ]);
+  });
+
+  test("a deleted comment takes its news out of the row, and the last one takes the row", async () => {
+    const taskId = await newTask("Draft the lease");
+    const older = await newComment(taskId);
+    const naming = await newComment(taskId);
+    const first = await fileTaskEvent(taskId, {
+      actorName: "Clara Novak",
+      at: 1,
+      commentId: older,
+    });
+    await fileTaskEvent(taskId, {
+      actorName: "Tom Novak",
+      at: 2,
+      commentId: naming,
+      kind: "mention",
+    });
+    expect((await listAs(actor())).items).toMatchObject([
+      { commentId: naming, kind: "mention", unreadEventCount: 2 },
+    ]);
+
+    await testDb.delete(comments).where(eq(comments.id, naming));
+    const left = await listAs(actor());
+    expect(left.items).toMatchObject([
+      {
+        id: first,
+        commentId: older,
+        kind: "comment",
+        metadata: { actorName: "Clara Novak" },
+        unreadEventCount: 1,
+      },
+    ]);
+    expect(left.unreadCount).toBe(1);
+
+    await testDb.delete(comments).where(eq(comments.id, older));
+    expect(await listAs(actor())).toMatchObject({ items: [], unreadCount: 0 });
+  });
+
+  const newDocument = async (name: string) => {
+    const id = createSafeId<"entity">();
+    await testDb
+      .insert(entities)
+      .values({ id, workspaceId: ids.wsA1, kind: "document", name });
+    tasks.push(id);
+    return {
+      entityId: id,
+      entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+      workspaceId: ids.wsA1,
+    };
+  };
+
+  /** A comment in a document's file, told apart by its paragraph and date. */
+  const inFile = (paraId: string): DocumentCommentRef => ({
+    date: "2026-12-01T09:00:00Z",
+    paraId,
+    propertyId: "property-1",
+  });
+
+  test("a document says and opens at its unread mention, then at its newest comment", async () => {
+    const document = await newDocument("Share purchase agreement");
+    const mention = await fileEvent(document, {
+      actorName: "Tom Novak",
+      at: 1,
+      documentComment: inFile("5A3B1C2D"),
+      kind: "mention",
+    });
+    const last = await fileEvent(document, {
+      at: 2,
+      documentComment: inFile("5A3B1C2E"),
+    });
+    const line = async () => (await listAs(actor())).items;
+    const shown = {
+      commentId: null,
+      id: last,
+      item: { status: "available", name: "Share purchase agreement" },
+      // Only a task can be silenced.
+      muteState: null,
+    };
+    const newest = { ...shown, documentComment: inFile("5A3B1C2E") };
+
+    expect(await line()).toMatchObject([
+      {
+        ...shown,
+        documentComment: inFile("5A3B1C2D"),
+        kind: "mention",
+        metadata: { actorName: "Tom Novak" },
+        unreadEventCount: 2,
+      },
+    ]);
+    await markRead(mention);
+    expect(await line()).toMatchObject([
+      { ...newest, kind: "comment", unreadEventCount: 1 },
+    ]);
+    // Read, it still opens where its newest news is.
+    await markRead(last);
+    expect(await line()).toMatchObject([{ ...newest, unreadEventCount: 0 }]);
+  });
+
+  test("a chat says and opens at its unread mention, then at its newest event, and a deleted chat leaves nothing", async () => {
+    const threadId = createSafeId<"chatThread">();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: "Limitation periods",
+    });
+    const chat = {
+      entityId: threadId,
+      entityType: NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+      workspaceId: null,
+    };
+    const newChatComment = async () => {
+      const id = createSafeId<"comment">();
+      await testDb.insert(comments).values({
+        id,
+        threadId,
+        messageId: createSafeId<"chatMessage">(),
+        body: "Please check",
+        authorId: ids.userAdmin,
+      });
+      return id;
+    };
+    const mentioned = await newChatComment();
+    const newest = await newChatComment();
+    const mention = await fileEvent(chat, {
+      actorName: "Tom Novak",
+      at: 1,
+      commentId: mentioned,
+      kind: "mention",
+    });
+    await fileEvent(chat, { at: 2, kind: "chat_shared" });
+    const last = await fileEvent(chat, {
+      at: 3,
+      commentId: newest,
+      kind: "chat_comment",
+    });
+    const line = async () => (await listAs(actor())).items;
+    const shown = {
+      documentComment: null,
+      id: last,
+      item: { status: "available", name: "Limitation periods" },
+      // Only a task can be silenced.
+      muteState: null,
+    };
+
+    expect(await line()).toMatchObject([
+      {
+        ...shown,
+        commentId: mentioned,
+        kind: "mention",
+        metadata: { actorName: "Tom Novak" },
+        unreadEventCount: 3,
+      },
+    ]);
+    await markRead(mention);
+    expect(await line()).toMatchObject([
+      {
+        ...shown,
+        commentId: newest,
+        kind: "chat_comment",
+        unreadEventCount: 2,
+      },
+    ]);
+    // About no comment, so it opens the chat.
+    await fileEvent(chat, { at: 4, kind: "chat_shared" });
+    expect(await line()).toMatchObject([
+      { commentId: null, kind: "chat_shared", unreadEventCount: 3 },
+    ]);
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+    expect(await listAs(actor())).toMatchObject({ items: [], unreadCount: 0 });
+  });
+
+  test("reading an item reads what was on screen: not what came after, not another item, not an alert still waiting", async () => {
+    const taskId = await newTask("Draft the lease");
+    const other = await newTask("Send the notice");
+    await fileTaskEvent(taskId, { at: 1 });
+    const alertOnly = await fileTaskEvent(taskId, { at: 2, inInbox: false });
+    // Two events a microsecond apart are still told apart.
+    const shown = await fileTaskEvent(taskId, { at: 3 });
+    const later = await fileTaskEvent(taskId, { at: 4 });
+    const neighbour = await fileTaskEvent(other, { at: 1 });
+
+    expect(await markRead(shown)).toEqual({ unreadCount: 2 });
+    expect(await unreadIds()).toEqual(new Set([alertOnly, later, neighbour]));
+    expect(await markRead(shown)).toEqual({ unreadCount: 2 });
+    expect(await unreadIds()).toEqual(new Set([alertOnly, later, neighbour]));
+  });
+
+  test("what cannot be opened any more names nobody and nothing, and is one unread thing until it is read", async () => {
+    const taskId = await newTask("Draft the lease");
+    const comment = await newComment(await newTask("Send the notice"));
+    await fileTaskEvent(taskId, {
+      actorName: "Tom Novak",
+      at: 1,
+      kind: "mention",
+    });
+    const last = await fileTaskEvent(taskId, {
+      actorName: "Clara Novak",
+      at: 2,
+      commentId: comment,
+    });
+    // Its matter is still open to the reader, and the item is gone.
+    const runId = createSafeId<"flowRun">();
+    const run = createSafeId<"notification">();
+    await testDb.insert(notifications).values({
+      id: run,
+      userId: ids.userA1,
+      organizationId: ids.orgA,
+      kind: NOTIFICATION_KIND.FLOW_RUN_FAILED,
+      metadata: { flowName: "Merger checklist" },
+      entityType: NOTIFICATION_ENTITY_TYPE.FLOW_RUN,
+      entityId: runId,
+      workspaceId: ids.wsA1,
+      idempotencyKey: `test:item:${run}`,
+      createdAt: new Date("2026-11-01T09:00:00.000Z"),
+    });
+    seeded.push(run);
+    const document = await newDocument("Disclosure letter");
+    const inDocument = await fileEvent(document, {
+      actorName: "Eva Novak",
+      at: 1,
+      documentComment: inFile("5A3B1C2D"),
+      kind: "mention",
+    });
+    await testDb
+      .delete(entities)
+      .where(inArray(entities.id, [taskId, document.entityId]));
+
+    const page = await listAs(actor());
+    const gone = {
+      commentId: null,
+      documentComment: null,
+      item: { status: "unavailable" },
+      metadata: {},
+      readAt: null,
+      unreadEventCount: 1,
+    };
+    expect(page.items).toMatchObject([
+      { ...gone, entityId: taskId, id: last, kind: "comment" },
+      {
+        ...gone,
+        entityId: document.entityId,
+        id: inDocument,
+        kind: "mention",
+      },
+      { ...gone, entityId: runId, id: run, kind: "flow_run_failed" },
+    ]);
+    expect(page.items.map(({ metadata }) => metadata)).toEqual([{}, {}, {}]);
+    expect(JSON.stringify(page)).not.toMatch(
+      /Novak|Merger|Draft|Disclosure|5A3B1C2D/u,
+    );
+
+    expect(await markRead(last)).toEqual({ unreadCount: 2 });
+    expect((await listAs(actor())).items).toMatchObject([
+      { id: last, metadata: {}, unreadEventCount: 0 },
+      { id: inDocument, metadata: {}, unreadEventCount: 1 },
+      { id: run, unreadEventCount: 1 },
+    ]);
+  });
+
+  test("paging lists every item once, by its newest news, however its events are spread", async () => {
+    await assertProperty(
+      "paging lists every item once, by its newest news, however its events are spread",
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            // Few items and few moments, so events share both.
+            at: fc.integer({ min: 0, max: 5 }),
+            item: fc.integer({ min: 0, max: 4 }),
+            read: fc.boolean(),
+          }),
+          { minLength: 1, maxLength: 12 },
+        ),
+        fc.integer({ min: 1, max: 3 }),
+        async (events, limit) => {
+          const items = await Promise.all(
+            Array.from({ length: 5 }, async () => await newTask("A task")),
+          );
+          const filed: {
+            at: number;
+            id: string;
+            item: string;
+            read: boolean;
+          }[] = [];
+          for (const { at, item, read } of events) {
+            const entityId = items[item] ?? panic("The item exists");
+            const id = await fileTaskEvent(entityId, {
+              at,
+              ...(read ? { readAt: READ_AT } : {}),
+            });
+            filed.push({ at, id, item: entityId, read });
+          }
+          const newestFirst = filed.toSorted(
+            (a, b) => b.at - a.at || (a.id < b.id ? 1 : -1),
+          );
+          const expected = [
+            ...new Set(newestFirst.map(({ item }) => item)),
+          ].map((item) => ({
+            entityId: item,
+            id: newestFirst.find((event) => event.item === item)?.id,
+            unreadEventCount: filed.filter(
+              (event) => event.item === item && !event.read,
+            ).length,
+          }));
+
+          const listed: typeof expected = [];
+          let cursor: string | null = null;
+          do {
+            const page: Awaited<ReturnType<typeof listAs>> = await listAs(
+              actor(),
+              cursor === null ? { limit } : { cursor, limit },
+            );
+            for (const { entityId, id, unreadEventCount } of page.items) {
+              listed.push({ entityId: entityId ?? "", id, unreadEventCount });
+            }
+            expect(page.unreadCount).toBe(
+              expected.filter(({ unreadEventCount }) => unreadEventCount > 0)
+                .length,
+            );
+            cursor = page.nextCursor;
+          } while (cursor !== null);
+
+          await testDb
+            .delete(notifications)
+            .where(inArray(notifications.id, seeded.splice(0)));
+          expect(listed).toEqual(expected);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
+});
+
+describe("a muted task", () => {
+  const actor = () => ({ userId: ids.userA1, organizationId: ids.orgA });
+  const tasks: SafeId<"entity">[] = [];
+
+  afterEach(async () => {
+    await testDb.delete(entities).where(inArray(entities.id, tasks.splice(0)));
+  });
+
+  const newTask = async (name: string) => {
+    const id = createSafeId<"entity">();
+    await testDb
+      .insert(entities)
+      .values({ id, workspaceId: ids.wsA1, kind: "task", name });
+    tasks.push(id);
+    return id;
+  };
+
+  const mute = async (taskId: SafeId<"entity">, userId: SafeId<"user">) => {
+    await testDb.insert(notificationMutes).values({
+      id: createSafeId<"notificationMute">(),
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      taskId,
+      userId,
+    });
+  };
+
+  const assigned = (
+    taskId: SafeId<"entity">,
+    userId: SafeId<"user">,
+  ): NewNotification => ({
+    kind: NOTIFICATION_KIND.TASK_ASSIGNED,
+    metadata: { actorName: "Ada" },
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+    entityId: taskId,
+    workspaceId: ids.wsA1,
+    organizationId: ids.orgA,
+    userId,
+    idempotencyKey: `test:mute:assigned:${taskId}`,
+  });
+
+  const mentioned = (
+    taskId: SafeId<"entity">,
+    userId: SafeId<"user">,
+  ): NewNotification => ({
+    kind: NOTIFICATION_KIND.MENTION,
+    metadata: { actorName: "Ada" },
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+    entityId: taskId,
+    workspaceId: ids.wsA1,
+    commentId: null,
+    organizationId: ids.orgA,
+    userId,
+    idempotencyKey: `test:mute:mentioned:${taskId}`,
+  });
+
+  /** Files `rows` and answers who was told of what, on any channel. */
+  const file = async (rows: readonly NewNotification[]) => {
+    const told: string[] = [];
+    await fanOutNotifications(rows, fanOutDb(), (pings) => {
+      told.push(...pings.map(({ userId }) => userId));
+    });
+    const stored = await testDb
+      .select({
+        id: notifications.id,
+        kind: notifications.kind,
+        taskId: sql<string>`${notifications.entityId}`,
+        userId: notifications.userId,
+      })
+      .from(notifications)
+      .where(inArray(notifications.entityId, [...tasks]));
+    seeded.push(...stored.map(({ id }) => id));
+    return {
+      told: new Set(told),
+      stored: new Set(
+        stored.map(({ kind, taskId, userId }) => `${userId} ${kind} ${taskId}`),
+      ),
+    };
+  };
+
+  test("tells its person nothing but a mention of them, and leaves other tasks and other people alone", async () => {
+    const silenced = await newTask("Silenced");
+    const other = await newTask("Other");
+    await mute(silenced, ids.userA1);
+
+    expect(
+      await file([
+        assigned(silenced, ids.userA1),
+        // In one batch with news that stays silent.
+        mentioned(silenced, ids.userA1),
+        assigned(silenced, ids.userAdmin),
+        assigned(other, ids.userA1),
+      ]),
+    ).toEqual({
+      told: new Set([ids.userA1, ids.userAdmin]),
+      stored: new Set([
+        `${ids.userA1} mention ${silenced}`,
+        `${ids.userAdmin} task_assigned ${silenced}`,
+        `${ids.userA1} task_assigned ${other}`,
+      ]),
+    });
+  });
+
+  test("silenced alone, it wakes no device and no inbox", async () => {
+    const silenced = await newTask("Silenced");
+    await mute(silenced, ids.userA1);
+    expect(await file([assigned(silenced, ids.userA1)])).toEqual({
+      told: new Set(),
+      stored: new Set(),
+    });
+  });
+
+  test("silenced after its push was queued, the push is not sent; a mention's is", async () => {
+    const taskId = await newTask("Silenced later");
+    await file([assigned(taskId, ids.userA1), mentioned(taskId, ids.userA1)]);
+    const rows = await testDb
+      .select({ id: notifications.id, kind: notifications.kind })
+      .from(notifications)
+      .where(eq(notifications.entityId, taskId));
+    const { readRecipient } = createPushDeliveryDeps(
+      asTestRaw<Parameters<typeof createPushDeliveryDeps>[0]>(testDb),
+      { send: async () => await Promise.resolve({ type: "delivered" }) },
+    );
+    const reaching = async () =>
+      new Map(
+        await Promise.all(
+          rows.map(
+            async ({ id, kind }) =>
+              [kind, (await readRecipient(id))?.pushEnabled] as const,
+          ),
+        ),
+      );
+
+    expect(await reaching()).toEqual(
+      new Map([
+        ["task_assigned", true],
+        ["mention", true],
+      ]),
+    );
+    await mute(taskId, ids.userA1);
+    expect(await reaching()).toEqual(
+      new Map([
+        ["task_assigned", false],
+        ["mention", true],
+      ]),
+    );
+  });
+
+  test("its row says that it is muted, another person's mute shows on nobody else's, and what cannot be muted says neither", async () => {
+    const mine = await newTask("Mine");
+    const theirs = await newTask("Theirs");
+    await file([assigned(mine, ids.userA1), assigned(theirs, ids.userA1)]);
+    await mute(mine, ids.userA1);
+    await mute(theirs, ids.userAdmin);
+
+    const page = await listAs(actor());
+    const stateOf = new Map(
+      page.items.map(({ entityId, id, muteState }) => [
+        entityId ?? id,
+        muteState,
+      ]),
+    );
+    expect(stateOf.get(mine)).toBe("muted");
+    expect(stateOf.get(theirs)).toBe("unmuted");
+    expect(stateOf.get(readA1)).toBeNull();
+
+    await testDb.delete(entities).where(eq(entities.id, mine));
+    const afterwards = await listAs(actor());
+    expect(
+      afterwards.items.find(({ entityId }) => entityId === mine),
+    ).toMatchObject({ item: { status: "unavailable" }, muteState: null });
+  });
+
+  test("a deleted task takes its mutes along", async () => {
+    const taskId = await newTask("Short-lived");
+    await mute(taskId, ids.userA1);
+    await testDb.delete(entities).where(eq(entities.id, taskId));
+    expect(
+      await testDb.$count(
+        notificationMutes,
+        eq(notificationMutes.taskId, taskId),
+      ),
+    ).toBe(0);
   });
 });

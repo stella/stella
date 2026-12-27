@@ -12,7 +12,7 @@ import { useSession } from "@/connection/session-provider";
 import { useAppColors } from "@/theme";
 
 /**
- * The public case law of the signed-in server, opened from More. Its search
+ * The legal database: the public case law of the signed-in server, opened from More. Its search
  * is its own, in the system's field under the title, not the tabs' one.
  */
 const LawScreen = () => {
@@ -38,7 +38,8 @@ const LawScreen = () => {
 export default LawScreen;
 
 const LawSearchField = () => {
-  const header = useTranslations("header");
+  const t = useTranslations("law");
+  const colors = useAppColors();
   const { searchBar, setQuery, setSearching } = useHeaderSearch();
 
   return (
@@ -46,7 +47,9 @@ const LawSearchField = () => {
       options={{
         headerSearchBarOptions: {
           autoCapitalize: "none",
+          headerIconColor: colors.text,
           hideWhenScrolling: false,
+          hintTextColor: colors.muted,
           onCancelButtonPress: () => {
             setSearching(false);
           },
@@ -65,8 +68,13 @@ const LawSearchField = () => {
           onSearchButtonPress: (event) => {
             setQuery(event.nativeEvent.text);
           },
-          placeholder: header("search"),
+          placeholder: t("searchPlaceholder"),
+          // Under the title, where one looks first, not in the bar at the
+          // foot of the screen.
+          placement: "stacked",
           ref: searchBar,
+          shouldShowHintSearchIcon: false,
+          textColor: colors.text,
         },
       }}
     />

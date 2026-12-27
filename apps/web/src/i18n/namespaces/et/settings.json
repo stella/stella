@@ -76,6 +76,7 @@
     "invalidTitle": "See link ei kehti"
   },
   "notifications": {
+    "cannotOpen": "Seda üksust ei saa enam avada",
     "empty": "Teavitusi veel pole",
     "emptyUnread": "Lugemata teavitusi pole",
     "kind": {
@@ -94,6 +95,12 @@
     },
     "loadOlder": "Laadi vanemad",
     "markAllRead": "Märgi kõik loetuks",
+    "mute": {
+      "mute": "Vaigista see ülesanne. Mainimistest teavitatakse teid ikka.",
+      "muted": "Vaigistatud",
+      "unmute": "Vaigistatud. Tühista selle ülesande vaigistus"
+    },
+    "newCount": "{count, plural, one {# uus} other {# uut}}",
     "preferences": {
       "channel": {
         "inApp": "Rakenduses",
@@ -339,25 +346,39 @@
       "tokenHelp": "Märgendid: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Väärtuseta märgend jäetakse koos eraldajaga välja."
     },
     "invitations": {
+      "alreadyInvited": "Juba kutsutud",
+      "alreadyListed": "Juba loendis: {value}",
+      "alreadyMember": "Juba liige",
       "cancelConfirmDescription": "Aadressile {email} saadetud kutse link lakkab töötamast. Selle inimese uuesti kutsumiseks saatke uus kutse.",
       "cancelInvitation": "Tühista kutse",
-      "emailAddressLabel": "E-posti aadress",
-      "emailAddressPlaceholder": "kasutaja@example.com",
+      "checkThese": "Kontrollige neid kutseid",
+      "editAddress": "Muuda: {email}",
+      "emailAddressesLabel": "E-posti aadressid",
       "expires": "Aegub",
-      "inviteMember": "Kutsu liige",
-      "inviteMemberDescription": "Saatke kutse oma organisatsiooniga liitumiseks",
+      "external": "Väline",
+      "invitePeople": "Kutsu inimesi",
+      "invitePeopleDescription": "Kutsuge kolleege või teisi inimesi oma organisatsiooni.",
       "invited": "Kutsutud",
       "keepInvitation": "Jäta kutse alles",
       "noInvitationsFound": "Kutseid ei leitud",
+      "nobodyToInvite": "Sisestage kellegi aadress, kes pole veel liige.",
+      "outcomeInvited": "Kutsutud",
+      "outcomeNotSent": "Veel saatmata",
+      "outcomeRefused": "Kutsumata",
+      "peopleInvited": "{count, plural, one {# inimene kutsutud} other {# inimest kutsutud}}",
+      "removeAddress": "Eemalda {email}",
       "resendInvitation": "Saada kutse uuesti",
-      "sendInvitation": "Saada kutse",
+      "retryAddresses": "{count, plural, one {Proovi # aadressi uuesti} other {Proovi # aadressi uuesti}}",
+      "roleForAll": "Roll kõigile loendis olijatele",
+      "sendInvitations": "{count, plural, one {Saada kutse} other {Saada # kutset}}",
       "statuses": {
         "accepted": "Vastu võetud",
         "canceled": "Tühistatud",
         "expired": "Aegunud",
         "pending": "Ootel",
         "rejected": "Tagasi lükatud"
-      }
+      },
+      "unconfirmedReason": "Server ei vastanud. Uuesti proovimine ei saada teist e-kirja."
     },
     "matterNumber": {
       "nextPreview": "Järgmine viide",

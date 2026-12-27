@@ -21,6 +21,7 @@ import {
   entities,
   entityVersions,
   fields,
+  notificationMutes,
   notifications,
   organizationSettings,
   properties,
@@ -29,7 +30,6 @@ import {
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { createUnsubscribeFromEmail } from "@/api/handlers/email-unsubscribe/unsubscribe";
-import { readUnreadCountInTx } from "@/api/handlers/notifications/read-model";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
@@ -58,6 +58,7 @@ import {
   NOTIFICATION_DETAIL_MAX_LENGTH,
   readNotificationDetails,
 } from "@/api/lib/notifications/notification-details";
+import { readUnreadCountInTx } from "@/api/lib/notifications/notification-items";
 import {
   resolveNotificationPreferences,
   withNotificationChannel,
@@ -881,6 +882,28 @@ describe("an email that waited", () => {
       { status: "skipped", reason: "not_found" },
     ]);
     expect(sent).toHaveLength(1);
+  });
+
+  test("a task silenced meanwhile sends nothing but a mention", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const assigned = await assign({ actor: ids.userA1, assignee: ids.userA2 });
+    const mentioned = await mentionInComment();
+    for (const taskId of tasks.slice(-2)) {
+      await testDb.insert(notificationMutes).values({
+        id: createSafeId<"notificationMute">(),
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA2,
+        taskId,
+        userId: ids.userA2,
+      });
+    }
+    expect(await deliver(assigned.email)).toEqual([
+      { status: "skipped", reason: "not_unread" },
+    ]);
+    expect(await deliver(mentioned.email)).toEqual([
+      { status: "sent", outcome: ACCEPTED },
+    ]);
   });
 
   test("a mention on an item whose feature is off by then sends nothing", async () => {

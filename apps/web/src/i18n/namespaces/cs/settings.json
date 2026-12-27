@@ -76,6 +76,7 @@
     "invalidTitle": "Tento odkaz není platný"
   },
   "notifications": {
+    "cannotOpen": "Tuto položku už nelze otevřít",
     "empty": "Zatím žádná oznámení",
     "emptyUnread": "Žádná nepřečtená oznámení",
     "kind": {
@@ -94,6 +95,12 @@
     },
     "loadOlder": "Načíst starší",
     "markAllRead": "Označit vše jako přečtené",
+    "mute": {
+      "mute": "Ztlumit tento úkol. Zmínky o vás vám budeme dál oznamovat.",
+      "muted": "Ztlumeno",
+      "unmute": "Ztlumeno. Zrušit ztlumení tohoto úkolu"
+    },
+    "newCount": "{count, plural, one {# nové} few {# nová} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {
         "inApp": "V aplikaci",
@@ -339,25 +346,39 @@
       "tokenHelp": "Tokeny: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Token bez hodnoty se vynechá i s oddělovačem."
     },
     "invitations": {
+      "alreadyInvited": "Už pozván(a)",
+      "alreadyListed": "Už na seznamu: {value}",
+      "alreadyMember": "Už je členem",
       "cancelConfirmDescription": "Odkaz z pozvánky zaslané na {email} přestane fungovat. Pokud chcete tuto osobu pozvat znovu, pošlete novou pozvánku.",
       "cancelInvitation": "Zrušit pozvánku",
-      "emailAddressLabel": "E-mailová adresa",
-      "emailAddressPlaceholder": "uzivatel@example.com",
+      "checkThese": "Zkontrolujte tyto pozvánky",
+      "editAddress": "Upravit {email}",
+      "emailAddressesLabel": "E-mailové adresy",
       "expires": "Vyprší",
-      "inviteMember": "Pozvat člena",
-      "inviteMemberDescription": "Odeslat pozvánku do vaší organizace",
+      "external": "Externí",
+      "invitePeople": "Pozvat lidi",
+      "invitePeopleDescription": "Pozvěte kolegy nebo další osoby do své organizace.",
       "invited": "Pozváno",
       "keepInvitation": "Ponechat pozvánku",
       "noInvitationsFound": "Nebyly nalezeny žádné pozvánky",
+      "nobodyToInvite": "Zadejte adresu někoho, kdo ještě není členem.",
+      "outcomeInvited": "Pozváno",
+      "outcomeNotSent": "Zatím neodesláno",
+      "outcomeRefused": "Nepozváno",
+      "peopleInvited": "{count, plural, one {Pozvána # osoba} few {Pozvány # osoby} many {Pozváno # osoby} other {Pozváno # osob}}",
+      "removeAddress": "Odebrat {email}",
       "resendInvitation": "Znovu odeslat pozvánku",
-      "sendInvitation": "Odeslat pozvánku",
+      "retryAddresses": "{count, plural, one {Zkusit znovu # adresu} few {Zkusit znovu # adresy} many {Zkusit znovu # adresy} other {Zkusit znovu # adres}}",
+      "roleForAll": "Role pro všechny na seznamu",
+      "sendInvitations": "{count, plural, one {Odeslat pozvánku} few {Odeslat # pozvánky} many {Odeslat # pozvánky} other {Odeslat # pozvánek}}",
       "statuses": {
         "accepted": "Přijato",
         "canceled": "Zrušeno",
         "expired": "Platnost vypršela",
         "pending": "Čeká",
         "rejected": "Odmítnuto"
-      }
+      },
+      "unconfirmedReason": "Server neodpověděl. Opakováním se druhá pozvánka neodešle."
     },
     "matterNumber": {
       "nextPreview": "Další reference",

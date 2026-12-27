@@ -32,6 +32,7 @@ import {
   deletePushDevices,
   deleteSearchHistory,
   deleteUserFiles,
+  endOrganizationPresence,
   readTaskHandOver,
   reassignActiveTaskAssignmentsAndDropMemberships,
   recordAccountDeletionRequest,
@@ -266,6 +267,11 @@ export const verifyAndDeleteUser = async (
           });
           await revokeOAuthTokensAndGrants(tx, currentUserId);
           await deleteConnectedCredentialsAndOAuthState(tx, currentUserId);
+          await endOrganizationPresence({
+            tx,
+            currentUserId,
+            organizationIds,
+          });
           await clearWorkspaceLeadRole(tx, currentUserId);
           await resetFolioCollabUserState({
             tx,

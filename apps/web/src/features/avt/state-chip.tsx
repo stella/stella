@@ -228,7 +228,7 @@ export const HeldStatus = ({ note }: { note: string | null }) => {
 const SAVE_STATE_KEYS = {
   saving: "common.saving",
   saved: "common.saved",
-  failed: "avt.save.failed",
+  failed: "common.notSaved",
 } as const;
 
 /** Saving / saved / not saved, next to whatever an action changed. */

@@ -228,6 +228,10 @@
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
+    "file": "apps/api/src/handlers/notifications/read-state/update.ts",
+    "reason": "not a row projection: the rows it selects only decide which notifications the update marks read; it answers the caller's unread count"
+  },
+  {
     "file": "apps/api/src/handlers/organization-settings/get.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
@@ -322,6 +326,10 @@
   {
     "file": "apps/api/src/handlers/tasks/get.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
+  },
+  {
+    "file": "apps/api/src/handlers/tasks/mute-state/get.ts",
+    "reason": "not a row projection: whether the caller's own mute exists decides the one state it answers; no column is returned"
   },
   {
     "file": "apps/api/src/handlers/templates/clause-slots/list.ts",

@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Aceitar alteração",
     "accessDenied": "Acesso negado. Você pode não ter permissão para acessar este arquivo.",
+    "adjustZoom": "Ajustar zoom",
     "alignCenter": "Centro",
     "alignLeft": "Alinhar à esquerda",
     "alignRight": "Alinhar à direita",
@@ -407,12 +408,6 @@
     "editSessionReleased": "Este documento foi aberto para edição em outro lugar, portanto esta aba é somente leitura.",
     "editSessionReleasedUnsaved": "Suas alterações não salvas são mantidas aqui.",
     "editSessionReopen": "Reabrir para edição",
-    "editor": {
-      "outlineDepthAll": "Todos os níveis",
-      "outlineDepthLabel": "Profundidade do sumário",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Esta referência pertence a outro caso.",
     "evidenceReferences": "Referências de prova",
     "evidenceUnavailable": "Não é possível abrir esta referência de prova neste caso.",

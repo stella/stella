@@ -4,8 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { notifications } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-
-import { readUnreadCountInTx } from "./read-model";
+import { readUnreadCountInTx } from "@/api/lib/notifications/notification-items";
 
 const config = {
   effect: "write",

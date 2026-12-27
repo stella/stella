@@ -204,6 +204,40 @@ describe("retry.sh attempt deadline", () => {
     },
   );
 
+  test.each([
+    { signal: "SIGTERM", exit: 143 },
+    { signal: "SIGINT", exit: 130 },
+  ] as const)(
+    "a stop signal repeated after $signal prints nothing and still stops the attempt",
+    async ({ exit, signal }) => {
+      const directory = scratch();
+      const file = path.join(directory, "pid");
+      const startup = path.join(directory, "startup.sh");
+      // Sends TERM while the handler changes its traps.
+      writeFileSync(
+        startup,
+        `trap() {
+  if [[ "\${FUNCNAME[1]:-}" == forward_signal ]]; then
+    builtin trap "$@" $(echo x >> "${directory}/repeated"; kill -s TERM $$)
+    return
+  fi
+  builtin trap "$@"
+}
+`,
+      );
+      const child = retry(
+        ["/bin/sh", "-c", `echo $$ > "$0"; exec sleep 30`, file],
+        { BASH_ENV: startup, RETRY_ATTEMPT_TIMEOUT_SECONDS: "25" },
+      );
+      const pid = await readPid(file);
+      child.kill(signal);
+      const result = await finish(child);
+      expect(result).toEqual({ stdout: "", stderr: "", exitCode: exit });
+      expect(existsSync(path.join(directory, "repeated"))).toBe(true);
+      expect(isRunning(pid)).toBe(false);
+    },
+  );
+
   test.each(["3", "10", "x"])(
     "refuses a deadline at nesting %s, which it could not clean up",
     async (nesting) => {

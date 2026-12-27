@@ -3,47 +3,21 @@ import { createContext, use, useState } from "react";
 import { panic } from "better-result";
 import { useWindowDimensions } from "react-native";
 
+import { useSelections } from "@/components/use-selections";
+import type { SelectionChange, Selections } from "@/components/use-selections";
+import { useSession } from "@/connection/session-provider";
 import { useLayoutMetrics } from "@/native/layout-metrics";
 import { deriveLayout } from "@/state/layout";
 import type { Layout } from "@/state/layout";
 
-export type ThreadSelection = {
-  readonly threadId: string;
-  readonly matterId?: string | undefined;
-  readonly title?: string | undefined;
-  /** A conversation the phone opened under a new id, not yet sent. */
-  readonly fresh?: boolean | undefined;
-};
-
-export type MatterSelection = {
-  readonly workspaceId: string;
-  readonly name: string;
-};
-
-export type TaskSelection = {
-  readonly entityId: string;
-  readonly workspaceId: string;
-};
-
-type Selections = {
-  readonly thread: ThreadSelection | null;
-  readonly matter: MatterSelection | null;
-  readonly task: TaskSelection | null;
-};
-
 type Selection = Selections & {
-  readonly select: <K extends keyof Selections>(
-    kind: K,
-    value: Selections[K],
-  ) => void;
+  readonly select: SelectionChange;
   /** The list column put away, so a selection takes the whole window. */
   readonly listHidden: boolean;
   readonly toggleList: () => void;
 };
 
 const SelectionContext = createContext<Selection | null>(null);
-
-const NOTHING: Selections = { matter: null, task: null, thread: null };
 
 /**
  * What each tab shows beside its list where the window has room for two
@@ -52,14 +26,11 @@ const NOTHING: Selections = { matter: null, task: null, thread: null };
  * the window to one column forgets nothing.
  */
 export const SelectionProvider = ({ children }: React.PropsWithChildren) => {
-  const [selections, setSelections] = useState(NOTHING);
+  const { state } = useSession();
+  const { select, selections } = useSelections(
+    state.status === "signed-in" ? state.source.session()?.signInId : undefined,
+  );
   const [listHidden, setListHidden] = useState(false);
-  const select = <K extends keyof Selections>(
-    kind: K,
-    value: Selections[K],
-  ) => {
-    setSelections((current) => ({ ...current, [kind]: value }));
-  };
   const toggleList = () => {
     setListHidden((hidden) => !hidden);
   };

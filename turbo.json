@@ -1019,6 +1019,10 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/source-line-number.ts",
+        // The windows' bundled files are checked against the paths a desktop
+        // release rebuilds for.
+        "$TURBO_ROOT$/scripts/desktop-rebuild-paths.ts",
+        "$TURBO_ROOT$/scripts/detect-desktop-release-changes.sh",
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
         "$TURBO_ROOT$/apps/web/public/branding/**",
@@ -1319,6 +1323,7 @@
         "$TURBO_ROOT$/apps/api/src/tests/fixtures/provider-wire/openai/**",
         "$TURBO_ROOT$/apps/api/src/tests/fixtures/provider-request-schemas/openai.responses.schema.json",
         // The sidecar build test reads the desktop release's rebuild paths.
+        "$TURBO_ROOT$/scripts/desktop-rebuild-paths.ts",
         "$TURBO_ROOT$/scripts/detect-desktop-release-changes.sh"
       ]
     },
@@ -2585,6 +2590,7 @@
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/scripts/derived-attributes.ts",
         "$TURBO_ROOT$/scripts/design-lint-baseline.json",
+        "$TURBO_ROOT$/scripts/generate-mobile-icons.ts",
         "$TURBO_ROOT$/scripts/design-lint-policy.ts",
         "$TURBO_ROOT$/scripts/generated-artifacts.ts",
         "$TURBO_ROOT$/scripts/lint-config.ts",

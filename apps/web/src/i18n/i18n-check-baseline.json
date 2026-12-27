@@ -34,7 +34,6 @@
     "knowledge.playbooks.approval.approve",
     "knowledge.playbooks.optionsLabel",
     "onboarding.stepTeam",
-    "organization.invitations.emailAddressLabel",
     "publicTools.contribute.form.slugLabel",
     "publicTools.documentation",
     "search.kinds.matter",
@@ -951,9 +950,6 @@
       "it",
       "pt-BR",
       "sk"
-    ],
-    "organization.invitations.emailAddressPlaceholder": [
-      "ar"
     ],
     "publicTools.contribute.form.directoryPlaceholder": [
       "ar",

@@ -103,6 +103,12 @@ pre-push:
       files: git diff --no-renames --name-only origin/main...HEAD
       glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}"
       run: bun scripts/check-migration-order.ts origin/main
+    # Ensures every parser version bump carries its replay declaration and
+    # renewed replay parser fingerprint before pushing. Reads git trees only.
+    parser-versions:
+      files: git diff --no-renames --name-only origin/main...HEAD
+      glob: "{apps/api/src/lib/legal-search/parser-entries/*.json,packages/case-law-ingestion-core/src/parser-registry.gen.ts,apps/api/src/handlers/case-law/ingestion/replay-declarations.json,apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints/*.json,apps/api/src/handlers/case-law/ingestion/adapters/import-parser-versions.ts,apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/map.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-index.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-sentences.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-collections.ts}"
+      run: bun scripts/check-parser-versions.ts
     secrets:
       # The hook's stdin carries the ref updates the push would publish; the
       # scanner scopes each gitleaks run to exactly those commits.

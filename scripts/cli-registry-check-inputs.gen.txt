@@ -220,6 +220,15 @@ packages/decision-reader/src/reader-text-pieces.logic.ts
 packages/docx-legal-ast/src/index.ts
 packages/fetch/src/connection-failure.ts
 packages/fetch/src/index.ts
+packages/invoicing/src/print-layout/chambers.typ
+packages/invoicing/src/print-layout/clarity.typ
+packages/invoicing/src/print-layout/common.typ
+packages/invoicing/src/print-layout/czech-typesetting.ts
+packages/invoicing/src/print-layout/fonts/Inter-Regular.ttf
+packages/invoicing/src/print-layout/inter-regular.ts
+packages/invoicing/src/print-layout/prepare.ts
+packages/invoicing/src/print-layout/protocol.ts
+packages/invoicing/src/print-layout/session.ts
 packages/invoicing/src/profiles/country-profiles.ts
 packages/invoicing/src/profiles/pdf-labels.ts
 packages/mcp-apps/src/app-document.ts

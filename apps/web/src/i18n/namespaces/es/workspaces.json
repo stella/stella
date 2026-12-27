@@ -223,6 +223,7 @@
     "deleteVersion": "Eliminar versión",
     "descriptionPlaceholder": "Agregar una nota sobre esta versión…",
     "displayFailed": "No se pudo mostrar este archivo.",
+    "documentActions": "Acciones del documento",
     "downloadRedline": "Descargar redline",
     "dropToUploadVersion": "Suelte aquí para subir como nueva versión",
     "editLatestVersionDescription": "Esta no es la versión actual. Para editarla en el navegador, conviértala primero en la última versión y, a continuación, desbloquéela para editar.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "No hay ningún archivo en esta versión",
     "noFullScreenPreview": "Este tipo de archivo no tiene vista previa a pantalla completa.",
     "noLabel": "Sin etiqueta",
+    "peopleInDocument": "{count, plural, one {# persona en el documento} many {# de personas en el documento} other {# personas en el documento}}",
     "recoveryDraftExpiry": "Descarga una copia antes del {expiresAt}.",
     "recoveryDrafts": "Borradores guardados",
     "recoveryDraftsFailed": "No se pudieron cargar los borradores guardados.",
@@ -413,7 +415,6 @@
       "partial": "Falló la importación de {failed, number} de {total, plural, one {# archivo} many {# de archivos} other {# archivos}}.",
       "progress": "Importados {done, number} de {total, number}",
       "unchanged": "Ya actualizado",
-      "unconfirmed": "Sin confirmar",
       "unconfirmedCount": "{count, plural, one {# archivo no se confirmó; vuelve a importarlo.} many {# de archivos no se confirmaron; vuelve a importarlos.} other {# archivos no se confirmaron; vuelve a importarlos.}}",
       "unconfirmedReason": "La importación se detuvo antes de confirmar este archivo. Vuelve a importarlo.",
       "versioned": "Nueva versión"

@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { keyboardTimerActionSchemaFor } from "@stll/api-contract/timer-activity";
+import { pushEach } from "@stll/collections";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -86,7 +87,6 @@ export const keyboardTimerFailure = (error: ApiError) => {
   }
 };
 
-/** More running and paused timers than anyone keeps at once. */
 const TIMERS_PAGE_SIZE = 50;
 
 const timerSchema = v.object({
@@ -100,14 +100,20 @@ const timerSchema = v.object({
   lastResumedAt: v.nullish(v.string()),
 });
 
-const timersPageSchema = v.object({ items: v.array(timerSchema) });
+const timersPageSchema = v.object({
+  items: v.array(timerSchema),
+  nextCursor: v.nullish(v.string()),
+});
 
 export type Timer = v.InferOutput<typeof timerSchema>;
 
 const timerPath = (timerId: string, action?: string) =>
   `${TIMERS_PATH}/${encodeURIComponent(timerId)}${action === undefined ? "" : `/${action}`}`;
 
-/** The person's running and paused timers. */
+/**
+ * The person's running and paused timers, every page of them: they come in no
+ * order of use, so the running one can stand on any.
+ */
 export const listTimers = async ({
   fetch,
   source,
@@ -116,15 +122,25 @@ export const listTimers = async ({
   readonly source: AccessTokenSource;
 }): Promise<Result<Timer[], ApiError>> =>
   await Result.gen(async function* () {
-    const page = yield* Result.await(
-      requestApi({
-        fetch,
-        path: `${TIMERS_PATH}?limit=${TIMERS_PAGE_SIZE}`,
-        schema: timersPageSchema,
-        source,
-      }),
-    );
-    return Result.ok(page.items);
+    const timers: Timer[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const query = new URLSearchParams({ limit: String(TIMERS_PAGE_SIZE) });
+      if (cursor) {
+        query.set("cursor", cursor);
+      }
+      const page = yield* Result.await(
+        requestApi({
+          fetch,
+          path: `${TIMERS_PATH}?${query.toString()}`,
+          schema: timersPageSchema,
+          source,
+        }),
+      );
+      pushEach(timers, page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return Result.ok(timers);
   });
 
 /**

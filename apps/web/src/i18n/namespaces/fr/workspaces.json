@@ -223,6 +223,7 @@
     "deleteVersion": "Supprimer la version",
     "descriptionPlaceholder": "Ajouter une note sur cette version…",
     "displayFailed": "Impossible d’afficher ce fichier.",
+    "documentActions": "Actions sur le document",
     "downloadRedline": "Télécharger le redline",
     "dropToUploadVersion": "Déposer pour téléverser comme nouvelle version",
     "editLatestVersionDescription": "Ce n’est pas la version actuelle. Pour la modifier dans le navigateur, faites-en d’abord la dernière version, puis déverrouillez-la pour la modifier.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "Aucun fichier dans cette version",
     "noFullScreenPreview": "Ce type de fichier n’a pas d’aperçu plein écran.",
     "noLabel": "Aucun libellé",
+    "peopleInDocument": "{count, plural, one {# personne dans le document} many {# de personnes dans le document} other {# personnes dans le document}}",
     "recoveryDraftExpiry": "Téléchargez une copie avant le {expiresAt}.",
     "recoveryDrafts": "Brouillons enregistrés",
     "recoveryDraftsFailed": "Impossible de charger les brouillons enregistrés.",
@@ -413,7 +415,6 @@
       "partial": "L’importation a échoué pour {failed, number} sur {total, plural, one {# fichier} many {# de fichiers} other {# fichiers}}.",
       "progress": "{done, number} sur {total, number} importés",
       "unchanged": "Déjà à jour",
-      "unconfirmed": "Non confirmé",
       "unconfirmedCount": "{count, plural, one {# fichier n'a pas été confirmé ; importez-le à nouveau.} many {# de fichiers n'ont pas été confirmés ; importez-les à nouveau.} other {# fichiers n'ont pas été confirmés ; importez-les à nouveau.}}",
       "unconfirmedReason": "L'importation s'est arrêtée avant la confirmation de ce fichier. Importez-le à nouveau.",
       "versioned": "Nouvelle version"

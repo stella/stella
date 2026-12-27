@@ -83,7 +83,7 @@ export const usePendingRows = () => {
 export const useItemErrors = () => {
   const t = useTranslations();
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const failed = t("billing.approval.failed");
+  const failed = t("common.changeNotSaved");
   return {
     errors,
     refusalText: (reason: TimeApprovalRefusal) => t(REFUSAL_KEYS[reason]),

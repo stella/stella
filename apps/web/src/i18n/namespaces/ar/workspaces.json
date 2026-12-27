@@ -223,6 +223,7 @@
     "deleteVersion": "حذف الإصدار",
     "descriptionPlaceholder": "أضف ملاحظة حول هذا الإصدار…",
     "displayFailed": "تعذّر عرض هذا الملف.",
+    "documentActions": "إجراءات المستند",
     "downloadRedline": "تنزيل نسخة التتبّع",
     "dropToUploadVersion": "أفلِت للرفع كإصدار جديد",
     "editLatestVersionDescription": "هذا ليس الإصدار الحالي. لتعديله في المتصفح، اجعله أولاً أحدث إصدار، ثم ألغِ قفله للتعديل.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "لا يوجد ملف في هذا الإصدار",
     "noFullScreenPreview": "لا تتوفر معاينة بملء الشاشة لهذا النوع من الملفات.",
     "noLabel": "بلا تسمية",
+    "peopleInDocument": "{count, plural, zero {لا أحد في المستند} one {شخص واحد في المستند} two {شخصان في المستند} few {# أشخاص في المستند} many {# شخصًا في المستند} other {# شخص في المستند}}",
     "recoveryDraftExpiry": "نزّل نسخة قبل {expiresAt}.",
     "recoveryDrafts": "المسودات المحفوظة",
     "recoveryDraftsFailed": "تعذّر تحميل المسودات المحفوظة.",
@@ -413,7 +415,6 @@
       "partial": "تعذّر استيراد {failed, number} من أصل {total, plural, zero {# ملف} one {# ملف} two {# ملفين} few {# ملفات} many {# ملفًا} other {# ملف}}.",
       "progress": "تم استيراد {done, number} من {total, number}",
       "unchanged": "محدّث بالفعل",
-      "unconfirmed": "غير مؤكد",
       "unconfirmedCount": "{count, plural, zero {لم يُؤكَّد أي ملف؛ استوردها مرة أخرى.} one {لم يُؤكَّد ملف واحد؛ استورده مرة أخرى.} two {لم يُؤكَّد ملفان؛ استوردهما مرة أخرى.} few {لم تُؤكَّد # ملفات؛ استوردها مرة أخرى.} many {لم يُؤكَّد # ملفًا؛ استوردها مرة أخرى.} other {لم يُؤكَّد # ملف؛ استوردها مرة أخرى.}}",
       "unconfirmedReason": "توقف الاستيراد قبل تأكيد هذا الملف. استورده مرة أخرى.",
       "versioned": "إصدار جديد"

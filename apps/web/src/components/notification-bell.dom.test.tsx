@@ -124,25 +124,38 @@ const FilesPage = () => {
   return null;
 };
 
-type MentionTarget = Pick<Notification, "entityId" | "entityType"> & {
-  commentId?: Notification["commentId"];
-  documentComment?: Notification["documentComment"];
-  viewPage?: RouteComponent;
-  workspaceId: string;
-};
+type MentionTarget = Pick<Notification, "entityId" | "entityType"> &
+  Partial<
+    Pick<
+      Notification,
+      | "commentId"
+      | "documentComment"
+      | "item"
+      | "muteState"
+      | "unreadEventCount"
+    >
+  > & {
+    metadata?: Notification["metadata"];
+    viewPage?: RouteComponent;
+    workspaceId: string;
+  };
 
 const showMention = async ({
   commentId = null,
   documentComment = null,
   entityId,
   entityType,
+  item = { status: "available", name: null },
+  metadata = { actorName: "Radek Hovorka" },
+  muteState = null,
+  unreadEventCount = 1,
   viewPage,
   workspaceId,
 }: MentionTarget) => {
   const mention = {
     id: toSafeId<"notification">("019a0000-0000-7000-8000-000000000804"),
     kind: "mention",
-    metadata: { actorName: "Radek Hovorka" },
+    metadata,
     documentComment,
     entityType,
     entityId,
@@ -150,7 +163,11 @@ const showMention = async ({
     workspaceId: toSafeId<"workspace">(workspaceId),
     readAt: null,
     createdAt: "2026-12-01T09:00:00.000Z",
+    item,
+    muteState,
+    unreadEventCount,
   } satisfies Notification;
+  const onMute = mock((_task: object) => undefined);
   const onRead = mock((_notification: Notification) => undefined);
   const OpenPanel = () => (
     <AuthenticatedUserProvider
@@ -174,6 +191,7 @@ const showMention = async ({
           listError={null}
           onLoadOlder={() => undefined}
           onMarkAllRead={() => undefined}
+          onMute={onMute}
           onRead={onRead}
           onRetry={() => undefined}
           placement="toolbar"
@@ -196,7 +214,7 @@ const showMention = async ({
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { mention, onRead, router };
+  return { mention, onMute, onRead, router };
 };
 
 describe("following a mention", () => {
@@ -352,5 +370,98 @@ describe("following a mention", () => {
       expect({ hash, search }).toEqual({ hash: "", search: "" });
       cleanup();
     }
+  });
+});
+
+describe("an item's row", () => {
+  const TASK = {
+    entityId: DOCUMENT_ID,
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+    workspaceId: TEST_MATTER_ID,
+  } as const;
+
+  test("leads with the item's name and says how much is new", async () => {
+    await showMention({
+      ...TASK,
+      item: { status: "available", name: "Draft the lease" },
+      unreadEventCount: 3,
+    });
+    const row = await screen.findByRole("button", { name: /Draft the lease/u });
+    expect(row.textContent).toMatch(
+      /Draft the lease.+Radek Hovorka mentioned you.+3 new$/u,
+    );
+  });
+
+  test("on a task opens it at the comment, and reads what the row showed", async () => {
+    const commentId = toSafeId<"comment">(
+      "019a0000-0000-7000-8000-000000000805",
+    );
+    const { mention, onRead } = await showMention({ ...TASK, commentId });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Radek Hovorka/u }),
+    );
+    expect(useInspectorTabsStore.getState().activeId).toBe(TASK.entityId);
+    expect(
+      useInspectorCommandStore.getState().pendingCommentFocus,
+    ).toMatchObject({ tabId: TASK.entityId, commentId });
+    expect(onRead.mock.calls).toEqual([[mention]]);
+  });
+
+  test.each([
+    NOTIFICATION_ENTITY_TYPE.TASK,
+    NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+    NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+  ])(
+    "for a %s that cannot be opened any more says only so and leads nowhere",
+    async (entityType) => {
+      const { onRead, router } = await showMention({
+        ...TASK,
+        entityType,
+        item: { status: "unavailable" },
+        metadata: {},
+      });
+      const { pathname } = router.state.location;
+      const row = await screen.findByRole("button", {
+        name: new RegExp(messages.notifications.cannotOpen, "u"),
+      });
+      expect(row.textContent).toStartWith(messages.notifications.cannotOpen);
+      expect(row.textContent).not.toContain("mentioned");
+      expect(row.closest("a")).toBeNull();
+      fireEvent.click(row);
+      expect(onRead).toHaveBeenCalledTimes(1);
+      expect(router.state.location.pathname).toBe(pathname);
+      expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+    },
+  );
+
+  test("silences its task, or takes that back, without opening or reading it", async () => {
+    const { mute, unmute } = messages.notifications.mute;
+    for (const [muteState, name, asked] of [
+      ["unmuted", mute, "muted"],
+      ["muted", unmute, "unmuted"],
+    ] as const) {
+      const { onMute, onRead } = await showMention({ ...TASK, muteState });
+      fireEvent.click(await screen.findByRole("button", { name }));
+      expect(onMute.mock.calls).toEqual([
+        [
+          {
+            muteState: asked,
+            taskId: TASK.entityId,
+            workspaceId: TASK.workspaceId,
+          },
+        ],
+      ]);
+      expect(onRead).not.toHaveBeenCalled();
+      expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+      cleanup();
+    }
+  });
+
+  test("offers no mute where the item cannot be muted", async () => {
+    await showMention(TASK);
+    await screen.findByRole("button", { name: /Radek Hovorka/u });
+    expect(
+      screen.queryByRole("button", { name: messages.notifications.mute.mute }),
+    ).toBeNull();
   });
 });

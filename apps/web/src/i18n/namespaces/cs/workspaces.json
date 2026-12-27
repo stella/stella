@@ -223,6 +223,7 @@
     "deleteVersion": "Smazat verzi",
     "descriptionPlaceholder": "Přidejte poznámku k této verzi…",
     "displayFailed": "Tento soubor se nepodařilo zobrazit.",
+    "documentActions": "Akce s dokumentem",
     "downloadRedline": "Stáhnout redline",
     "dropToUploadVersion": "Přetažením nahrajete jako novou verzi",
     "editLatestVersionDescription": "Tato verze není aktuální. Pokud ji chcete upravovat v prohlížeči, nejdřív z ní vytvořte nejnovější verzi a potom ji odemkněte pro úpravy.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "V této verzi není žádný soubor",
     "noFullScreenPreview": "Tento typ souboru nemá náhled na celou obrazovku.",
     "noLabel": "Bez označení",
+    "peopleInDocument": "{count, plural, one {V dokumentu je # člověk} few {V dokumentu jsou # lidé} many {V dokumentu je # člověka} other {V dokumentu je # lidí}}",
     "recoveryDraftExpiry": "Kopii si můžete stáhnout do {expiresAt}.",
     "recoveryDrafts": "Uložené koncepty",
     "recoveryDraftsFailed": "Uložené koncepty se nepodařilo načíst.",
@@ -413,7 +415,6 @@
       "partial": "Nepodařilo se importovat {failed, number} z {total, plural, one {# souboru} few {# souborů} many {# souboru} other {# souborů}}.",
       "progress": "Importováno {done, number} z {total, number}",
       "unchanged": "Již aktuální",
-      "unconfirmed": "Nepotvrzeno",
       "unconfirmedCount": "{count, plural, one {# soubor nebyl potvrzen; importujte ho znovu.} few {# soubory nebyly potvrzeny; importujte je znovu.} many {# souboru nebylo potvrzeno; importujte je znovu.} other {# souborů nebylo potvrzeno; importujte je znovu.}}",
       "unconfirmedReason": "Import se zastavil dříve, než byl tento soubor potvrzen. Importujte ho znovu.",
       "versioned": "Nová verze"

@@ -76,6 +76,7 @@
     "invalidTitle": "هذا الرابط غير صالح"
   },
   "notifications": {
+    "cannotOpen": "لم يعد من الممكن فتح هذا العنصر",
     "empty": "لا توجد إشعارات بعد",
     "emptyUnread": "لا توجد إشعارات غير مقروءة",
     "kind": {
@@ -94,6 +95,12 @@
     },
     "loadOlder": "تحميل الأقدم",
     "markAllRead": "تعليم الكل كمقروء",
+    "mute": {
+      "mute": "كتم إشعارات هذه المهمة. ستظل تصلك إشعارات عند الإشارة إليك.",
+      "muted": "مكتومة",
+      "unmute": "مكتومة. إلغاء كتم إشعارات هذه المهمة"
+    },
+    "newCount": "{count, plural, zero {# جديد} one {# جديد} two {# جديد} few {# جديدة} many {# جديدًا} other {# جديد}}",
     "preferences": {
       "channel": {
         "inApp": "داخل التطبيق",
@@ -339,25 +346,39 @@
       "tokenHelp": "الرموز: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. يُحذف الرمز الذي لا قيمة له مع فاصله."
     },
     "invitations": {
+      "alreadyInvited": "مدعو بالفعل",
+      "alreadyListed": "موجود في القائمة: {value}",
+      "alreadyMember": "عضو بالفعل",
       "cancelConfirmDescription": "سيتوقف رابط الدعوة المرسل إلى {email} عن العمل. لدعوة هذا الشخص مرة أخرى، أرسل دعوة جديدة.",
       "cancelInvitation": "إلغاء الدعوة",
-      "emailAddressLabel": "عنوان البريد الإلكتروني",
-      "emailAddressPlaceholder": "user@example.com",
+      "checkThese": "تحقّق من هذه الدعوات",
+      "editAddress": "تعديل {email}",
+      "emailAddressesLabel": "عناوين البريد الإلكتروني",
       "expires": "تنتهي صلاحيتها",
-      "inviteMember": "دعوة عضو",
-      "inviteMemberDescription": "أرسل دعوة للانضمام إلى مؤسستك",
+      "external": "خارجي",
+      "invitePeople": "دعوة أشخاص",
+      "invitePeopleDescription": "ادعُ زملاء أو أشخاصًا آخرين إلى الانضمام إلى مؤسستك.",
       "invited": "تمت الدعوة",
       "keepInvitation": "الإبقاء على الدعوة",
       "noInvitationsFound": "لم يُعثر على دعوات",
+      "nobodyToInvite": "أدخل عنوان شخص ليس عضوًا بعد.",
+      "outcomeInvited": "تمت الدعوة",
+      "outcomeNotSent": "لم تُرسل بعد",
+      "outcomeRefused": "لم تتم الدعوة",
+      "peopleInvited": "{count, plural, zero {تمت دعوة # شخص} one {تمت دعوة شخص واحد} two {تمت دعوة شخصين} few {تمت دعوة # أشخاص} many {تمت دعوة # شخصًا} other {تمت دعوة # شخص}}",
+      "removeAddress": "إزالة {email}",
       "resendInvitation": "إعادة إرسال الدعوة",
-      "sendInvitation": "إرسال الدعوة",
+      "retryAddresses": "{count, plural, zero {إعادة المحاولة لـ # عنوان} one {إعادة المحاولة لعنوان واحد} two {إعادة المحاولة لعنوانين} few {إعادة المحاولة لـ # عناوين} many {إعادة المحاولة لـ # عنوانًا} other {إعادة المحاولة لـ # عنوان}}",
+      "roleForAll": "الدور لكل من في القائمة",
+      "sendInvitations": "{count, plural, zero {إرسال # دعوة} one {إرسال الدعوة} two {إرسال دعوتين} few {إرسال # دعوات} many {إرسال # دعوة} other {إرسال # دعوة}}",
       "statuses": {
         "accepted": "مقبولة",
         "canceled": "ملغاة",
         "expired": "منتهية الصلاحية",
         "pending": "قيد الانتظار",
         "rejected": "مرفوضة"
-      }
+      },
+      "unconfirmedReason": "لم يستجب الخادم. لن تؤدي إعادة المحاولة إلى إرسال رسالة ثانية."
     },
     "matterNumber": {
       "nextPreview": "المرجع التالي",

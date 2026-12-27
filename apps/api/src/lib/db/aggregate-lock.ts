@@ -77,6 +77,7 @@ import {
   caseLawReconciliationWalks,
   caseLawReplayBatches,
   caseLawRereadItems,
+  caseLawRereadRuns,
   caseLawSources,
   chatRunLogs,
   chatThreads,
@@ -5321,7 +5322,9 @@ declare const ORGANIZATION_REFERENCE_HELD: unique symbol;
  * opened (`holdOrganizationReference`).
  */
 export type OrganizationReferenceTransaction<TTx extends object = Transaction> =
-  TTx & { readonly [ORGANIZATION_REFERENCE_HELD]: true };
+  TTx & {
+    readonly [ORGANIZATION_REFERENCE_HELD]: true;
+  };
 
 const organizationReferenceTransactions = new WeakSet<object>();
 
@@ -7342,8 +7345,16 @@ type TimerOwner = {
   userId: SafeId<"user">;
 };
 
-const timerOwnerLock = ({ organizationId, userId }: TimerOwner) =>
-  sql`pg_advisory_xact_lock(hashtext(${`timer:${organizationId}:${userId}`}))`;
+type DepartingAccount = {
+  organizationIds: readonly SafeId<"organization">[];
+  userId: SafeId<"user">;
+};
+
+const timerOwnerKey = ({ organizationId, userId }: TimerOwner) =>
+  `timer:${organizationId}:${userId}`;
+
+const timerOwnerLock = (owner: TimerOwner) =>
+  sql`pg_advisory_xact_lock(hashtext(${timerOwnerKey(owner)}))`;
 
 /** Serialize every change to a member's timers in one organization. */
 export const lockTimerOwner = async (tx: Transaction, owner: TimerOwner) => {
@@ -7358,6 +7369,32 @@ export const lockDepartingTimerOwner = async (
   await tx.execute(
     sql`SELECT ${timerOwnerLock(owner)}, pg_advisory_xact_lock(hashtext(${owner.userId}))`,
   );
+};
+
+/**
+ * The same locks for every organization an account leaves, without waiting:
+ * its deletion already holds rows that a timer write needs under them.
+ */
+export const tryLockDepartingTimerOwner = async (
+  tx: Transaction,
+  { organizationIds, userId }: DepartingAccount,
+): Promise<"busy" | "locked"> => {
+  if (organizationIds.length === 0) {
+    return "locked";
+  }
+  const locks = [
+    sql`pg_try_advisory_xact_lock(hashtext(${userId}))`,
+    ...organizationIds
+      .map((id) => timerOwnerKey({ organizationId: id, userId }))
+      .map((key) => sql`pg_try_advisory_xact_lock(hashtext(${key}))`),
+  ];
+  const [attempt] = await tx
+    .select({ locked: sql<boolean>`${sql.join(locks, sql` AND `)}` })
+    .from(sql`(SELECT 1) AS timer_owner`);
+  if (attempt?.locked !== true) {
+    return "busy";
+  }
+  return "locked";
 };
 
 /**
@@ -8300,6 +8337,41 @@ export const lockDocxSuggestions = async (
     .limit(limit)
     .for("update");
 
+/** Lock after the decision, in the same order as removal and withdrawal. */
+export const lockPendingReplacementTx = async (
+  tx: Pick<Transaction, "select">,
+  {
+    sourceId,
+    decisionId,
+    item,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    decisionId: SafeId<"caseLawDecision">;
+    item: { runId: SafeId<"caseLawRereadRun">; seq: number };
+  },
+) =>
+  (
+    await tx
+      .select({ seq: caseLawRereadItems.seq })
+      .from(caseLawRereadItems)
+      .innerJoin(
+        caseLawRereadRuns,
+        eq(caseLawRereadRuns.id, caseLawRereadItems.runId),
+      )
+      .where(
+        and(
+          eq(caseLawRereadItems.runId, item.runId),
+          eq(caseLawRereadItems.seq, item.seq),
+          eq(caseLawRereadItems.decisionId, decisionId),
+          eq(caseLawRereadItems.state, "pending"),
+          eq(caseLawRereadRuns.sourceId, sourceId),
+          isNotNull(caseLawRereadRuns.sealedAt),
+        ),
+      )
+      .limit(1)
+      .for("update", { of: caseLawRereadItems })
+  ).length === 1;
+
 /**
  * Lock re-read items holding a kept prior-row snapshot for the given decisions
  * in deterministic `(run_id, seq)` order — matching the decision-mark trigger
@@ -8335,6 +8407,7 @@ export const lockRereadItemsForClearTx = async (
  */
 export const lockExpiredRereadItemsForClearTx = async (
   tx: Pick<Transaction, "select">,
+  candidates: SQL,
   limit: number,
 ) =>
   await tx
@@ -8345,6 +8418,7 @@ export const lockExpiredRereadItemsForClearTx = async (
     .from(caseLawRereadItems)
     .where(
       and(
+        candidates,
         isNotNull(caseLawRereadItems.priorSnapshot),
         sql`${caseLawRereadItems.priorExpiresAt} <= now()`,
       ),

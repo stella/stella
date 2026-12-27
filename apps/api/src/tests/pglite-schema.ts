@@ -3359,6 +3359,12 @@ const CASE_LAW_REREAD_RUNS_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+const CASE_LAW_REREAD_PRIOR_KEYS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261226223220_case_law_reread_prior_keys",
+  "migration.sql",
+);
+
 /**
  * Install the seal, prior-state mark, and decision-mark clearing triggers for
  * `case_law_reread_runs` and `case_law_reread_items` in the PGlite test
@@ -3367,21 +3373,38 @@ const CASE_LAW_REREAD_RUNS_MIGRATION_PATH = nodePath.join(
 export const installPgliteCaseLawRereadTriggers = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
-  const statements = readMigrationStatements(
+  const initial = readMigrationStatements(
     CASE_LAW_REREAD_RUNS_MIGRATION_PATH,
   ).filter((statement) => {
     const source = executableSql(statement);
     return (
       source.startsWith("CREATE FUNCTION ") ||
+      source.startsWith("REVOKE ALL ON FUNCTION ") ||
       source.startsWith("CREATE TRIGGER ")
     );
   });
-  if (statements.length !== 10) {
+  if (initial.length !== 14) {
     panic(
-      `Case-law reread migration trigger statements changed: ${statements.length}`,
+      `Case-law reread migration trigger statements changed: ${initial.length}`,
     );
   }
-  for (const statement of statements) {
+  const updates = readMigrationStatements(
+    CASE_LAW_REREAD_PRIOR_KEYS_MIGRATION_PATH,
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE OR REPLACE FUNCTION ") ||
+      source.startsWith("DROP TRIGGER ") ||
+      source.startsWith("REVOKE ALL ON FUNCTION ") ||
+      source.startsWith("CREATE TRIGGER ")
+    );
+  });
+  if (updates.length !== 9) {
+    panic(
+      `Case-law reread prior-keys migration trigger statements changed: ${updates.length}`,
+    );
+  }
+  for (const statement of [...initial, ...updates]) {
     await db.execute(sql.raw(statement));
   }
 };

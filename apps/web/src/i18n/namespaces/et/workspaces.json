@@ -223,6 +223,7 @@
     "deleteVersion": "Kustuta versioon",
     "descriptionPlaceholder": "Lisa märkus selle versiooni kohta…",
     "displayFailed": "Seda faili ei õnnestunud kuvada.",
+    "documentActions": "Dokumendi toimingud",
     "downloadRedline": "Laadi alla redline",
     "dropToUploadVersion": "Kukutage uue versioonina üleslaadimiseks",
     "editLatestVersionDescription": "See ei ole praegune versioon. Brauseris muutmiseks määrake see esmalt uusimaks versiooniks ja seejärel avage see muutmiseks.",
@@ -241,6 +242,7 @@
     "noFileInVersion": "Selles versioonis pole faili",
     "noFullScreenPreview": "Sellel failitüübil pole täisekraani eelvaadet.",
     "noLabel": "Silt puudub",
+    "peopleInDocument": "{count, plural, one {Dokumendis on # inimene} other {Dokumendis on # inimest}}",
     "recoveryDraftExpiry": "Koopia saab alla laadida kuni {expiresAt}.",
     "recoveryDrafts": "Salvestatud mustandid",
     "recoveryDraftsFailed": "Salvestatud mustandeid ei saanud laadida.",
@@ -413,7 +415,6 @@
       "partial": "Ei õnnestunud importida {failed, number} faili (kokku {total, plural, one {# fail} other {# faili}}).",
       "progress": "Imporditud {done, number}/{total, number}",
       "unchanged": "Juba ajakohane",
-      "unconfirmed": "Kinnitamata",
       "unconfirmedCount": "{count, plural, one {# fail jäi kinnitamata; importige see uuesti.} other {# faili jäid kinnitamata; importige need uuesti.}}",
       "unconfirmedReason": "Import peatus enne selle faili kinnitamist. Importige see uuesti.",
       "versioned": "Uus versioon"

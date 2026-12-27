@@ -639,6 +639,9 @@ export const ENUM_COLUMN_ROLES = {
   comments: {
     entity_feature_gate: ATTRIBUTE,
   },
+  notification_mutes: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   legal_list_item_comments: {
     entity_feature_gate: ATTRIBUTE,
   },

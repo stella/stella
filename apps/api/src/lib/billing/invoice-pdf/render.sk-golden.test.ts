@@ -15,7 +15,7 @@ import type { RenderInvoicePdfOptions } from "./render-helpers";
 import { buildInvoiceTemplateData } from "./typst/data";
 import { amountDueOf } from "./typst/fixtures";
 import { renderInvoiceWithTypst } from "./typst/render-typst";
-import { openTypstSession } from "./typst/session";
+import { openTypstSession } from "./typst/renderer-host";
 
 const session = openTypstSession();
 afterAll(async () => {

@@ -1319,6 +1319,7 @@
       "BanknoteIcon",
       "BatteryFullIcon",
       "BellIcon",
+      "BellOffIcon",
       "BlocksIcon",
       "BoldIcon",
       "BookTextIcon",
@@ -1569,7 +1570,8 @@
       "XCircleIcon",
       "XIcon",
       "XSquareIcon",
-      "ZapIcon"
+      "ZapIcon",
+      "ZoomInIcon"
     ],
     "./identity-text": ["IdentityText"],
     "./initials": ["getInitials"],
