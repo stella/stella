@@ -628,6 +628,7 @@
       "activityTitle": "مقترحات من <detail>نشاطك</detail>",
       "alreadyCovered": "مغطى بالفعل بالوقت المسجل",
       "engagedTime": "{duration} من العمل الفعلي",
+      "engagedTimeRounded": "{duration} من العمل الفعلي، قُرّبت المدة بالزيادة إلى {rounded}",
       "keyboardHint": "مفتاح Enter يقبل، و E يحرّر قبل القبول، و Delete يستبعد",
       "noneThisDay": "لا مقترحات لهذا اليوم.",
       "nothingRecorded": "لا يُسجَّل أي شيء حتى تقبله.",

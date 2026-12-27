@@ -65,7 +65,7 @@ const MEMBER_COLUMNS = [
     id: "aiClients",
     label: "organization.members.aiClients",
     labelWidth: "w-20",
-    className: "hidden sm:table-cell",
+    className: "hidden md:table-cell",
   },
   {
     id: "joined",

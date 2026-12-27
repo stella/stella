@@ -731,8 +731,11 @@
     "organization": {
       "aiClientsAllMembers": "Minden tag",
       "aiClientsAllMembersHint": "Azok a tagok, akiknek a fenti táblázat AI-asszisztensek oszlopában engedélyt ad, a hozzáférés korlátozása után is megtartják a kapcsolataikat.",
+      "aiClientsAllMembersMenuHint": "A tag fenti … menüjében válassza az „AI-asszisztenseket csatlakoztathat” lehetőséget. A hozzáférés korlátozásakor a kiválasztott tagok kapcsolatai megmaradnak.",
       "aiClientsAllowedMembers": "Csak az Ön által engedélyezett tagok",
       "aiClientsAllowedMembersHint": "A tagoknak a fenti táblázat AI-asszisztensek oszlopában adhat engedélyt. Az engedély nélküli tagok elveszítik az általuk csatlakoztatott AI-asszisztenseket.",
+      "aiClientsAllowedMembersMenuHint": "A tag fenti … menüjében válassza az „AI-asszisztenseket csatlakoztathat” lehetőséget. A jelölés törlésével megszakad az adott tag asszisztenseinek kapcsolata.",
+      "aiClientsCanConnect": "AI-asszisztenseket csatlakoztathat",
       "aiClientsDisconnected": "{count, plural, one {# AI-asszisztens-kapcsolat bontva.} other {# AI-asszisztens-kapcsolat bontva.}}",
       "aiClientsLimitConfirm": "Hozzáférés korlátozása",
       "aiClientsLimitDescription": "{count, plural, =0 {Egy tag sem veszít el AI-asszisztens-kapcsolatot.} one {# engedély nélküli tag elveszíti az általa csatlakoztatott AI-asszisztenseket.} other {# engedély nélküli tag elveszíti az általuk csatlakoztatott AI-asszisztenseket.}} Az új tagoknak nincs engedélyük, amíg Ön meg nem adja.",

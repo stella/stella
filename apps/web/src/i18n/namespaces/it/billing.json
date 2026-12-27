@@ -628,6 +628,7 @@
       "activityTitle": "Suggeriti in base alla <detail>tua attività</detail>",
       "alreadyCovered": "Già coperto dal tempo registrato",
       "engagedTime": "{duration} di attività",
+      "engagedTimeRounded": "{duration} di attività, arrotondati per eccesso a {rounded}",
       "keyboardHint": "Enter accetta, E modifica prima di accettare, Delete ignora",
       "noneThisDay": "Nessun suggerimento per questo giorno.",
       "nothingRecorded": "Nulla viene registrato finché non lo accetti.",

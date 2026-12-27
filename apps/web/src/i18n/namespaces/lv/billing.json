@@ -628,6 +628,7 @@
       "activityTitle": "Ieteikumi, balstoti uz <detail>jūsu aktivitāti</detail>",
       "alreadyCovered": "Jau ietverts reģistrētajā laikā",
       "engagedTime": "{duration} aktīvā laika",
+      "engagedTimeRounded": "{duration} aktīvā laika, noapaļots uz augšu līdz {rounded}",
       "keyboardHint": "Enter pieņem, E ļauj rediģēt pirms pieņemšanas, Delete noraida",
       "noneThisDay": "Šai dienai ieteikumu nav.",
       "nothingRecorded": "Nekas netiek reģistrēts, kamēr to nepieņemat.",

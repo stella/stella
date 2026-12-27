@@ -731,8 +731,11 @@
     "organization": {
       "aiClientsAllMembers": "Visi dalībnieki",
       "aiClientsAllMembersHint": "Dalībnieki, kuriem atļausiet kolonnā AI asistenti tabulā augstāk, saglabās savienojumus arī pēc piekļuves ierobežošanas.",
+      "aiClientsAllMembersMenuHint": "Dalībnieka izvēlnē … augstāk atlasiet “Var pievienot AI asistentus”. Ierobežojot piekļuvi, atlasītie dalībnieki saglabās savienojumus.",
       "aiClientsAllowedMembers": "Tikai dalībnieki, kuriem atļaujat",
       "aiClientsAllowedMembersHint": "Atļaujiet dalībniekiem kolonnā AI asistenti tabulā augstāk. Dalībnieki bez atļaujas zaudē savus pievienotos AI asistentus.",
+      "aiClientsAllowedMembersMenuHint": "Dalībnieka izvēlnē … augstāk atlasiet “Var pievienot AI asistentus”. Noņemot atzīmi, šī dalībnieka asistenti tiks atvienoti.",
+      "aiClientsCanConnect": "Var pievienot AI asistentus",
       "aiClientsDisconnected": "{count, plural, zero {Atvienoti # AI asistentu savienojumi.} one {Atvienots # AI asistenta savienojums.} other {Atvienoti # AI asistentu savienojumi.}}",
       "aiClientsLimitConfirm": "Ierobežot piekļuvi",
       "aiClientsLimitDescription": "{count, plural, =0 {Neviens dalībnieks nezaudēs AI asistenta savienojumu.} zero {# dalībnieki bez atļaujas zaudēs savus pievienotos AI asistentus.} one {# dalībnieks bez atļaujas zaudēs savus pievienotos AI asistentus.} other {# dalībnieki bez atļaujas zaudēs savus pievienotos AI asistentus.}} Jauniem dalībniekiem nav atļaujas, kamēr to nepiešķirat.",

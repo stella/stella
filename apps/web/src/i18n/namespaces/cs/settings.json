@@ -731,8 +731,11 @@
     "organization": {
       "aiClientsAllMembers": "Všichni členové",
       "aiClientsAllMembersHint": "Členové, kterým to povolíte ve sloupci AI asistenti v tabulce výše, si připojení ponechají, až přístup omezíte.",
+      "aiClientsAllMembersMenuHint": "V nabídce … u člena výše vyberte „Může připojit AI asistenty“. Vybraným členům zůstanou připojení i po omezení přístupu.",
       "aiClientsAllowedMembers": "Jen členové, kterým to povolíte",
       "aiClientsAllowedMembersHint": "Členům to povolíte ve sloupci AI asistenti v tabulce výše. Členové bez povolení přijdou o AI asistenty, které připojili.",
+      "aiClientsAllowedMembersMenuHint": "V nabídce … u člena výše vyberte „Může připojit AI asistenty“. Zrušením zaškrtnutí odpojíte asistenty daného člena.",
+      "aiClientsCanConnect": "Může připojit AI asistenty",
       "aiClientsDisconnected": "{count, plural, one {Odpojeno # připojení AI asistenta.} few {Odpojena # připojení AI asistentů.} many {Odpojeno # připojení AI asistentů.} other {Odpojeno # připojení AI asistentů.}}",
       "aiClientsLimitConfirm": "Omezit přístup",
       "aiClientsLimitDescription": "{count, plural, =0 {Žádný člen nepřijde o připojení AI asistenta.} one {# člen bez povolení přijde o AI asistenty, které připojil.} few {# členové bez povolení přijdou o AI asistenty, které připojili.} many {# člena bez povolení přijde o AI asistenty, které připojil.} other {# členů bez povolení přijde o AI asistenty, které připojili.}} Noví členové povolení nemají, dokud jim ho nedáte.",

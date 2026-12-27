@@ -628,6 +628,7 @@
       "activityTitle": "Vorschläge aus <detail>Ihrer Aktivität</detail>",
       "alreadyCovered": "Bereits durch erfasste Zeit abgedeckt",
       "engagedTime": "{duration} aktive Zeit",
+      "engagedTimeRounded": "{duration} aktive Zeit, auf {rounded} aufgerundet",
       "keyboardHint": "Enter nimmt an, E bearbeitet vor dem Annehmen, Entf verwirft",
       "noneThisDay": "Für diesen Tag gibt es keine Vorschläge.",
       "nothingRecorded": "Es wird nichts erfasst, bevor Sie einen Vorschlag annehmen.",

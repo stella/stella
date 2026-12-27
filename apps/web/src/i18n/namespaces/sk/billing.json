@@ -628,6 +628,7 @@
       "activityTitle": "Návrhy z <detail>vašej aktivity</detail>",
       "alreadyCovered": "Už pokryté zaznamenaným časom",
       "engagedTime": "{duration} skutočnej aktivity",
+      "engagedTimeRounded": "{duration} skutočnej aktivity, zaokrúhlené nahor na {rounded}",
       "keyboardHint": "Enter prijme, E upraví pred prijatím, Delete zamietne",
       "noneThisDay": "Na tento deň nie sú žiadne návrhy.",
       "nothingRecorded": "Nič sa nezaznamená, kým návrh neprijmete.",

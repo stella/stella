@@ -72,6 +72,19 @@ export const TimeSuggestionRow = ({
     new Date(suggestion.endedAt),
   );
 
+  const detail = (() => {
+    if (suggestion.alreadyCovered) {
+      return t("alreadyCovered");
+    }
+    const duration = formatMinutes(suggestion.engagedMinutes);
+    return suggestion.durationMinutes > suggestion.engagedMinutes
+      ? t("engagedTimeRounded", {
+          duration,
+          rounded: formatMinutes(suggestion.durationMinutes),
+        })
+      : t("engagedTime", { duration });
+  })();
+
   return (
     <li className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 sm:flex-nowrap">
       <span className="min-w-0 flex-1 max-sm:basis-full">
@@ -92,11 +105,7 @@ export const TimeSuggestionRow = ({
         <span className="text-muted-foreground block text-xs tabular-nums">
           <bdi>{timeRange}</bdi>
           {DETAIL_SEPARATOR}
-          {suggestion.alreadyCovered
-            ? t("alreadyCovered")
-            : t("engagedTime", {
-                duration: formatMinutes(suggestion.engagedMinutes),
-              })}
+          {detail}
         </span>
       </span>
       <span className="shrink-0 text-sm font-medium tabular-nums max-sm:me-auto">

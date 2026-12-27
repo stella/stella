@@ -628,6 +628,7 @@
       "activityTitle": "Suggestions issues de <detail>votre activité</detail>",
       "alreadyCovered": "Déjà couvert par le temps enregistré",
       "engagedTime": "{duration} d’activité",
+      "engagedTimeRounded": "{duration} d’activité, durée arrondie à {rounded} par excès",
       "keyboardHint": "Entrée accepte, E modifie avant d’accepter, Suppr écarte",
       "noneThisDay": "Aucune suggestion pour ce jour.",
       "nothingRecorded": "Rien n’est enregistré tant que vous n’avez pas accepté.",

@@ -628,6 +628,7 @@
       "activityTitle": "Sugestie na podstawie <detail>Twojej aktywności</detail>",
       "alreadyCovered": "Już pokryte zarejestrowanym czasem",
       "engagedTime": "{duration} aktywnej pracy",
+      "engagedTimeRounded": "{duration} aktywnej pracy, zaokrąglono w górę do {rounded}",
       "keyboardHint": "Enter akceptuje, E edytuje przed akceptacją, Delete odrzuca",
       "noneThisDay": "Brak sugestii na ten dzień.",
       "nothingRecorded": "Nic nie zostaje zapisane, dopóki nie zaakceptujesz sugestii.",

@@ -628,6 +628,7 @@
       "activityTitle": "Suggested from <detail>your activity</detail>",
       "alreadyCovered": "Already covered by logged time",
       "engagedTime": "{duration} engaged",
+      "engagedTimeRounded": "{duration} engaged, rounded up to {rounded}",
       "keyboardHint": "Enter accepts, E edits before accepting, Delete dismisses",
       "noneThisDay": "No suggestions for this day.",
       "nothingRecorded": "Nothing is recorded until you accept it.",
