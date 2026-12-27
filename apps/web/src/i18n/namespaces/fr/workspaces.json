@@ -779,6 +779,7 @@
         "title": "Supprimer les liens vers des modèles Word ?",
         "unknownLocation": "Emplacement du modèle : une adresse que stella ne peut pas vérifier"
       },
+      "changedMeanwhile": "Une autre personne a enregistré ce fichier pendant que vous le modifiiez. Votre texte est conservé et comparé à la nouvelle version. Enregistrez à nouveau pour la remplacer.",
       "checkingFiles": "Vérification des fichiers…",
       "desktopEdit": {
         "accountRequiredTitle": "Connectez stella desktop à votre compte",

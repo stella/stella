@@ -6,9 +6,11 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { panic } from "better-result";
+import type { QueryClient } from "@tanstack/react-query";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { stellaToast } from "@stll/ui/toast";
@@ -16,19 +18,22 @@ import { stellaToast } from "@stll/ui/toast";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import {
+  carryMarkdownDraft,
   dropMarkdownDraft,
   keepMarkdownDraft,
   markdownDraft,
   useMarkdownDraft,
+  useMarkdownDraftBase,
 } from "@/components/inspector/markdown-drafts";
 import { duringPageWork } from "@/lib/account/page-work";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { filesKeys, textFileOptions } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
+import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type SaveMarkdownDraftOptions = {
@@ -63,6 +68,57 @@ const settleSavedDraft = (
   }
 };
 
+type CarryRefusedDraftOptions = {
+  draft: SaveMarkdownDraftOptions;
+  queryClient: QueryClient;
+};
+
+/**
+ * Moves the tab to the file someone else saved and keeps the refused text as
+ * a draft over it. The next save then replaces a file its author has seen.
+ */
+const carryRefusedDraft = async ({
+  draft,
+  queryClient,
+}: CarryRefusedDraftOptions): Promise<boolean> => {
+  const entity = await Result.tryPromise(
+    async () =>
+      await queryClient.query({
+        ...entityOptions(draft.workspaceId, draft.entityId),
+        staleTime: 0,
+      }),
+  );
+  if (Result.isError(entity)) {
+    return false;
+  }
+  const current = entity.value.fields.findLast(
+    (field) =>
+      field.propertyId === draft.propertyId && field.content.type === "file",
+  );
+  const { replaceFileFieldId, tabs } = useInspectorTabsStore.getState();
+  if (
+    current?.content.type !== "file" ||
+    current.id === draft.fieldId ||
+    !tabs.some(({ id }) => id === draft.fieldId)
+  ) {
+    return false;
+  }
+  const latest = markdownDraft(draft.fieldId) ?? draft.text;
+  // A tab with a draft stays on its file, so the draft leaves it first.
+  dropMarkdownDraft(draft.fieldId);
+  replaceFileFieldId(draft.fieldId, {
+    id: current.id,
+    fileName: current.content.fileName,
+    label: current.content.fileName,
+    mimeType: current.content.mimeType,
+    encrypted: current.content.encrypted,
+    pdfFileId: current.content.pdfFileId,
+    propertyId: current.propertyId,
+  });
+  carryMarkdownDraft(current.id, latest);
+  return true;
+};
+
 type UseMarkdownFileDraftOptions = {
   filePropertyId: string | undefined;
   isMarkdownDisplay: boolean;
@@ -89,6 +145,9 @@ export const useMarkdownFileDraft = ({
   const text = textQuery.data?.text ?? "";
   const draft = useMarkdownDraft(tab.id) ?? text;
   const isDirty = draft !== text;
+  // The other person's text, which the carried draft is compared with.
+  const comparedText =
+    useMarkdownDraftBase(tab.id) === "newer" ? text : undefined;
   const setDraft = (next: string) => {
     if (next === text) {
       dropMarkdownDraft(tab.id);
@@ -117,6 +176,8 @@ export const useMarkdownFileDraft = ({
         });
         const response = await entitiesApi["upload-version"].post({
           entityId: toSafeId<"entity">(saving.entityId),
+          // The tab stays on the file its draft was begun from.
+          expectedFieldId: toSafeId<"field">(saving.fieldId),
           file,
         });
         settleSavedDraft(saving, unwrapApiResponse(response).fieldId);
@@ -135,7 +196,18 @@ export const useMarkdownFileDraft = ({
         }),
       ]);
     },
-    onError: (error) => {
+    onError: async (error, variables) => {
+      if (
+        APIError.is(error) &&
+        error.code === API_VERSION_CONFLICT_ERROR_CODE &&
+        (await carryRefusedDraft({ draft: variables, queryClient }))
+      ) {
+        stellaToast.add({
+          title: t("workspaces.files.changedMeanwhile"),
+          type: "warning",
+        });
+        return;
+      }
       analytics.captureError(error, {
         fingerprintKey: "useMarkdownFileDraft:failure",
         scope: { type: "handler", handlerId: "useMarkdownFileDraft:failure" },
@@ -187,6 +259,7 @@ export const useMarkdownFileDraft = ({
   };
 
   return {
+    comparedText,
     currentText: draft,
     discard,
     editorRef,

@@ -779,6 +779,7 @@
         "title": "Remove Word template links?",
         "unknownLocation": "Template location: an address stella cannot verify"
       },
+      "changedMeanwhile": "Someone else saved this file while you were editing. Your text is kept and shown against the new version. Save again to replace it.",
       "checkingFiles": "Checking files…",
       "desktopEdit": {
         "accountRequiredTitle": "Connect stella desktop to your account",

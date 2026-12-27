@@ -13,7 +13,9 @@ import { compareCodeUnit } from "@stll/collation";
 // safe factory built, through `RAW_WRITE_CONTRACTS` keyed by method and path.
 // A replacement names its precondition, and one checked against a stored
 // timestamp or revision must reach the owner's enforcement in the source of
-// the handler export the route mounts. Deferred replacements sit in the
+// the handler export the route mounts. Where the comparison sits too deep in
+// the write path to trace, a stale-write test of that export proves it
+// instead. Deferred replacements sit in the
 // reasoned, shrink-only baseline and the owner's debt id list, which move
 // together.
 import { pushEach } from "@stll/collections";
@@ -37,6 +39,12 @@ import { BASELINE_PATHS } from "./baseline-paths";
 const ROOT = path.resolve(import.meta.dir, "..");
 const OWNER = "apps/api/src/lib/write-contract/write-contract.ts";
 const BASELINE = BASELINE_PATHS.writeContracts;
+const STALE_WRITE_TESTS = "apps/api/src/tests/stale-writes";
+const STALE_WRITE_HELPER = {
+  module: "@/api/tests/helpers/stale-write-proof",
+  register: "testRefusesStaleWrite",
+  gate: "STELLA_RUN_POSTGRES_TESTS",
+} as const;
 const writeContractBaselineSchema = v.array(
   v.strictObject({
     key: v.string(),
@@ -2472,6 +2480,75 @@ const stringsField = (
 const routeKey = ({ method, path: routePath }: WriteRoute) =>
   `${method} ${routePath}`;
 
+/** The file that must hold the stale-write test of a handler's default export. */
+export const staleWriteTest = (endpoint: string): string | undefined => {
+  const id = /^apps\/api\/src\/handlers\/(.+)\.ts$/u.exec(endpoint)?.[1];
+  return id === undefined
+    ? undefined
+    : `${STALE_WRITE_TESTS}/${id.replaceAll("/", ".")}.postgres.test.ts`;
+};
+
+/**
+ * Whether the handler's own test file registers it, at the top level, with the
+ * shared stale-write helper. The helper refuses a scenario it never verified.
+ */
+const hasStaleWriteTest = (load: SourceLoader, endpoint: string): boolean => {
+  const file = staleWriteTest(endpoint);
+  const source = file === undefined ? undefined : load(file);
+  if (file === undefined || source === undefined) {
+    return false;
+  }
+  const { program } = parseSource(file, source);
+  const subject = endpoint
+    .replace("apps/api/src/", "@/api/")
+    .replace(/\.ts$/u, "");
+  const subjects = new Set<string>();
+  let importsHelper = false;
+  for (const node of program.body) {
+    if (node.type !== "ImportDeclaration" || node.importKind === "type") {
+      continue;
+    }
+    for (const specifier of node.specifiers) {
+      if (
+        node.source.value === subject &&
+        specifier.type === "ImportDefaultSpecifier"
+      ) {
+        subjects.add(specifier.local.name);
+      }
+      if (
+        node.source.value === STALE_WRITE_HELPER.module &&
+        specifier.type === "ImportSpecifier" &&
+        moduleExportName(specifier.imported) === STALE_WRITE_HELPER.register &&
+        specifier.local.name === STALE_WRITE_HELPER.register
+      ) {
+        importsHelper = true;
+      }
+    }
+  }
+  return (
+    importsHelper &&
+    program.body.some((node) => {
+      if (
+        node.type !== "ExpressionStatement" ||
+        node.expression.type !== "CallExpression" ||
+        node.expression.callee.type !== "Identifier" ||
+        node.expression.callee.name !== STALE_WRITE_HELPER.register
+      ) {
+        return false;
+      }
+      const [tested, title, run, gate] = node.expression.arguments;
+      return (
+        tested?.type === "Identifier" &&
+        subjects.has(tested.name) &&
+        title !== undefined &&
+        run?.type === "ArrowFunctionExpression" &&
+        gate !== undefined &&
+        stringText(gate) === STALE_WRITE_HELPER.gate
+      );
+    })
+  );
+};
+
 type EnumerateWriteContractsOptions = {
   routes: readonly WriteRoute[];
   /** Contracts declared for routes no safe factory built, by route key. */
@@ -2567,8 +2644,11 @@ export const enumerateWriteContracts = ({
         const handler = `${route.endpoint}.handler`;
         resolver.config(handler);
         const enforced = resolver.enforcementFields(handler, type);
-        for (const field of required) {
-          if (field !== undefined && !enforced.has(field)) {
+        const missing = required.filter(
+          (field) => field !== undefined && !enforced.has(field),
+        );
+        if (missing.length > 0 && !hasStaleWriteTest(load, route.endpoint)) {
+          for (const field of missing) {
             violations.push(
               `Replacement must reach owner enforcement for ${field}`,
             );
@@ -2837,7 +2917,11 @@ const comparisonCommit = () => {
   const reference = spawnSync(
     "git",
     ["rev-parse", "--verify", `${requested}^{commit}`],
-    { maxBuffer: 2 ** 30, cwd: ROOT, encoding: "utf-8" },
+    {
+      maxBuffer: 2 ** 30,
+      cwd: ROOT,
+      encoding: "utf-8",
+    },
   );
   if (reference.status !== 0) {
     panic(`Write contract comparison ref unavailable: ${requested}`);
@@ -2906,7 +2990,7 @@ if (import.meta.main) {
         summary: `${errors.length} write contract violation(s) found`,
         details: errors,
         remediation:
-          "Declare `patch` or `replace` write contracts (with matching preconditions and handler enforcement) for every mutation route, and keep the shrink-only baseline and owner debt IDs in sync.",
+          "Declare `patch` or `replace` write contracts (with matching preconditions, and handler enforcement or a test under apps/api/src/tests/stale-writes) for every mutation route, and keep the shrink-only baseline and owner debt IDs in sync.",
         rerunCommand: "bun run check:write-contracts",
       });
     }

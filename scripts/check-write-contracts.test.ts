@@ -5,6 +5,7 @@ import {
   checkWriteContracts,
   DEFERRED_REPLACEMENT_REASON,
   enumerateWriteContracts,
+  staleWriteTest,
   writeContractBaseline,
 } from "./check-write-contracts";
 import type {
@@ -869,6 +870,41 @@ describe("a replacement reaches the owner's enforcement", () => {
         "Replacement must reach owner enforcement for expectedUpdatedAt",
       ),
     );
+  });
+
+  test("a stale-write test of the same export proves what cannot be traced", () => {
+    const untraced = `import { createSafeHandler } from '@/api/lib/api-handlers'; import { save } from './opaque';
+      export default createSafeHandler({contract: 'replace'}, async ({body}) => await save(body));`;
+    const subject = handler
+      .replace("apps/api/src/", "@/api/")
+      .replace(".ts", "");
+    const proof = `import example from '${subject}';
+      import { testRefusesStaleWrite } from '@/api/tests/helpers/stale-write-proof';
+      testRefusesStaleWrite(example, 'title', async (verify) => { await verify({}); }, 'STELLA_RUN_POSTGRES_TESTS');`;
+    const proofFile = staleWriteTest(handler);
+    const run = (source: string | undefined) =>
+      check({
+        routes: [route(UPDATED_AT)],
+        sources: new Map([
+          [handler, untraced],
+          ...(source === undefined || proofFile === undefined
+            ? []
+            : [[proofFile, source] as const]),
+        ]),
+      });
+    expect(run(proof)).toEqual([]);
+    expect(run(undefined)).toContainEqual(missing);
+    for (const [part, other] of [
+      [`'${subject}'`, "'@/api/handlers/another'"],
+      ["'@/api/tests/helpers/stale-write-proof'", "'./lookalike'"],
+      ["import example", "import type example"],
+      ["testRefusesStaleWrite(example", "void testRefusesStaleWrite(example"],
+      ["'STELLA_RUN_POSTGRES_TESTS'", "'ANOTHER_GATE'"],
+      ["testRefusesStaleWrite(example, ", "testRefusesStaleWrite(other, "],
+    ] as const) {
+      expect(proof).toContain(part);
+      expect(run(proof.replace(part, () => other))).toContainEqual(missing);
+    }
   });
 
   test("owner identity, field and invoked helper reachability are required", () => {

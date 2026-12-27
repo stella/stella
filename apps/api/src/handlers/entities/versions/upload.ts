@@ -27,15 +27,16 @@ import {
   organizationFileUsageHandlerError,
 } from "@/api/lib/files/organization-file-usage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import {
+  VERSION_CONFLICT_ERROR_CODE,
+  versionConflictMessage,
+} from "@/api/lib/optimistic-concurrency";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/entities/versions/upload.ts",
-  },
+  precondition: { type: "revision", fields: ["expectedFieldId"] },
   contentDelivery: {
     type: "none",
     reason:
@@ -43,7 +44,8 @@ const config = {
   },
   description:
     "Add a new version to an existing document by uploading a file over a " +
-    "multipart request, replacing that document's current file. The bytes " +
+    "multipart request, replacing the file the edit was made from " +
+    "(expectedFieldId). The bytes " +
     "are scanned and a rejected file fails the call; a read-only entity, an " +
     "open desktop editing session, and a current version that changed under " +
     "you are all conflicts. An agent surface cannot send multipart: use " +
@@ -90,7 +92,7 @@ export default createSafeHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     const userId = user.id;
-    const { entityId, file } = body;
+    const { entityId, expectedFieldId, file } = body;
     const sanitizedName = sanitizeFilename(file.name);
 
     // Reject an invalid target before spending scan/storage work. The shared
@@ -162,7 +164,10 @@ export default createSafeHandler(
             mimeType: file.type,
             encryption,
             source: UPLOAD_DOCUMENT_SOURCE,
-            writePolicy: { type: "replace-current-file" },
+            writePolicy: {
+              type: "replace-opened-file",
+              openedFieldId: expectedFieldId,
+            },
             scanWarnings: scanned.value.scanWarnings ?? undefined,
           }),
         catch: (cause) =>
@@ -202,7 +207,18 @@ export default createSafeHandler(
             }),
           );
         }
-        case "current-version-changed":
+        case "current-version-changed": {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: VERSION_CONFLICT_ERROR_CODE,
+              message: versionConflictMessage({
+                recovery: "editor",
+                resource: "Document",
+              }),
+            }),
+          );
+        }
         case "external-link-changed":
         case "workspace-not-active": {
           status = 409;

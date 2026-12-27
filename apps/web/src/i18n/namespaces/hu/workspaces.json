@@ -779,6 +779,7 @@
         "title": "Eltávolítja a Word-sablonok hivatkozásait?",
         "unknownLocation": "A sablon helye: a stella által nem ellenőrizhető cím"
       },
+      "changedMeanwhile": "Valaki más mentette ezt a fájlt, miközben Ön szerkesztette. A szövege megmaradt, és az új verzióval összehasonlítva látható. A lecseréléséhez mentse újra.",
       "checkingFiles": "Fájlok ellenőrzése…",
       "desktopEdit": {
         "accountRequiredTitle": "Csatlakoztassa a stella desktop alkalmazást a fiókjához",

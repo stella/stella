@@ -779,6 +779,7 @@
         "title": "هل تريد إزالة روابط قوالب Word؟",
         "unknownLocation": "موقع القالب: عنوان لا تستطيع stella التحقق منه"
       },
+      "changedMeanwhile": "حفظ شخص آخر هذا الملف أثناء تحريرك له. تم الاحتفاظ بنصك وهو معروض مقارنةً بالإصدار الجديد. احفظ مرة أخرى لاستبداله.",
       "checkingFiles": "جارٍ فحص الملفات…",
       "desktopEdit": {
         "accountRequiredTitle": "اربط stella desktop بحسابك",
