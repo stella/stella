@@ -1038,6 +1038,22 @@
         }
       },
       "builtInSection": "Built-in skills",
+      "citationReview": {
+        "breakdown": "{stella} by stella, {person} by {name}",
+        "by": "Checked by {name}, {date}",
+        "count": "{stella} checked by stella, {person} by {name}, {open} open",
+        "done": "All citations in this check reviewed",
+        "edit": "Edit the text",
+        "failed": "Open the citation again to review the latest text.",
+        "mark": "It is correct",
+        "missing": "stella has no copy of this source.",
+        "pending": "{count, plural, one {# citation to check} other {# citations to check}}",
+        "scope": "Latest citation check",
+        "source": "In the source",
+        "title": "Check the citations",
+        "total": "{count} checked",
+        "unmatched": "Some citations no longer match a single sentence. Check them in the text."
+      },
       "contextEmpty": "Attach reference documents, checklists, or templates the assistant can consult.",
       "create": {
         "addBook": "Add a book",

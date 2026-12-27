@@ -184,9 +184,10 @@ export type EntityWorkflow = Awaited<ReturnType<typeof entityWorkflow>>;
 export const withEntityWorkflow = async (
   databaseUrl: string,
   run: (fixture: EntityWorkflow) => Promise<void>,
+  { max = 1 }: { max?: number } = {},
 ) =>
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-    const { db } = openClient();
+    const { db } = openClient({ max });
     const seed = await seedEntityReadScaling(db, 2);
     try {
       await run(await entityWorkflow(seed));

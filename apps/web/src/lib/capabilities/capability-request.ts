@@ -133,6 +133,7 @@ export type AppOnlyWriteId =
   | "skill-blind-tests.run-again"
   | "skill-blind-tests.stop"
   | "skill-builds.create"
+  | "skill-builds.skills.citation-review.create"
   | "skill-builds.update"
   | "skills.from-chat.read"
   | "skills.save-draft.create"

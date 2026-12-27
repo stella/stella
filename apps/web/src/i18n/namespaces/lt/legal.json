@@ -1038,6 +1038,22 @@
         }
       },
       "builtInSection": "Integruoti įgūdžiai",
+      "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
+        "by": "Patikrino {name}, {date}",
+        "count": "Patikrino stella: {stella}, {name}: {person}. Liko: {open}.",
+        "done": "Visos šios patikros citatos peržiūrėtos",
+        "edit": "Redaguoti tekstą",
+        "failed": "Atverkite nuorodą dar kartą ir patikrinkite dabartinį tekstą.",
+        "mark": "Teisinga",
+        "missing": "stella neturi šio šaltinio kopijos.",
+        "pending": "{count, plural, one {Liko patikrinti # citatą} few {Liko patikrinti # citatas} many {Liko patikrinti # citatos} other {Liko patikrinti # citatų}}",
+        "scope": "Paskutinė citatų patikra",
+        "source": "Šaltinyje",
+        "title": "Tikrinti nuorodas",
+        "total": "Patikrinta: {count}",
+        "unmatched": "Kai kurių citatų negalima susieti su vienu sakiniu. Patikrinkite jas tekste."
+      },
       "contextEmpty": "Pridėkite žinynus, kontrolinius sąrašus ar šablonus, kuriais asistentas galėtų remtis.",
       "create": {
         "addBook": "Pridėti knygą",

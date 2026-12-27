@@ -143,6 +143,8 @@ import {
 import {
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
+  skillCitationDecisionScalingScenario,
+  skillCitationReviewScalingScenario,
 } from "./skill-builds";
 import { skillExportScalingScenarios } from "./skill-export";
 import { skillMonitorScalingScenarios } from "./skill-monitor";
@@ -193,6 +195,8 @@ const measuredApiScenarios = [
   skillBlindTestListScalingScenario,
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
+  skillCitationReviewScalingScenario,
+  skillCitationDecisionScalingScenario,
   ...dataExportReadScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,

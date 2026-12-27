@@ -547,6 +547,65 @@ const mount = ({
   const calls: { method: string; pathname: string; text: string }[] = [];
   /** What the skill answers with from now on; a test may change it. */
   const answer = { patchStatus, readStatus: 200 };
+  let confirmed = false;
+  const reviewResponse = async (request: Request, pathname: string) => {
+    if (pathname.endsWith("/citation-check")) {
+      return Response.json({ state: "checked", check: null });
+    }
+
+    const checkedAt = "2026-03-05T12:00:00.000Z";
+    if (request.method === "POST") {
+      const body: unknown = await request.json();
+      requests.push({ method: request.method, pathname, body });
+      confirmed = Boolean(
+        body &&
+        typeof body === "object" &&
+        "checked" in body &&
+        body.checked === true,
+      );
+      return Response.json({ checkedAt: confirmed ? checkedAt : null });
+    }
+    return Response.json({
+      review: {
+        copyVersion: "copy-1",
+        contentHash: "hash",
+        canCheck: true,
+        reviewer: "Alex Reed",
+        files: [
+          {
+            path: "SKILL.md",
+            content:
+              "See clause 2.4 for rates. Clause 8.2 requires six months of notice.",
+          },
+        ],
+        checked: confirmed ? 1 : 0,
+        open: confirmed ? 1 : 2,
+        stella: 12,
+        items: [
+          {
+            key: "c".repeat(64),
+            path: "SKILL.md",
+            offset: 0,
+            wording: null,
+            citation: "clause 2.4",
+            sentence: "See clause 2.4 for rates.",
+            source: null,
+            checkedAt: null,
+          },
+          {
+            key: (confirmed ? "b" : "a").repeat(64),
+            path: "SKILL.md",
+            offset: "See clause 2.4 for rates. ".length,
+            wording: null,
+            citation: "Clause 8.2",
+            sentence: "Clause 8.2 requires six months of notice.",
+            source: null,
+            checkedAt: confirmed ? checkedAt : null,
+          },
+        ],
+      },
+    });
+  };
   const boundary = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -589,8 +648,8 @@ const mount = ({
             },
           );
         }
-        if (pathname.endsWith("/citation-check")) {
-          return Response.json({ state: "checked", check: null });
+        if (/\/citation-(?:check|review)$/u.test(pathname)) {
+          return await reviewResponse(request, pathname);
         }
         if (pathname === `/v1/skills/${SKILL_ID}/export`) {
           downloads.push(new URL(request.url).searchParams.get("format") ?? "");
@@ -920,6 +979,44 @@ test("a refused invocation change snaps back to the saved setting", async () => 
       messages.knowledge.agentSkills.settingsPage.auto,
     );
   });
+});
+
+test("the author can check one citation in context and undo it separately from stella", async () => {
+  const { client, requests } = mount({ opensText: false });
+  const { citationReview } = messages.knowledge.agentSkills;
+  client.setQueryData(
+    skillCitationCheckOptions(user.activeOrganizationId, user.id, SKILL_ID)
+      .queryKey,
+    {
+      state: "partly_checked",
+      check: {
+        checkedAt: "2026-03-05T12:00:00.000Z",
+        currentContentHash: "hash",
+      },
+    },
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: citationReview.title }),
+  );
+  const panel = within(
+    await screen.findByRole("complementary", { name: citationReview.title }),
+  );
+  await panel.findByText("See clause 2.4 for rates.");
+  fireEvent.click(panel.getByRole("button", { name: messages.common.next }));
+  expect(requests).toHaveLength(0);
+  await panel.findByText("Clause 8.2 requires six months of notice.");
+  expect(panel.queryByRole("link")).toBeNull();
+  expect(panel.getByText(citationReview.missing)).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: citationReview.mark }));
+  await panel.findByText(/Checked by Alex Reed/u);
+  await panel.findByText("12 by stella, 1 by Alex Reed");
+  await panel.findByText("See clause 2.4 for rates.");
+  fireEvent.click(panel.getByRole("button", { name: messages.common.undo }));
+  await panel.findByText("12 by stella, 0 by Alex Reed");
+  expect(requests.map((request) => request.body)).toEqual([
+    { checked: true, key: "a".repeat(64), expectedCopyVersion: "copy-1" },
+    { checked: false, key: "b".repeat(64), expectedCopyVersion: "copy-1" },
+  ]);
 });
 
 test("a check shows its date and follows the copy on screen", async () => {

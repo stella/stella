@@ -39,7 +39,10 @@ import {
   type ReadWithdrawnCopies,
   readWithdrawnCopyProjection,
 } from "@/api/lib/case-law/withdrawn-copy-read";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import {
+  lockSkillForPublication,
+  withAggregateRowQuery,
+} from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -558,6 +561,31 @@ export const updateSkillBuild = async (
     owner: SkillBuildOwner;
   },
 ): Promise<Result<SkillBuildRow, HandlerError<404 | 409 | 422>>> => {
+  // The skill precedes its build in the aggregate lock order. A chat may
+  // link the build between the lookup and the lock without changing updatedAt.
+  const [linked] =
+    write.changes.checks === undefined
+      ? []
+      : await tx
+          .select({ skillId: skillBuilds.skillId })
+          .from(skillBuilds)
+          .where(and(eq(skillBuilds.id, id), ownedBy(owner)))
+          .limit(1);
+  if (linked?.skillId) {
+    const parent = await lockSkillForPublication(tx, {
+      id: linked.skillId,
+      organizationId: owner.organizationId,
+    });
+    if (!parent) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Skill not found",
+        }),
+      );
+    }
+  }
   const acquisition = await withAggregateRowQuery({
     aggregate: "skillBuild",
     id: { id, ...owner },
@@ -572,6 +600,18 @@ export const updateSkillBuild = async (
         status: 404,
         code: "not_found",
         message: "Skill build not found",
+      }),
+    );
+  }
+  if (
+    write.changes.checks !== undefined &&
+    locked.skillId !== linked?.skillId
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: VERSION_CONFLICT_ERROR_CODE,
+        message: "Read the linked skill before updating its checks.",
       }),
     );
   }
@@ -656,13 +696,13 @@ export const writeLockedSkillBuild = async (
       skillBuild: { fields: Object.keys({ ...changes, ...relocated }) },
     },
   } satisfies Parameters<AuditRecorder>[1];
-  if (changes.checks === undefined || keepsEarlierChecks) {
+  if (changes.checks === undefined) {
     await recordAuditEvent(tx, event);
   } else {
     await writeSkillCheckSummary(
       tx,
       updated,
-      { editor: owner, event },
+      { editor: owner, event, partial: keepsEarlierChecks },
       recordAuditEvent,
     );
   }
@@ -701,6 +741,20 @@ export const linkSavedSkillToBuild = async ({
   const linked = await safeDb(async (tx) => {
     if (!(await ensureOwnThread(tx, { owner, recordAuditEvent, threadId }))) {
       return Result.err(chatNotFound());
+    }
+    // Take the same parent lock before linking a build and its summary.
+    const parent = await lockSkillForPublication(tx, {
+      id: skillId,
+      organizationId: owner.organizationId,
+    });
+    if (!parent) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Skill not found",
+        }),
+      );
     }
     // A concurrent save must not attach old checks to the newer text.
     const folder = await readSkillFolder(tx, {

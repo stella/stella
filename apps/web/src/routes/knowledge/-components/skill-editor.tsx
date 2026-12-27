@@ -1761,6 +1761,13 @@ export function SkillEditor({
             filled={filled}
             onChangeIcon={changeIcon}
             onOpen={setActiveTab}
+            onEditCitation={(path) => {
+              setTextOpen(true);
+              fileNavigation?.select(
+                path === SKILL_FILE_NAME ? undefined : path,
+                { replace: false },
+              );
+            }}
             onToggleDetails={() => setTextOpen((open) => !open)}
             onUse={tryInChat}
             skill={detail.data}

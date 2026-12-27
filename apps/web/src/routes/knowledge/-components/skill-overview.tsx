@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -25,10 +25,14 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillMonitorOptions } from "@/lib/knowledge/queries";
 import { skillBlindTestsOptions } from "@/lib/knowledge/skill-blind-test-queries";
-import { skillCitationCheckOptions } from "@/lib/knowledge/skill-build-queries";
+import {
+  skillCitationCheckOptions,
+  skillCitationReviewOptions,
+} from "@/lib/knowledge/skill-build-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
+import { SkillCitationReview } from "./skill-citation-review";
 import { SkillIconPicker } from "./skill-icon-picker";
 import {
   SKILL_OVERVIEW_CLASS,
@@ -54,6 +58,7 @@ type SkillOverviewProps = {
   /** Null where the reader may not change the skill. */
   onChangeIcon: ((icon: SkillIconName) => void) | null;
   onOpen: (view: OverviewView) => void;
+  onEditCitation: (path: string) => void;
   onToggleDetails: () => void;
   onUse: () => void;
   published: boolean;
@@ -87,6 +92,7 @@ export const SkillOverview = ({
   name,
   onChangeIcon,
   onOpen,
+  onEditCitation,
   onToggleDetails,
   onUse,
   published,
@@ -96,6 +102,34 @@ export const SkillOverview = ({
 }: SkillOverviewProps) => {
   const t = useTranslations();
   const tOverview = useTranslations("knowledge.agentSkills.overview");
+  const [reviewing, setReviewing] = useState(false);
+  const { activeOrganizationId, id } = useAuthenticatedUser();
+  const current = queryView(
+    useQuery({
+      ...skillCitationReviewOptions(activeOrganizationId, id, skillId),
+      enabled: reviewing,
+    }),
+  );
+  useQueryViewError(current, "SkillOverview:active-citations");
+  if (
+    reviewing &&
+    published &&
+    !editingText &&
+    current.type === "items" &&
+    !current.refetchError &&
+    current.items.review?.contentHash === contentHash
+  ) {
+    const review = current.items.review;
+    return (
+      <SkillCitationReview
+        skillId={skillId}
+        name={review.reviewer ?? t("common.unknownUser")}
+        review={review}
+        onEdit={onEditCitation}
+        onClose={() => setReviewing(false)}
+      />
+    );
+  }
   return (
     <section className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview">
       <div className={SKILL_OVERVIEW_TITLE_CLASS}>
@@ -128,6 +162,8 @@ export const SkillOverview = ({
         )}
         <CitationsRow
           contentHash={editingText ? null : contentHash}
+          onReview={() => setReviewing(true)}
+          published={published}
           onRead={detailsOpen ? null : onToggleDetails}
           skillId={skillId}
         />
@@ -270,10 +306,13 @@ const TestRow = ({
 };
 
 const CitationsRow = ({
+  published,
+  onReview,
   contentHash,
   onRead,
   skillId,
-}: {
+}: Pick<SkillOverviewProps, "published"> & {
+  onReview: () => void;
   contentHash: string | null;
   /** Opens the text; null while it is open. */
   onRead: (() => void) | null;
@@ -285,6 +324,20 @@ const CitationsRow = ({
     useQuery(skillCitationCheckOptions(activeOrganizationId, userId, skillId)),
   );
   useQueryViewError(view, "SkillOverview:citations");
+  const t = useTranslations();
+  const reviewable =
+    published &&
+    contentHash !== null &&
+    view.type === "items" &&
+    view.items.state === "partly_checked" &&
+    view.items.check !== null;
+  const details = queryView(
+    useQuery({
+      ...skillCitationReviewOptions(activeOrganizationId, userId, skillId),
+      enabled: reviewable,
+    }),
+  );
+  useQueryViewError(details, "SkillOverview:citation-review");
   const format = useFormatter();
   const tCreate = useTranslations("knowledge.agentSkills.create");
   if (view.type !== "items" || view.refetchError !== undefined) {
@@ -300,34 +353,80 @@ const CitationsRow = ({
   const changed =
     check !== null &&
     (contentHash === null || contentHash !== check.currentContentHash);
-  const dated =
+  const dated = (human: boolean) =>
     check === null ? null : (
       <ListItemDescription variant="paragraph">
         <time dateTime={check.checkedAt}>
-          {tOverview("lastCheck", {
-            date: format.dateTime(new Date(check.checkedAt), {
-              dateStyle: "long",
-            }),
-          })}
+          {human
+            ? t("knowledge.agentSkills.citationReview.by", {
+                name: "stella",
+                date: format.dateTime(new Date(check.checkedAt), {
+                  dateStyle: "long",
+                }),
+              })
+            : tOverview("lastCheck", {
+                date: format.dateTime(new Date(check.checkedAt), {
+                  dateStyle: "long",
+                }),
+              })}
         </time>
       </ListItemDescription>
     );
+  const review =
+    reviewable &&
+    details.type === "items" &&
+    details.items.review?.contentHash === contentHash
+      ? details.items.review
+      : null;
+  const name = review?.reviewer ?? t("common.unknownUser");
+  const summary = review
+    ? t("knowledge.agentSkills.citationReview.count", {
+        stella: format.number(review.stella),
+        person: format.number(review.checked),
+        name,
+        open: format.number(review.open),
+      })
+    : null;
+  const attributed = review !== null && review.checked > 0;
+  const action = () => {
+    if (
+      reviewable &&
+      (details.type !== "items" || details.refetchError !== undefined)
+    ) {
+      return <QueryViewFeedback view={details} />;
+    }
+    if (review && summary && review.items.length > 0) {
+      return (
+        <Button size="sm" variant="outline" onClick={onReview}>
+          {t("knowledge.agentSkills.citationReview.title")}
+        </Button>
+      );
+    }
+    return onRead !== null ? (
+      <Button onClick={onRead} size="sm" variant="outline">
+        {tOverview("citationsRead")}
+      </Button>
+    ) : undefined;
+  };
   return (
     <OverviewRow
-      action={
-        onRead !== null ? (
-          <Button onClick={onRead} size="sm" variant="outline">
-            {tOverview("citationsRead")}
-          </Button>
-        ) : undefined
+      action={action()}
+      title={
+        attributed && !changed
+          ? t("knowledge.agentSkills.citationReview.scope")
+          : tOverview(changed ? "citationsChanged" : key)
       }
-      title={tOverview(changed ? "citationsChanged" : key)}
       tone={
-        changed || (tone === "success" && check === null) ? "neutral" : tone
+        changed || attributed || (tone === "success" && check === null)
+          ? "neutral"
+          : tone
       }
     >
-      {dated}
-      {key === "citationsSome" && (
+      {dated(attributed)}
+      {attributed && !changed && (
+        <ListItemDescription variant="paragraph">{summary}</ListItemDescription>
+      )}
+      {key === "citationsSome" && !attributed && (
         <ListItemDescription variant="paragraph">
           {tOverview("citationsSomeBody")}
         </ListItemDescription>

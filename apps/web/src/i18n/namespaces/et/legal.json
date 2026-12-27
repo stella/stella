@@ -1038,6 +1038,22 @@
         }
       },
       "builtInSection": "Sisseehitatud oskused",
+      "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
+        "by": "Kontrollis {name}, {date}",
+        "count": "stella kontrollis {stella}, {name} kontrollis {person}, kontrollimata {open}",
+        "done": "Kõik selle kontrolli viited on üle vaadatud",
+        "edit": "Muuda teksti",
+        "failed": "Praeguse teksti kontrollimiseks ava viide uuesti.",
+        "mark": "See on õige",
+        "missing": "Rakendusel stella pole selle allika koopiat.",
+        "pending": "{count, plural, one {Kontrollida on # viide} other {Kontrollida on # viidet}}",
+        "scope": "Viimane viidete kontroll",
+        "source": "Allikas",
+        "title": "Kontrolli viiteid",
+        "total": "Kontrollitud: {count}",
+        "unmatched": "Mõnda viidet ei saa siduda ühe lausega. Kontrolli neid tekstis."
+      },
       "contextEmpty": "Lisage viitedokumendid, kontrollnimekirjad või mallid, mida assistent saab kasutada.",
       "create": {
         "addBook": "Lisa raamat",
