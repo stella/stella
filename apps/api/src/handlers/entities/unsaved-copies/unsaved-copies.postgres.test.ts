@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 import { createTestClock } from "@stll/test-kit";
@@ -27,8 +28,11 @@ import openDesktopEditSession from "@/api/handlers/entities/open-desktop-edit-se
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
+import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
+import { completeWorkspaceDeletion } from "@/api/lib/organization-storage-teardown";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -634,10 +638,14 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await download(author, id)).toEqual(state);
   });
 
-  test("a legal hold refuses its deletion", async () => {
-    const { author, drop, entityId, f, keep, seen } = fixture;
+  test("a held copy survives deletion, a good save and removal of its document or matter", async () => {
+    const { author, download, drop, edit, entityId, f, keep, scopedFor, seen } =
+      fixture;
     const id = copyId();
-    expect(await keep(author, id, 1, first)).toBe(200);
+    const session = await edit(author);
+    expect(await keep(author, id, 1, first, "docx", session.sessionId)).toBe(
+      200,
+    );
     const holdId = createSafeId<"legalHold">();
     await rootDb.insert(legalHolds).values({
       id: holdId,
@@ -649,7 +657,39 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     });
     try {
       expect(await drop(author, id, 1)).toBe(409);
+      expect(await session.save(first, { id, revision: 1 })).toBe(200);
       expect(await seen(author)).toEqual([{ id, revision: 1 }]);
+      const document = await Result.gen(() =>
+        deleteEntitiesHandler({
+          safeDb: safeDbFromScoped(scopedFor(author)),
+          organizationId: f.organizationId,
+          workspaceId: f.workspaceId,
+          recordAuditEvent: f.recordAuditEvent,
+          body: { entityIds: [entityId] },
+        }),
+      );
+      const matter = await Result.tryPromise(
+        async () =>
+          await withAggregateTransaction(
+            rootDb,
+            async (tx) =>
+              await completeWorkspaceDeletion({
+                tx,
+                organizationId: f.organizationId,
+                workspaceId: f.workspaceId,
+              }),
+          ),
+      );
+      for (const removal of [document, matter]) {
+        expect(removal.isErr()).toBe(true);
+        if (removal.isErr()) {
+          expect(resolveHandlerError(removal.error)).toMatchObject({
+            status: 409,
+            code: LEGAL_HOLD_ACTIVE,
+          });
+        }
+      }
+      expect(await download(author, id)).toEqual(first);
     } finally {
       await rootDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
     }
