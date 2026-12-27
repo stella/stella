@@ -22,11 +22,12 @@
       "approveSelected": "Approve {count, plural, one {# selected entry} other {# selected entries}}",
       "billedTotal": "{duration} billed",
       "changedFrom": "{field}, before: <bdi>{value}</bdi>",
+      "changedTo": "<bdi>{before}</bdi> to <bdi>{now}</bdi>",
       "choiceLeft": "The entries you selected are no longer in this list.",
       "empty": "Nothing on this matter is waiting for approval",
       "emptyWeek": "Nothing is waiting for approval this week. Submitted time shows up here.",
+      "entryChanged": "This entry changed",
       "everyone": "Everyone",
-      "goOnWithChange": "Go on with the new version",
       "loggedDuration": "{duration} logged",
       "myTime": "My time",
       "pending": "{count, plural, one {# entry to approve} other {# entries to approve}}",
@@ -40,6 +41,7 @@
         "unpriced": "This entry has no rate. Set a rate for this matter, then approve it.",
         "wrongStatus": "This entry is no longer a draft. Refresh the list."
       },
+      "return": "Return",
       "returnComment": "Reason for returning",
       "returnCommentRequired": "Enter a reason for returning the time.",
       "returnRefusals": {

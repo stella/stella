@@ -22,11 +22,12 @@
       "approveSelected": "Apstiprināt {count, plural, zero {# atlasītos ierakstus} one {# atlasīto ierakstu} other {# atlasītos ierakstus}}",
       "billedTotal": "Rēķinā {duration}",
       "changedFrom": "{field}, iepriekš: <bdi>{value}</bdi>",
+      "changedTo": "iepriekš <bdi>{before}</bdi>, tagad <bdi>{now}</bdi>",
       "choiceLeft": "Atlasīto ierakstu šajā sarakstā vairs nav.",
       "empty": "Šajā lietā nekas negaida apstiprinājumu",
       "emptyWeek": "Šonedēļ nekas negaida apstiprinājumu. Iesniegtais laiks parādās šeit.",
+      "entryChanged": "Ieraksts ir mainījies",
       "everyone": "Visi",
-      "goOnWithChange": "Turpināt ar jauno versiju",
       "loggedDuration": "Reģistrēts: {duration}",
       "myTime": "Mans laiks",
       "pending": "{count, plural, zero {# ierakstu apstiprināšanai} one {# ieraksts apstiprināšanai} other {# ieraksti apstiprināšanai}}",
@@ -40,6 +41,7 @@
         "unpriced": "Šim ierakstam nav likmes. Iestatiet likmi šai lietai un pēc tam apstipriniet ierakstu.",
         "wrongStatus": "Šis ieraksts vairs nav melnraksts. Atsvaidziniet sarakstu."
       },
+      "return": "Atgriezt",
       "returnComment": "Atgriešanas iemesls",
       "returnCommentRequired": "Ievadiet darba laika ieraksta atgriešanas iemeslu.",
       "returnRefusals": {
