@@ -741,7 +741,7 @@
         "own": "Jūsu AI lietojums",
         "partial": "Modeļi reģistrēti tikai daļā mēneša.",
         "people": "Kolēģi, kuri izmantoja AI",
-        "personalLead": "{month} · Jūs izmantojāt AI {uses}.",
+        "personalLead": "{month} · Jūsu AI lietojums: {uses}.",
         "protect": "Aizsargāt personas",
         "protectHelp": "Visā birojā slēpt rādītājus par mazāk nekā pieciem cilvēkiem.",
         "protectedLabel": "Personu aizsardzība ieslēgta",
