@@ -2134,6 +2134,15 @@
       "SIDEWAYS_SCROLLER_PROPS"
     ],
     "./skeleton": ["InlineSkeleton", "SKELETON_ROW_KEYS", "Skeleton"],
+    "./skill-icon": [
+      "DEFAULT_SKILL_ICON",
+      "SKILL_ICONS",
+      "SKILL_ICON_GROUPS",
+      "catalogueSkillIcon",
+      "isFixedSkillIcon",
+      "isSkillIcon"
+    ],
+    "./skill-mark": ["SkillMark"],
     "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],

@@ -2,4 +2,4 @@
 "@stll/ui": minor
 ---
 
-Export additional line icons from `./icons` for the skill picker and skill pages.
+Export `SkillMark` from `./skill-mark`, the shared icon names and checks from `./skill-icon`, and the corresponding line icons from `./icons`.

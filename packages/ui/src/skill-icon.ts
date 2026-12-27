@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 /**
  * The icons a skill can carry, in the groups a person picks them from. A closed
- * set, stored by name and drawn from one total map per app, so a skill looks
+ * set, stored by name and drawn from one shared map, so a skill looks
  * the same wherever it appears. No icon here stands for a matter, a document
  * or a part of stella, and no two look alike at 16 pixels.
  */

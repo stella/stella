@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DEFAULT_SKILL_ICON, SKILL_ICONS } from "@stll/api-contract/skill-icon";
+import { DEFAULT_SKILL_ICON, SKILL_ICONS } from "@stll/ui/skill-icon";
 
 import {
   skillIconSearchWords,

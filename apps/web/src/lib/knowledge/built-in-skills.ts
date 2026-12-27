@@ -1,14 +1,11 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { DEFAULT_SKILL_ICON } from "@stll/api-contract/skill-icon";
-import type {
-  FixedSkillIconName,
-  SkillIconName,
-} from "@stll/api-contract/skill-icon";
 import type { BuiltInSkillId } from "@stll/skills";
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 import type { StarterSkillSlug } from "@stll/skills/starter-skills";
+import { DEFAULT_SKILL_ICON } from "@stll/ui/skill-icon";
+import type { FixedSkillIconName, SkillIconName } from "@stll/ui/skill-icon";
 
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";

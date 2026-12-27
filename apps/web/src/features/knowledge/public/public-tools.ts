@@ -1,5 +1,5 @@
-import { catalogueSkillIcon } from "@stll/api-contract/skill-icon";
 import type { LoadedCatalogueEntry } from "@stll/catalogue";
+import { catalogueSkillIcon } from "@stll/ui/skill-icon";
 
 import type {
   KnowledgeTool,

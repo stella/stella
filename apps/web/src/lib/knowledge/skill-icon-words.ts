@@ -1,8 +1,5 @@
-import type {
-  DEFAULT_SKILL_ICON,
-  SkillIconName,
-} from "@stll/api-contract/skill-icon";
 import type { UiLocale } from "@stll/locales";
+import type { DEFAULT_SKILL_ICON, SkillIconName } from "@stll/ui/skill-icon";
 
 /**
  * What each icon is found by, per language. A skill's text need not be in the

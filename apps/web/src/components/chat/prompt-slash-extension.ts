@@ -4,8 +4,8 @@ import { ReactRenderer } from "@tiptap/react";
 import { Suggestion } from "@tiptap/suggestion";
 import type { SuggestionOptions, SuggestionProps } from "@tiptap/suggestion";
 
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import { insertPastedTextChip } from "@/components/chat-pasted-text-extension";
 import type { PastedTextAttrs } from "@/components/chat-pasted-text-extension";

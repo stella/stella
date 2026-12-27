@@ -8,9 +8,9 @@ import {
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
-import { SKILL_ICONS } from "@stll/api-contract/skill-icon";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";

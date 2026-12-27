@@ -8,6 +8,7 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { CommandIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import type { SlashItem } from "@/components/chat/prompt-slash-extension";
@@ -17,7 +18,6 @@ import {
   SECTION_LABEL_KEYS,
 } from "@/components/chat/prompt-slash-list.logic";
 import { slashItemIcon } from "@/components/chat/slash-item-icon";
-import { SkillMark } from "@/components/skill-mark";
 
 const getItemKey = (item: SlashItem): string => {
   if (item.kind === "prompt") {

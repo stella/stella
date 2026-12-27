@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { SkillCitationCheckState } from "@stll/api-contract/skill-build";
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 import { ChevronDownIcon } from "@stll/ui/icons";
@@ -17,10 +16,11 @@ import {
   ListItemStatus,
   ListItemTitle,
 } from "@stll/ui/list";
+import type { SkillIconName } from "@stll/ui/skill-icon";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { cn } from "@stll/ui/utils";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { SkillMark } from "@/components/skill-mark";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillMonitorOptions } from "@/lib/knowledge/queries";
 import { skillBlindTestsOptions } from "@/lib/knowledge/skill-blind-test-queries";

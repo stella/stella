@@ -216,6 +216,7 @@
     "@stll/time": "0.5.3",
     "@stll/transactional": "workspace:*",
     "@stll/transcript": "workspace:*",
+    "@stll/ui": "workspace:*",
     "@stll/user-agent": "workspace:*",
     "@stll/uuid-codec": "workspace:*",
     "@tanstack/ai": "catalog:",

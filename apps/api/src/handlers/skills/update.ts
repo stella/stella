@@ -3,8 +3,8 @@ import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE } from "@stll/api-contract";
-import { SKILL_ICONS } from "@stll/api-contract/skill-icon";
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import { abortTransaction } from "@/api/db/safe-db";
 import {

@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { FileTextIcon, MessageSquareIcon } from "@stll/ui/icons";
 import { entityTabGlyph } from "@stll/ui/inspector";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 
 import { DocumentIcon } from "@/components/document-icon";
@@ -20,7 +21,6 @@ import type {
 } from "@/components/inspector/inspector-tabs-store";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
 import { getInspectorView } from "@/components/inspector/view-registry";
-import { SkillMark } from "@/components/skill-mark";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useSkillIconOf, useSkillLabel } from "@/lib/knowledge/built-in-skills";

@@ -1,15 +1,15 @@
-import { DEFAULT_SKILL_ICON } from "@stll/api-contract/skill-icon";
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import type { CatalogueKind } from "@stll/catalogue/schema";
 import { AnonymizationIcon, GlobeIcon, type LucideIcon } from "@stll/ui/icons";
 import { ListItemMedia } from "@stll/ui/list";
+import { DEFAULT_SKILL_ICON } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { cn } from "@stll/ui/utils";
 
 import { getCatalogueIconImageSrc } from "@/components/catalogue/catalogue-entry-icon.logic";
 import { DocxIcon } from "@/components/document-icon";
 import { McpIcon } from "@/components/mcp-icon";
 import { useProxiedIconSrc } from "@/components/proxied-icon";
-import { SkillMark } from "@/components/skill-mark";
 
 /**
  * Single source of truth for catalogue entry iconography. Resolution

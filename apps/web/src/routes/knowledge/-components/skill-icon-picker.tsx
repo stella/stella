@@ -2,22 +2,20 @@ import { useId, useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { SKILL_ICON_GROUPS } from "@stll/api-contract/skill-icon";
-import type {
-  SkillIconGroup,
-  SkillIconName,
-} from "@stll/api-contract/skill-icon";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { ChevronDownIcon } from "@stll/ui/icons";
 import { Popover, PopoverPanel, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
+import { SKILL_ICON_GROUPS } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { cn } from "@stll/ui/utils";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
-import { SkillMark } from "@/components/skill-mark";
+import { keysOf } from "@/lib/arrays";
 import {
   skillIconSearchWords,
   suggestSkillIcons,
@@ -30,14 +28,7 @@ type SkillIconPickerProps = {
   skill: { description: string; name: string };
 };
 
-const GROUPS = [
-  "contracts",
-  "disputes",
-  "company",
-  "people",
-  "public",
-  "work",
-] as const satisfies readonly SkillIconGroup[];
+const GROUPS = keysOf(SKILL_ICON_GROUPS);
 
 /** A skill's icon as a button that opens the set it is picked from. */
 export const SkillIconPicker = ({

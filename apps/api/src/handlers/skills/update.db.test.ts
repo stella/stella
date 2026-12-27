@@ -2,8 +2,8 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { SKILL_ICONS } from "@stll/api-contract/skill-icon";
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
 
 import { agentSkills } from "@/api/db/schema";
 import { hashSkillPackageContent } from "@/api/lib/agent-skills/content-hash";

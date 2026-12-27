@@ -1,4 +1,3 @@
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import {
   AlignLeftIcon,
   ArrowRightLeftIcon,
@@ -62,8 +61,9 @@ import {
   UmbrellaIcon,
   WheatIcon,
   ZapIcon,
-} from "@stll/ui/icons";
-import { cn } from "@stll/ui/utils";
+} from "../icons";
+import { cn } from "../lib/utils";
+import type { SkillIconName } from "../skill-icon";
 
 /** The glyph of every icon a skill can carry. */
 const SKILL_GLYPHS = {

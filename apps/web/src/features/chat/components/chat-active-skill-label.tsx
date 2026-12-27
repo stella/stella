@@ -1,7 +1,7 @@
+import { SkillMark } from "@stll/ui/skill-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
-import { SkillMark } from "@/components/skill-mark";
 import { useSkillIconOf, useSkillLabel } from "@/lib/knowledge/built-in-skills";
 
 /** The skill a chat runs with, shown beside its matter picker. */

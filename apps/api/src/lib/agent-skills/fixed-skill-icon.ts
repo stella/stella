@@ -1,13 +1,7 @@
-import {
-  catalogueSkillIcon,
-  DEFAULT_SKILL_ICON,
-} from "@stll/api-contract/skill-icon";
-import type {
-  FixedSkillIconName,
-  SkillIconName,
-} from "@stll/api-contract/skill-icon";
 import { findCatalogueEntry } from "@stll/catalogue";
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
+import { catalogueSkillIcon, DEFAULT_SKILL_ICON } from "@stll/ui/skill-icon";
+import type { FixedSkillIconName, SkillIconName } from "@stll/ui/skill-icon";
 
 import type { agentSkills } from "@/api/db/schema";
 

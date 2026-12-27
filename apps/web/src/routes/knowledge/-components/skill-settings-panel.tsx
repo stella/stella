@@ -3,13 +3,12 @@ import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import type { SkillState } from "@stll/api-contract";
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SettingsRow, SettingsSection } from "@stll/ui/settings";
+import type { SkillIconName } from "@stll/ui/skill-icon";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { cn } from "@stll/ui/utils";
-
-import { SkillMark } from "@/components/skill-mark";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillExportMenu } from "./skill-export-menu";

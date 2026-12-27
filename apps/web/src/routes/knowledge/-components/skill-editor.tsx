@@ -20,7 +20,6 @@ import {
   MARKDOWN_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import {
   isKnownBinaryResourcePath,
   isStorableSkillResourcePath,
@@ -50,6 +49,7 @@ import {
 } from "@stll/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";

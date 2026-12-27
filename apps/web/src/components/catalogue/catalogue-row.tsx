@@ -2,7 +2,6 @@ import { useId } from "react";
 
 import { useTranslations } from "use-intl";
 
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import { Button } from "@stll/ui/button";
 import {
   type EntityAction,
@@ -15,6 +14,7 @@ import {
   ListItemContent,
   ListItemDescription,
 } from "@stll/ui/list";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import {
   CostBadge,

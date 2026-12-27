@@ -1,8 +1,8 @@
 import { Heading } from "@stll/ui/heading";
+import { SkillMark } from "@stll/ui/skill-mark";
 
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
-import { SkillMark } from "@/components/skill-mark";
 import {
   useActiveSkillIntro,
   useSkillIconOf,

@@ -1,8 +1,6 @@
 import { Result } from "better-result";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 
-import { catalogueSkillIcon } from "@stll/api-contract/skill-icon";
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import {
   type CatalogueCost,
   type CatalogueSetup,
@@ -11,6 +9,8 @@ import {
   type LoadedCatalogueEntry,
   recommendedSlugsForJurisdictions,
 } from "@stll/catalogue";
+import { catalogueSkillIcon } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import {
   agentSkills,

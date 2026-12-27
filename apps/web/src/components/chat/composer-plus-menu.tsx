@@ -39,6 +39,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@stll/ui/menu";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
@@ -106,7 +107,6 @@ import type { SlashItem } from "@/components/chat/prompt-slash-extension";
 import { slashItemIcon } from "@/components/chat/slash-item-icon";
 import { useMatterSkillPins } from "@/components/chat/use-matter-skill-pins";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { SkillMark } from "@/components/skill-mark";
 import { useBrowserExtensionStoreUrl } from "@/features/chat/browser-control/use-browser-extension-store-url";
 import { useSetChatWebSearch } from "@/features/chat/components/chat-web-search-toggle";
 import { guideAnchor } from "@/features/guides/guide-anchor";

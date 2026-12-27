@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { isFixedSkillIcon } from "@stll/api-contract/skill-icon";
 import { loadCatalogue } from "@stll/catalogue";
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
+import { isFixedSkillIcon } from "@stll/ui/skill-icon";
 
 import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 

@@ -1,6 +1,6 @@
 import * as p from "drizzle-orm/pg-core";
 
-import { SKILL_ICONS } from "@stll/api-contract/skill-icon";
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
 
 import {
   agentSkillCitationPolicies,

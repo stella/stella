@@ -1,5 +1,5 @@
-import { DEFAULT_SKILL_ICON } from "@stll/api-contract/skill-icon";
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
+import { DEFAULT_SKILL_ICON } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import type { SlashItem } from "@/components/chat/prompt-slash-extension";
 

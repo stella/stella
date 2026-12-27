@@ -1,4 +1,4 @@
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import type { InstalledSkillListRow } from "@/lib/knowledge/queries";
 

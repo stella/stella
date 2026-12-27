@@ -1,6 +1,6 @@
-import { DEFAULT_SKILL_ICON, SKILL_ICONS } from "@stll/api-contract/skill-icon";
-import type { SkillIconName } from "@stll/api-contract/skill-icon";
 import { foldSearchMatchText } from "@stll/text-normalize";
+import { DEFAULT_SKILL_ICON, SKILL_ICONS } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import { SKILL_ICON_WORDS } from "@/lib/knowledge/skill-icon-words";
 
