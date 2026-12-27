@@ -209,7 +209,9 @@ test("a shorter save retires the missing page for the tab and the next editor", 
     "file",
     { page: 1, fraction: 0.25 },
     true,
-    (value) => reports.push(value),
+    (value) => {
+      reports.push(value);
+    },
   );
   show([400, 300, 450]);
   place.mounted();
