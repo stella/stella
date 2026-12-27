@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Grozījumi skar {count, plural, zero {# fragmentu} one {# fragmentu} other {# fragmentus}} prasmē “<bdi>{skillName}</bdi>”",
       "openSkill": "Atvērt prasmi",
-      "transitional": "Pārejas noteikumi"
+      "transitional": "Pārejas noteikumi",
+      "waiting": "Ieteikums gaida dalībnieka datoru līdz {date}."
     },
     "origin": {
       "manual": "Kolēģis",

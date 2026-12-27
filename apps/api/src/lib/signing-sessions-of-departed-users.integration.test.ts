@@ -14,6 +14,7 @@ import {
   clearMemberAssignments,
   removeOrganizationMemberInTransaction,
 } from "@/api/lib/member-assignment-offboarding";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -47,6 +48,11 @@ const DEPARTURES = {
   },
   "deletes their account": async (tx: Transaction) => {
     const { ids } = fixture;
+    await openAccountDeletion({
+      tx,
+      organizationIds: [ids.orgA],
+      userId: ids.userA1,
+    });
     await clearMemberAssignments({
       tx,
       scope: { type: "account" },

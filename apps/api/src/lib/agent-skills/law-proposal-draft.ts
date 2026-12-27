@@ -5,21 +5,28 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { SIGNAL_KIND, SignalEvidence } from "@stll/api-contract/signals";
 import { declareFingerprintFields } from "@stll/errors";
 
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
 import { extractFrontmatterBlock } from "@/api/handlers/skills/proposals/frontmatter-guard";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import type { ComputerGap } from "@/api/lib/ai-execution/action-place";
 import {
+  type CustomerCompletionDeps,
   customerCompletionDeps,
+  type CustomerObjectDeps,
   generateCustomerObject,
 } from "@/api/lib/ai-execution/customer-completion";
+import { BACKGROUND_ANSWER_MS } from "@/api/lib/ai-execution/member-action";
 import {
   generateArtefact,
   readUnsourcedArtefact,
 } from "@/api/lib/ai-generation/provenance";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
@@ -27,10 +34,12 @@ import {
   createRootMembershipSafeDb,
   createRootMembershipScopedDb,
 } from "@/api/lib/root-scoped-db";
-import {
-  type DispatchCheck,
-  generateTanStackObjectForTask,
-} from "@/api/lib/tanstack-ai-generate";
+import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+
+/** What a draft is admitted as, wherever it runs. */
+export const LAW_REVISION_ACTION = {
+  actionKind: "skills.suggest-law-change",
+} as const;
 
 const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
@@ -51,9 +60,11 @@ type Evidence = Pick<
   "provision" | "previously" | "now" | "inForce" | "transitional"
 >;
 
-type Member = {
+type MemberIds = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
+};
+type Member = MemberIds & {
   signal?: AbortSignal | undefined;
 };
 
@@ -64,13 +75,13 @@ type ModelInput = Member & {
   prompt: string;
   system: string;
   /** Counts one model request right before it leaves, or refuses it. */
-  beforeEachDispatch: DispatchCheck;
+  beforeEachDispatch: () => Promise<Result<void, unknown>>;
 };
 /** What the model answered, unchecked, and where it ran. */
 type GeneratedRevision = { object: unknown; execution: AIExecutionRecord };
 export type GenerateLawRevision = (
   input: ModelInput,
-) => Promise<GeneratedRevision>;
+) => Promise<Result<GeneratedRevision, unknown>>;
 
 type DraftOptions = Member & {
   body: string;
@@ -119,7 +130,7 @@ const isHeld = (error: unknown) =>
 export const countRequests = (startCall: StartCall) => {
   let sent = 0;
   let held = false;
-  const check: DispatchCheck = async () => {
+  const check = async (): Promise<Result<void, SkillLawDraftError>> => {
     if (await startCall()) {
       sent += 1;
       return Result.ok();
@@ -131,38 +142,86 @@ export const countRequests = (startCall: StartCall) => {
 };
 
 /**
- * Asks the organization's own provider, with its own key. The request goes
- * through the shared completion owner without an acting member, and therefore
- * never to a computer: the setting names the key these drafts use, and each
- * request is counted against its day.
+ * What writes a revision: the organization's own provider, or the computer of
+ * the member the draft acts for, and nothing else.
  */
-const generateRevision = async ({
-  organizationId,
-  userId,
-  signal,
-  prompt,
-  system,
-  beforeEachDispatch,
-}: ModelInput) => {
+type RevisionPlace =
+  | { type: "cloud" }
+  | {
+      type: "computer";
+      /** Told of the run the computer took; a gap stops it. */
+      runTaken: (runId: string) => Promise<ComputerGap | null>;
+    };
+
+const DEADLINE_MS = {
+  cloud: GENERATION_TIMEOUT_MS,
+  computer: BACKGROUND_ANSWER_MS,
+} as const satisfies Record<RevisionPlace["type"], number>;
+
+/** The longest one try of a draft asks for: a computer, then the cloud. */
+export const LAW_DRAFT_MS = DEADLINE_MS.computer + DEADLINE_MS.cloud;
+
+/** What a revision is asked with; the proof of the computer path replaces it. */
+export type LawRevisionServices = {
+  databases: (member: MemberIds) => { scopedDb: ScopedDb; safeDb: SafeDb };
+  loadSettings: typeof loadOrgAISettings;
+  createAdmitter: typeof createModelActionAdmitter;
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps &
+    Partial<Pick<CustomerObjectDeps, "generateObject">>;
+};
+
+const RUNNING_SERVICES: LawRevisionServices = {
+  databases: (member) => ({
+    scopedDb: createRootMembershipScopedDb(member),
+    safeDb: createRootMembershipSafeDb(member),
+  }),
+  loadSettings: async (tx, member) => await loadOrgAISettings(tx, member),
+  createAdmitter: (options) => createModelActionAdmitter(options),
+  completionDeps: (safeDb) => customerCompletionDeps(safeDb),
+};
+
+/**
+ * Asks for a revision through the shared completion owner; each request is
+ * counted against the organization's day. With the organization's own key no
+ * member acts, so that call never goes to a computer. A call to a member's
+ * computer has no cloud model behind it: the organization's is a call of its
+ * own, never charged to the member whose computer was away.
+ */
+const generateRevision = async (
+  {
+    organizationId,
+    userId,
+    signal,
+    prompt,
+    system,
+    beforeEachDispatch,
+  }: ModelInput,
+  place: RevisionPlace,
+  services: LawRevisionServices,
+) => {
   const member = { organizationId, userId };
-  const db = createRootMembershipScopedDb(member);
-  const settings = await db(async (tx) => await loadOrgAISettings(tx, member));
+  const { scopedDb: db, safeDb } = services.databases(member);
+  const settings = await db(
+    async (tx) => await services.loadSettings(tx, member),
+  );
   if (settings.isErr()) {
     return Result.err(settings.error);
   }
-  const { orgAIConfig, managedAIResidency, promptCachingEnabled } =
-    settings.value;
+  const { managedAIResidency, promptCachingEnabled } = settings.value;
+  const onComputer = place.type === "computer";
+  const orgAIConfig = onComputer ? null : settings.value.orgAIConfig;
   // Without the key nothing else runs the draft; it waits for the key.
-  if (orgAIConfig === null) {
+  if (!onComputer && orgAIConfig === null) {
     return refused("held");
   }
-  const safeDb = createRootMembershipSafeDb(member);
   const ran: { execution: AIExecutionRecord | null } = { execution: null };
   // A new proposal is a distinct action. No interactive chat paid for this run.
-  const admitted = await createModelActionAdmitter({
+  const admitted = await services.createAdmitter({
     ...member,
     organizationStateDb: db,
-    actionKind: "skills.suggest-improvements",
+    ...LAW_REVISION_ACTION,
     scope: "independent",
   })(
     async ({ admission, signal: lease }) =>
@@ -174,15 +233,19 @@ const generateRevision = async ({
             {
               organizationId,
               // Nobody asked for the draft: the watch starts it. The member is
-              // admitted and metered, but does not act.
-              userId: null,
-              admission: { ...admission, userId: null },
+              // admitted and metered, and acts only on their own computer.
+              userId: onComputer ? userId : null,
+              admission: onComputer
+                ? admission
+                : { ...admission, userId: null },
               dataClass: "customer",
               task: "short-text",
               serviceTier: "flex",
               managedAIResidency,
               orgAIConfig,
-              orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+              orgAIConfigStatus: onComputer
+                ? ORG_AI_CONFIG_STATUS.ownKeyRequired
+                : ORG_AI_CONFIG_STATUS.ok,
               storedChat: null,
               tenantWorkspaceIds: [],
               analytics: createTanStackAIAnalyticsCallbacks({
@@ -208,16 +271,25 @@ const generateRevision = async ({
               prompt,
               system,
               outputSchema: lawRevisionSchema,
-              deadlineMs: GENERATION_TIMEOUT_MS,
+              deadlineMs: DEADLINE_MS[place.type],
               maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
               beforeEachDispatch,
               abortSignal:
                 signal === undefined ? lease : AbortSignal.any([signal, lease]),
             },
             {
-              ...customerCompletionDeps(safeDb),
               generateObject: async (cloud) =>
                 await generateTanStackObjectForTask(cloud),
+              ...services.completionDeps(safeDb),
+              ...(onComputer
+                ? {
+                    beforeRun: async () =>
+                      (await beforeEachDispatch()).isOk()
+                        ? Result.ok(null)
+                        : Result.ok(NOT_STARTED),
+                    runTaken: place.runTaken,
+                  }
+                : {}),
             },
           );
           ran.execution = answered.execution;
@@ -233,6 +305,84 @@ const generateRevision = async ({
     execution:
       ran.execution ?? panic("A generated revision has no execution record"),
   }));
+};
+
+/** A run the day's limit, or its member, did not let start. */
+const NOT_STARTED = {
+  type: "stopped_by_member",
+} as const satisfies ComputerGap;
+
+/**
+ * Why a computer gave no revision, and when a call refused before its run is
+ * worth another try.
+ */
+export type ComputerRefusal = {
+  gap: ComputerGap;
+  askAgain: "soon" | "tomorrow";
+};
+
+/** What passes by itself in minutes, and what a day or a person changes. */
+const ASK_AGAIN = {
+  busy: "soon",
+  store_unavailable: "soon",
+  organization_state_unreadable: "soon",
+  lease_lost: "soon",
+  period_exhausted: "tomorrow",
+  daily_exhausted: "tomorrow",
+  not_enabled: "tomorrow",
+  not_on_plan: "tomorrow",
+  configuration_incomplete: "tomorrow",
+  feature_disabled: "tomorrow",
+} as const satisfies Record<
+  ActionAdmissionError["reason"],
+  ComputerRefusal["askAgain"]
+>;
+
+/** Why the computer gave no revision, from what its call failed with. */
+const gapOf = (error: unknown): ComputerGap => {
+  if (!(error instanceof ActionUnavailableError)) {
+    return { type: "failed" };
+  }
+  const { reason } = error;
+  return reason.type === "barred" ? { type: "no_acting_member" } : reason;
+};
+
+const refusalOf = (error: unknown): ComputerRefusal => ({
+  gap: gapOf(error),
+  askAgain: ActionAdmissionError.is(error) ? ASK_AGAIN[error.reason] : "soon",
+});
+
+/** Asks the organization's own provider, with its own key. */
+export const generateInCloud = async (
+  input: ModelInput,
+  services = RUNNING_SERVICES,
+): ReturnType<GenerateLawRevision> =>
+  await generateRevision(input, { type: "cloud" }, services);
+
+export type GenerateOnComputer = (
+  input: ModelInput,
+  runTaken: (runId: string) => Promise<ComputerGap | null>,
+  services?: LawRevisionServices,
+) => Promise<Result<GeneratedRevision, ComputerRefusal>>;
+
+/** Asks the computer of the member the draft acts for, and only that. */
+export const generateOnMemberComputer: GenerateOnComputer = async (
+  input,
+  runTaken,
+  services = RUNNING_SERVICES,
+) => {
+  const generated = await Result.tryPromise({
+    try: async () =>
+      await generateRevision(input, { type: "computer", runTaken }, services),
+    catch: refusalOf,
+  });
+  if (generated.isErr()) {
+    return Result.err(generated.error);
+  }
+  const revision = generated.value;
+  return revision.isErr()
+    ? Result.err(refusalOf(revision.error))
+    : Result.ok(revision.value);
 };
 
 const PASSAGE = /^L([1-9]\d*):([1-9]\d*)$/u;
@@ -311,7 +461,7 @@ export const draftSkillLawProposal = async (
     userId,
     startCall,
   }: DraftOptions,
-  generate?: GenerateLawRevision,
+  generate: GenerateLawRevision = async (input) => await generateInCloud(input),
 ): Promise<Result<Draft, SkillLawDraftError>> => {
   if (signal?.aborted) {
     return refused("cancelled");
@@ -337,11 +487,7 @@ export const draftSkillLawProposal = async (
       lines: targets.map((index) => lines.at(index)?.replace(/\r$/u, "")),
     }),
   };
-  const response = await Result.tryPromise(async () =>
-    generate === undefined
-      ? await generateRevision(input)
-      : Result.ok(await generate(input)),
-  );
+  const response = await Result.tryPromise(async () => await generate(input));
   if (signal?.aborted) {
     return refused("cancelled");
   }

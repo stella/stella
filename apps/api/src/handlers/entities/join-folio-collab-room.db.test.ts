@@ -78,6 +78,7 @@ import {
 } from "@/api/lib/synthetic-principal/constants";
 import { readSyntheticSessionAuthority } from "@/api/lib/synthetic-principal/session-authority";
 import { createSyntheticSessionStore } from "@/api/lib/synthetic-principal/store";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1703,14 +1704,11 @@ test("deleting a claimant before seed acknowledgement warns the next member abou
       organizationId: ids.orgA,
       workspaceId: ids.wsA1,
     });
-    await testDb.transaction(
-      async (tx) =>
-        await resetFolioCollabUserState({
-          tx: testTransaction(tx),
-          currentUserId: ids.userA1,
-          retainedWorkspaceIds: [],
-        }),
-    );
+    await testDb.transaction(async (raw) => {
+      const tx = testTransaction(raw);
+      await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
+      await resetFolioCollabUserState({ tx, currentUserId: ids.userA1 });
+    });
     const nextMemberDb = driverScopedDb(
       async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
         await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA2),
@@ -1782,14 +1780,11 @@ test("deleting a pending seed claimant retires its stored snapshot under the roo
     organizationId: ids.orgA,
     workspaceId: ids.wsA1,
   });
-  await testDb.transaction(
-    async (tx) =>
-      await resetFolioCollabUserState({
-        tx: testTransaction(tx),
-        currentUserId: ids.userA1,
-        retainedWorkspaceIds: [],
-      }),
-  );
+  await testDb.transaction(async (raw) => {
+    const tx = testTransaction(raw);
+    await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
+    await resetFolioCollabUserState({ tx, currentUserId: ids.userA1 });
+  });
   const [after] = await testDb
     .select()
     .from(folioCollabRooms)

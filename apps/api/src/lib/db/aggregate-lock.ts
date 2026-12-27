@@ -19,7 +19,7 @@ import {
   SQL,
   sql,
 } from "drizzle-orm";
-import type { Subquery } from "drizzle-orm";
+import type { SQLWrapper, Subquery } from "drizzle-orm";
 import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type {
@@ -68,6 +68,7 @@ import type {
 import {
   agentSkillCitations as citations,
   agentSkillComments,
+  agentSkillLawJobs,
   agentSkillProposals,
   agentSkills,
   billingArrangements,
@@ -80,6 +81,7 @@ import {
   caseLawRereadRuns,
   caseLawSources,
   chatRunLogs,
+  chatSubagentRuns,
   chatThreads,
   clauses,
   clauseVariants,
@@ -5643,6 +5645,57 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   }
 };
 
+type LockChatThreadsNoWaitOptions = {
+  /** The chats, by id or as a select of ids. */
+  threadIds: readonly SafeId<"chatThread">[] | SQLWrapper;
+  tx: Transaction;
+};
+
+/**
+ * {@link lockChatThreadsBeforeMatterOnTx} for a transaction that refuses
+ * rather than waits, with the subagent runs in the chats: a run records what
+ * it read on its own row, without the chat's. Rejects with lock-not-available
+ * when another transaction holds one. Nothing here waits, so neither the order
+ * of the rows nor a matter the transaction already holds can close a cycle.
+ */
+export const lockChatThreadsNoWaitOnTx = async ({
+  threadIds,
+  tx,
+}: LockChatThreadsNoWaitOptions): Promise<void> => {
+  const locked = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(inArray(chatThreads.id, threadIds))
+    .for("update", { noWait: true });
+  await tx
+    .select({ id: chatSubagentRuns.id })
+    .from(chatSubagentRuns)
+    .where(inArray(chatSubagentRuns.threadId, threadIds))
+    .for("update", { noWait: true });
+  const { chatRows } = lockHistory(tx);
+  for (const { id } of locked) {
+    chatRows.add(id);
+  }
+};
+
+/** Whether this transaction locked the row of each of the chats. */
+export const holdsChatThreadRows = (
+  tx: object,
+  threadIds: readonly SafeId<"chatThread">[],
+): boolean => {
+  const held = new Set<SafeId<"chatThread">>();
+  for (
+    let level = histories.get(tx);
+    level !== undefined;
+    level = level.parent
+  ) {
+    for (const id of level.chatRows) {
+      held.add(id);
+    }
+  }
+  return threadIds.every((id) => held.has(id));
+};
+
 /**
  * Keep a chat while its search documents are written. A deletion holds the
  * chat's row before its cascade reaches those documents, and an edit that
@@ -8175,6 +8228,50 @@ export const lockSkillProposal = async (
       .for("update")
   ).at(0);
 
+/**
+ * An organization's law suggestions that wait for a computer, for the UPDATE
+ * that moves them: locked in one order, as `lockLawDraftsInOrder` locks them,
+ * two such writers cannot block each other.
+ */
+export const waitingLawDraftsInOrder = (
+  tx: Pick<Transaction, "select">,
+  organizationId: SafeId<"organization">,
+  /** Which of them, or one more beside them; every waiting one by default. */
+  which: { only?: SQL; and?: SafeId<"signal"> } = {},
+) =>
+  tx
+    .select({ signalId: agentSkillLawJobs.signalId })
+    .from(agentSkillLawJobs)
+    .where(
+      and(
+        eq(agentSkillLawJobs.organizationId, organizationId),
+        or(
+          and(isNotNull(agentSkillLawJobs.waitsUntil), which.only),
+          which.and === undefined
+            ? undefined
+            : eq(agentSkillLawJobs.signalId, which.and),
+        ),
+      ),
+    )
+    // SAFETY: the rows stay inside the enclosing UPDATE, which moves all of them.
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- the enclosing UPDATE moves every waiting draft; see SAFETY above
+    .orderBy(asc(agentSkillLawJobs.signalId))
+    .for("update");
+
+/** Locks up to `limit` law suggestions `predicate` admits, in that order. */
+export const lockLawDraftsInOrder = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+  limit: number,
+) =>
+  await tx
+    .select({ signalId: agentSkillLawJobs.signalId })
+    .from(agentSkillLawJobs)
+    .where(predicate)
+    .orderBy(asc(agentSkillLawJobs.signalId))
+    .limit(limit)
+    .for("update");
+
 /** Keep the existing per-package key shared by replacement, rename and deletion. */
 export const lockStyleSetForEdit = async (
   tx: ExecuteTransaction,
@@ -8212,16 +8309,24 @@ export const lockSkillCapacity = async (
 
 export const lockSkillForPublication = async (
   tx: Transaction,
-  predicate: SQL | undefined,
+  id: { id: SafeId<"agentSkill">; organizationId: SafeId<"organization"> },
 ) =>
   (
-    await tx
-      .select({ id: agentSkills.id, body: agentSkills.body })
-      .from(agentSkills)
-      .where(predicate)
-      .limit(1)
-      .for("update")
-  ).at(0);
+    await withAggregateRowQuery({
+      aggregate: "agentSkill",
+      id,
+      mode: "update",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: agentSkills.id,
+            organizationId: agentSkills.organizationId,
+            body: agentSkills.body,
+          })
+          .from(agentSkills),
+      tx,
+    })
+  ).rows.at(0);
 
 export const lockSkillsForCitationBackfill = async (
   tx: Transaction,

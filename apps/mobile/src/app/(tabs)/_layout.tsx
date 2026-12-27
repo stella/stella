@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { BAR_GLYPHS } from "@/bar-glyphs.gen";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { useUnreadNotifications } from "@/components/unread-notifications";
+import { unreadBadge } from "@/state/unread-badge";
 import { useAppColors, useUiColors } from "@/theme";
 
 /**
@@ -51,17 +52,11 @@ const TabLayout = () => {
       <NativeTabs.Trigger disableAutomaticContentInsets name="more">
         <NativeTabs.Trigger.Icon {...tabIcon("grid-2x2-plus")} />
         <NativeTabs.Trigger.Label>{t("more")}</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Badge hidden={unread === 0}>
-          {unreadBadge(unread)}
-        </NativeTabs.Trigger.Badge>
+        <NativeTabs.Trigger.Badge {...unreadBadge(unread)} />
       </NativeTabs.Trigger>
     </NativeTabs>
   );
 };
-
-/** Past two digits the exact number says nothing more. */
-const unreadBadge = (count: number): string =>
-  count > 99 ? "99+" : String(count);
 
 /**
  * A tab's glyph: on iOS the asset catalog image, which the bar loads as it is

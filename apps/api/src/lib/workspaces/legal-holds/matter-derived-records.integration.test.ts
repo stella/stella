@@ -61,7 +61,6 @@ import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-a
 import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import {
-  heldMatterIdsForAccount,
   MATTER_DERIVED_RECORDS,
   matterDerivedRecordHeld,
   requireNoHold,
@@ -70,6 +69,7 @@ import type {
   HoldTarget,
   MatterDerivedRecordKind,
 } from "@/api/lib/workspaces/legal-holds/holds";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   mintAuthProviderId,
@@ -705,15 +705,12 @@ test("a chat is held with a compaction that draws on a held matter", async () =>
   const eraseChats = async () => {
     await testDb.transaction(async (raw) => {
       const tx = testTransaction(raw);
-      await deleteChatThreadsAndFileLinks({
+      await openAccountDeletion({
         tx,
-        currentUserId: userId,
-        retainedWorkspaceIds: await heldMatterIdsForAccount({
-          tx,
-          organizationIds: [organizationId],
-          userId,
-        }),
+        organizationIds: [organizationId],
+        userId,
       });
+      await deleteChatThreadsAndFileLinks({ tx, currentUserId: userId });
     });
   };
   await eraseChats();
@@ -1182,7 +1179,13 @@ describe("a memory a hold retains", () => {
     await suggest(freeId, new Date(clock.now()));
     const eraseMemories = async () => {
       await testDb.transaction(async (raw) => {
-        await deletePersonalAiMemories(testTransaction(raw), userId);
+        const tx = testTransaction(raw);
+        await openAccountDeletion({
+          tx,
+          organizationIds: [organizationId],
+          userId,
+        });
+        await deletePersonalAiMemories(tx, userId);
       });
     };
     await eraseMemories();

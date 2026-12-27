@@ -19,6 +19,7 @@ import {
 } from "@/api/db/rls";
 import { rootDb } from "@/api/db/root";
 import {
+  agentSkillLawMemberSettings,
   billingDraftUserSettings,
   chatRunOnUserChoices,
   citationStyleUserChoices,
@@ -150,6 +151,12 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
           organizationId,
           userId: targetUserId,
           preference: "Personal billing preference",
+        });
+        await tx.insert(agentSkillLawMemberSettings).values({
+          organizationId,
+          userId: targetUserId,
+          answer: "agreed",
+          answeredAt: new Date(clock.now()),
         });
         await tx.insert(chatRunOnUserChoices).values({
           organizationId,
@@ -326,6 +333,10 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
             .select({ userId: billingDraftUserSettings.userId })
             .from(billingDraftUserSettings)
             .where(eq(billingDraftUserSettings.userId, targetUserId)),
+          lawSuggestionAnswers: await tx
+            .select({ answer: agentSkillLawMemberSettings.answer })
+            .from(agentSkillLawMemberSettings)
+            .where(eq(agentSkillLawMemberSettings.userId, targetUserId)),
           chatRunOn: await tx
             .select({ lastRunOn: chatRunOnUserChoices.lastRunOn })
             .from(chatRunOnUserChoices)
@@ -348,6 +359,7 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
         notes: [{ id: sharedNoteId, visibility: "shared" }],
         narratives: [],
         billingSettings: [],
+        lawSuggestionAnswers: [],
         chatRunOn: [],
         citationStyles: [],
         inboxMarks: [{ userId: retainedOwnerId, passedOnTo: null }],

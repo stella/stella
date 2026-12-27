@@ -2752,7 +2752,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "ai-availability-get"],
-    "description": "Report whether AI is usable in this organization: whether the deployment provides a model, whether the organization has configured its own provider, whether either of those makes AI available at all, whether the reduced-cost deferred service tier can be used, and whether a local development stack answers with canned replies instead of a model, why AI is unavailable, and whether this principal may configure the organization's provider. Also report whether the member's own computer is ready to run AI actions, or why not, and which kinds of action it runs. Any member may read it.",
+    "description": "Report whether AI is usable in this organization: whether the deployment provides a model, whether the organization has configured its own provider, whether either of those makes AI available at all, whether the reduced-cost deferred service tier can be used, and whether a local development stack answers with canned replies instead of a model, why AI is unavailable, and whether this principal may configure the organization's provider. Also report whether the member's own computer is ready to run AI actions, or why not, and which kinds of action it runs, and whether it writes suggested wording for a skill whose cited provision changed now (lawSuggestionRun, left out where none can begin). Any member may read it.",
     "name": "capability:organization-settings.ai-availability.get",
     "title": "organization-settings.ai-availability.get"
   },
@@ -3658,7 +3658,7 @@
   {
     "access": "read",
     "command": ["capability", "signals", "get"],
-    "description": "Read one inbox signal with its evidence and suggestions; 404 when it is not visible to the caller.",
+    "description": "Read one inbox signal with its evidence and suggestions; 404 when it is not visible to the caller. waitsForComputerUntil is set while the suggestion for a law change waits for a member's own computer.",
     "name": "capability:signals.get",
     "title": "signals.get"
   },
@@ -3791,7 +3791,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "get"],
-    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. `draft` lists the unpublished changes, null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
+    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. `draft` lists the unpublished changes, null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. `citesLaw` says whether it cites a provision of a law; `lawSuggestionWaitsUntil` is until when the first suggested wording for a changed one waits for a member's own computer, null when none waits or you may not edit the skill. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
     "name": "capability:skills.get",
     "title": "skills.get"
   },
@@ -3847,7 +3847,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "proposals-get"],
-    "description": "Read one change proposal for an agent skill, with its proposed body and the body of the revision it branched from, so the two can be diffed. takeOver says whether skills.update can save its text to the draft; null when you may not edit the skill.",
+    "description": "Read one change proposal for an agent skill, with its proposed body and the body of the revision it branched from, so the two can be diffed. takeOver says whether skills.update can save its text to the draft; null when you may not edit the skill. writtenOn says where a law change suggestion was written; null for any other proposal.",
     "name": "capability:skills.proposals.get",
     "title": "skills.proposals.get"
   },

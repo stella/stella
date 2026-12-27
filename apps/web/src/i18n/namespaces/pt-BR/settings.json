@@ -75,6 +75,12 @@
     "expiredTitle": "Este link expirou",
     "invalidTitle": "Este link não é válido"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Quando muda uma lei citada em uma habilidade que você pode editar, o Claude Code ou o Codex escreve a sugestão no seu computador, usando a sua própria assinatura. Ele recebe a redação antiga e a nova da disposição e as linhas afetadas da habilidade.",
+    "running": "Escrevendo no seu computador uma sugestão sobre uma mudança na lei",
+    "stopped": "Parado até amanhã",
+    "title": "Escrever no seu computador sugestões quando a lei muda"
+  },
   "notifications": {
     "cannotOpen": "Este item não pode mais ser aberto",
     "empty": "Nenhuma notificação ainda",
@@ -1085,10 +1091,11 @@
       "knowhowGroups": "Grupos de compartilhamento de conhecimento",
       "knowhowGroupsEmpty": "Ainda não há grupos.",
       "lawSuggestions": {
-        "description": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação, no máximo 5 vezes por dia. Nada muda até que alguém aprove a sugestão. Para isso, é usada a chave de IA própria da sua organização.",
+        "description": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação, no máximo 5 vezes por dia. Nada muda até que alguém aprove a sugestão. Ela é escrita no computador de um membro que concordou; caso contrário, com a chave de IA própria da sua organização.",
+        "nobodyAgreed": "Nenhuma sugestão está sendo escrita: sua organização não tem uma chave de IA própria e nenhum membro concordou com o uso do próprio computador.",
         "summary": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação. Nada muda até que alguém aprove a sugestão.",
         "title": "Sugestões quando a lei muda",
-        "unavailable": "Adicione primeiro a chave de IA própria da sua organização.",
+        "unavailable": "Adicione a chave de IA própria da sua organização ou permita ações de IA nos computadores dos membros.",
         "usedUpToday": "As {limit} sugestões de hoje foram usadas. As próximas virão amanhã."
       },
       "legalPractice": "Prática jurídica",

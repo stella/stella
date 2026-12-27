@@ -908,6 +908,12 @@
     "textWithheld": "Os termos da fonte não permitem exibir este texto aqui",
     "title": "Base de dados jurídica"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Quando muda uma lei citada em uma habilidade que você pode editar, o Claude Code ou o Codex escreve a sugestão no seu computador, usando a sua própria assinatura. Ele recebe a redação antiga e a nova da disposição e as linhas afetadas da habilidade.",
+    "running": "Escrevendo no seu computador uma sugestão sobre uma mudança na lei",
+    "stopped": "Parado até amanhã",
+    "title": "Escrever no seu computador sugestões quando a lei muda"
+  },
   "link": {
     "cancel": "Cancelar",
     "open": "Abrir",
@@ -1281,6 +1287,8 @@
   },
   "settings": {
     "accountTitle": "Conta",
+    "betaLocalAgents": "Agentes no seu computador",
+    "betaRequiresFeatures": "Ative primeiro {features}",
     "deleteAccount": "Excluir conta",
     "deleteAccountHint": "Abre sua conta na web, onde você pode excluí-la com tudo o que é seu.",
     "dictationBuiltInMicrophone": "Usar sempre o microfone do iPhone",

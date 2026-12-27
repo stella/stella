@@ -62,6 +62,7 @@ export const ACTION_DESKTOP_PATHS = {
   "skills.draft-from-chat": COMPLETION,
   "skills.propose-from-comments": COMPLETION,
   "skills.suggest-improvements": COMPLETION,
+  "skills.suggest-law-change": COMPLETION,
   "time-entries.polish-narrative": COMPLETION,
   "entities.suggest-placements": COMPLETION,
   "versions.summarize": COMPLETION,

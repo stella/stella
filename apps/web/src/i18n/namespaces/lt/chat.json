@@ -1408,7 +1408,9 @@
     "takeOverDraftChanged": "Juodraštyje yra kitų pakeitimų",
     "takeOverDraftChangedDescription": "Pirmiausia juos paskelbkite arba atmeskite. Pasiūlymas juos perrašytų.",
     "takenOver": "Perkelta į juodraštį",
-    "updateToCurrent": "Atnaujinti iki dabartinės versijos"
+    "updateToCurrent": "Atnaujinti iki dabartinės versijos",
+    "writtenInCloudInstead": "Parašyta debesyje, nes to neatliko nė vieno nario kompiuteris",
+    "writtenOnMemberComputer": "Parašyta nario kompiuteryje · {harness}"
   },
   "webSearch": {
     "settings": {

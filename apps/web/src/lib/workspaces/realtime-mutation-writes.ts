@@ -916,6 +916,18 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/law-suggestions",
     },
   ],
+  changeLawSuggestionsOnComputer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/my-law-suggestions",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/my-law-suggestions/stop",
+    },
+  ],
   updateVerificationDecisionModel: [
     {
       type: "handler-route",

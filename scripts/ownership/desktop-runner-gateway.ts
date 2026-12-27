@@ -63,6 +63,11 @@ export default {
           "Starts an AI action's completion on the acting member's computer through the control and waits for its answer on the run bell.",
       },
       {
+        path: "apps/api/src/lib/agent-skills/law-member-computer-effects.ts",
+        reason:
+          "Cancels, through the control, the law suggestion run of a member who took back their agreement or stopped for today.",
+      },
+      {
         path: "apps/api/src/lib/ai-execution/action-place-deps.ts",
         reason:
           "Reads the member's computers and their open completions to decide where an AI action can run.",

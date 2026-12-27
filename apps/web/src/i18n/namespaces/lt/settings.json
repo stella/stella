@@ -75,6 +75,12 @@
     "expiredTitle": "Ši nuoroda nebegalioja",
     "invalidTitle": "Ši nuoroda negalioja"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Pasikeitus teisės aktui, cituojamam įgūdyje, kurį galite redaguoti, pasiūlymą jūsų kompiuteryje parašo Claude Code arba Codex, naudodamas jūsų prenumeratą. Jis gauna seną ir naują nuostatos redakciją bei paveiktas įgūdžio eilutes.",
+    "running": "Jūsų kompiuteryje rašomas pasiūlymas dėl teisės akto pakeitimo",
+    "stopped": "Sustabdyta iki rytojaus",
+    "title": "Rašyti pasiūlymus pasikeitus teisės aktams jūsų kompiuteryje"
+  },
   "notifications": {
     "cannotOpen": "Šio elemento nebegalima atidaryti",
     "empty": "Pranešimų kol kas nėra",
@@ -1085,10 +1091,11 @@
       "knowhowGroups": "Dalijimosi žiniomis grupės",
       "knowhowGroupsEmpty": "Grupių dar nėra.",
       "lawSuggestions": {
-        "description": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę, daugiausia 5 kartus per dieną. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo. Tam naudojamas jūsų organizacijos DI raktas.",
+        "description": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę, daugiausia 5 kartus per dieną. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo. Jis rašomas sutikusio nario kompiuteryje, o kitu atveju – naudojant jūsų organizacijos DI raktą.",
+        "nobodyAgreed": "Pasiūlymai nerašomi: jūsų organizacija neturi savo DI rakto ir nė vienas narys nesutiko, kad būtų naudojamas jo kompiuteris.",
         "summary": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo.",
         "title": "Pasiūlymai pasikeitus teisės aktams",
-        "unavailable": "Pirmiausia pridėkite savo organizacijos DI raktą.",
+        "unavailable": "Pridėkite savo organizacijos DI raktą arba leiskite DI veiksmus narių kompiuteriuose.",
         "usedUpToday": "Šiandienos {limit} pasiūlymai išnaudoti. Kiti bus pateikti rytoj."
       },
       "legalPractice": "Teisinė praktika",

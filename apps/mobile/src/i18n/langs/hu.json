@@ -908,6 +908,12 @@
     "textWithheld": "A forrás feltételei nem engedik, hogy ez a szöveg itt megjelenjen",
     "title": "Jogi adatbázis"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Ha megváltozik egy olyan készségben hivatkozott jogszabály, amelyet Ön szerkeszthet, a javaslatot az Ön számítógépén a Claude Code vagy a Codex írja meg, az Ön saját előfizetésével. Megkapja a rendelkezés régi és új szövegét, valamint a készség érintett sorait.",
+    "running": "Javaslat készül az Ön számítógépén egy jogszabályváltozás miatt",
+    "stopped": "Holnapig leállítva",
+    "title": "Javaslatok írása az Ön számítógépén jogszabályváltozáskor"
+  },
   "link": {
     "cancel": "Mégse",
     "open": "Megnyitás",
@@ -1281,6 +1287,8 @@
   },
   "settings": {
     "accountTitle": "Fiók",
+    "betaLocalAgents": "Ügynökök a számítógépén",
+    "betaRequiresFeatures": "Előbb kapcsolja be ezt: {features}",
     "deleteAccount": "Fiók törlése",
     "deleteAccountHint": "Megnyitja a fiókját a weben, ahol mindazzal együtt törölheti, ami az öné.",
     "dictationBuiltInMicrophone": "Mindig az iPhone mikrofonjának használata",

@@ -110,6 +110,8 @@ export type AppOnlyWriteId =
   | "organization-settings.local-runs.update"
   | "organization-settings.my-chat-run-on.update"
   | "organization-settings.my-citation-style.update"
+  | "organization-settings.my-law-suggestions.stop.create"
+  | "organization-settings.my-law-suggestions.update"
   | "organization-settings.verification-decision-model.update"
   | "organizations.audit-export.create"
   | "organizations.leave"

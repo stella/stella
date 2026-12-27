@@ -108,6 +108,7 @@ const loadOrgSettingsMock = mock(async () => ({
   orgAIConfigStatus: "ok" as const,
   managedAIResidency: "eu" as const,
   desktopAIActions: "preferred" as const,
+  lawSuggestions: "off" as const,
   promptCachingEnabled: false,
 }));
 // Waive one capability so the refusal path is exercised; the real table is empty.

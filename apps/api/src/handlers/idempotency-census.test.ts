@@ -1114,6 +1114,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/my-law-suggestions": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/my-law-suggestions/stop": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/practice-jurisdictions": {
     type: "non-replay",
     reason: "current-state",

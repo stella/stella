@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Afecta a {count, plural, one {# pasaje} many {# pasajes} other {# pasajes}} de «<bdi>{skillName}</bdi>»",
       "openSkill": "Abrir habilidad",
-      "transitional": "Disposiciones transitorias"
+      "transitional": "Disposiciones transitorias",
+      "waiting": "La sugerencia espera el ordenador de un miembro hasta el {date}."
     },
     "origin": {
       "manual": "Colega",

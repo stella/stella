@@ -845,6 +845,10 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "A share naming the person stays while they stay in the organization; every read re-checks access to the thread's matters, so it shows nothing until they can open them again, and organization removal deletes it.",
   "timer_activity_devices.user_id":
     "The person's own phones in the organization, which stays theirs; the Lock Screen names a matter only while the person can still reach it, and organization removal deletes the rows.",
+  "agent_skill_law_member_settings.organization_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
+  "agent_skill_law_member_settings.user_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
   "billing_draft_user_settings.user_id":
     "Organization-wide consent and preferences remain for the person's other matters; organization removal deletes them.",
   "request_idempotency_receipts.user_id":

@@ -75,6 +75,12 @@
     "expiredTitle": "Ez a hivatkozás lejárt",
     "invalidTitle": "Ez a hivatkozás érvénytelen"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Ha megváltozik egy olyan készségben hivatkozott jogszabály, amelyet Ön szerkeszthet, a javaslatot az Ön számítógépén a Claude Code vagy a Codex írja meg, az Ön saját előfizetésével. Megkapja a rendelkezés régi és új szövegét, valamint a készség érintett sorait.",
+    "running": "Javaslat készül az Ön számítógépén egy jogszabályváltozás miatt",
+    "stopped": "Holnapig leállítva",
+    "title": "Javaslatok írása az Ön számítógépén jogszabályváltozáskor"
+  },
   "notifications": {
     "cannotOpen": "Ez az elem már nem nyitható meg",
     "empty": "Még nincsenek értesítések",
@@ -1085,10 +1091,11 @@
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
       "lawSuggestions": {
-        "description": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol, naponta legfeljebb öt alkalommal. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot. Ehhez a szervezet saját AI-kulcsát használja.",
+        "description": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol, naponta legfeljebb öt alkalommal. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot. A javaslat egy ehhez hozzájáruló tag számítógépén készül, egyébként a szervezet saját AI-kulcsával.",
+        "nobodyAgreed": "Nem készülnek javaslatok: a szervezetnek nincs saját AI-kulcsa, és egyetlen tag sem járult hozzá a számítógépe használatához.",
         "summary": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot.",
         "title": "Javaslatok jogszabályváltozáskor",
-        "unavailable": "Először adja hozzá a szervezet saját AI-kulcsát.",
+        "unavailable": "Adja hozzá a szervezet saját AI-kulcsát, vagy engedélyezze az AI-műveleteket a tagok számítógépein.",
         "usedUpToday": "A mai {limit} javaslat elfogyott. A következők holnap érkeznek."
       },
       "legalPractice": "Joggyakorlat",

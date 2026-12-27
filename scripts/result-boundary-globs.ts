@@ -261,6 +261,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/features/guides/**/*.{ts,tsx}",
   "apps/web/src/features/inbox/**/*.{ts,tsx}",
   "apps/web/src/features/knowledge/**/*.{ts,tsx}",
+  "apps/web/src/features/law-suggestions/**/*.{ts,tsx}",
   "apps/web/src/features/matter-import/**/*.{ts,tsx}",
   "apps/web/src/features/my-week/**/*.{ts,tsx}",
   "apps/web/src/features/sharepoint/**/*.{ts,tsx}",

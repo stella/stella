@@ -1408,7 +1408,9 @@
     "takeOverDraftChanged": "Koncept obsahuje jiné úpravy",
     "takeOverDraftChangedDescription": "Nejdřív je zveřejněte, nebo zahoďte. Návrh by je přepsal.",
     "takenOver": "Převzato do konceptu",
-    "updateToCurrent": "Aktualizovat na aktuální znění"
+    "updateToCurrent": "Aktualizovat na aktuální znění",
+    "writtenInCloudInstead": "Napsáno v cloudu, protože to nezvládl počítač žádného člena",
+    "writtenOnMemberComputer": "Napsáno na počítači člena · {harness}"
   },
   "webSearch": {
     "settings": {

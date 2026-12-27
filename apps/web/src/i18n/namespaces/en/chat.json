@@ -1408,7 +1408,9 @@
     "takeOverDraftChanged": "The draft has other changes",
     "takeOverDraftChangedDescription": "Publish or discard them first. The proposal would overwrite them.",
     "takenOver": "Moved into draft",
-    "updateToCurrent": "Update to current version"
+    "updateToCurrent": "Update to current version",
+    "writtenInCloudInstead": "Written in the cloud, because no member's computer handled it",
+    "writtenOnMemberComputer": "Written on a member's computer · {harness}"
   },
   "webSearch": {
     "settings": {
