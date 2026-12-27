@@ -193,7 +193,8 @@ export const releaseLegalHold = async (options: ReleaseHoldOptions) => {
     .update(legalHolds)
     .set({
       releasedBy: actorId,
-      releasedAt: sql`now()`,
+      // The release may have waited for the fence: `now()` would be earlier.
+      releasedAt: sql`clock_timestamp()`,
       releaseReason: reason.trim(),
     })
     .where(and(eq(legalHolds.id, holdId), isNull(legalHolds.releasedAt)))

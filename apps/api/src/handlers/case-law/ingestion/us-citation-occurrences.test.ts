@@ -74,11 +74,15 @@ type TestCitationScope = Omit<CitationOpinionScope, "boundaries"> & {
 const extract = (
   blocks: Block[],
   citationScopes?: readonly TestCitationScope[],
+  furtherEditions?: NonNullable<DocumentAst["furtherEditions"]>,
 ): DecisionCitationExtraction => {
   const result = extractDecisionCitations({
     country: "USA",
     sections: blocks.map((block, index) => ({ index, text: block.plainText })),
-    documentAst: documentOf(blocks),
+    documentAst: {
+      ...documentOf(blocks),
+      ...(furtherEditions && { furtherEditions }),
+    },
     citationScopes: citationScopes?.map((scope) => ({
       ...scope,
       boundaries: scope.boundaries ?? "proven",
@@ -1346,4 +1350,52 @@ describe("occurrences (properties)", () => {
       { numRuns: 100, seed: propertySeed() },
     );
   });
+});
+
+test.each(["123-html-columbia", "124"])(
+  "printing %s adds only new citations",
+  (sourceRowId) => {
+    const text = "We distinguish 410 U.S. 113.";
+    const result = extract([paragraph("p", text)], undefined, [
+      {
+        sourceRowId,
+        blocks: [
+          paragraph("q", text),
+          paragraph("r", "347 U.S. 483. See 410 U.S. 113."),
+        ],
+      },
+    ]);
+    expect(result.citations.map(({ sectionIndex }) => sectionIndex)).toEqual([
+      0,
+      null,
+    ]);
+    expect(result.occurrences.map(({ blockId }) => blockId)).toEqual([
+      "p",
+      "r",
+    ]);
+  },
+);
+
+test("reprinting the primary does not exhaust its occurrence allowance", () => {
+  const text = `410 U.S. 113. ${"Id. ".repeat(US_CITATION_OCCURRENCE_LIMIT / 2)}`;
+  const result = extract(
+    [paragraph("p", text)],
+    [{ opinionId: "o", blockIds: ["p", "q"] }],
+    [{ sourceRowId: "124", blocks: [paragraph("q", text)] }],
+  );
+  expect(result.occurrences).toHaveLength(US_CITATION_OCCURRENCE_LIMIT / 2 + 1);
+});
+
+test("parallel authorities are independent of printing order", () => {
+  const primary = [paragraph("p", "347 U.S. 483")];
+  const bundle = paragraph("a", "347 U.S. 483, 74 S. Ct. 686");
+  const editions = [
+    { sourceRowId: "124", blocks: [bundle] },
+    { sourceRowId: "125", blocks: [paragraph("b", "74 S. Ct. 686")] },
+  ];
+  for (const order of [editions, editions.toReversed()]) {
+    const result = extract(primary, undefined, order);
+    expect(result.citations).toHaveLength(1);
+    expect(result.occurrences).toHaveLength(1);
+  }
 });

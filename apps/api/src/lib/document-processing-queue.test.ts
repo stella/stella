@@ -724,10 +724,12 @@ describe("bounded search-index replay", () => {
           indexEntity: async () => await Promise.reject(providerFailure),
         }),
       ),
-    ).toMatchObject({
-      code: "search_index_failed",
-      cause: providerFailure,
-    });
+    ).toEqual(
+      expect.objectContaining({
+        code: "search_index_failed",
+        cause: providerFailure,
+      }),
+    );
   });
 
   test("fails a black-holed attempt by its deadline and continues later phases", async () => {

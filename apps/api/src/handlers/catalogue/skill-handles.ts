@@ -59,6 +59,7 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   // Edit bookkeeping does not affect handle eligibility.
   "updatedAt",
   "updatedBy",
+  "citationReview",
   "citationsCheckedBuildId",
   "citationsCheckedAt",
   "citationsCheckedHash",

@@ -147,7 +147,9 @@ describe("operator total poll", () => {
       recordUnreadable: async () => undefined,
       reportError: () => undefined,
     });
-    expect(totals).toMatchObject([{ asOf: answeredAt, readAt: answeredAt }]);
+    expect(totals).toEqual([
+      expect.objectContaining({ asOf: answeredAt, readAt: answeredAt }),
+    ]);
   });
 
   test("a declared count is written with its origin", async () => {

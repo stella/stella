@@ -1038,6 +1038,22 @@
         }
       },
       "builtInSection": "Habilidades integradas",
+      "citationReview": {
+        "breakdown": "{stella} por stella, {person} por {name}",
+        "by": "Revisada por {name}, {date}",
+        "count": "Revisión de stella: {stella}. Revisión de {name}: {person}. Por revisar: {open}.",
+        "done": "Se comprobaron todas las citas de esta revisión",
+        "edit": "Editar el texto",
+        "failed": "Vuelve a abrir la cita para revisar el texto actual.",
+        "mark": "Es correcto",
+        "missing": "stella no tiene una copia de esta fuente.",
+        "pending": "{count, plural, one {# cita por comprobar} many {# citas por comprobar} other {# citas por comprobar}}",
+        "scope": "Última revisión de citas",
+        "source": "En la fuente",
+        "title": "Revisar las citas",
+        "total": "Citas comprobadas: {count}",
+        "unmatched": "Algunas citas no corresponden a una sola frase. Compruébelas en el texto."
+      },
       "contextEmpty": "Adjunta documentos de referencia, listas de verificación o plantillas que el asistente pueda consultar.",
       "create": {
         "addBook": "Añadir un libro",

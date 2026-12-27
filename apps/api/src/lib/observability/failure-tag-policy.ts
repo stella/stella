@@ -409,6 +409,8 @@ export const TAGGED_FAILURE_REASON = {
   LegacyWordParseError: "tagged_failure",
   LegalBrowseFacetsError: "tagged_failure",
   LegalHoldActiveError: "conflict",
+  // A work list that names an active account is a defect: nothing may be deleted.
+  ListedAccountNotDeletedError: "tagged_failure",
   LegalSearchUnavailableError: "tagged_failure",
   LegalSourceCompileError: "tagged_failure",
   LetterheadApplicationError: "tagged_failure",

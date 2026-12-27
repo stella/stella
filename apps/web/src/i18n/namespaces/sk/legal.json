@@ -1038,6 +1038,22 @@
         }
       },
       "builtInSection": "Vstavané zručnosti",
+      "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
+        "by": "Kontrola: {name}, {date}",
+        "count": "Skontrolované: stella {stella}, {name} {person}. Zostáva {open}.",
+        "done": "Všetky citácie v tejto kontrole sú overené",
+        "edit": "Upraviť text",
+        "failed": "Otvorte citáciu znova a skontrolujte aktuálny text.",
+        "mark": "Je to správne",
+        "missing": "stella nemá kópiu tohto zdroja.",
+        "pending": "{count, plural, one {# citácia na kontrolu} few {# citácie na kontrolu} many {# citácie na kontrolu} other {# citácií na kontrolu}}",
+        "scope": "Posledná kontrola citácií",
+        "source": "V zdroji",
+        "title": "Skontrolovať citácie",
+        "total": "Overené: {count}",
+        "unmatched": "Niektoré citácie nemožno priradiť k jednej vete. Skontrolujte ich v texte."
+      },
       "contextEmpty": "Pripojte referenčné dokumenty, kontrolné zoznamy alebo vzory, z ktorých môže asistent čerpať.",
       "create": {
         "addBook": "Pridať knihu",

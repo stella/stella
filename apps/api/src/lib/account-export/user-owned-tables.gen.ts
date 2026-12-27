@@ -3,6 +3,7 @@
 export const USER_OWNED_TABLE_NAMES = [
   "account",
   "account_audit_logs",
+  "account_deletion_remainders",
   "account_deletion_requests",
   "account_exports",
   "action_cost_records",

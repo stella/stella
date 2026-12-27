@@ -1,4 +1,15 @@
-import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -420,6 +431,18 @@ export const anonymizeDeletedAccountRow = async (
       deletedAt: new Date(),
     } satisfies Record<WrittenAccountRowField, unknown>)
     .where(eq(user.id, userId));
+};
+
+/** Whether the account's deletion has run: `anonymizeDeletedAccountRow`. */
+export const isAccountDeleted = async (
+  tx: Pick<Transaction, "select">,
+  userId: SafeId<"user">,
+): Promise<boolean> => {
+  const deleted = await tx
+    .select({ id: user.id })
+    .from(user)
+    .where(and(eq(user.id, userId), isNotNull(user.deletedAt)));
+  return deleted.length > 0;
 };
 
 type MarkAccountEmailsUndeliverableOptions = {

@@ -114,6 +114,7 @@ const FORMAT_SCOPE_EXCLUSION =
 const TABLE_CLASSIFICATIONS = {
   accountAuditLogs: FORMAT_SCOPE_EXCLUSION,
   accountDeletionEffectChunks: FORMAT_SCOPE_EXCLUSION,
+  accountDeletionRemainders: FORMAT_SCOPE_EXCLUSION,
   accountDeletionRequests: FORMAT_SCOPE_EXCLUSION,
   accountExports: FORMAT_SCOPE_EXCLUSION,
   actionCostCalls: FORMAT_SCOPE_EXCLUSION,

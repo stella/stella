@@ -72,6 +72,7 @@ const MEMBER_REFERENCE_NAME =
 /** JSON columns whose documents can hold user or member ids. */
 const JSON_MEMBER_REFERENCE_COLUMNS = [
   "account_exports.attempt_object_keys",
+  "agent_skills.citation_review",
   "audit_logs.metadata",
   "audit_logs.changes",
   "cell_metadata.metadata",
@@ -474,6 +475,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "usage_allocations.seat_scope_user_id":
     "Accounting scope; active seat assignment is membership-bound.",
 
+  "account_deletion_remainders.user_id":
+    "Work list of accounts already deleted; organization removal does not erase the user account.",
   "account_deletion_requests.user_id":
     "Account-scoped record; organization removal does not erase the user account.",
   "action_cost_records.user_id":
@@ -496,6 +499,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "agent_skills.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "agent_skills.citation_review":
+    "Published and pending citation checks retain reviewer attribution. The reviewer ID grants no access and the displayed name requires current organization membership.",
   "agent_skills.updated_by":
     "Retained last-editor attribution; a library list names the editor only while they are a member of the organization, and the column grants no access.",
   "ai_memories.user_id":

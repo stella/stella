@@ -410,6 +410,7 @@ export const FAILURE_TAGS = [
   "LinkedWriteRefusedError",
   "ListReplacementError",
   "ListVerificationAccessRevokedError",
+  "ListedAccountNotDeletedError",
   "ListingItemError",
   "LocalModuleLoadError",
   "LocalRunOutputRefused",

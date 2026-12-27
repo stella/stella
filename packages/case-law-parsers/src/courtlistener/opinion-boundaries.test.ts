@@ -5,11 +5,13 @@ import { assertProperty } from "@stll/property-testing";
 
 import { COURTLISTENER_HTML_PARSERS } from "./html";
 import {
+  DOM_OPINION_TYPES,
   hasUnprovenBoundaries,
   unitClass,
   unrecognizedOpinionType,
 } from "./opinion-class";
 import { createTextBudget } from "./outcome";
+import { isOpinionType, OPINION_TYPES } from "./vocabulary";
 
 for (const [row, kind] of [
   ["070rehearing", "rehearing"],
@@ -113,14 +115,53 @@ test("extra text inside a return form cannot be discarded", () => {
   }
 });
 
-test("only a reporter's encoded uppercase name separator is unwrapped", () => {
-  const heading = '<p class="case_cite">1 Rep. 2</p>';
-  const authors = "<p>ALPHA &amp;AMP; BETA, GAMMA. &amp;AMP; DELTA.</p>";
-  expect(prose(heading + authors)).toBe(
-    "1 Rep. 2 ALPHA & BETA, GAMMA. & DELTA.",
-  );
-  expect(prose(authors)).toContain("ALPHA &AMP; BETA");
-  expect(
-    prose(`${heading}<p>Literal: &amp;AMP; and &amp;lt;i&amp;gt;</p>`),
-  ).toContain("Literal: &AMP; and &lt;i&gt;");
+test("encoded entities do not authorize an extra decoding pass", () => {
+  const value = "<p>ALPHA &amp;AMP; BETA</p>";
+  for (const prefix of ["", '<p class="case_cite">1 Rep.</p>']) {
+    expect(parse(prefix + value).status).toBe("unusable");
+  }
+  expect(prose("<p>A &amp; B.</p>")).toBe("A & B.");
+});
+
+test("no separate declaration can become court reasoning", () => {
+  const separate = new Set([
+    "030concurrence",
+    "035concurrenceinpart",
+    "040dissent",
+    "concur",
+    "concurrence",
+    "concurring-in-part-and-dissenting-in-part",
+    "dissent",
+  ]);
+  for (const row of Object.keys(OPINION_TYPES).filter(isOpinionType)) {
+    for (const element of [...DOM_OPINION_TYPES, null, "unclassified"]) {
+      for (const position of ["row", "nested", "sibling"] as const) {
+        const unit = unitClass(row, element, position);
+        const context = JSON.stringify({ row, element, position });
+        if (separate.has(row) || (element !== null && separate.has(element))) {
+          expect(unit.body, context).not.toBe("argumentation");
+          expect(unit.principal, context).toBe(false);
+        }
+        if (position === "sibling" || element === "dissent") {
+          expect(unit.body, context).toBe(
+            element === "dissent" ? "dissent" : "unknown",
+          );
+          expect(unit.principal, context).toBe(false);
+        }
+        if (
+          separate.has(row) &&
+          element !== null &&
+          ["majority", "plurality", "unanimous", "on-the-merits"].includes(
+            element,
+          )
+        ) {
+          expect(unit, context).toEqual({
+            body: "unknown",
+            conflict: true,
+            principal: false,
+          });
+        }
+      }
+    }
+  }
 });

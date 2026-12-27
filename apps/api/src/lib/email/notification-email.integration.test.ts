@@ -1065,10 +1065,12 @@ describe("an email that waited", () => {
         async () => await Promise.reject(new Error("Nothing to remember")),
       ),
     );
-    expect(refusal).toMatchObject({
-      _tag: "NotificationEmailRefusedError",
-      cause: throttled,
-    });
+    expect(refusal).toEqual(
+      expect.objectContaining({
+        _tag: "NotificationEmailRefusedError",
+        cause: throttled,
+      }),
+    );
     expect(await claimedAtOf(notificationId)).toBeNull();
     expect((await deliver(email)).map(({ status }) => status)).toEqual([
       "sent",

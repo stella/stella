@@ -25,6 +25,7 @@
   "GET /v1/skill-blind-tests/:testId",
   "GET /v1/skill-blind-tests/skills/:skillId",
   "GET /v1/skill-builds/skills/:skillId/citation-check",
+  "GET /v1/skill-builds/skills/:skillId/citation-review",
   "GET /v1/skill-builds/threads/:threadId",
   "GET /v1/skills/:skillId/draft",
   "GET /v1/skills/:skillId/draft/files/:fileId",
