@@ -6,6 +6,7 @@ import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabular
 import { type Block, plainTextOf } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
+import { columnEditions } from "./column-editions";
 import { COLUMN_WORK_LIMIT, createColumnWork } from "./column-work";
 import { composeCourtListenerText } from "./compose";
 import type { CourtListenerFrontMatter } from "./front-matter";
@@ -337,8 +338,8 @@ describe("columns of one opinion", () => {
     expect(
       furtherEditions?.map((e) => [e.sourceRowId, textOf(e.blocks)]),
     ).toEqual([
-      ["1:html", [FACTS, REASONS, ORDER].join("\n\n")],
-      ["1:plain_text", separate],
+      ["1-html", [FACTS, REASONS, ORDER].join("\n\n")],
+      ["1-plain-text", separate],
     ]);
   });
 
@@ -721,6 +722,7 @@ const composedOpinion = (columns: Columns, id: string) => {
   return selection.status === "parsed"
     ? {
         opinion,
+        selection,
         format: selection.format,
         units: selection.text.units,
         captions: new Set<string>(),
@@ -1435,4 +1437,67 @@ test("the source walk rejects shifted pages and missing word borders", () => {
     block.plainText = first + last;
     expect(read()).toMatch(/Unrecorded/u);
   }
+});
+
+test("a window cannot bridge two printings", () => {
+  const a = "A".repeat(100);
+  const b = "B".repeat(8);
+  const c = "C".repeat(8);
+  const columns = {
+    xml_harvard: xml(a + b),
+    html: html(c + a + "D".repeat(100)),
+    plain_text: a + "X".repeat(24) + b + c + "Y".repeat(24),
+  };
+  expect(
+    composeAll([{ type: "020lead", columns }]).furtherEditions,
+  ).toHaveLength(2);
+});
+
+test("a short ruling must occur in full", () => {
+  for (const short of ["Affirmed.", `${"A".repeat(62)}B`]) {
+    const xml_harvard = xml(short);
+    const plain_text = "A".repeat(500);
+    expect(
+      readAll([{ type: "020lead", columns: { xml_harvard, plain_text } }]),
+    ).toMatchObject({
+      status: "held",
+      reason: "columns hold different decisions",
+    });
+    expect(
+      compose({ xml_harvard, plain_text: plain_text + short }).format,
+    ).toBe("xml_harvard");
+  }
+});
+
+test("edition candidates stop at the decision budget", () => {
+  const alternate = html(FACTS, REASONS) + "<p>Costs</p>".repeat(39_998);
+  const rows = Array.from({ length: 100 }, (_, i) => {
+    const entry = composedOpinion({ xml_harvard: xml(FACTS) }, String(i + 1));
+    const row = {
+      ...entry.opinion.row,
+      get html() {
+        if (i > 1) {
+          panic("Read past the second candidate");
+        }
+        return alternate;
+      },
+    };
+    return { ...entry, opinion: { ...entry.opinion, row } };
+  });
+  expect(columnEditions(rows, [], createTextBudget())).toBe("over-limit");
+});
+
+test("a link to a statute inside a note stays printed", () => {
+  const xml_harvard =
+    '<opinion><p>Costs<a class="footnote" id="r" href="#n">1</a></p><footnote id="n" label="1"><a class="footnote" href="#statute">1</a><p>Costs</p></footnote></opinion>';
+  const opinions = [
+    { row: opinionRow({ xml_harvard }), type: "020lead" },
+  ] as const;
+  const result = composeCourtListenerText(opinions);
+  expect(
+    result.status === "parsed" && textOf(result.blocks).replace(/\s/gu, ""),
+  ).toBe("Costs11Costs");
+  expect(composeCourtListenerText(opinions, {}, () => undefined)).toEqual(
+    result,
+  );
 });

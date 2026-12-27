@@ -250,3 +250,52 @@ describe("stable block anchors", () => {
     );
   });
 });
+
+const repeated = (text: string) =>
+  ({ text, kind: "paragraph", number: null, publisherAnchor: null }) as const;
+test("suffixes match the restarting allocator", () => {
+  assertProperty(
+    "stable anchor suffix compatibility",
+    fc.property(
+      fc.array(fc.constantFrom("Appeal", "Dismissed", "Granted"), {
+        maxLength: 30,
+      }),
+      fc.integer({ min: 2, max: 6 }),
+      (words, n) => {
+        const base = (word: string) =>
+          withStableBlockAnchors(parse([repeated(word)])).blocks[0]!.anchorId;
+        const kept = `${base("Appeal")}-${String(n)}`;
+        const used = new Set([kept]);
+        const old = words.map((word) => {
+          const stem = base(word);
+          let candidate = stem;
+          for (let i = 2; used.has(candidate); i++) {
+            candidate = `${stem}-${String(i)}`;
+          }
+          used.add(candidate);
+          return candidate;
+        });
+        const blocks = [
+          ...words.map(repeated),
+          { ...repeated("Order"), publisherAnchor: kept },
+        ];
+        expect(
+          withStableBlockAnchors(parse(blocks)).blocks.map((b) => b.anchorId),
+        ).toEqual([...old, kept]);
+      },
+    ),
+  );
+});
+test("twenty thousand repeated edition paragraphs", () => {
+  const ast = parse([repeated("Reasons")]);
+  const blocks = parse([
+    repeated("Introduction"),
+    ...Array.from({ length: 20_000 }, () => repeated("Affirmed.")),
+  ]).blocks.map((b) => ({ ...b, anchorId: `o1-html-${b.anchorId}` }));
+  expect(
+    withStableBlockAnchors({
+      ...ast,
+      furtherEditions: [{ sourceRowId: "1-html", blocks }],
+    }).furtherEditions?.[0]?.blocks.at(-1)?.anchorId,
+  ).toEndWith("-20000");
+}, 3000);

@@ -7,6 +7,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { PublicCountry } from "@stll/api-contract/public-country-capability";
+import { composeCourtListenerText } from "@stll/case-law-parsers/courtlistener/compose";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { section72aSubsection1Blocks } from "@stll/legal-ast/fixtures/cz-141-1961-section-72a";
 import { section128Subsection2Blocks } from "@stll/legal-ast/fixtures/sk-300-2005-section-128";
@@ -202,6 +203,78 @@ describe("a cited provision's wording", () => {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
     await GlobalRegistrator.unregister();
   });
+  test("a column note previews, opens and returns to its call", async () => {
+    const body =
+      "The carrier delivered the timber to the wharf on the third day, and the consignee signed for it without protest.";
+    const note =
+      "The bill was amended twice before trial. Neither amendment changes the agreed price of the timber.";
+    const result = composeCourtListenerText([
+      {
+        type: "020lead",
+        row: {
+          id: "123",
+          type: "020lead",
+          cluster_id: "9",
+          xml_harvard: `<opinion><p>${body}</p></opinion>`,
+          html_columbia: `<p>${body}<a href="#fn1">1</a></p><div class="footnote" id="fn1"><p>${note}</p></div>`,
+          html: "",
+          plain_text: "",
+          html_lawbox: "",
+          html_with_citations: "",
+          html_anon_2020: "",
+          xml_scan: "",
+          date_created: "",
+          date_modified: "",
+          author_id: "",
+          author_str: "",
+          joined_by_str: "",
+          per_curiam: "f",
+          sha1: "",
+          page_count: "",
+          download_url: "",
+          local_path: "",
+          extracted_by_ocr: "f",
+        },
+      },
+    ]);
+    const edition = result.status === "parsed" && result.furtherEditions?.at(0);
+    if (!edition) {
+      panic("Missing printing");
+    }
+    const reader = await mount(
+      <article>
+        {edition.blocks.map((block) => (
+          <BlockRenderer
+            key={block.id}
+            variant="case-law"
+            block={block}
+            activeMatchIndex={-1}
+            rangesByPieceId={{}}
+            noteBackJumpTo={block.anchorId}
+          />
+        ))}
+      </article>,
+    );
+    const call =
+      reader.querySelector<HTMLAnchorElement>("a.reader-note-ref") ??
+      panic("Missing call");
+    const target =
+      document.querySelector(`[id="${call.hash.slice(1)}"]`) ??
+      panic("Missing note");
+    expect(edition.sourceRowId).toBe("123-html-columbia");
+    await act(async () => call.focus());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+      note,
+    );
+    await act(async () => call.click());
+    expect(document.activeElement === target).toBe(true);
+    const back =
+      target.querySelector<HTMLButtonElement>(".reader-note-back button") ??
+      panic("Missing return");
+    await act(async () => back.click());
+    expect(document.activeElement === call).toBe(true);
+  });
+
   test("missing words are named in the quoted wording, and never by a link to the decision's publisher", async () => {
     const before = "The fee is ";
     const container = await mount(

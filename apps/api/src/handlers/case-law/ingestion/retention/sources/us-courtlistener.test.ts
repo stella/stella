@@ -250,7 +250,7 @@ describe("CourtListener retention projection", () => {
     );
     const decision = mapped(record);
     expect(decision.documentAst).toMatchObject({
-      furtherEditions: [{ sourceRowId: expect.stringMatching(/:html$/u) }],
+      furtherEditions: [{ sourceRowId: expect.stringMatching(/-html$/u) }],
     });
     await expectRetained(decision);
   });
