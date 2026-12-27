@@ -143,7 +143,7 @@
     "deletionOnly": "L'activité enregistrée ne peut pas être ouverte, car la clé qui la déverrouille n'est plus sur cet ordinateur. Vous pouvez effacer l'activité enregistrée et les brouillons inachevés pour recommencer.",
     "detailsManaged": "Votre organisation a désactivé les titres de fenêtres et les documents sur cet ordinateur. Les noms des applications sont toujours enregistrés.",
     "detailsUnavailable": "Les détails ne sont pas disponibles sur cet appareil. Les noms des applications restent enregistrés.",
-    "detectCalls": "Enregistrer les appels",
+    "detectCalls": "Mesurer le temps passé en appel",
     "detectCallsDescription": "Le temps pendant lequel une app d’appel prise en charge ou un navigateur utilise votre micro compte comme un appel. Aucun son n’est enregistré.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "Le son est envoyé à stella et au fournisseur du modèle choisi dans les paramètres de Dictée pour être transcrit. stella ne le conserve pas.",
       "cloudDescriptionModel": "Le son est envoyé à stella et au fournisseur de {model} pour être transcrit. stella ne le conserve pas.",
+      "cloudDescriptionProvider": "Avec stella AI, stella envoie votre audio à un service de transcription qui utilise {model} de {provider}. stella ne conserve pas votre audio.",
       "loadingModel": "Vérification du modèle de transcription de stella AI…",
       "localDescription": "L’enregistrement reste sur cet ordinateur.",
       "localMissing": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, pour transcrire sur cet ordinateur.",
