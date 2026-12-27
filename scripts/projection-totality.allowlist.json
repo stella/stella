@@ -20,6 +20,10 @@
     "reason": "unguarded as of 2026-09-23, when its rename to a list/get handler made it a projection module; add the projection guard when next touched"
   },
   {
+    "file": "apps/api/src/handlers/case-law/ingestion/reread-columns.ts",
+    "reason": "The exhaustive policy selects schema columns for internal snapshots, receipts and restores. It reads no rows and exposes no client response."
+  },
+  {
     "file": "apps/api/src/handlers/case-law/ingestion/reread-list.ts",
     "reason": "not a client projection: the rows it reads are run bookkeeping, and it answers counts and outcomes to the operator script"
   },
