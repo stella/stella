@@ -2658,10 +2658,9 @@ export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
   const directories = readdirSync(DRIZZLE_DIR).filter((name) =>
     name.endsWith("_editor_write_versions"),
   );
-  const directory = directories.at(0);
-  if (!directory || directories.length !== 1) {
-    return panic("Expected one editor write versions migration");
-  }
+  const directory =
+    (directories.length === 1 ? directories.at(0) : undefined) ??
+    panic("Expected one editor write versions migration");
   const migration = nodePath.join(DRIZZLE_DIR, directory, "migration.sql");
   for (const statement of readMigrationStatements(migration)) {
     if (
