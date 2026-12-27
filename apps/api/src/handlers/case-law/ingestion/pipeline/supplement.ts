@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { caseLawDecisionSupplements } from "@/api/db/schema";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { finishMergedMirror } from "@/api/handlers/case-law/ingestion/pipeline/decision-corpus";
 import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   PROCESS_DECISION_RETRY_REASON,
@@ -205,6 +206,19 @@ const leaveFormerHolder = async (
   );
 };
 
+const merged = async (
+  placement: SupplementPlacement,
+  judgmentId: SafeId<"caseLawDecision">,
+) =>
+  (await finishMergedMirror(placement, judgmentId)) ??
+  Result.ok(
+    (await judgmentOwnsSupplementRaw(placement, judgmentId)) ??
+      (await absorbSupplementIntoJudgment(placement, judgmentId, {
+        type: "merged",
+        judgmentId,
+      })),
+  );
+
 /**
  * Store one supplement and put it where it belongs: inside its judgment's
  * document when a stored ruling is its judgment, otherwise as a decision of
@@ -331,18 +345,11 @@ export const processSupplement = async (
     );
   }
 
-  const merged = async (): Promise<ProcessSupplementResult> =>
-    (await judgmentOwnsSupplementRaw(placement, judgment.id)) ??
-    (await absorbSupplementIntoJudgment(placement, judgment.id, {
-      type: "merged",
-      judgmentId: judgment.id,
-    }));
-
   if (
     row.decisionId === judgment.id &&
     row.mergedSourceHash === row.sourceHash
   ) {
-    return Result.ok(await merged());
+    return await merged(placement, judgment.id);
   }
 
   const rebuilt = await rebuildStoredJudgment({
@@ -426,13 +433,19 @@ export const processSupplement = async (
         .limit(1),
     )
   ).at(0);
+  if (!after) {
+    return Result.ok({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      disposition: { type: "removed", formerJudgmentId: judgment.id },
+    });
+  }
   if (
-    after?.decisionId === judgment.id &&
+    after.decisionId === judgment.id &&
     after.mergedSourceHash === after.sourceHash
   ) {
     // The judgment's write absorbed the row already, or reported that it
     // could not; asking again settles which.
-    return Result.ok(await merged());
+    return await merged(placement, judgment.id);
   }
   return await keepSupplementStandalone(
     placement,

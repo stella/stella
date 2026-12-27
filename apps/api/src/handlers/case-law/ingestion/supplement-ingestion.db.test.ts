@@ -77,6 +77,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
 import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
@@ -115,6 +116,7 @@ import {
   createReconcileAbsorptionHoldsTask,
   RECONCILE_ABSORPTION_HOLDS_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -520,6 +522,105 @@ const UNRULED_REASONS = saosRow({
   caseNumber: "III Ca 512/18",
   body: REASONS_TEXT,
 });
+
+// timeout: repeat the committed merge at every transaction boundary of recovery.
+test("merged reasons survive interrupted mirror publication", async () => {
+  const reader = db;
+  let boundaries = 0;
+  for (let cut = -1; cut <= boundaries; cut++) {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    const { id } = await decisionBy(fixture.sourceId, "339002");
+    const read = async () =>
+      (await reader.query.caseLawDecisions.findFirst({
+        where: { id: { eq: id } },
+        columns: {
+          corpusMirrorStatus: true,
+          fulltext: true,
+          sourceHash: true,
+          documentAst: true,
+          sections: true,
+          sourceObservationOrder: true,
+        },
+      })) ?? panic("missing judgment");
+    const status = async () => (await read()).corpusMirrorStatus;
+    let uploads = 0;
+    const visit = async (connection: ScopedDb) =>
+      (
+        await processSupplement({
+          ...fixture,
+          supplement: supplementOf(REASONS),
+          scopedDb: connection,
+          observedAt: new Date("2026-09-23T10:00:00Z"),
+          reparseStoredRaw,
+          readStoredRaw,
+          corpus: {
+            mode: "dual-write",
+            transfer: {
+              layout: "packs",
+              writeObjects: refuseObjectWrites,
+              putPacks: async () => {
+                uploads++;
+                return Result.ok(undefined);
+              },
+            },
+          },
+        })
+      ).unwrap();
+    const lost = await rejectionOf(
+      visit(async (operation) => {
+        const value = await scopedDb(operation);
+        if ((await status()) === "pending") {
+          throw new TypeError("interrupted after commit");
+        }
+        return value;
+      }),
+    );
+    expect(uploads).toBe(0);
+    expect(String(lost)).toContain("interrupted after commit");
+    const pending = await read();
+    expect(pending.fulltext?.split(REASONS_TEXT)).toHaveLength(2);
+
+    if (cut === -1) {
+      await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId: fixture.sourceId,
+            parserVersion: 1,
+            entries: [
+              { decisionId: id, inputDigest: "input", outputDigest: "output" },
+            ],
+          }),
+      );
+      await visit(scopedDb);
+      expect(await read()).toEqual(pending);
+      expect(uploads).toBe(0);
+      continue;
+    }
+    let step = 0;
+    const first = await visit(async (operation) => {
+      const value = await scopedDb(operation);
+      if (++step === cut) {
+        const second = await visit(scopedDb);
+        expect(second).toMatchObject(
+          (await status()) === "pending"
+            ? { reason: PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE }
+            : { disposition: { type: "merged", judgmentId: id } },
+        );
+      }
+      return value;
+    });
+    if (cut === 0) {
+      boundaries = step;
+    }
+    expect(step).toBeGreaterThanOrEqual(cut);
+    expect(first).toMatchObject({
+      disposition: { type: "merged", judgmentId: id },
+    });
+    expect(await read()).toEqual({ ...pending, corpusMirrorStatus: "settled" });
+    expect(await decisionRows(fixture.sourceId)).toHaveLength(1);
+  }
+}, 120_000);
 
 describe("reasons published apart from their ruling", () => {
   test("merge into a ruling already stored, and its citations become the ruling's", async () => {
