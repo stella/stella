@@ -61,6 +61,7 @@ import {
   releaseCorpusProjectionReservationForQuarantineTx,
   settleCorpusProjectionReservationsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 import {
   readCorpusAtAuthoritativePointer,
@@ -880,9 +881,17 @@ export const projectionReadWindows = (
       }
       return astS3Key === null ? [textS3Key] : [textS3Key, astS3Key];
     });
-    const prime = loadOnce(
-      async () => await prefetchCorpusTombstones(keys, readCorpusTombstones),
-    );
+    const prime = loadOnce(async () => {
+      // Malformed pointers still fail their owning reads.
+      const valid = keys.filter((key) =>
+        Result.try(() => parseCorpusLocation(key)).isOk(),
+      );
+      // Cache the ordinary reader on failure so later members cannot retry the batch.
+      const result = await Result.tryPromise(
+        async () => await prefetchCorpusTombstones(valid, readCorpusTombstones),
+      );
+      return result.unwrapOr(readCorpusTombstones);
+    });
     const readTombstones: CorpusTombstoneReader = async (locations) => {
       const primed = await prime();
       return await primed(locations);
