@@ -20,6 +20,8 @@ import {
   caseLawIndexJobs,
   caseLawMatterLinks,
   caseLawReconciliationItems,
+  caseLawRereadItems,
+  caseLawRereadRuns,
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
@@ -88,6 +90,8 @@ const FIXTURE_SESSION = `INSERT INTO "session" (id, token, user_id, expires_at, 
 const FIXTURE_CHAT_THREAD = `INSERT INTO chat_threads (id, user_id, title, organization_id) VALUES ('${ID}', 'user', 'Thread', 'org')`;
 /** A current-format message on the fixture thread. */
 const FIXTURE_CHAT_MESSAGE = `INSERT INTO chat_messages (id, thread_id, user_id, role, content) VALUES ('${ID_2}', '${ID}', 'user', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb)`;
+/** A comment on the fixture message. */
+const FIXTURE_THREAD_COMMENT = `INSERT INTO comments (id, thread_id, message_id, author_id, body, entity_feature_gate) VALUES ('${ID_3}', '${ID}', '${ID_2}', 'user', 'Checked', 'open')`;
 const FIXTURE_CASE_LAW_SOURCE = `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`;
 /** A decision of the fixture source. */
 const FIXTURE_CASE_LAW_DECISION = `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`;
@@ -2080,6 +2084,43 @@ const SEEDS = {
       status: "owed",
     },
   ),
+  case_law_reread_items_prior_keys_match_state: typedNoRowSeed(
+    caseLawRereadItems,
+    "case_law_reread_items_prior_keys_match_state",
+    {
+      runId: toSafeId(ID_2),
+      seq: 1,
+      decisionId: toSafeId(ID_3),
+      inputDigest: "fixture-input",
+      outputDigest: "fixture-output",
+      state: "pending",
+    },
+    {
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          `INSERT INTO case_law_reread_runs (id, source_id, listed_count, parser_version) VALUES ('${ID_2}', '${ID}', 1, 1)`,
+        ]);
+      },
+    },
+  ),
+  case_law_reread_runs_status_values: typedNoRowSeed(
+    caseLawRereadRuns,
+    "case_law_reread_runs_status_values",
+    {
+      id: toSafeId(ID_2),
+      sourceId: toSafeId(ID),
+      listedCount: 0,
+      parserVersion: 1,
+      status: "stopped",
+      stopReason: "technical",
+    },
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
+      },
+    },
+  ),
   case_law_identifier_retry_shape: noRowSeed(
     "case_law_decision_identifier_backfills",
     "case_law_identifier_retry_shape",
@@ -2267,12 +2308,40 @@ const SEEDS = {
   notifications_kind_check: noRowSeed(
     "notifications",
     "notifications_kind_check",
-    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture')`,
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
+  ),
+  notifications_comment_id_comments_id_fkey: noRowSeed(
+    "notifications",
+    "notifications_comment_id_comments_id_fkey",
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
+  ),
+  comments_thread_fk: noRowSeed(
+    "comments",
+    "comments_thread_fk",
+    FIXTURE_THREAD_COMMENT,
+    { parents: withFixtureMessage },
+  ),
+  comments_parent_check: noRowSeed(
+    "comments",
+    "comments_parent_check",
+    FIXTURE_THREAD_COMMENT,
+    { parents: withFixtureMessage },
+  ),
+  comment_mentions_comment_id_fk: noRowSeed(
+    "comment_mentions",
+    "comment_mentions_comment_id_fk",
+    `INSERT INTO comment_mentions (id, comment_id, user_id, start, "end", entity_feature_gate) VALUES ('${ID}', '${ID_3}', 'user', 0, 4, 'open')`,
+    {
+      parents: async (client) => {
+        await withFixtureMessage(client);
+        await client.unsafe(FIXTURE_THREAD_COMMENT);
+      },
+    },
   ),
   notifications_entity_type_check: noRowSeed(
     "notifications",
     "notifications_entity_type_check",
-    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_type, entity_id) VALUES ('${ID}', 'user', 'org', 'task_assigned', '{}', 'fixture', 'task', '${ID_2}')`,
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_type, entity_id, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'task_assigned', '{}', 'fixture', 'task', '${ID_2}', 'open')`,
   ),
   "invoice-sent-at": {
     kind: "row-work",

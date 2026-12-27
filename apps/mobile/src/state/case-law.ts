@@ -7,8 +7,14 @@ import {
   createCaseLawDecisionPath,
   createCaseLawDecisionRouteParams,
 } from "@stll/api-contract/case-law-decision-route";
-import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
-import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
+import {
+  CASE_LAW_REGION_BY_COUNTRY,
+  PUBLIC_CASE_LAW_PAGE_COUNTRIES,
+} from "@stll/api-contract/case-law-launch-readiness";
+import type {
+  CaseLawBrowserCountry,
+  PublicCaseLawCountry,
+} from "@stll/api-contract/case-law-launch-readiness";
 import {
   DECISION_BODY_UNAVAILABLE_REASON,
   TEXT_ABSENCE_REASON,
@@ -52,6 +58,10 @@ const PAGE_SIZE = 25;
 export const CASE_LAW_COUNTRIES = PUBLIC_CASE_LAW_PAGE_COUNTRIES;
 
 export type CaseLawCountry = PublicCaseLawCountry;
+
+/** The region the catalogs name a jurisdiction by (`law.country`). */
+export const caseLawRegion = (country: CaseLawBrowserCountry) =>
+  CASE_LAW_REGION_BY_COUNTRY[country];
 
 /**
  * The jurisdiction a reader starts in, by the app's language: the web's
@@ -437,15 +447,3 @@ function summarize(
     preview: headnoteText(decision.headnote),
   };
 }
-
-/** A jurisdiction's flag and short name, for the choice over the list. */
-const COUNTRY_LABELS: Readonly<Record<string, string>> = {
-  CZE: "🇨🇿 CZ",
-  EU: "🇪🇺 EU",
-  HUN: "🇭🇺 HU",
-  POL: "🇵🇱 PL",
-  SVK: "🇸🇰 SK",
-};
-
-export const countryLabel = (country: CaseLawCountry): string =>
-  COUNTRY_LABELS[country] ?? country;

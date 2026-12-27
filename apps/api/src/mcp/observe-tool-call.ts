@@ -81,10 +81,12 @@ const captureMcpToolCalled = ({
   mode,
   toolName,
   durationMs,
+  slotWaitMs,
   resultOutcome,
   thrownError,
 }: Omit<ObserveMcpToolCallOptions, "run"> & {
   durationMs: number;
+  slotWaitMs: number | undefined;
   resultOutcome: McpToolCallAnalyticsOutcome;
   thrownError?: unknown;
 }): void => {
@@ -96,6 +98,7 @@ const captureMcpToolCalled = ({
     tool: classifyMcpMetricToolName(toolName, { mode, session: context }),
     mode,
     duration_ms: Math.max(0, Math.round(durationMs)),
+    slot_wait_ms: Math.round(slotWaitMs ?? 0),
     credential_type: context.sessionCredentialType ?? "unspecified",
     transport: currentMcpMetricTransport(),
   } as const;
@@ -371,7 +374,10 @@ export const observeMcpToolCall = async ({
           thrownError = error;
           throw error;
         } finally {
-          const durationMs = performance.now() - startedAt;
+          const durationMs = Math.max(
+            0,
+            performance.now() - startedAt - (slotWaitMs ?? 0),
+          );
           const requestBytes = currentMcpRequestBytes();
           if (capability.id !== undefined) {
             setMcpMetricCapabilityId(capability.id);
@@ -399,6 +405,7 @@ export const observeMcpToolCall = async ({
             mode,
             toolName,
             durationMs,
+            slotWaitMs,
             resultOutcome,
             ...(thrownError === undefined ? {} : { thrownError }),
           });

@@ -78,6 +78,7 @@
     "category": "Kategoria",
     "categoryName": "Nazwa kategorii",
     "changeColor": "Zmień kolor",
+    "changeNotSaved": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
     "changedTo": "zmieniono na",
     "chooseAction": "Wybierz czynność do zatwierdzenia.",
     "chooseFile": "Wybierz plik",
@@ -116,8 +117,6 @@
     "connect": "Połącz",
     "connected": "Połączono",
     "connecting": "Łączenie…",
-    "connectionLost": "Utracono połączenie",
-    "connectionLostDescription": "Utracono połączenie z serwerem. Automatyczne ponowne łączenie.",
     "contactUs": "Skontaktuj się z nami",
     "convertTo": "Konwertuj na",
     "copied": "Skopiowano",
@@ -181,6 +180,7 @@
     "done": "Gotowe",
     "doubleClickToRename": "Kliknij dwukrotnie, aby zmienić nazwę",
     "download": "Pobierz",
+    "downloadCopy": "Pobierz kopię",
     "downloadOriginal": "Pobierz oryginał",
     "downloading": "Pobieranie…",
     "dragAndDrop": {
@@ -243,6 +243,15 @@
           "draft": "Sporządzenie apelacji",
           "number": "Faktura {number}",
           "review": "Weryfikacja umowy"
+        },
+        "mail": {
+          "client": {
+            "text": "Przesyłam podpisaną umowę."
+          },
+          "court": {
+            "name": "Sąd okręgowy",
+            "text": "Rozprawa zostaje przeniesiona na 14 marca na godz. 9:00."
+          }
         },
         "matters": {
           "deadline": "Wnieść apelację",
@@ -407,6 +416,7 @@
     "nextMatch": "Następne wystąpienie",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Brak zmian do zapisania.",
+    "noConnection": "Brak połączenia z aplikacją stella",
     "noDateToClear": "Nie wpisano daty.",
     "noFileChosen": "Nie wybrano pliku",
     "noFiltersToClear": "Nie zastosowano filtrów.",
@@ -417,8 +427,10 @@
     "noType": "Bez typu",
     "noVersions": "Brak historii wersji",
     "none": "Brak",
+    "notConfirmed": "Niepotwierdzone",
     "notConnected": "Nie połączono",
     "notNow": "Nie teraz",
+    "notSaved": "Nie zapisano",
     "notStated": "Nie podano",
     "note": "Notatka",
     "notes": "Notatki",
@@ -455,6 +467,7 @@
     "reason": "Powód",
     "recommended": "Polecane",
     "reconnect": "Połącz ponownie",
+    "reconnectFailed": "Kilka prób ponownego połączenia nie powiodło się.",
     "reconnecting": "Ponowne łączenie…",
     "reference": "Numer referencyjny",
     "refresh": "Odśwież",
@@ -508,6 +521,7 @@
     "selectTimeEntry": "Wybierz wpis czasu pracy.",
     "selected": "Zaznaczone",
     "selectedCount": "{count, plural, one {# zaznaczony} few {# zaznaczone} many {# zaznaczonych} other {# zaznaczonego}}",
+    "sendAgain": "Wyślij ponownie",
     "sending": "Wysyłanie…",
     "settings": "Ustawienia",
     "showAll": "Pokaż wszystko",
@@ -634,6 +648,8 @@
       "anonymizationTermConflict": "Jeden z terminów odpowiada innej pozycji na liście, zapisanej inaczej. Pomiń go albo najpierw usuń tamtą pozycję.",
       "anonymizationTermLimitReached": "Lista osiągnęła limit terminów. Usuń te, których już nie potrzebujesz, albo dodaj ich mniej.",
       "browserSiteGrantLimitReached": "Możesz zezwolić na najwyżej 100 stron. Najpierw usuń jedną w Ustawieniach, w sekcji Połączenia.",
+      "chatCommentMentionNotReader": "Wspomnieć można tylko osoby, które już mogą otworzyć ten czat. Usuń imię i spróbuj ponownie.",
+      "chatMessageNotFound": "Tej wiadomości nie ma już w czacie.",
       "chatQueueSenderFull": "W tym czacie czeka już tyle Twoich wiadomości, ile może mieć jedna osoba. Poczekaj, aż część zostanie wysłana.",
       "chatShareAlreadyParticipant": "Ten czat jest już udostępniony tej osobie.",
       "chatShareCoworkUnavailableForLocalRun": "Ten czat działa na komputerze, więc można go udostępnić tylko do odczytu. Uruchom go w chmurze, aby współpracować w nim razem.",
@@ -805,6 +821,7 @@
     "failedToSaveTemplate": "Nie udało się zapisać szablonu",
     "failedToStartWorkflow": "Nie udało się uruchomić procesu",
     "matterNotFound": "Sprawa nie została znaleziona",
+    "printFailed": "Nie udało się wydrukować dokumentu",
     "uploadFailed": "Przesyłanie nie powiodło się"
   },
   "feedback": {
@@ -907,10 +924,12 @@
   "routeError": {
     "backToMatters": "Wróć do spraw",
     "copyReference": "Kopiuj identyfikator błędu",
-    "descriptionAdministrator": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw lub skontaktuj się z administratorem, podając poniższy identyfikator.",
-    "descriptionNone": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw.",
-    "descriptionReport": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw lub zgłoś go, podając poniższy identyfikator.",
+    "descriptionAdministrator": "Spróbuj ponownie za chwilę. Jeśli to się powtarza, wyślij administratorowi identyfikator z sekcji Szczegóły.",
+    "descriptionNone": "Spróbuj ponownie za chwilę.",
+    "descriptionReport": "Spróbuj ponownie za chwilę. Jeśli to się powtarza, zgłoś to w sekcji Szczegóły.",
     "errorReferencePending": "Poczekaj, aż pojawi się identyfikator błędu.",
+    "notAvailable": "Ta strona jest niedostępna",
+    "notAvailableDescription": "Została przeniesiona lub usunięta albo nie została Ci udostępniona.",
     "reference": "Identyfikator błędu",
     "reportProblem": "Zgłoś problem",
     "title": "Nie udało się otworzyć tej strony"
@@ -1036,6 +1055,8 @@
     }
   },
   "session": {
+    "ended": "Twoja sesja się zakończyła",
+    "endedDescription": "Po zalogowaniu wrócisz na tę stronę.",
     "expired": "Twoja sesja wygasła",
     "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
     "noOrganization": {
@@ -1076,7 +1097,6 @@
     "folderCreated": "Folder utworzony",
     "invitationCanceled": "Zaproszenie anulowane",
     "invitationResent": "Zaproszenie wysłane ponownie",
-    "invitationSent": "Zaproszenie wysłane",
     "matterNumberingUpdated": "Numeracja spraw zaktualizowana",
     "memberAdded": "Członek dodany",
     "memberRemoved": "Członek usunięty",

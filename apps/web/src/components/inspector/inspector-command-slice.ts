@@ -3,6 +3,78 @@ import type {
   InspectorCommandStore,
 } from "@/components/inspector/inspector-store-types";
 
+/** Drops what was asked of a tab that is no longer among `tabIds`. */
+const withoutCommandsFor = (
+  state: InspectorCommandStore,
+  tabIds: ReadonlySet<string>,
+): Partial<InspectorCommandStore> => {
+  let changed = false;
+  const patch: Partial<InspectorCommandStore> = {};
+
+  if (
+    state.pendingDocxEditTabId !== null &&
+    !tabIds.has(state.pendingDocxEditTabId)
+  ) {
+    patch.pendingDocxEditTabId = null;
+    changed = true;
+  }
+  if (
+    state.pendingRenameTabId !== null &&
+    !tabIds.has(state.pendingRenameTabId)
+  ) {
+    patch.pendingRenameTabId = null;
+    changed = true;
+  }
+  if (
+    state.pendingCommentFocus !== null &&
+    !tabIds.has(state.pendingCommentFocus.tabId)
+  ) {
+    patch.pendingCommentFocus = null;
+    changed = true;
+  }
+  if (
+    state.pendingBlockScroll !== null &&
+    !tabIds.has(state.pendingBlockScroll.tabId)
+  ) {
+    patch.pendingBlockScroll = null;
+    changed = true;
+  }
+  if (
+    state.pendingDocxComment !== null &&
+    !tabIds.has(state.pendingDocxComment.tabId)
+  ) {
+    patch.pendingDocxComment = null;
+    changed = true;
+  }
+  if (
+    state.pendingPdfPageScroll !== null &&
+    !tabIds.has(state.pendingPdfPageScroll.tabId)
+  ) {
+    patch.pendingPdfPageScroll = null;
+    changed = true;
+  }
+  if (state.pdfPassage !== null && !tabIds.has(state.pdfPassage.tabId)) {
+    patch.pdfPassage = null;
+    changed = true;
+  }
+  if (
+    state.desktopOpenAttention !== null &&
+    !tabIds.has(state.desktopOpenAttention.fieldId)
+  ) {
+    patch.desktopOpenAttention = null;
+    changed = true;
+  }
+  if (
+    state.pendingFileChatDraft !== null &&
+    !tabIds.has(state.pendingFileChatDraft.fileFieldId)
+  ) {
+    patch.pendingFileChatDraft = null;
+    changed = true;
+  }
+
+  return changed ? patch : state;
+};
+
 /** Commands that must survive until a lazily mounted consumer acknowledges them. */
 export const createInspectorCommandSlice = (
   set: InspectorCommandSet,
@@ -10,6 +82,7 @@ export const createInspectorCommandSlice = (
   desktopOpenAttention: null,
   pendingRenameTabId: null,
   pendingComposerFocus: null,
+  pendingCommentFocus: null,
   pendingBlockScroll: null,
   pendingDocxComment: null,
   blockScrollSeq: 0,
@@ -82,6 +155,22 @@ export const createInspectorCommandSlice = (
         : { pendingComposerFocus: null },
     ),
 
+  requestCommentFocus: ({ tabId, commentId }) =>
+    set((state) => ({
+      pendingCommentFocus: {
+        tabId,
+        commentId,
+        sequence: (state.pendingCommentFocus?.sequence ?? 0) + 1,
+      },
+    })),
+
+  clearCommentFocus: (sequence) =>
+    set((state) =>
+      state.pendingCommentFocus?.sequence === sequence
+        ? { pendingCommentFocus: null }
+        : state,
+    ),
+
   requestDocxEdit: (tabId) =>
     set((state) =>
       state.pendingDocxEditTabId === tabId
@@ -152,64 +241,5 @@ export const createInspectorCommandSlice = (
     })),
 
   clearCommandsForMissingTabs: (tabIds) =>
-    set((state) => {
-      let changed = false;
-      const patch: Partial<InspectorCommandStore> = {};
-
-      if (
-        state.pendingDocxEditTabId !== null &&
-        !tabIds.has(state.pendingDocxEditTabId)
-      ) {
-        patch.pendingDocxEditTabId = null;
-        changed = true;
-      }
-      if (
-        state.pendingRenameTabId !== null &&
-        !tabIds.has(state.pendingRenameTabId)
-      ) {
-        patch.pendingRenameTabId = null;
-        changed = true;
-      }
-      if (
-        state.pendingBlockScroll !== null &&
-        !tabIds.has(state.pendingBlockScroll.tabId)
-      ) {
-        patch.pendingBlockScroll = null;
-        changed = true;
-      }
-      if (
-        state.pendingDocxComment !== null &&
-        !tabIds.has(state.pendingDocxComment.tabId)
-      ) {
-        patch.pendingDocxComment = null;
-        changed = true;
-      }
-      if (
-        state.pendingPdfPageScroll !== null &&
-        !tabIds.has(state.pendingPdfPageScroll.tabId)
-      ) {
-        patch.pendingPdfPageScroll = null;
-        changed = true;
-      }
-      if (state.pdfPassage !== null && !tabIds.has(state.pdfPassage.tabId)) {
-        patch.pdfPassage = null;
-        changed = true;
-      }
-      if (
-        state.desktopOpenAttention !== null &&
-        !tabIds.has(state.desktopOpenAttention.fieldId)
-      ) {
-        patch.desktopOpenAttention = null;
-        changed = true;
-      }
-      if (
-        state.pendingFileChatDraft !== null &&
-        !tabIds.has(state.pendingFileChatDraft.fileFieldId)
-      ) {
-        patch.pendingFileChatDraft = null;
-        changed = true;
-      }
-
-      return changed ? patch : state;
-    }),
+    set((state) => withoutCommandsFor(state, tabIds)),
 });

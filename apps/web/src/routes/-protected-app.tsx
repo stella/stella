@@ -21,7 +21,6 @@ import type { MatterChromeStyle } from "@stll/ui/matter-colors";
 import { Menu, MenuAnchor, MenuPopup } from "@stll/ui/menu";
 import { Separator } from "@stll/ui/separator";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@stll/ui/sheet";
-import { Skeleton } from "@stll/ui/skeleton";
 import { TOAST_RIGHT_OFFSET_VAR } from "@stll/ui/toast";
 import { useViewportWidth } from "@stll/ui/use-viewport-width";
 import { cn } from "@stll/ui/utils";
@@ -47,7 +46,6 @@ import { DocxEditorHost } from "@/components/docx/docx-editor-host";
 import { DragAndDropLiveRegion } from "@/components/drag-and-drop-live-region";
 import { resolveInspectorDockVisibility } from "@/components/inspector/inspector-dock-visibility";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
-import { InspectorTabHeaderPending } from "@/components/inspector/inspector-tab-header-frame";
 import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -55,6 +53,7 @@ import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
+import { InspectorPanelPending } from "@/components/inspector/registered-inspector-view";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
@@ -79,6 +78,7 @@ import { DocumentReferenceUploadDialog } from "@/components/workspaces/document-
 import { useGlobalChatMentionRegistration } from "@/features/chat/hooks/use-global-chat-mention-registration";
 import { MakeSkillReviewDialog } from "@/features/chat/make-skill-review-dialog";
 import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-editor/playbook-pane-leave-confirmation";
+import { LawSuggestionRunNotice } from "@/features/law-suggestions/law-suggestion-run-notice";
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -154,17 +154,6 @@ const InspectorRailFallback = () => {
 
 // The phone sheet while the panel chunk loads. Its header is the tab header in
 // its pending phase, so the header does not move when the panel replaces it.
-const MobileInspectorFallback = () => (
-  <div className="bg-background flex h-full min-w-0 flex-col">
-    <InspectorTabHeaderPending />
-    <div className="space-y-3 px-4 py-4">
-      <Skeleton className="h-7 w-2/3" />
-      <Skeleton className="h-8 w-full" />
-      <Skeleton className="h-8 w-full" />
-    </div>
-  </div>
-);
-
 /**
  * The signed-in app chrome: sidebar, inspector dock, chat providers and the
  * header. `_protected` renders it around its routes; any other route tree
@@ -345,6 +334,9 @@ const ProtectedAppFrameInner = ({
                 <QuickEntry />
                 <CreateMatterDialog />
                 <MakeSkillReviewDialog />
+                {/* Not lazy: React holds the inspector's first requests back
+                    for 300 ms after another boundary was revealed. */}
+                <LawSuggestionRunNotice />
                 <AttachedTemplateUploadDialog />
                 <DocumentReferenceUploadDialog />
                 <ExactDuplicateUploadDialog />
@@ -662,11 +654,8 @@ function WorkspaceInspectorSidePanel({
         }}
         open={sheetOpen}
       >
-        {/* The sheet's default edge width leaves the page peeking past the
-            backdrop, as the sidebar sheet does, so a tap outside dismisses
-            it from either edge. */}
         <SheetPopup
-          className="h-dvh md:hidden"
+          className="h-dvh w-full max-w-none md:hidden"
           showCloseButton={false}
           side="inline-end"
           style={routeMatterChromeStyle}
@@ -674,7 +663,7 @@ function WorkspaceInspectorSidePanel({
           <SheetHeader className="sr-only">
             <SheetTitle>{t("inspector.title")}</SheetTitle>
           </SheetHeader>
-          <Suspense fallback={<MobileInspectorFallback />}>
+          <Suspense fallback={<InspectorPanelPending />}>
             <LazyInspectorPanel
               routeMatterColor={routeMatterColor}
               workspaceId={activeWorkspaceId}

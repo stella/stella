@@ -78,6 +78,7 @@
     "category": "Kategooria",
     "categoryName": "Kategooria nimi",
     "changeColor": "Muuda värvi",
+    "changeNotSaved": "Muudatust ei salvestatud. Proovige uuesti.",
     "changedTo": "muudetud väärtuseks",
     "chooseAction": "Valige kinnitatav toiming.",
     "chooseFile": "Vali fail",
@@ -116,8 +117,6 @@
     "connect": "Ühenda",
     "connected": "Ühendatud",
     "connecting": "Ühendamine…",
-    "connectionLost": "Ühendus katkes",
-    "connectionLostDescription": "Kaotasime ühenduse serveriga. Proovime automaatselt uuesti.",
     "contactUs": "Võtke meiega ühendust",
     "convertTo": "Teisenda",
     "copied": "Kopeeritud",
@@ -181,6 +180,7 @@
     "done": "Valmis",
     "doubleClickToRename": "Topeltklõpsa ümbernimetamiseks",
     "download": "Laadi alla",
+    "downloadCopy": "Laadi koopia alla",
     "downloadOriginal": "Laadi originaal alla",
     "downloading": "Allalaadimine…",
     "dragAndDrop": {
@@ -243,6 +243,15 @@
           "draft": "Apellatsiooni koostamine",
           "number": "Arve {number}",
           "review": "Lepingu ülevaatus"
+        },
+        "mail": {
+          "client": {
+            "text": "Siin on allkirjastatud leping."
+          },
+          "court": {
+            "name": "Ringkonnakohus",
+            "text": "Istung viiakse üle 14. märtsile kell 9.00."
+          }
         },
         "matters": {
           "deadline": "Apellatsiooni esitamine",
@@ -407,6 +416,7 @@
     "nextMatch": "Järgmine vaste",
     "noAuthor": "Autor puudub",
     "noChangesToSave": "Salvestatavaid muudatusi pole.",
+    "noConnection": "Ühendus rakendusega stella puudub",
     "noDateToClear": "Kustutatavat kuupäeva pole.",
     "noFileChosen": "Faili pole valitud",
     "noFiltersToClear": "Lähtestatavaid filtreid pole.",
@@ -417,8 +427,10 @@
     "noType": "Tüüp puudub",
     "noVersions": "Versiooniajalogu pole",
     "none": "Puudub",
+    "notConfirmed": "Kinnitamata",
     "notConnected": "Pole ühendatud",
     "notNow": "Mitte praegu",
+    "notSaved": "Salvestamata",
     "notStated": "Pole märgitud",
     "note": "Märkus",
     "notes": "Märkused",
@@ -455,6 +467,7 @@
     "reason": "Põhjus",
     "recommended": "Soovitatud",
     "reconnect": "Ühenda uuesti",
+    "reconnectFailed": "Mitu taasühendamise katset ebaõnnestus.",
     "reconnecting": "Taasühendamine…",
     "reference": "Viide",
     "refresh": "Värskenda",
@@ -508,6 +521,7 @@
     "selectTimeEntry": "Valige ajakanne.",
     "selected": "Valitud",
     "selectedCount": "{count, plural, one {# valitud} other {# valitud}}",
+    "sendAgain": "Saada uuesti",
     "sending": "Saatmine…",
     "settings": "Seaded",
     "showAll": "Näita kõiki",
@@ -634,6 +648,8 @@
       "anonymizationTermConflict": "Üks termin kattub keelduloendi teise kirjega, mis on lihtsalt teisiti kirjutatud. Jätke see välja või eemaldage enne teine kirje.",
       "anonymizationTermLimitReached": "Keelduloend on jõudnud terminite piirini. Eemaldage terminid, mida te enam ei vaja, või lisage neid vähem.",
       "browserSiteGrantLimitReached": "Lubada saab kuni 100 veebisaiti. Eemalda kõigepealt üks jaotises Seaded, Ühendused.",
+      "chatCommentMentionNotReader": "Mainida saab ainult inimesi, kes saavad seda vestlust juba avada. Eemaldage nimi ja proovige uuesti.",
+      "chatMessageNotFound": "Seda sõnumit vestluses enam pole.",
       "chatQueueSenderFull": "Selles vestluses ootab juba nii palju teie sõnumeid, kui ühel inimesel olla saab. Oodake, kuni mõni on saadetud.",
       "chatShareAlreadyParticipant": "See vestlus on selle inimesega juba jagatud.",
       "chatShareCoworkUnavailableForLocalRun": "See vestlus töötab arvutis, seega saab seda jagada ainult lugemiseks. Koos töötamiseks käivitage see pilves.",
@@ -805,6 +821,7 @@
     "failedToSaveTemplate": "Malli salvestamine ebaõnnestus",
     "failedToStartWorkflow": "Töövoo käivitamine ebaõnnestus",
     "matterNotFound": "Toimikut ei leitud",
+    "printFailed": "Dokumendi printimine ebaõnnestus",
     "uploadFailed": "Üleslaadimine ebaõnnestus"
   },
   "feedback": {
@@ -907,10 +924,12 @@
   "routeError": {
     "backToMatters": "Naase toimikute juurde",
     "copyReference": "Kopeeri vea viide",
-    "descriptionAdministrator": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde või võta alloleva viitega ühendust administraatoriga.",
-    "descriptionNone": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde.",
-    "descriptionReport": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde või teata sellest alloleva viitega.",
+    "descriptionAdministrator": "Proovige hetke pärast uuesti. Kui see kordub, saatke administraatorile viide jaotisest Üksikasjad.",
+    "descriptionNone": "Proovige hetke pärast uuesti.",
+    "descriptionReport": "Proovige hetke pärast uuesti. Kui see kordub, teatage sellest jaotises Üksikasjad.",
     "errorReferencePending": "Oodake, kuni kuvatakse vea viide.",
+    "notAvailable": "See leht ei ole saadaval",
+    "notAvailableDescription": "See on teisaldatud või kustutatud või ei ole seda teiega jagatud.",
     "reference": "Vea viide",
     "reportProblem": "Teata probleemist",
     "title": "Seda lehte ei saanud avada"
@@ -1036,6 +1055,8 @@
     }
   },
   "session": {
+    "ended": "Teie seanss on lõppenud",
+    "endedDescription": "Pärast sisselogimist naasete sellele lehele.",
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
     "noOrganization": {
@@ -1076,7 +1097,6 @@
     "folderCreated": "Kaust loodud",
     "invitationCanceled": "Kutse tühistatud",
     "invitationResent": "Kutse uuesti saadetud",
-    "invitationSent": "Kutse saadetud",
     "matterNumberingUpdated": "Toimikute nummerdamine uuendatud",
     "memberAdded": "Liige lisatud",
     "memberRemoved": "Liige eemaldatud",

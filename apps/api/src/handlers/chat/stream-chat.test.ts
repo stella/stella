@@ -51,6 +51,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import {
   VISUAL_PREVIEW_TOOL_NAME,
   type VisualPreviewOutput,
@@ -648,7 +649,10 @@ describe("snapshot tool-result reconciliation", () => {
           arguments: "{}",
           input: {},
           state: "approval-requested",
-          approval: { id: "approval_snapshot-call", needsApproval: true },
+          approval: {
+            id: engineApprovalId("snapshot-call"),
+            needsApproval: true,
+          },
         } as const satisfies ToolCallPart;
         const result = {
           type: "tool-result",
@@ -1685,7 +1689,10 @@ test("whitespace rejected as an empty completion remains in the raw live process
   }
   expect(
     live.getMessages().findLast(({ role }) => role === "assistant")?.parts,
-  ).toContainEqual({ type: "text", content: whitespace });
+  ).toContainEqual({
+    type: "text",
+    content: whitespace,
+  });
 });
 
 /**
@@ -2281,7 +2288,10 @@ describe("admission lost before continuation production retains the original che
             name: "web_search",
             arguments: "{}",
             state: "approval-requested",
-            approval: { id: "original_approval", needsApproval: true },
+            approval: {
+              id: engineApprovalId("original_call"),
+              needsApproval: true,
+            },
           },
         ],
       });
@@ -2774,7 +2784,7 @@ describe("native continuation persistence", () => {
       {
         approval: {
           approved: true,
-          id: `approval_${toolCallId}`,
+          id: engineApprovalId(toolCallId),
           needsApproval: true,
         },
         arguments: '{"name":"Repro","source":"@title Repro"}',
@@ -3049,7 +3059,11 @@ describe("approved client tool with an output schema", () => {
     CHAT_TOOL_POLICY_KIND.external,
   );
   const approvedCall = {
-    approval: { approved: true, id: `approval_${callId}`, needsApproval: true },
+    approval: {
+      approved: true,
+      id: engineApprovalId(callId),
+      needsApproval: true,
+    },
     arguments: browserArguments,
     id: callId,
     input: { action: "open", url: "https://example.com/" },
@@ -6122,7 +6136,7 @@ describe("chat stream refs", () => {
           {
             approval: {
               approved: false,
-              id: "approval-1",
+              id: engineApprovalId("call-1"),
               needsApproval: true,
             },
             arguments: JSON.stringify({ name: `[NDA](${ref})` }),

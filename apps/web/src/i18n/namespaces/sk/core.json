@@ -78,6 +78,7 @@
     "category": "Kategória",
     "categoryName": "Názov kategórie",
     "changeColor": "Zmeniť farbu",
+    "changeNotSaved": "Zmenu sa nepodarilo uložiť. Skúste to znova.",
     "changedTo": "zmenené na",
     "chooseAction": "Vyberte akciu, ktorú chcete potvrdiť.",
     "chooseFile": "Vybrať súbor",
@@ -116,8 +117,6 @@
     "connect": "Pripojiť",
     "connected": "Pripojené",
     "connecting": "Pripája sa…",
-    "connectionLost": "Spojenie stratené",
-    "connectionLostDescription": "Stratili sme spojenie so serverom. Automaticky opakujeme.",
     "contactUs": "Kontaktujte nás",
     "convertTo": "Previesť na",
     "copied": "Skopírované",
@@ -181,6 +180,7 @@
     "done": "Hotovo",
     "doubleClickToRename": "Dvojklikom premenujete",
     "download": "Stiahnuť",
+    "downloadCopy": "Stiahnuť kópiu",
     "downloadOriginal": "Stiahnuť originál",
     "downloading": "Sťahuje sa…",
     "dragAndDrop": {
@@ -243,6 +243,15 @@
           "draft": "Spísanie odvolania",
           "number": "Faktúra {number}",
           "review": "Kontrola zmluvy"
+        },
+        "mail": {
+          "client": {
+            "text": "Posielam podpísanú zmluvu."
+          },
+          "court": {
+            "name": "Krajský súd",
+            "text": "Pojednávanie sa presúva na 14. marca o 9:00."
+          }
         },
         "matters": {
           "deadline": "Podať odvolanie",
@@ -407,6 +416,7 @@
     "nextMatch": "Ďalší výskyt",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Žiadne zmeny na uloženie.",
+    "noConnection": "Aplikácia stella nie je pripojená",
     "noDateToClear": "Nie je zadaný žiadny dátum.",
     "noFileChosen": "Nebol vybraný žiadny súbor",
     "noFiltersToClear": "Nie sú nastavené žiadne filtre.",
@@ -417,8 +427,10 @@
     "noType": "Bez typu",
     "noVersions": "Žiadna história verzií",
     "none": "Žiadne",
+    "notConfirmed": "Nepotvrdené",
     "notConnected": "Nepripojené",
     "notNow": "Teraz nie",
+    "notSaved": "Neuložené",
     "notStated": "Neuvedené",
     "note": "Poznámka",
     "notes": "Poznámky",
@@ -455,6 +467,7 @@
     "reason": "Dôvod",
     "recommended": "Odporúčané",
     "reconnect": "Pripojiť znova",
+    "reconnectFailed": "Niekoľko pokusov o obnovenie spojenia zlyhalo.",
     "reconnecting": "Obnovenie spojenia…",
     "reference": "Referencia",
     "refresh": "Obnoviť",
@@ -508,6 +521,7 @@
     "selectTimeEntry": "Vyberte časový záznam.",
     "selected": "Vybrané",
     "selectedCount": "{count, plural, one {# vybraný} few {# vybrané} other {# vybraných} many {# vybraného}}",
+    "sendAgain": "Odoslať znova",
     "sending": "Odosiela sa…",
     "settings": "Nastavenia",
     "showAll": "Zobraziť všetko",
@@ -634,6 +648,8 @@
       "anonymizationTermConflict": "Jedna z položiek už v zozname je, len s iným zápisom. Vynechajte ju alebo najprv odstráňte tú pôvodnú.",
       "anonymizationTermLimitReached": "Toľko položiek sa do zoznamu nezmestí. Odstráňte tie, ktoré už nepotrebujete, alebo ich pridajte menej.",
       "browserSiteGrantLimitReached": "Povoliť možno najviac 100 webov. Najprv niektorý odoberte v Nastaveniach, v časti Pripojenia.",
+      "chatCommentMentionNotReader": "Označiť možno len toho, kto už tento chat môže otvoriť. Odstráňte meno a skúste to znova.",
+      "chatMessageNotFound": "Táto správa už v chate nie je.",
       "chatQueueSenderFull": "V tomto chate už čaká toľko vašich správ, koľko môže mať jeden človek. Počkajte, kým sa niektoré odošlú.",
       "chatShareAlreadyParticipant": "Tento chat je už s touto osobou zdieľaný.",
       "chatShareCoworkUnavailableForLocalRun": "Tento chat beží na počítači, takže ho možno zdieľať len na čítanie. Aby sa v ňom dalo spolupracovať, spustite ho v cloude.",
@@ -805,6 +821,7 @@
     "failedToSaveTemplate": "Vzor sa nepodarilo uložiť",
     "failedToStartWorkflow": "Nepodarilo sa spustiť pracovný postup",
     "matterNotFound": "Spis sa nenašiel",
+    "printFailed": "Dokument sa nepodarilo vytlačiť",
     "uploadFailed": "Nahrávanie zlyhalo"
   },
   "feedback": {
@@ -907,10 +924,12 @@
   "routeError": {
     "backToMatters": "Späť na spisy",
     "copyReference": "Kopírovať referenciu chyby",
-    "descriptionAdministrator": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom alebo kontaktujte správcu s nižšie uvedenou referenciou.",
-    "descriptionNone": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom.",
-    "descriptionReport": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom alebo ho nahláste s nižšie uvedenou referenciou.",
+    "descriptionAdministrator": "Skúste to o chvíľu znova. Ak sa to opakuje, pošlite správcovi referenciu z časti Detaily.",
+    "descriptionNone": "Skúste to o chvíľu znova.",
+    "descriptionReport": "Skúste to o chvíľu znova. Ak sa to opakuje, nahláste to v časti Detaily.",
     "errorReferencePending": "Počkajte, kým sa zobrazí identifikátor chyby.",
+    "notAvailable": "Táto stránka nie je dostupná",
+    "notAvailableDescription": "Bola presunutá alebo vymazaná, alebo s vami nebola zdieľaná.",
     "reference": "Referencia chyby",
     "reportProblem": "Nahlásiť problém",
     "title": "Túto stránku sa nepodarilo otvoriť"
@@ -1036,6 +1055,8 @@
     }
   },
   "session": {
+    "ended": "Vaše prihlásenie sa skončilo",
+    "endedDescription": "Po prihlásení sa vrátite na túto stránku.",
     "expired": "Vaše prihlásenie vypršalo",
     "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
     "noOrganization": {
@@ -1076,7 +1097,6 @@
     "folderCreated": "Priečinok vytvorený",
     "invitationCanceled": "Pozvánka zrušená",
     "invitationResent": "Pozvánka znovu odoslaná",
-    "invitationSent": "Pozvánka odoslaná",
     "matterNumberingUpdated": "Číslovanie spisov aktualizované",
     "memberAdded": "Člen pridaný",
     "memberRemoved": "Člen odstránený",

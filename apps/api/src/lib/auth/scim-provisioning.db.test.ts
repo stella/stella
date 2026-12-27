@@ -24,6 +24,7 @@ import {
   user,
 } from "@/api/db/auth-schema";
 import {
+  agentSkillLawMemberSettings,
   auditLogs,
   billingDraftUserSettings,
   chatBrowserSiteGrants,
@@ -189,6 +190,7 @@ const streamEnded = async (reader: {
 };
 
 const memberTables = {
+  agentSkillLawMemberSettings,
   billingDraftUserSettings,
   desktopPresence,
   siteGrants: chatBrowserSiteGrants,
@@ -366,6 +368,12 @@ const seedMemberState = async (
     organizationId,
     userId,
     title: "Prepared message",
+  });
+  await db.insert(agentSkillLawMemberSettings).values({
+    organizationId,
+    userId,
+    answer: "agreed",
+    answeredAt: new Date("2026-01-01T00:00:00Z"),
   });
   await db.insert(billingDraftUserSettings).values({ organizationId, userId });
   await db.insert(desktopPresence).values({

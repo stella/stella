@@ -12,6 +12,8 @@ export type CommentPerson = {
   name: string;
   email: string;
   image: string | null;
+  /** What naming them entails, said quietly beside the name. */
+  note?: string | undefined;
 };
 
 /** The people a comment can name, as far as they have been read. */
@@ -27,6 +29,21 @@ type PeopleListProps = {
   shown: readonly CommentPerson[];
   activeId: string | undefined;
   onChoose: (person: CommentPerson) => void;
+};
+
+/** The email only where two people share the name, then the person's note. */
+const secondaryText = (
+  person: CommentPerson,
+  people: readonly CommentPerson[],
+): string | null => {
+  const sameName = people.some(
+    ({ name, userId }) => name === person.name && userId !== person.userId,
+  );
+  const said = [
+    ...(sameName ? [person.email] : []),
+    ...(person.note === undefined ? [] : [person.note]),
+  ];
+  return said.length === 0 ? null : said.join(" · ");
 };
 
 export const PeopleList = ({
@@ -68,14 +85,7 @@ export const PeopleList = ({
             image={person.image}
             name={person.name}
             nameClassName="font-normal"
-            secondaryText={
-              people.some(
-                ({ name, userId }) =>
-                  name === person.name && userId !== person.userId,
-              )
-                ? person.email
-                : null
-            }
+            secondaryText={secondaryText(person, people)}
           />
         </Button>
       ))}

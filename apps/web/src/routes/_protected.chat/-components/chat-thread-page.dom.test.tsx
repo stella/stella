@@ -6,6 +6,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { deepStrictEqual } from "node:assert";
 
 import type { ResourceType } from "@stll/api-contract";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import {
@@ -60,6 +61,10 @@ const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
   await import("@stll/api-contract");
 const { detached } = await import("@/lib/detached");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { localAgentsSettings } =
+  await import("@/__fixtures__/local-agents-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AnalyticsContext, getAnalytics } =
@@ -451,6 +456,13 @@ const serveSavedBuilder = ({
           stop: "unavailable",
         } satisfies WebApiRoutes["chat"]["threads"][":threadId"]["background-tasks"]["get"]["response"][200]);
       }
+      // Nobody has commented on the chat.
+      if (
+        pathname.endsWith(`/chat/threads/${threadRef.threadId}/comments`) &&
+        request.method === "GET"
+      ) {
+        return Response.json({ items: [], nextCursor: null });
+      }
       // The open chat keeps itself read.
       if (
         pathname.endsWith(`/chat/threads/${threadRef.threadId}/read-state`) &&
@@ -514,6 +526,14 @@ const createClient = () => {
   });
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
+  // The signed-in layout reads these before any page draws.
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    localAgentsSettings("enabled"),
+  );
   client.setQueryData(
     workspacesNavigationOptions({
       organizationId: user.activeOrganizationId,
@@ -842,6 +862,47 @@ test("a chat with messages offers New chat once, in the page header, and not aga
   expect(
     ui.queryAllByRole("button", { name: messages.chat.newChat }).length,
   ).toBe(0);
+  expect(unexpected).toEqual([]);
+});
+
+test("a chat whose comments and people cannot be read stays readable and answers", async () => {
+  serveSavedBuilder({ thread: { ...savedThread, activeSkill: null } });
+  const served = globalThis.fetch;
+  const refused: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const read = /\/chat\/threads\/[^/]+\/(comments|people)$/u.exec(
+        new URL(request.url).pathname,
+      );
+      if (read?.[1] === undefined) {
+        return await served(request);
+      }
+      refused.push(read[1]);
+      // A refusal the reads do not try again.
+      return Response.json({ message: "Refused" }, { status: 409 });
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  const ui = await openThreadPage(createClient());
+  draftPrompt("Which clauses does the lease cover?");
+  await send(ui, 1);
+  await ui.findByText(ANSWER);
+  await ui.findByText(messages.tasks.commentsLoadFailed);
+
+  // Opening the box asks whom it can name; that read fails too.
+  const [comment] = await ui.findAllByRole("button", {
+    name: messages.folio.comment,
+  });
+  if (comment === undefined) {
+    throw new Error("Expected a comment button");
+  }
+  await testing.act(async () => {
+    testing.fireEvent.click(comment);
+  });
+  await testing.waitFor(() => expect(refused).toContain("people"));
+  ui.getByText(ANSWER);
+  ui.getByText(messages.chat.comments.onlyPeople);
   expect(unexpected).toEqual([]);
 });
 
@@ -2005,7 +2066,7 @@ const NEXT_ASK_ID = toSafeId<"chatMessage">(
  *  member's approval, as the server stores it: the call asks, and the
  *  answer's resume snapshot holds it. */
 const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
-  const approvalId = `approval_${toolCallId}`;
+  const approvalId = engineApprovalId(toolCallId);
   return {
     createdAt: "2026-10-10T12:00:01.000Z",
     edited: false,
@@ -2020,7 +2081,7 @@ const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
         arguments: "{}",
         state: "approval-requested" as const,
         input: {},
-        approval: { id: approvalId, needsApproval: true },
+        approval: { id: engineApprovalId(toolCallId), needsApproval: true },
         metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" as const },
       },
     ],
@@ -2105,7 +2166,7 @@ const waitingOnNextSearch = {
           state: "approval-responded" as const,
           input: {},
           approval: {
-            id: "approval_search-first",
+            id: engineApprovalId("search-first"),
             needsApproval: true,
             approved: true,
           },

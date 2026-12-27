@@ -1,0 +1,3 @@
+{
+  "add-column": "agent_skill_law_jobs gains one nullable column without a default, a catalogue-only change on a small table, bounded by 1s lock and 5s statement timeouts."
+}

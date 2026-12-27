@@ -60,6 +60,17 @@
       "stopping": "{count, plural, one {# taustaülesande peatamine…} other {# taustaülesande peatamine…}}",
       "undelivered": "Teie arvuti ühendus katkes enne, kui see peatamise kinnitas. {count, plural, one {Seal võib taustal endiselt käia # ülesanne.} other {Seal võib taustal endiselt käia # ülesannet.}}"
     },
+    "comments": {
+      "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
+      "earlierVersion": "Kommentaarid vastuse varasema versiooni kohta",
+      "mentionNotReader": "Mainida saab ainult inimesi, kes saavad seda vestlust juba avada. Eemaldage nimi ja proovige uuesti.",
+      "messageGone": "Seda sõnumit vestluses enam pole.",
+      "notSharedYet": "Pole veel jagatud",
+      "onlyPeople": "Seda näevad ainult inimesed.",
+      "reply": "Vasta",
+      "shareAndComment": "Jaga vaatamiseks ja kommenteeri",
+      "shareExplained": "Jagamisel on näha kogu vestlus, ka hilisemad sõnumid. Tehisaru ei kasuta siin siis enam teie isiklikku mälu ega konnektoreid."
+    },
     "composerMenu": "Ava manuste ja tööriistade menüü",
     "composerPlaceholder": "Küsi rakenduselt stella",
     "dictate": "Dikteeri",
@@ -599,7 +610,8 @@
     "unread": "Lugemata",
     "unsupportedFileType": "Toetamata failitüüp",
     "untitled": "Pealkirjata vestlus",
-    "uploadFailed": "Faili töötlemine ebaõnnestus"
+    "uploadFailed": "Faili töötlemine ebaõnnestus",
+    "waitingForYou": "{count, plural, one {# vestlus ootab teid} other {# vestlust ootab teid}}"
   },
   "common": {
     "formerMember": "Endine liige",
@@ -869,7 +881,16 @@
     "warmTitle": "Hoia mikrofon valmis"
   },
   "law": {
+    "country": {
+      "CZ": "Tšehhi",
+      "EU": "Euroopa Liit",
+      "HU": "Ungari",
+      "PL": "Poola",
+      "SK": "Slovakkia"
+    },
+    "countryTitle": "Riik",
     "courtSentencesReadFailed": "Kohtu lühikokkuvõtteid ei õnnestunud laadida",
+    "emptyTitle": "Lahendeid veel pole",
     "headnote": "Lühikokkuvõte",
     "loadFailed": "Kohtupraktikat ei õnnestunud laadida.",
     "newest": "Uusimad lahendid",
@@ -877,6 +898,7 @@
     "noResultsHint": "Proovige vähem või teisi sõnu: mõisteid, mida kasutaks kohtulahend, mitte lauset, millega küsimus esitatakse.",
     "openSource": "Ava algallikas",
     "retry": "Proovi uuesti",
+    "searchPlaceholder": "Kohtuasja number, ECLI või sõnad, nt 22 Cdo 2653/2012",
     "searchStopped": "Otsing peatus enne lõpuni jõudmist, seega võib olla tulemusi, milleni see ei jõudnud. Proovige kitsamat otsingut.",
     "share": "Jaga",
     "textLeftCorpus": "See lahend ei ole siin enam saadaval",
@@ -884,7 +906,13 @@
     "textReadFailed": "Lahendi teksti ei õnnestunud laadida",
     "textUnavailable": "Selle lahendi teksti ei ole saadaval",
     "textWithheld": "Allika tingimused ei luba seda teksti siin näidata",
-    "title": "Kohtupraktika"
+    "title": "Õigusandmebaas"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Kui muutub seadus, millele viidatakse oskuses, mida saate muuta, kirjutab soovituse teie arvutis Claude Code või Codex, kasutades teie enda tellimust. See saab sätte vana ja uue sõnastuse ning oskuse mõjutatud read.",
+    "running": "Teie arvutis kirjutatakse soovitust seaduse muutumise kohta",
+    "stopped": "Peatatud homseni",
+    "title": "Kirjuta seaduse muutumisel soovitused teie arvutis"
   },
   "link": {
     "cancel": "Loobu",
@@ -937,14 +965,18 @@
       "folder": "Kaust",
       "task": "Ülesanne"
     },
+    "lastActive": "Viimati aktiivne {time}",
     "loadFailed": "Toimikut ei õnnestunud laadida.",
     "loadMore": "Laadi veel",
     "loadMoreFailed": "Rohkem kirjeid ei õnnestunud laadida.",
     "newTask": "Uus ülesanne",
+    "noDocuments": "Dokumente pole veel",
     "pauseTimer": "Peata taimer",
+    "recentDocuments": "Hiljutised dokumendid",
     "resumeTimer": "Jätka taimerit",
     "retry": "Proovi uuesti",
     "scanDocument": "Skanni dokument",
+    "showAll": "Näita kõiki",
     "startTimer": "Käivita taimer",
     "status": {
       "cancelled": "Tühistatud",
@@ -1031,6 +1063,7 @@
     "addPerson": "Lisa „{name}” isikuna",
     "archivedEmpty": "Arhiveeritud toimikuid pole.",
     "archivedMatters": "Arhiveeritud toimikud",
+    "byClient": "Kliendi järgi",
     "client": "Klient",
     "contactsFailed": "Kontakte ei õnnestunud laadida.",
     "create": "Loo",
@@ -1040,7 +1073,6 @@
     "emptyTitle": "Toimikuid veel pole",
     "findClient": "Otsi või lisa kontakt",
     "groupBy": "Rühmita",
-    "groupClient": "Klient",
     "loadFailed": "Teie toimikuid ei õnnestunud laadida.",
     "name": "Toimiku nimi",
     "newMatter": "Uus toimik",
@@ -1059,12 +1091,37 @@
     "you": "Teie"
   },
   "more": {
-    "timers": "Taimerid"
+    "timers": "Aeg"
   },
   "network": {
     "offline": "Võrguühenduseta · muudatused sünkroonitakse ühenduse taastumisel"
   },
   "notifications": {
+    "cannotOpen": "Seda üksust ei saa enam avada",
+    "empty": "Teavitusi veel pole",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> kommenteeris vestluses",
+      "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
+      "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
+      "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",
+      "flowRunCompleted": "Töövoog <bdi>{flowName}</bdi> on lõpetatud",
+      "flowRunFailed": "Töövoog <bdi>{flowName}</bdi> ebaõnnestus",
+      "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
+      "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
+      "reportExportFailed": "Aruande eksportimine ebaõnnestus",
+      "reportExportSucceeded": "Teie aruanne on valmis",
+      "taskAssigned": "<bdi>{actorName}</bdi> määras teile ülesande"
+    },
+    "loadFailed": "Teie teavitusi ei õnnestunud laadida.",
+    "markAllRead": "Märgi kõik loetuks",
+    "mute": {
+      "failed": "Muudatust ei salvestatud. Proovige uuesti.",
+      "mute": "Vaigista see ülesanne. Mainimistest teavitatakse teid ikka.",
+      "muted": "Vaigistatud",
+      "unmute": "Vaigistatud. Tühista selle ülesande vaigistus"
+    },
+    "newCount": "{count, plural, one {# uus} other {# uut}}",
     "preferences": {
       "channel": {
         "email": "E-post",
@@ -1075,6 +1132,14 @@
         "announcement": {
           "description": "Kui teie organisatsioon avaldab teadaande.",
           "title": "Teadaanded"
+        },
+        "chatComment": {
+          "description": "Kui keegi kommenteerib teie vestluses või pärast teie kommentaari jagatud vestluses.",
+          "title": "Kommentaarid vestlustes"
+        },
+        "chatShared": {
+          "description": "Kui keegi jagab vestlust nimeliselt teiega.",
+          "title": "Teiega jagatud vestlused"
         },
         "comment": {
           "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
@@ -1119,7 +1184,8 @@
       "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
       "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
     },
-    "title": "Teavitused"
+    "title": "Teavitused",
+    "unreadLabel": "{count, plural, one {# lugemata teavitus} other {# lugemata teavitust}}"
   },
   "palette": {
     "noResults": "Päringule „{query}” ei vasta midagi",
@@ -1221,6 +1287,8 @@
   },
   "settings": {
     "accountTitle": "Konto",
+    "betaLocalAgents": "Agendid teie arvutis",
+    "betaRequiresFeatures": "Lülita esmalt sisse {features}",
     "deleteAccount": "Kustuta konto",
     "deleteAccountHint": "Avab teie konto veebis, kus saate selle koos kõigega, mis on teie oma, kustutada.",
     "dictationBuiltInMicrophone": "Kasuta alati iPhone’i mikrofoni",
@@ -1340,7 +1408,7 @@
   "tabs": {
     "chat": "Vestlus",
     "close": "Sulge",
-    "law": "Kohtupraktika",
+    "law": "Õigusandmebaas",
     "matters": "Toimikud",
     "more": "Veel",
     "settings": "Seaded",
@@ -1394,7 +1462,6 @@
     "emptyFilteredDescription": "Sellele filtrile vastavad ülesanded kuvatakse siin.",
     "emptyFilteredTitle": "Ülesandeid pole",
     "emptyTitle": "Avatud ülesandeid pole",
-    "filter": "Filter",
     "findMatter": "Leia toimik",
     "linked": "Seotud üksused",
     "loadFailed": "Teie ülesandeid ei õnnestunud laadida.",
@@ -1410,6 +1477,7 @@
     "noAccess": "Juurdepääs puudub",
     "nobody": "Määramata",
     "openMatter": "Ava toimik",
+    "overdueOn": "Üle tähtaja alates {day}",
     "pickDescription": "Vali loendist ülesanne, et seda siin näha.",
     "pickTitle": "Vali ülesanne",
     "priority": {
@@ -1458,7 +1526,7 @@
     "start": "Käivita",
     "startFailed": "Taimerit ei õnnestunud käivitada. Proovige uuesti.",
     "startTimer": "Käivita taimer",
-    "title": "Taimerid",
+    "title": "Aeg",
     "unavailable": "Teie organisatsioonis pole ajaarvestus sisse lülitatud."
   },
   "updates": {

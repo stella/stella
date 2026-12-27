@@ -17,6 +17,7 @@
   "GET /v1/me/professional-use",
   "GET /v1/me/security-emails",
   "GET /v1/notifications/events",
+  "GET /v1/organization-settings/my-law-suggestions",
   "GET /v1/public/knowledge/playbook-starters",
   "GET /v1/public/knowledge/template-packs",
   "GET /v1/sharepoint/write-runs/:workspaceId/:runId",

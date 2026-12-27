@@ -21,11 +21,13 @@
       "approveAll": "{count, plural, zero {اعتماد القيود} one {اعتماد قيد واحد} two {اعتماد القيدين} few {اعتماد # قيود} many {اعتماد # قيدًا} other {اعتماد # قيد}}",
       "approveSelected": "اعتماد {count, plural, zero {لا قيود محددة} one {قيد محدد واحد} two {قيدين محددين} few {# قيود محددة} many {# قيدًا محددًا} other {# قيد محدد}}",
       "billedTotal": "{duration} مفوتر",
+      "changedFrom": "{field}، سابقًا: <bdi>{value}</bdi>",
       "choiceLeft": "لم تعد القيود التي حددتها في هذه القائمة.",
-      "empty": "لا يوجد ما ينتظر الاعتماد في هذا الملف القانوني.",
+      "empty": "لا يوجد ما ينتظر الاعتماد في هذا الملف القانوني",
       "emptyWeek": "لا شيء بانتظار الاعتماد هذا الأسبوع. يظهر الوقت المُرسَل هنا.",
       "everyone": "الجميع",
-      "failed": "لم يُحفظ التغيير. حاول مرة أخرى.",
+      "goOnWithChange": "المتابعة بالنسخة الجديدة",
+      "loggedDuration": "{duration} مسجّلة",
       "myTime": "وقتي",
       "pending": "{count, plural, zero {لا قيود للاعتماد} one {قيد واحد للاعتماد} two {قيدان للاعتماد} few {# قيود للاعتماد} many {# قيدًا للاعتماد} other {# قيد للاعتماد}}",
       "refusals": {
@@ -51,6 +53,7 @@
         "wrongStatus": "لا يمكن إرجاع الوقت المُفوتر أو المشطوب إلى صاحبه."
       },
       "returnSelected": "إرجاع {count, plural, zero {لا قيود محددة} one {قيد محدد واحد} two {قيدين محددين} few {# قيود محددة} many {# قيدًا محددًا} other {# قيد محدد}}",
+      "roundedUpFrom": "مقرّب من {duration}",
       "selectEntry": "تحديد القيد",
       "timeEntries": "قيود الوقت",
       "title": "الاعتماد"
@@ -98,7 +101,6 @@
       "teamCodes": "رموز فوترة الفريق",
       "teamCodesDescription": "متاحة في كل ملف قانوني إلى جانب رموزه الخاصة."
     },
-    "decimalHours": "({hours} ساعة)",
     "deleteSelected": "حذف المحدد",
     "duration": "المدة",
     "editEntry": "تعديل الإدخال",
@@ -106,6 +108,7 @@
     "enterNarrative": "أدخل وصفًا أولًا.",
     "enterNarrativeName": "أدخل اسمًا لهذا الوصف.",
     "expenses": {
+      "addExpense": "إضافة مصروف",
       "categories": {
         "courier": "خدمة توصيل",
         "expert_witness": "شاهد خبير",
@@ -118,9 +121,9 @@
       "deleteConsequence": "سيُحذف المصروف البالغ {amount}. لا يمكن التراجع عن هذا الإجراء.",
       "deleteExpense": "حذف المصروف",
       "descriptionPlaceholder": "صِف المصروف…",
+      "editExpense": "تعديل المصروف",
       "invoiceDescription": "وصف الفاتورة",
-      "markup": "هامش الزيادة (%)",
-      "noExpenses": "لا توجد مصروفات لهذه الفترة"
+      "markup": "هامش الزيادة (%)"
     },
     "exportLEDES": "تصدير LEDES",
     "exportPDF": "تصدير PDF",
@@ -138,6 +141,7 @@
       "durationSummary": "المدة المسجلة {elapsed} · {billedMinutes} دقيقة للفوترة",
       "matterInaccessible": "اختر ملفًا قانونيًا يمكنك الوصول إليه.",
       "narrativeRequired": "أضف وصفًا قبل تأكيد الوقت.",
+      "originalEntryChanged": "تغيّر قيد الوقت المرتبط بهذا المؤقت. راجع ذلك القيد، ثم ألغِ المؤقت.",
       "pause": "إيقاف مؤقت",
       "periodLocked": "هذا الشهر مقفل. اطلب من مسؤول فتحه.",
       "resume": "استئناف",
@@ -167,11 +171,9 @@
       "issuedTitle": "صدرت الفاتورة {number}",
       "issuedWithoutNumberTitle": "صدرت الفاتورة",
       "lines": "بنود الفاتورة",
-      "loggedHours": "مسجل {hours} ساعة",
+      "loggedHours": "مسجل {hours}",
       "noCharge": "دون مقابل",
       "noClient": "لا عميل لهذا الملف القانوني، لذا لا يوجد مشترٍ في الفاتورة بعد.",
-      "noExpenses": "لا توجد مصروفات معتمدة غير مفوترة في هذا الملف القانوني.",
-      "noTime": "لا يوجد وقت معتمد غير مفوتر في هذا الملف القانوني.",
       "noVat": "دون ضريبة القيمة المضافة",
       "notReadyDescription": "يمكنك حفظ مسودة الآن وإصدارها بعد إكمال هذا الإعداد.",
       "notReadyTitle": "غير جاهزة للإصدار بعد",
@@ -179,7 +181,7 @@
       "openInvoice": "فتح الفاتورة",
       "otherCurrency": "{count, plural, zero {لا توجد بنود مسجلة} one {بند واحد مسجل} two {بندان مسجلان} few {# بنود مسجلة} many {# بندًا مسجلًا} other {# بند مسجل}} بعملة غير {currency}، وتبقى لفاتورة منفصلة.",
       "outsideScope": "خارج نطاق ضريبة القيمة المضافة، 0 %",
-      "pendingApprovals": "{count, plural, zero {لا توجد عناصر بانتظار الاعتماد} one {عنصر واحد بانتظار الاعتماد} two {عنصران بانتظار الاعتماد} few {# عناصر بانتظار الاعتماد} many {# عنصرًا بانتظار الاعتماد} other {# عنصر بانتظار الاعتماد}}. راجع ما ينتظر الاعتماد.",
+      "pendingApprovals": "مراجعة {count, plural, zero {لا عناصر منتظرة} one {عنصر واحد منتظر} two {عنصرين منتظرين} few {# عناصر منتظرة} many {# عنصرًا منتظرًا} other {# عنصر منتظر}}",
       "rate": "السعر",
       "readyDescription": "عند الإصدار تحصل الفاتورة على الرقم التالي من سلسلة الترقيم لديك وتُقفل. يمكن مواصلة تعديل المسودة.",
       "readyTitle": "جاهزة للإصدار",
@@ -200,9 +202,8 @@
       "tax": "الضريبة والعملة",
       "taxableSupplyDate": "تاريخ التوريد",
       "timeEntries": "قيود الوقت",
-      "timeSummary": "{count, plural, zero {لا قيود} one {قيد واحد} two {قيدان} few {# قيود} many {# قيدًا} other {# قيد}} · {hours} ساعة",
+      "timeSummary": "{count, plural, zero {لا قيود} one {قيد واحد} two {قيدان} few {# قيود} many {# قيدًا} other {# قيد}} · {hours}",
       "title": "فاتورة جديدة",
-      "totalsSummary": "دون الضريبة {net} · الضريبة {vat} · الإجمالي {total}",
       "vat": "معاملة ضريبة القيمة المضافة",
       "vatRate": "ضريبة القيمة المضافة {rate} %",
       "vatReasons": {
@@ -214,7 +215,8 @@
         "outsideScope": "رقم ضريبة القيمة المضافة للعميل مسجل خارج الاتحاد الأوروبي، لذا فإن مكان التوريد في الخارج",
         "reverseCharge": "رقم ضريبة القيمة المضافة للعميل مسجل في بلد آخر",
         "sellerNotVatPayer": "البائع غير مكلف بضريبة القيمة المضافة"
-      }
+      },
+      "vatSummary": "دون الضريبة {net} · الضريبة {vat}"
     },
     "invoiceNarrative": "بيان الفاتورة",
     "invoiceNarrativePlaceholder": "وصف موجّه للعميل (اختياري)",
@@ -226,6 +228,7 @@
         "fillIn": "أدخل وصفًا ومبلغًا"
       },
       "allDocuments": "جميع أنواع المستندات",
+      "amountInclVat": "المبلغ شامل الضريبة",
       "confirmDelete": "سيؤدي هذا إلى حذف مسودة الفاتورة هذه نهائيًا وإلغاء ربط جميع الإدخالات. لا يمكن التراجع عن هذا الإجراء.",
       "confirmVoid": "سيؤدي إبطال هذه الفاتورة إلى إلغاء ربط جميع إدخالات الوقت والمصروفات، وإعادتها إلى حالتها السابقة.",
       "createInvoice": "إنشاء فاتورة",
@@ -276,8 +279,8 @@
         "xlsxLines": "بنود الفواتير (XLSX)"
       },
       "finalize": "إنهاء",
+      "finalizedHere": "تم إنهاء الفاتورة {number}. إذا أعدتها إلى مسودة فستحتفظ بهذا الرقم.",
       "invoiceDate": "تاريخ الفاتورة",
-      "invoiceDetail": "تفاصيل الفاتورة",
       "invoiceNumber": "رقم الفاتورة",
       "issueCreditNote": "إصدار إشعار دائن",
       "lineOverrides": {
@@ -288,14 +291,19 @@
       "linkedExpenses": "المصروفات المرتبطة",
       "linkedTimeEntries": "إدخالات الوقت المرتبطة",
       "markSent": "تعليم كمرسلة",
+      "markSentConsequence": "لا ترسل stella أي شيء. بعد ذلك لن يمكن إعادة الفاتورة إلى مسودة.",
+      "markSentTitle": "هل تريد تعليم هذه الفاتورة كمرسلة؟",
       "newAdvance": "فاتورة دفعة مقدمة جديدة",
       "noEntries": "لا توجد إدخالات مرتبطة بهذه الفاتورة",
+      "noNumberYet": "بلا رقم بعد",
+      "nothingOutstanding": "لا توجد مبالغ مستحقة",
+      "overdue": "متأخرة",
+      "overdueCount": "{count, plural, zero {لا فواتير متأخرة} one {فاتورة واحدة متأخرة} two {فاتورتان متأخرتان} few {# فواتير متأخرة} many {# فاتورة متأخرة} other {# فاتورة متأخرة}}",
       "paidAt": "تاريخ الدفع",
       "payments": {
         "amountTooHigh": "المبلغ أكبر من المبلغ المتبقي {amount}.",
         "confirmVoid": "تبقى الدفعة مسجلة كدفعة ملغاة ولن تُحتسب بعد الآن ضمن سداد هذه الفاتورة.",
         "credited": "دائن",
-        "empty": "لم تُسجَّل أي دفعات بعد",
         "method": "طريقة الدفع",
         "methods": {
           "bank_transfer": "تحويل مصرفي",
@@ -304,12 +312,13 @@
           "other": "طريقة أخرى"
         },
         "outstandingAmount": "المتبقي {amount}",
+        "outstandingOf": "المتبقي {amount} من {total}",
+        "paidAmount": "المدفوع {amount}",
         "paidOn": "تاريخ الدفع",
         "partiallyPaid": "مدفوعة جزئيًا",
         "record": "تسجيل دفعة",
         "refundAmount": "استرداد مستحق {amount}",
         "refundDue": "استرداد مستحق",
-        "summary": "المدفوع {paid}، المتبقي {outstanding}",
         "title": "الدفعات",
         "unconfirmed": "ربما سُجّلت هذه الدفعة بالفعل. تحقّق من دفعات هذه الفاتورة قبل المحاولة مرة أخرى.",
         "void": "إلغاء الدفعة",
@@ -345,7 +354,6 @@
       "sendByEmail": "إرسال بالبريد الإلكتروني",
       "sending": {
         "failed": "تعذر إرسال الفاتورة",
-        "historyEmpty": "لم تُرسل هذه الفاتورة بالبريد الإلكتروني بعد.",
         "historyTitle": "أُرسلت بالبريد الإلكتروني",
         "linkInfo": "يتلقى المستلمون رابطًا آمنًا لعرض الفاتورة وتنزيلها. لا يُرفق أي شيء بالرسالة.",
         "linkStatus": {
@@ -373,7 +381,6 @@
         "revokeConfirm": "لن يتمكن المستلمون بعد الآن من فتح الفاتورة بهذا الرابط. أرسل الفاتورة مرة أخرى لمنحهم رابطًا جديدًا.",
         "revokeTitle": "هل تريد إلغاء هذا الرابط؟",
         "revoked": "أُلغي الرابط",
-        "sendAgain": "إرسال مرة أخرى",
         "sent": "تم إرسال الفاتورة",
         "sentBy": "{date}، المرسل: {name}",
         "sentPartial": "تم إرسال الفاتورة، لكن تعذر التسليم إلى هذه العناوين: {addresses}",
@@ -400,11 +407,25 @@
     "markNonBillableSelected": "وضع علامة غير قابل للفوترة",
     "matterRequired": "يرجى اختيار ملف قانوني",
     "minutes": "الدقائق",
+    "month": {
+      "addExpenseOn": "إضافة مصروف: {date}",
+      "closed": "شهر مغلق",
+      "expensesDescription": "سجّل ما تدفعه في هذا الملف، مثل رسوم المحكمة أو السفر، وحمّله على العميل",
+      "lastExpense": "آخر مصروف في {date}",
+      "lastLogged": "آخر تسجيل في {date}",
+      "logTimeOn": "تسجيل الوقت: {date}",
+      "loggedByYou": "سجّلته أنت",
+      "noExpenses": "لا توجد مصروفات في هذا الشهر",
+      "noTime": "لا يوجد وقت مسجَّل في هذا الشهر",
+      "notBillable": "{amount} غير قابلة للفوترة",
+      "timeDescription": "سجّل الوقت الذي تقضيه في هذا الملف حتى لا ينقص الفاتورة شيء",
+      "tooOld": "أقدم من أن يُعدَّل"
+    },
     "moveEntryHint": "عند الحفظ، يُنقل القيد إلى هذا الملف القانوني ويُسعَّر وفق أسعاره.",
     "narrative": "البيان",
     "narrativePlaceholder": "صِف العمل المُنجز…",
     "noActiveTimer": "لا يوجد مؤقّت نشط",
-    "noEntries": "لا توجد إدخالات وقت لهذه الفترة",
+    "noEntries": "لم يُسجَّل أي وقت في هذا اليوم",
     "nonBillable": "غير قابل للفوترة",
     "numberSeries": {
       "add": "إضافة سلسلة ترقيم",
@@ -512,7 +533,6 @@
     "refunds": {
       "confirmVoid": "سيصبح المبلغ مستحقًا مجددًا.",
       "date": "تاريخ رد المبلغ",
-      "empty": "لا توجد مبالغ مستردة مسجلة",
       "record": "تسجيل رد مبلغ",
       "summary": "تم رد {amount}",
       "title": "المبالغ المستردة",
@@ -595,13 +615,18 @@
     "suggestions": {
       "actionCount": "{count, plural, zero {لا إجراءات} one {إجراء واحد} two {إجراءان} few {# إجراءات} many {# إجراءً} other {# إجراء}}",
       "activeVsLogged": "{active} نشاط · {logged} مُسجَّلة",
+      "activityTitle": "مقترحات من <detail>نشاطك</detail>",
       "alreadyCovered": "مغطى بالفعل بالوقت المسجل",
       "engagedTime": "{duration} من العمل الفعلي",
       "keyboardHint": "مفتاح Enter يقبل، و E يحرّر قبل القبول، و Delete يستبعد",
+      "noneThisDay": "لا مقترحات لهذا اليوم.",
+      "nothingRecorded": "لا يُسجَّل أي شيء حتى تقبله.",
+      "onlyYou": "أنت وحدك من يرى هذه المقترحات",
       "privacyNote": "أنت وحدك من يرى هذه المقترحات. لا يُسجَّل أي شيء حتى تقبله.",
       "title": "مقترحات من نشاطك",
       "unnamedRecord": "سجل في الملف القانوني"
     },
+    "timeAndExpenses": "الوقت والمصروفات",
     "timeEntry": {
       "checkRate": "تحقق من سعر الساعة والعملة."
     },
@@ -910,7 +935,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "تم إصدار إشعار دائن بكامل قيمة هذه الفاتورة؛ لا يوجد مبلغ مستحق.",
+    "credited": "تم إصدار إشعار دائن بكامل قيمة هذه الفاتورة",
+    "creditedDescription": "لا يوجد مبلغ مستحق.",
     "downloadEInvoice": {
       "isdoc": "تنزيل ISDOC",
       "peppol_sk": "تنزيل الفاتورة الإلكترونية (Peppol)",
@@ -931,8 +957,9 @@
         "title": "هذا الرابط لم يعد متاحًا"
       }
     },
-    "overpaid": "لقد دفعت {amount} أكثر من المستحق؛ يدين لك المرسل بهذا المبلغ.",
-    "paid": "تم دفع هذه الفاتورة.",
+    "overpaid": "لقد دفعت {amount} أكثر من المستحق",
+    "overpaidDescription": "يدين لك المرسل بهذا المبلغ.",
+    "paid": "تم دفع هذه الفاتورة",
     "paymentQr": "رمز QR للدفع",
     "validUntil": "هذا الرابط صالح حتى {date}."
   }

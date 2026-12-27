@@ -36,6 +36,9 @@ export const ENUM_COLUMN_ROLES = {
   agent_skill_citations: {
     kind: ATTRIBUTE,
   },
+  agent_skill_law_member_settings: {
+    answer: ATTRIBUTE,
+  },
   agent_skill_grants: {
     grantee_type: ATTRIBUTE,
     tier: ATTRIBUTE,
@@ -413,6 +416,9 @@ export const ENUM_COLUMN_ROLES = {
   desktop_runner_events: {
     type: ATTRIBUTE,
   },
+  desktop_runner_document_calls: {
+    decline_reason: ATTRIBUTE,
+  },
   desktop_runner_folder_restores: {
     reason: ATTRIBUTE,
   },
@@ -633,7 +639,13 @@ export const ENUM_COLUMN_ROLES = {
   document_comment_mentions: {
     entity_feature_gate: ATTRIBUTE,
   },
+  inbox_item_marks: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   comments: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  notification_mutes: {
     entity_feature_gate: ATTRIBUTE,
   },
   legal_list_item_comments: {
@@ -743,6 +755,7 @@ export const ENUM_COLUMN_ROLES = {
     run_kind: ATTRIBUTE,
   },
   notifications: {
+    entity_feature_gate: ATTRIBUTE,
     entity_type: ATTRIBUTE,
     kind: ATTRIBUTE,
   },

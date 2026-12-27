@@ -278,6 +278,14 @@
     "chatAbout": "In KI-Chat einfügen",
     "choosePromptImprovementStrategy": "Optionen zur Prompt-Verbesserung",
     "commandsSection": "Befehle",
+    "comments": {
+      "cannotOpenYet": "{names}: noch kein Zugriff auf diesen Chat.",
+      "earlierVersion": "Kommentare zu einer früheren Version der Antwort",
+      "notSharedYet": "Noch nicht geteilt",
+      "onlyPeople": "Nur Menschen sehen das.",
+      "shareAndComment": "Zum Lesen teilen und kommentieren",
+      "shareExplained": "Beim Teilen wird der ganze Chat sichtbar, auch spätere Nachrichten. Die KI nutzt hier dann Ihr persönliches Gedächtnis und Ihre Konnektoren nicht mehr."
+    },
     "composer": {
       "waitForChat": "Warten Sie, bis im Chat wieder gesendet werden kann."
     },
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "Der Entwurf enthält andere Änderungen",
     "takeOverDraftChangedDescription": "Veröffentlichen oder verwerfen Sie diese zuerst. Der Vorschlag würde sie überschreiben.",
     "takenOver": "In den Entwurf übernommen",
-    "updateToCurrent": "Auf aktuelle Fassung aktualisieren"
+    "updateToCurrent": "Auf aktuelle Fassung aktualisieren",
+    "writtenInCloudInstead": "In der Cloud geschrieben, weil kein Computer eines Mitglieds dies übernommen hat",
+    "writtenOnMemberComputer": "Auf dem Computer eines Mitglieds geschrieben · {harness}"
   },
   "webSearch": {
     "settings": {

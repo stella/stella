@@ -12,7 +12,10 @@ import ar from "@/i18n/langs/ar.json";
 import en from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 
-import { correspondenceProvenancePresentation } from "./correspondence-provenance.logic";
+import {
+  correspondenceProvenancePresentation,
+  senderUnconfirmed,
+} from "./correspondence-provenance.logic";
 
 // Every catalog shares the source catalog's shape.
 const arabicMessages: LocaleMessages = ar;
@@ -45,7 +48,6 @@ describe("correspondence delivery and original provenance", () => {
         sender: "member@firm.example",
       },
       originalSenderLabel: "correspondence.originalSenderUnverified",
-      assertedHeadersLabel: "correspondence.assertedOriginal",
       signatureDomain: null,
     });
     if (presentation.origin.type !== "delivery") {
@@ -150,7 +152,6 @@ describe("correspondence delivery and original provenance", () => {
         sender: "member@firm.example",
       },
       originalSenderLabel: "emailViewer.from",
-      assertedHeadersLabel: null,
       signatureDomain: null,
     });
   });
@@ -169,13 +170,9 @@ describe("uploaded correspondence provenance", () => {
     ).toEqual({
       origin: { type: "upload", sourceEntityId },
       originalSenderLabel: "correspondence.originalSenderUnverified",
-      assertedHeadersLabel: "correspondence.statedInFile",
       signatureDomain: null,
     });
     const t = createTranslator({ locale: "en", messages: en });
-    expect(t("correspondence.statedInFile")).toBe(
-      "Headers (as stated in the file)",
-    );
     expect(t("correspondence.uploadedBy", { name: "Jane" })).toBe(
       "Uploaded by Jane",
     );
@@ -191,5 +188,40 @@ describe("uploaded correspondence provenance", () => {
     expect(presentation.originalSenderLabel).toBe(
       "correspondence.originalSenderUnverified",
     );
+  });
+});
+
+describe("the sender warning", () => {
+  const warnsFor = (dmarc: (typeof CORRESPONDENCE_AUTH_RESULTS)[number]) =>
+    CORRESPONDENCE_AUTH_RESULTS.flatMap((spf) =>
+      CORRESPONDENCE_AUTH_RESULTS.filter((dkim) =>
+        senderUnconfirmed({ dkim, dmarc, spf }),
+      ).map((dkim) => `${spf}/${dkim}`),
+    );
+
+  test("a passed DMARC never warns, whatever SPF and DKIM say", () => {
+    expect(warnsFor("pass")).toEqual([]);
+  });
+
+  test("a failed DMARC always warns", () => {
+    expect(warnsFor("fail")).toHaveLength(
+      CORRESPONDENCE_AUTH_RESULTS.length ** 2,
+    );
+  });
+
+  test.each(
+    CORRESPONDENCE_AUTH_RESULTS.filter(
+      (result) => result !== "pass" && result !== "fail",
+    ),
+  )("with DMARC %s, a failed SPF or DKIM warns", (dmarc) => {
+    expect(warnsFor(dmarc)).toEqual([
+      "pass/fail",
+      "fail/pass",
+      "fail/fail",
+      "fail/none",
+      "fail/unknown",
+      "none/fail",
+      "unknown/fail",
+    ]);
   });
 });

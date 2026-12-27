@@ -407,6 +407,20 @@ test("a launched check runs as a bash step with its env, output and timeout", as
   }
 });
 
+/** The pool runs without an install, so these files are all it needs. */
+const copyPoolSources = (directory: string) => {
+  for (const file of [
+    "scripts/ci-check-pool.ts",
+    "scripts/ci-check-pool-registry.ts",
+    "scripts/github-expression.ts",
+    "packages/concurrency/src/schedule-timeout.ts",
+  ]) {
+    const destination = path.join(directory, file);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    copyFileSync(path.join(root, file), destination);
+  }
+};
+
 const makeFifo = (directory: string, name: string) => {
   const fifo = path.join(directory, name);
   expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
@@ -906,13 +920,7 @@ test("cancellation retains bounded running and buffered failure diagnostics and 
   const registry = path.join(directory, ".github/ci-checks");
   mkdirSync(scripts);
   mkdirSync(registry, { recursive: true });
-  for (const file of [
-    "ci-check-pool.ts",
-    "ci-check-pool-registry.ts",
-    "github-expression.ts",
-  ]) {
-    copyFileSync(path.join(root, "scripts", file), path.join(scripts, file));
-  }
+  copyPoolSources(directory);
   const ready = makeFifo(directory, "ready.fifo");
   const hold = makeFifo(directory, "hold.fifo");
   const lifetime = makeFifo(directory, "lifetime.fifo");
@@ -1151,16 +1159,9 @@ test("the deadline counts from the job's start and falls back to the pool's star
 test("the pool stops before its job's timeout and names the check still running", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "ci-check-pool-deadline-"));
   const scripts = path.join(directory, "scripts");
-  mkdirSync(scripts);
   mkdirSync(path.join(directory, ".github/ci-checks"), { recursive: true });
   mkdirSync(path.join(directory, ".github/workflows"), { recursive: true });
-  for (const file of [
-    "ci-check-pool.ts",
-    "ci-check-pool-registry.ts",
-    "github-expression.ts",
-  ]) {
-    copyFileSync(path.join(root, "scripts", file), path.join(scripts, file));
-  }
+  copyPoolSources(directory);
   const ready = makeFifo(directory, "ready.fifo");
   const hold = makeFifo(directory, "hold.fifo");
   const lifetime = makeFifo(directory, "lifetime.fifo");
@@ -1314,16 +1315,9 @@ await Promise.all([
 test("a check that fails before it writes a log reports its own error", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "ci-check-pool-unlogged-"));
   const scripts = path.join(directory, "scripts");
-  mkdirSync(scripts);
   mkdirSync(path.join(directory, ".github/ci-checks"), { recursive: true });
   mkdirSync(path.join(directory, ".github/workflows"), { recursive: true });
-  for (const file of [
-    "ci-check-pool.ts",
-    "ci-check-pool-registry.ts",
-    "github-expression.ts",
-  ]) {
-    copyFileSync(path.join(root, "scripts", file), path.join(scripts, file));
-  }
+  copyPoolSources(directory);
   writeFileSync(
     path.join(directory, ".github/workflows/ci.yml"),
     Bun.YAML.stringify({
@@ -1520,16 +1514,9 @@ test("only a failed check's own error commands reach the job log", () => {
 test("the pool run admits checks by the peaks in its budgets file", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "ci-check-pool-memory-"));
   const scripts = path.join(directory, "scripts");
-  mkdirSync(scripts);
   mkdirSync(path.join(directory, ".github/ci-checks"), { recursive: true });
   mkdirSync(path.join(directory, ".github/workflows"), { recursive: true });
-  for (const file of [
-    "ci-check-pool.ts",
-    "ci-check-pool-registry.ts",
-    "github-expression.ts",
-  ]) {
-    copyFileSync(path.join(root, "scripts", file), path.join(scripts, file));
-  }
+  copyPoolSources(directory);
   writeFileSync(
     path.join(directory, ".github/workflows/ci.yml"),
     Bun.YAML.stringify({

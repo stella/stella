@@ -155,6 +155,12 @@ const colourExemptions = [
     files: ["apps/desktop/src/clipboard/clip-markup.ts"],
   },
   {
+    reason:
+      "A drawable's mask: Android's bar tints the glyph, so the black in the " +
+      "file is never seen.",
+    files: ["scripts/generate-mobile-icons.ts"],
+  },
+  {
     reason: "Third-party brand artwork, drawn in its owner's colours.",
     files: [...THIRD_PARTY_ARTWORK_FILES],
   },
@@ -1580,7 +1586,6 @@ const customCssClassNames = [
   "document-preview-surface",
   "draft-line",
   "entity-span",
-  "error-gradient",
   "folio-ai-bar-editor",
   "folio-ai-bar-editor--custom-placeholder",
   "folio-ai-host",
@@ -2986,9 +2991,12 @@ const config = {
       },
     },
     {
-      // The API and the packages it runs in-process; test sources as
-      // `isTestFile` names them are out of scope.
-      files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      // The API, the web, phone and desktop apps, and the packages; test
+      // sources as `isTestFile` names them are out of scope.
+      files: [
+        "apps/{api,desktop,mobile,web}/src/**/*.{ts,tsx}",
+        "packages/*/src/**/*.{ts,tsx}",
+      ],
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "**/*.type-test.ts",
@@ -3859,6 +3867,7 @@ const config = {
       ],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
+        "query-invalidation-scope/no-self-refresh": "error",
         "query-invalidation-scope/query-invalidation-scope": "error",
       },
     },
@@ -4123,6 +4132,7 @@ const config = {
         "packages/api-contract/src/comments.ts",
         "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
+        "packages/auth-model/src/contract.ts",
       ],
       rules: {
         "unicorn/no-array-sort": "off",
@@ -6252,11 +6262,6 @@ const config = {
                 path: "apps/web/src/components/templates/template-form.tsx",
                 reason:
                   "Form refs bridge synchronous onChange/onBlur ordering before React commits, so validation reads the latest field values and touched state inside ordinary event handlers.",
-              },
-              {
-                path: "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts",
-                reason:
-                  "Returned callback identity must stay stable for downstream effect deps while reading latest pending mutation count; callers invoke it directly, not from an effect-installed callback.",
               },
             ],
           },

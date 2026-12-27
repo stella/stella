@@ -81,6 +81,7 @@ export const keylessSettings = (orgAIConfigStatus: OrgAIConfigStatus) =>
         orgAIConfigStatus,
         managedAIResidency: null,
         desktopAIActions: null,
+        lawSuggestions: null,
         promptCachingEnabled: null,
       } as const)
     : ({
@@ -88,6 +89,7 @@ export const keylessSettings = (orgAIConfigStatus: OrgAIConfigStatus) =>
         orgAIConfigStatus,
         managedAIResidency: "eu",
         desktopAIActions: "preferred",
+        lawSuggestions: "off",
         promptCachingEnabled: false,
       } as const);
 

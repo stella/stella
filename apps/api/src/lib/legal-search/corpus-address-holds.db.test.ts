@@ -547,7 +547,9 @@ test("a hold another release ended while the store was asked is not held", async
 
 test("a settled hold that took the place of the one asked about is asked about itself", async () => {
   await hold(ADDRESS);
-  await endSettleTime(ADDRESS);
+  // The attempt timestamp identifies the hold. Keep the two settled
+  // attempts distinct even when the database clock has not advanced.
+  await age(ADDRESS, CORPUS_ADDRESS_HOLD_SETTLE_MS + MINUTE_MS);
   const answers: boolean[] = [];
   let stored = false;
   const exists = async () => {

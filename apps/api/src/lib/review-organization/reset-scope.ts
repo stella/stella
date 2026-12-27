@@ -77,6 +77,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "SCIM directory provisioning state managed by @better-auth/scim, not reviewer content.",
   organization_sso_pending_member:
     "Pending SSO membership approval queue managed by operators, not reviewer content.",
+  agent_skill_law_member_settings:
+    "Whether the account's computer writes law suggestions, not reviewer content.",
   chat_run_on_user_choices:
     "Where the account last ran its chats, not reviewer content.",
   citation_style_user_choices:

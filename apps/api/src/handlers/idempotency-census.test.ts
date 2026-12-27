@@ -124,6 +124,18 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
+  "PUT /v1/inbox/later": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/inbox/passed-on": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/inbox/seen": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/library/editions/:editionId/coverages": {
     type: "non-replay",
     reason: "current-state",
@@ -474,6 +486,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // The body and the people named are replaced whole; a repeat names nobody
+  // new. A repeated delete answers that the comment is gone.
+  "PATCH /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/chat/threads/:threadId/read-state": {
     type: "non-replay",
     reason: "current-state",
@@ -737,6 +759,15 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/chat/threads/:threadId/turns/:turnId/steer": {
     type: "non-replay",
     reason: "stream",
+  },
+  // Keyed by the page's claim: a repeat gets the same call, or is told taken.
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/claim": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/answer": {
+    type: "non-replay",
+    reason: "current-state",
   },
   // An answer is keyed by its request: a repeat replays its receipt.
   "POST /v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer": {
@@ -1083,6 +1114,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/my-law-suggestions": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/my-law-suggestions/stop": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/practice-jurisdictions": {
     type: "non-replay",
     reason: "current-state",
@@ -1308,6 +1347,12 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/skills": { type: "replay" },
+  "POST /v1/chat/threads/:threadId/messages/:messageId/comments": {
+    type: "replay",
+  },
+  "POST /v1/chat/threads/:threadId/shares/messages/:messageId/comments": {
+    type: "replay",
+  },
   "POST /v1/skills/:skillId/comments": { type: "replay" },
   "POST /v1/skills/:skillId/proposals": { type: "replay" },
   "POST /v1/skills/:skillId/proposals/:proposalId/review": {

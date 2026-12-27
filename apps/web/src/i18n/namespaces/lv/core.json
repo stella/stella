@@ -78,6 +78,7 @@
     "category": "Kategorija",
     "categoryName": "Kategorijas nosaukums",
     "changeColor": "Mainīt krāsu",
+    "changeNotSaved": "Izmaiņas netika saglabātas. Mēģiniet vēlreiz.",
     "changedTo": "mainīts uz",
     "chooseAction": "Atlasiet apstiprināmo darbību.",
     "chooseFile": "Izvēlēties failu",
@@ -116,8 +117,6 @@
     "connect": "Pievienot",
     "connected": "Pievienots",
     "connecting": "Notiek savienojuma izveide…",
-    "connectionLost": "Savienojums zaudēts",
-    "connectionLostDescription": "Zaudējām savienojumu ar serveri. Automātiska atkārtota mēģināšana.",
     "contactUs": "Sazinieties ar mums",
     "convertTo": "Pārvērst par",
     "copied": "Nokopēts",
@@ -181,6 +180,7 @@
     "done": "Gatavs",
     "doubleClickToRename": "Veiciet dubultklikšķi, lai pārdēvētu",
     "download": "Lejupielādēt",
+    "downloadCopy": "Lejupielādēt kopiju",
     "downloadOriginal": "Lejupielādēt oriģinālu",
     "downloading": "Notiek lejupielāde…",
     "dragAndDrop": {
@@ -243,6 +243,15 @@
           "draft": "Apelācijas sagatavošana",
           "number": "Rēķins {number}",
           "review": "Līguma pārbaude"
+        },
+        "mail": {
+          "client": {
+            "text": "Nosūtu parakstīto līgumu."
+          },
+          "court": {
+            "name": "Apgabaltiesa",
+            "text": "Tiesas sēde pārcelta uz 14. martu plkst. 9.00."
+          }
         },
         "matters": {
           "deadline": "Iesniegt apelācijas sūdzību",
@@ -407,6 +416,7 @@
     "nextMatch": "Nākamā atbilstība",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Nav saglabājamu izmaiņu.",
+    "noConnection": "Nav savienojuma ar stella",
     "noDateToClear": "Nav norādīts datums, ko notīrīt.",
     "noFileChosen": "Nav izvēlēts neviens fails",
     "noFiltersToClear": "Nav iestatīti filtri, ko notīrīt.",
@@ -417,8 +427,10 @@
     "noType": "Bez tipa",
     "noVersions": "Nav versiju vēstures",
     "none": "Nav",
+    "notConfirmed": "Nav apstiprināts",
     "notConnected": "Nav pievienots",
     "notNow": "Ne tagad",
+    "notSaved": "Nav saglabāts",
     "notStated": "Nav norādīts",
     "note": "Piezīme",
     "notes": "Piezīmes",
@@ -455,6 +467,7 @@
     "reason": "Iemesls",
     "recommended": "Ieteiktie",
     "reconnect": "Pievienot vēlreiz",
+    "reconnectFailed": "Vairāki mēģinājumi atjaunot savienojumu neizdevās.",
     "reconnecting": "Atkārtota savienošana…",
     "reference": "Atsauce",
     "refresh": "Atsvaidzināt",
@@ -508,6 +521,7 @@
     "selectTimeEntry": "Atlasiet laika uzskaites ierakstu.",
     "selected": "Atlasīts",
     "selectedCount": "{count, plural, zero {# atlasīti} one {# atlasīts} other {# atlasīti}}",
+    "sendAgain": "Sūtīt vēlreiz",
     "sending": "Notiek sūtīšana…",
     "settings": "Iestatījumi",
     "showAll": "Rādīt visu",
@@ -634,6 +648,8 @@
       "anonymizationTermConflict": "Viens termins sakrīt ar citu saraksta ierakstu, tikai rakstīts citādi. Izlaidiet to vai vispirms noņemiet otru ierakstu.",
       "anonymizationTermLimitReached": "Saraksts ir sasniedzis terminu limitu. Noņemiet terminus, kas vairs nav vajadzīgi, vai pievienojiet mazāk.",
       "browserSiteGrantLimitReached": "Var atļaut ne vairāk kā 100 vietnes. Vispirms noņemiet kādu sadaļā Iestatījumi, Savienojumi.",
+      "chatCommentMentionNotReader": "Pieminēt var tikai tos, kas jau var atvērt šo tērzēšanu. Noņemiet vārdu un mēģiniet vēlreiz.",
+      "chatMessageNotFound": "Šī ziņojuma tērzēšanā vairs nav.",
       "chatQueueSenderFull": "Šajā tērzēšanā jau gaida tik daudz jūsu ziņu, cik var būt vienai personai. Pagaidiet, līdz dažas tiks nosūtītas.",
       "chatShareAlreadyParticipant": "Šī tērzēšana jau ir kopīgota ar šo personu.",
       "chatShareCoworkUnavailableForLocalRun": "Šī tērzēšana darbojas datorā, tāpēc to var kopīgot tikai lasīšanai. Lai tajā strādātu kopā, palaidiet to mākonī.",
@@ -805,6 +821,7 @@
     "failedToSaveTemplate": "Neizdevās saglabāt veidni",
     "failedToStartWorkflow": "Neizdevās palaist darbplūsmu",
     "matterNotFound": "Lieta nav atrasta",
+    "printFailed": "Neizdevās izdrukāt dokumentu",
     "uploadFailed": "Augšupielāde neizdevās"
   },
   "feedback": {
@@ -907,10 +924,12 @@
   "routeError": {
     "backToMatters": "Atgriezties pie lietām",
     "copyReference": "Kopēt kļūdas atsauci",
-    "descriptionAdministrator": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām vai sazinieties ar administratoru, izmantojot tālāk norādīto atsauci.",
-    "descriptionNone": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām.",
-    "descriptionReport": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām vai ziņojiet par to, izmantojot tālāk norādīto atsauci.",
+    "descriptionAdministrator": "Pēc brīža mēģiniet vēlreiz. Ja tas atkārtojas, nosūtiet administratoram atsauci no sadaļas Detaļas.",
+    "descriptionNone": "Pēc brīža mēģiniet vēlreiz.",
+    "descriptionReport": "Pēc brīža mēģiniet vēlreiz. Ja tas atkārtojas, ziņojiet par to sadaļā Detaļas.",
     "errorReferencePending": "Uzgaidiet, līdz tiek parādīts kļūdas identifikators.",
+    "notAvailable": "Šī lapa nav pieejama",
+    "notAvailableDescription": "Tā ir pārvietota vai dzēsta, vai arī nav kopīgota ar jums.",
     "reference": "Kļūdas atsauce",
     "reportProblem": "Ziņot par problēmu",
     "title": "Šo lapu neizdevās atvērt"
@@ -1036,6 +1055,8 @@
     }
   },
   "session": {
+    "ended": "Jūsu sesija ir beigusies",
+    "endedDescription": "Pēc pierakstīšanās jūs atgriezīsieties šajā lapā.",
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
     "noOrganization": {
@@ -1076,7 +1097,6 @@
     "folderCreated": "Mape izveidota",
     "invitationCanceled": "Uzaicinājums atcelts",
     "invitationResent": "Uzaicinājums nosūtīts atkārtoti",
-    "invitationSent": "Uzaicinājums nosūtīts",
     "matterNumberingUpdated": "Lietu numerācija atjaunināta",
     "memberAdded": "Dalībnieks pievienots",
     "memberRemoved": "Dalībnieks noņemts",

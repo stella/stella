@@ -133,3 +133,95 @@ const { queryKey } = optionsFor(entitiesKeys.all(workspaceId));
 queryClient.invalidateQueries({ queryKey });`),
   ).toEqual([]);
 });
+
+const lintSelfRefresh = async (queryKey: string, refresh: string) =>
+  await lintSingleRule(
+    "no-self-refresh",
+    `const root = answersKeys.all(id);
+useQuery({
+  queryKey: ${queryKey},
+  queryFn: paidRead(async ({ client }) => {
+    const refreshed = await attempt(async () => {
+      ${refresh}
+    });
+    return refreshed;
+  }),
+});`,
+    { ...OPTIONS, plugin: RULE },
+  );
+
+test("rejects a query function whose refresh covers its own query", async () => {
+  const refreshRoot = "await client.invalidateQueries({ queryKey: root });";
+  const cases = [
+    ['[...answersKeys.all(id), "poll"]', refreshRoot],
+    ['[...root, "poll"]', refreshRoot],
+    ["answersKeys.all(id)", refreshRoot],
+    [
+      '["answers", id, "poll"]',
+      'client.refetchQueries({ queryKey: ["answers"] });',
+    ],
+    ['["answers", id]', "await client.invalidateQueries();"],
+    ['["answers", id]', "await client.invalidateQueries({});"],
+    [
+      '["answers", id]',
+      'await client.refetchQueries({ fetchStatus: "fetching" });',
+    ],
+    ['["answers", id]', 'await client.refetchQueries({ type: "active" });'],
+    [
+      '["answers", id]',
+      'await client.invalidateQueries({ queryKey: ["answers", id], exact: true });',
+    ],
+  ] as const;
+  const reported = await Promise.all(
+    cases.map(
+      async ([queryKey, refresh]) => await lintSelfRefresh(queryKey, refresh),
+    ),
+  );
+  expect(reported).toEqual(cases.map(() => [6]));
+});
+
+test("accepts a refresh that leaves its own query alone", async () => {
+  const cases = [
+    [
+      '["answers-poll", id]',
+      "await client.invalidateQueries({ queryKey: root });",
+    ],
+    [
+      '["answers", id]',
+      'await client.invalidateQueries({ queryKey: ["answers", id, "list"] });',
+    ],
+    [
+      '[...root, "poll"]',
+      "await client.invalidateQueries({ queryKey: root, predicate: isAnswerList });",
+    ],
+    ['[...root, "poll"]', "await client.resetQueries({ queryKey: root });"],
+    [
+      '[...root, "poll"]',
+      "await client.invalidateQueries({ queryKey: root, exact: true });",
+    ],
+    [
+      '[...root, "poll"]',
+      'await client.invalidateQueries({ queryKey: root, refetchType: "none" });',
+    ],
+    ['["answers", id]', "await client.invalidateQueries(filtersFor(id));"],
+    [
+      '["answers", id]',
+      'await client.refetchQueries({ fetchStatus: "idle" });',
+    ],
+    [
+      '[...root, "poll"]',
+      'await client.refetchQueries({ queryKey: root, fetchStatus: "paused" });',
+    ],
+    [
+      '["answers", id]',
+      'const id = other; await client.invalidateQueries({ queryKey: ["answers", id] });',
+    ],
+    ['["a b", id]', 'await client.invalidateQueries({ queryKey: ["ab"] });'],
+  ] as const;
+  const reported = await Promise.all(
+    cases.map(
+      async ([queryKey, refresh]) => await lintSelfRefresh(queryKey, refresh),
+    ),
+  );
+  expect(reported).toEqual(cases.map(() => []));
+});

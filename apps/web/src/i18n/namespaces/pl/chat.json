@@ -278,6 +278,14 @@
     "chatAbout": "Omów na czacie",
     "choosePromptImprovementStrategy": "Opcje ulepszania promptu",
     "commandsSection": "Polecenia",
+    "comments": {
+      "cannotOpenYet": "{names}: jeszcze bez dostępu do tego czatu.",
+      "earlierVersion": "Komentarze do wcześniejszej wersji odpowiedzi",
+      "notSharedYet": "Jeszcze nie udostępniono",
+      "onlyPeople": "Widzą to tylko ludzie.",
+      "shareAndComment": "Udostępnij do odczytu i skomentuj",
+      "shareExplained": "Udostępnienie pokazuje cały czat, także późniejsze wiadomości. AI przestaje wtedy używać tutaj Twojej pamięci osobistej i konektorów."
+    },
     "composer": {
       "waitForChat": "Poczekaj, aż w czacie będzie można wysłać wiadomość."
     },
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "Wersja robocza zawiera inne zmiany",
     "takeOverDraftChangedDescription": "Najpierw je opublikuj lub odrzuć. Propozycja by je nadpisała.",
     "takenOver": "Przeniesiono do wersji roboczej",
-    "updateToCurrent": "Zaktualizuj do bieżącej wersji"
+    "updateToCurrent": "Zaktualizuj do bieżącej wersji",
+    "writtenInCloudInstead": "Napisano w chmurze, ponieważ nie wykonał tego komputer żadnego członka",
+    "writtenOnMemberComputer": "Napisano na komputerze członka · {harness}"
   },
   "webSearch": {
     "settings": {

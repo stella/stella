@@ -60,9 +60,12 @@ export const followAfterScroll = (
   isSelecting: () => boolean,
 ): FollowTransition => {
   const scrolledUp = metrics.scrollTop < state.lastScrollTop && !isSelecting();
+  const atEnd = distanceFromBottom(metrics) <= PINNED_BOTTOM_THRESHOLD_PX;
+  // An event that moved nothing is a hold's own (`followAfterHold`), not the
+  // reader's return to the end.
+  const moved = metrics.scrollTop !== state.lastScrollTop;
   const userScrolledUp =
-    (state.userScrolledUp || scrolledUp) &&
-    distanceFromBottom(metrics) > PINNED_BOTTOM_THRESHOLD_PX;
+    (state.userScrolledUp || scrolledUp) && !(atEnd && moved);
 
   return {
     // Button visibility tracks the escape state exactly, so the two can
@@ -97,6 +100,16 @@ export const followAfterWheel = (
 export const followAfterScrollToBottomRequest = (
   state: FollowState,
 ): FollowState => ({ ...state, userScrolledUp: false });
+
+/** The view was moved to something in the transcript, at its very end maybe:
+ *  following pauses, so it stays there however the content grows, until the
+ *  reader returns to the end. */
+export const followAfterHold = ({
+  scrollTop,
+}: Pick<ScrollMetrics, "scrollTop">): FollowTransition => ({
+  isAtBottom: false,
+  state: { lastScrollTop: scrollTop, userScrolledUp: true },
+});
 
 export type ContentResizeDecision = {
   readonly isScrollable: boolean;

@@ -192,3 +192,13 @@ export const respond = async (
   observeFulfillment(route.request?.());
   await route.fulfill({ ...options, ...answer[REPLY] });
 };
+
+/** Hand the page the server's own response, unchanged. A spec that needs the
+ *  body reads it first: the browser drops it once the page navigates. */
+export const relay = async (
+  route: Pick<Route, "fulfill" | "request">,
+  response: APIResponse,
+): Promise<void> => {
+  observeFulfillment(route.request());
+  await route.fulfill({ response });
+};

@@ -165,7 +165,6 @@ const withReleaseSigning: ConfigPlugin<ReleaseSigning> = (
       )) {
         configuration.buildSettings = {
           ...configuration.buildSettings,
-          SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES",
           CODE_SIGN_IDENTITY: '"Apple Distribution"',
           CODE_SIGN_STYLE: "Manual",
           DEVELOPMENT_TEAM: teamId,
@@ -382,6 +381,9 @@ const addExtensionTarget = (
       ...Object.fromEntries(
         Object.entries(settings).map(([key, value]) => [key, `"${value}"`]),
       ),
+      // Only where nothing but the system's frameworks is imported: Swift holds
+      // imported headers to it too, and those of Expo's prebuilt framework warn.
+      // The release build check covers the app's other Swift sources.
       SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES",
       SWIFT_VERSION: "5.0",
       TARGETED_DEVICE_FAMILY: `"1,2"`,

@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Pred vytvorením adresy nastavte prichádzajúcu korešpondenciu.",
     "addressTitle": "E-mailová adresa spisu",
-    "assertedOriginal": "Pôvodné hlavičky (podľa preposielajúceho)",
     "attachmentCountMismatch": "Prílohy v pôvodnej správe: {expected, number}. Tu uložené: {linked, number}. Skontrolujte pôvodnú správu.",
     "authResults": {
       "fail": "Neúspešné",
+      "none": "Kontrola nie je k dispozícii",
       "pass": "Úspešné",
       "unknown": "Neurčené"
     },
     "backToList": "Späť na korešpondenciu",
+    "copyAddress": "Kopírovať e-mailovú adresu spisu",
     "courtPortal": {
       "details": "Vložte údaje o jednom doručení. Uložia sa ako textový súbor spolu s vybraným potvrdením EPOK a prílohami.",
       "invalid": "Uveďte jeden údaj Identyfikator a jeden údaj Sygnatura v samostatných riadkoch, spolu najviac {limit, number} znakov.",
@@ -56,7 +57,7 @@
       },
       "title": "Odmietnuté doručenia"
     },
-    "empty": "Zatiaľ žiadna korešpondencia.",
+    "emptyDescription": "E-maily poslané do tohto spisu zostávajú tu aj s prílohami, takže ich nikto nemusí hľadať v schránke.",
     "filers": "Odosielatelia",
     "forwardedBy": "Preposlal <address>{sender}</address>",
     "forwardedByAuthenticated": "Preposlal <address>{sender}</address> · overené",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Vyberte čitateľný ZIP z e-Doręczenia s jednou správou PPSA-E vo formáte PDF, najviac {size, number} MB a {entries, number} položiek.",
     "markHandled": "Označiť ako vybavené",
     "markNew": "Označiť ako nové",
+    "newMessages": "{count, plural, one {{shown} nová správa} few {{shown} nové správy} many {{shown} novej správy} other {{shown} nových správ}}",
     "noAddress": "Nie je aktívna žiadna e-mailová adresa.",
     "openSourceFile": "Otvoriť súbor e-mailu",
     "originalSender": "Pôvodný odosielateľ",
@@ -76,9 +78,11 @@
     "rotateAddress": "Zmeniť adresu",
     "rotateConsequence": "Spis dostane novú adresu. E-maily odoslané na pôvodnú adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
     "rotateTitle": "Zmeniť adresu {address}?",
+    "senderUnconfirmed": "Táto správa možno v skutočnosti nepochádza od <address>{sender}</address>.",
     "sentAt": "Odoslané dňa",
+    "sentTo": "Komu: <name>{recipients}</name>",
+    "sentToWithCopies": "Komu: <name>{recipients}</name>, kópia: <name>{copies}</name>",
     "sharedMailboxFiler": "Zdieľaná schránka {address}, schválil(a) {approver}",
-    "statedInFile": "Hlavičky (ako sú uvedené v súbore)",
     "states": {
       "handled": "Vybavené"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Odstrániť verziu",
     "descriptionPlaceholder": "Pridajte poznámku k tejto verzii…",
     "displayFailed": "Tento súbor sa nepodarilo zobraziť.",
+    "documentActions": "Akcie s dokumentom",
     "downloadRedline": "Stiahnuť redline",
     "dropToUploadVersion": "Pustite súbor pre nahranie ako novej verzie",
     "editLatestVersionDescription": "Táto verzia nie je aktuálna. Ak ju chcete upravovať v prehliadači, najprv z nej vytvorte najnovšiu verziu a potom ju odomknite pre úpravy.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "V tejto verzii nie je žiadny súbor",
     "noFullScreenPreview": "Tento typ súboru nemá náhľad na celú obrazovku.",
     "noLabel": "Bez označenia",
+    "peopleInDocument": "{count, plural, one {V dokumente je # človek} few {V dokumente sú # ľudia} many {V dokumente je # človeka} other {V dokumente je # ľudí}}",
     "recoveryDraftExpiry": "Kópiu si môžete stiahnuť do {expiresAt}.",
     "recoveryDrafts": "Uložené koncepty",
     "recoveryDraftsFailed": "Uložené koncepty sa nepodarilo načítať.",
@@ -286,7 +292,8 @@
     "lawChange": {
       "affected": "Zmena sa týka {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v zručnosti <bdi>{skillName}</bdi>",
       "openSkill": "Otvoriť zručnosť",
-      "transitional": "Prechodné ustanovenia"
+      "transitional": "Prechodné ustanovenia",
+      "waiting": "Návrh čaká na počítač niektorého z členov do {date}."
     },
     "origin": {
       "manual": "Kolega",
@@ -409,7 +416,6 @@
       "partial": "Nepodarilo sa importovať {failed, number} z {total, plural, one {# súboru} few {# súborov} many {# súboru} other {# súborov}}.",
       "progress": "Importované {done, number} z {total, number}",
       "unchanged": "Už aktuálne",
-      "unconfirmed": "Nepotvrdené",
       "unconfirmedCount": "{count, plural, one {# súbor nebol potvrdený; importujte ho znova.} few {# súbory neboli potvrdené; importujte ich znova.} many {# súboru nebolo potvrdeného; importujte ich znova.} other {# súborov nebolo potvrdených; importujte ich znova.}}",
       "unconfirmedReason": "Import sa zastavil skôr, ako bol tento súbor potvrdený. Importujte ho znova.",
       "versioned": "Nová verzia"
@@ -1144,7 +1150,18 @@
           "pending": "Schválenie sa vybavuje",
           "rejected": "Schválenie zamietnuté"
         },
+        "assignees": {
+          "added": "Priradil(a) {name} k úlohe",
+          "addedUnnamed": "Priradil(a) riešiteľa k úlohe",
+          "removed": "Odobral(a) {name} z úlohy",
+          "removedUnnamed": "Odobral(a) riešiteľa z úlohy"
+        },
         "automatedService": "Automatizovaná služba",
+        "comments": {
+          "added": "Okomentoval(a) úlohu",
+          "deleted": "Vymazal(a) komentár pri úlohe",
+          "edited": "Upravil(a) komentár pri úlohe"
+        },
         "deletedUser": "Odstránený používateľ",
         "details": {
           "approval": "Schválenie",
@@ -1162,8 +1179,12 @@
           "decided": "Rozhodol(a) o {count, plural, one {# zistení} few {# zisteniach} other {# zisteniach} many {# zistenia}} v kontrole dokumentu",
           "started": "Spustil(a) kontrolu dokumentu"
         },
+        "documentTranslation": {
+          "started": "Spustil(a) preklad dokumentu"
+        },
         "empty": "V tomto spise zatiaľ nie je žiadna aktivita.",
         "fields": {
+          "assignee": "riešiteľ",
           "dueDate": "termín",
           "name": "názov",
           "parentFolder": "nadradený priečinok",
@@ -1204,6 +1225,7 @@
           "chat": "Konverzácia v chate",
           "mcp": "Pripojený nástroj"
         },
+        "targetDeleted": "odstránené",
         "targets": {
           "automation": "automatizácia",
           "correspondence": "korešpondencia",
@@ -1391,7 +1413,6 @@
         "discardDescription": "Úpravy strán sa stratia.",
         "discardTitle": "Zahodiť zmeny?",
         "documentLimit": "Organizátor podporuje najviac {maxSources} súborov PDF alebo {maxPages} strán.",
-        "downloadCopy": "Stiahnuť kópiu",
         "downloadSelectedPages": "Stiahnuť vybrané strany",
         "duplicate": "Duplikovať",
         "editPages": "Upraviť stránky",
@@ -1641,6 +1662,14 @@
         "loadingTemplates": "Načítavajú sa vzory…",
         "noTemplates": "Nie sú k dispozícii žiadne vzory správ.",
         "openReport": "Otvoriť správu",
+        "page": {
+          "exportAgain": "Exportujte ju zo spisu znova.",
+          "failed": "Správu sa nepodarilo vytvoriť",
+          "gone": "Táto správa už nie je k dispozícii",
+          "preparing": "Pripravuje sa správa",
+          "preparingDetail": "Stránku môžete opustiť. Správa sa vytvára na pozadí.",
+          "title": "Export správy"
+        },
         "submit": "Exportovať správu",
         "templateLabel": "Vzor správy",
         "title": "Exportovať správu",

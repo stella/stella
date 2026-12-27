@@ -1934,7 +1934,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Check changed shell, Swift and SQL sources
+      - name: Check changed shell, Swift, SQL, Docker and Kotlin sources
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 8
         env:
@@ -5306,6 +5306,12 @@ jobs:
 
       - name: Bundle Android, iOS, and web
         run: bun --filter @stll/mobile build
+
+      - name: Start the phone bundles in the app's engine
+        timeout-minutes: 20
+        uses: $/.github/actions/mobile-bundle-start
+        with:
+          dist: apps/mobile/dist
 
       - name: Configure the Android project
         if: needs.ci-plan.outputs.android_configure_required == 'true'

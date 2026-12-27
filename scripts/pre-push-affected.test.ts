@@ -3,14 +3,16 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { waitForExternalState } from "@stll/property-testing/external-state";
+import {
+  waitForExternalState,
+  waitForFileContent,
+} from "@stll/property-testing/external-state";
 
 import {
   changedPaths,
@@ -184,14 +186,38 @@ describe("pre-push affected checks", () => {
   test("a command that outlives its time cap is stopped with its descendants", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "pre-push-cap-"));
     const pidFile = path.join(directory, "grandchild");
+    const scheduled: { reachCap: () => void; delayMs: number }[] = [];
     try {
-      const result = await runBounded(
+      const pending = runBounded(
         ["bash", "-c", `sleep 30 & echo $! > "${pidFile}"; wait`],
-        { timeoutMs: 500, cwd: directory },
+        {
+          timeoutMs: 500,
+          cwd: directory,
+          schedule: (reachCap, delayMs) => {
+            scheduled.push({ reachCap, delayMs });
+            return () => undefined;
+          },
+        },
       );
+      let grandchild: number;
+      try {
+        expect(scheduled.map(({ delayMs }) => delayMs)).toEqual([500]);
+        grandchild = await waitForFileContent({
+          description: "the command writes its descendant's PID",
+          path: pidFile,
+          parse: (content) =>
+            /^\d+\n$/u.test(content) ? Number(content) : undefined,
+        });
+      } finally {
+        // Also stops the command when it never started its descendant.
+        for (const { reachCap } of scheduled) {
+          reachCap();
+        }
+        await Promise.allSettled([pending]);
+      }
+      const result = await pending;
       expect(result.timedOut).toBe(true);
       expect(result.status).not.toBe(0);
-      const grandchild = Number(readFileSync(pidFile, "utf-8").trim());
       // A killed orphan stays a zombie until its new parent reaps it, and a
       // container's first process may never do that; only a live state counts.
       const running = () => {

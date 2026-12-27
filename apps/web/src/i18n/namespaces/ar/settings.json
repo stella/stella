@@ -75,11 +75,20 @@
     "expiredTitle": "انتهت صلاحية هذا الرابط",
     "invalidTitle": "هذا الرابط غير صالح"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "عندما يتغيّر قانون مستشهد به في مهارة يمكنك تحريرها، يكتب Claude Code أو Codex الاقتراح على حاسوبك مستخدمًا اشتراكك الخاص. ويتلقى النص القديم والجديد للحكم القانوني والأسطر المتأثرة من المهارة.",
+    "running": "يُكتب على حاسوبك اقتراح بشأن تغيّر في القانون",
+    "stopped": "متوقف حتى الغد",
+    "title": "كتابة الاقتراحات عند تغيّر القانون على حاسوبك"
+  },
   "notifications": {
+    "cannotOpen": "لم يعد من الممكن فتح هذا العنصر",
     "empty": "لا توجد إشعارات بعد",
     "emptyUnread": "لا توجد إشعارات غير مقروءة",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: تعليق جديد في دردشة",
+      "chatShared": "<bdi>{actorName}</bdi>: مشاركة دردشة معك",
       "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
       "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
       "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
@@ -92,6 +101,12 @@
     },
     "loadOlder": "تحميل الأقدم",
     "markAllRead": "تعليم الكل كمقروء",
+    "mute": {
+      "mute": "كتم إشعارات هذه المهمة. ستظل تصلك إشعارات عند الإشارة إليك.",
+      "muted": "مكتومة",
+      "unmute": "مكتومة. إلغاء كتم إشعارات هذه المهمة"
+    },
+    "newCount": "{count, plural, zero {# جديد} one {# جديد} two {# جديد} few {# جديدة} many {# جديدًا} other {# جديد}}",
     "preferences": {
       "channel": {
         "inApp": "داخل التطبيق",
@@ -101,6 +116,14 @@
         "announcement": {
           "description": "عندما تنشر مؤسستك إعلانًا.",
           "title": "الإعلانات"
+        },
+        "chatComment": {
+          "description": "عندما يعلّق أحد في دردشتك أو بعد تعليقك في دردشة مشتركة.",
+          "title": "التعليقات في الدردشات"
+        },
+        "chatShared": {
+          "description": "عندما يشارك أحد دردشة معك بالاسم.",
+          "title": "الدردشات المشتركة معك"
         },
         "comment": {
           "description": "عندما يعلّق أحد على مهمتك أو على مهمة علّقت عليها.",
@@ -329,25 +352,39 @@
       "tokenHelp": "الرموز: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. يُحذف الرمز الذي لا قيمة له مع فاصله."
     },
     "invitations": {
+      "alreadyInvited": "مدعو بالفعل",
+      "alreadyListed": "موجود في القائمة: {value}",
+      "alreadyMember": "عضو بالفعل",
       "cancelConfirmDescription": "سيتوقف رابط الدعوة المرسل إلى {email} عن العمل. لدعوة هذا الشخص مرة أخرى، أرسل دعوة جديدة.",
       "cancelInvitation": "إلغاء الدعوة",
-      "emailAddressLabel": "عنوان البريد الإلكتروني",
-      "emailAddressPlaceholder": "user@example.com",
+      "checkThese": "تحقّق من هذه الدعوات",
+      "editAddress": "تعديل {email}",
+      "emailAddressesLabel": "عناوين البريد الإلكتروني",
       "expires": "تنتهي صلاحيتها",
-      "inviteMember": "دعوة عضو",
-      "inviteMemberDescription": "أرسل دعوة للانضمام إلى مؤسستك",
+      "external": "خارجي",
+      "invitePeople": "دعوة أشخاص",
+      "invitePeopleDescription": "ادعُ زملاء أو أشخاصًا آخرين إلى الانضمام إلى مؤسستك.",
       "invited": "تمت الدعوة",
       "keepInvitation": "الإبقاء على الدعوة",
       "noInvitationsFound": "لم يُعثر على دعوات",
+      "nobodyToInvite": "أدخل عنوان شخص ليس عضوًا بعد.",
+      "outcomeInvited": "تمت الدعوة",
+      "outcomeNotSent": "لم تُرسل بعد",
+      "outcomeRefused": "لم تتم الدعوة",
+      "peopleInvited": "{count, plural, zero {تمت دعوة # شخص} one {تمت دعوة شخص واحد} two {تمت دعوة شخصين} few {تمت دعوة # أشخاص} many {تمت دعوة # شخصًا} other {تمت دعوة # شخص}}",
+      "removeAddress": "إزالة {email}",
       "resendInvitation": "إعادة إرسال الدعوة",
-      "sendInvitation": "إرسال الدعوة",
+      "retryAddresses": "{count, plural, zero {إعادة المحاولة لـ # عنوان} one {إعادة المحاولة لعنوان واحد} two {إعادة المحاولة لعنوانين} few {إعادة المحاولة لـ # عناوين} many {إعادة المحاولة لـ # عنوانًا} other {إعادة المحاولة لـ # عنوان}}",
+      "roleForAll": "الدور لكل من في القائمة",
+      "sendInvitations": "{count, plural, zero {إرسال # دعوة} one {إرسال الدعوة} two {إرسال دعوتين} few {إرسال # دعوات} many {إرسال # دعوة} other {إرسال # دعوة}}",
       "statuses": {
         "accepted": "مقبولة",
         "canceled": "ملغاة",
         "expired": "منتهية الصلاحية",
         "pending": "قيد الانتظار",
         "rejected": "مرفوضة"
-      }
+      },
+      "unconfirmedReason": "لم يستجب الخادم. لن تؤدي إعادة المحاولة إلى إرسال رسالة ثانية."
     },
     "matterNumber": {
       "nextPreview": "المرجع التالي",
@@ -1054,10 +1091,11 @@
       "knowhowGroups": "مجموعات المعرفة",
       "knowhowGroupsEmpty": "لا توجد مجموعات بعد.",
       "lawSuggestions": {
-        "description": "عندما يتغيّر حكم قانوني مستشهد به في مهارة، يقترح stella صياغة جديدة، بحد أقصى 5 مرات في اليوم. لا يتغيّر شيء حتى يوافق أحد على الاقتراح. ويُستخدم لذلك مفتاح الذكاء الاصطناعي الخاص بمؤسستك.",
+        "description": "عندما يتغيّر حكم قانوني مستشهد به في مهارة، يقترح stella صياغة جديدة، بحد أقصى 5 مرات في اليوم. لا يتغيّر شيء حتى يوافق أحد على الاقتراح. ويُكتب الاقتراح على حاسوب عضو وافق على ذلك، وإلا فبمفتاح الذكاء الاصطناعي الخاص بمؤسستك.",
+        "nobodyAgreed": "لا تُكتب أي اقتراحات: ليس لدى مؤسستك مفتاح ذكاء اصطناعي خاص بها، ولم يوافق أي عضو على استخدام حاسوبه.",
         "summary": "عندما يتغيّر حكم قانوني مستشهد به في مهارة، يقترح stella صياغة جديدة. لا يتغيّر شيء حتى يوافق أحد على الاقتراح.",
         "title": "اقتراحات عند تغيّر القانون",
-        "unavailable": "أضف أولاً مفتاح الذكاء الاصطناعي الخاص بمؤسستك.",
+        "unavailable": "أضف مفتاح الذكاء الاصطناعي الخاص بمؤسستك، أو اسمح بإجراءات الذكاء الاصطناعي على أجهزة الأعضاء.",
         "usedUpToday": "استُنفدت اقتراحات اليوم وعددها {limit}. ستصل الاقتراحات التالية غدًا."
       },
       "legalPractice": "الممارسة القانونية",

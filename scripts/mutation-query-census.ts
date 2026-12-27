@@ -605,6 +605,7 @@ const ROUTE_READER_HELPERS = {
   ensureRouteInfiniteQueryData: CLIENT_OPTIONS,
   fetchRouteQuery: CLIENT_OPTIONS,
   prefetchRouteQuery: CLIENT_OPTIONS,
+  prefetchRouteInfiniteQuery: CLIENT_OPTIONS,
   prefetchNonCriticalQuery: CLIENT_OPTIONS,
   prefetchNonCriticalInfiniteQuery: CLIENT_OPTIONS,
 } as const satisfies Record<string, ReaderInput>;

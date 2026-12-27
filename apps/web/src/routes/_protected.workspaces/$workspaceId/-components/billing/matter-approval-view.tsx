@@ -1,32 +1,44 @@
-import { useSuspenseQueries } from "@tanstack/react-query";
+import { useId } from "react";
+
+import { useQueries } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { Temporal } from "@stll/time";
-import { Button } from "@stll/ui/button";
-import { Heading } from "@stll/ui/heading";
+import { BILLING_STATUS } from "@stll/api-contract";
+import { BidiText } from "@stll/ui/bidi-text";
+import { UndoIcon } from "@stll/ui/icons";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { EntryRow } from "@/components/billing/entry-row";
+import { EntryRows } from "@/components/billing/entry-row.pending";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import { useListDate } from "@/components/billing/use-list-date";
+import { EmptyPeriod } from "@/components/empty-period";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { ApproveChoice } from "@/features/time-review/approve-choice";
+import { ChoiceLeft } from "@/features/time-review/choice-left";
+import { DecisionButton } from "@/features/time-review/decision-button";
 import { ReturnSelected } from "@/features/time-review/return-selected";
+import type { TimeReviewRowData } from "@/features/time-review/time-approvals.logic";
+import { TimeReviewRow } from "@/features/time-review/time-review-row";
 import {
-  TimeReviewRow,
-  type TimeReviewRowData,
-} from "@/features/time-review/time-review-row";
-import {
+  type TimeReview,
   useItemErrors,
   usePendingRows,
   useTimeReview,
 } from "@/features/time-review/use-time-review";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { isVersionConflict } from "@/lib/errors/api";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
-import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
+import { queryView } from "@/lib/query-view.logic";
+import type { QueryView } from "@/lib/query-view.logic";
+import { useQueryViewErrors } from "@/lib/use-query-view";
 import { useUpdateExpense } from "@/lib/workspaces/mutations/expenses";
 import type { expensesOptions } from "@/lib/workspaces/queries/expenses";
 import type { timeEntriesOptions } from "@/lib/workspaces/queries/time-entries";
 
+import { BillingLead, BillingSection } from "./billing-page.pending";
 import {
   approvedMatterExpensesOptions,
   approvedMatterTimeOptions,
@@ -34,10 +46,11 @@ import {
   submittedMatterTimeOptions,
 } from "./matter-approval-queries";
 import {
-  MatterTimeApprovalLayout,
-  MatterTimeApprovalRows,
+  ApprovedBand,
+  MatterApprovalSkeleton,
 } from "./matter-approval-view.pending";
 import { useMatterExpensesReviewGrant } from "./matter-expense-review-access";
+import { useExpenseCategoryLabel } from "./use-expense-category-label";
 
 type Props = { workspaceId: string };
 
@@ -60,47 +73,68 @@ export const MatterApprovalView = ({ workspaceId }: Props) => {
   );
 };
 
-const useWorkDate = () => {
-  const format = useFormatter();
-  return (date: string) =>
-    format.dateTime(
-      Temporal.PlainDate.from(date).toZonedDateTime({ timeZone: "UTC" })
-        .epochMilliseconds,
-      { ...MEDIUM_DATE_FORMAT, timeZone: "UTC" },
-    );
-};
-
 const ItemError = ({ message }: { message: string | undefined }) =>
   message === undefined ? null : (
-    <p className="text-destructive mt-1 text-sm" role="alert">
+    <p className="text-destructive text-sm" role="alert">
       {message}
     </p>
   );
 
-const NothingToApprove = () => {
-  const t = useTranslations();
+/** How much waits for a decision; approved work below may still be returned. */
+const ApprovalLead = ({ waiting }: { waiting: number }) => {
+  const t = useTranslations("billing.approval");
   return (
-    <p className="text-muted-foreground text-sm">
-      {t("billing.approval.empty")}
-    </p>
+    <BillingLead>
+      {waiting === 0 ? t("empty") : t("pending", { count: waiting })}
+    </BillingLead>
   );
+};
+
+const NothingToReview = () => (
+  <EmptyPeriod>{useTranslations("billing.approval")("empty")}</EmptyPeriod>
+);
+
+type Read = QueryView<readonly TimeEntryItem[] | readonly ExpenseItem[], Error>;
+
+/**
+ * The lists count one figure together, so the page waits for all of them,
+ * and says so when one could not be read.
+ */
+const UnreadLists = ({ reads }: { reads: readonly Read[] }) => {
+  const failed = reads.filter((read) => read.type === "error");
+  const first = failed.at(0);
+  if (first === undefined) {
+    return <MatterApprovalSkeleton />;
+  }
+  const retryFailed = async () =>
+    await Promise.all(failed.map(async ({ retry }) => await retry()));
+  return <QueryViewFeedback onRetry={retryFailed} view={first} />;
 };
 
 const LeadExpenses = ({
   grant,
   workspaceId,
 }: Props & { grant: BillingReadGrant }) => {
-  const [{ data: draft }, { data: approved }] = useSuspenseQueries({
+  const [draft, approved] = useQueries({
     queries: [
       draftMatterExpensesOptions({ grant, workspaceId }),
       approvedMatterExpensesOptions({ grant, workspaceId }),
     ],
   });
-  const expenses = [...draft, ...approved];
-  return expenses.length === 0 ? (
-    <NothingToApprove />
-  ) : (
-    <ExpenseApprovals expenses={expenses} workspaceId={workspaceId} />
+  const reads = [queryView(draft), queryView(approved)];
+  useQueryViewErrors(reads, "MatterApprovalView.LeadExpenses:query");
+  if (draft.data === undefined || approved.data === undefined) {
+    return <UnreadLists reads={reads} />;
+  }
+  const expenses = [...draft.data, ...approved.data];
+  if (expenses.length === 0) {
+    return <NothingToReview />;
+  }
+  return (
+    <>
+      <ApprovalLead waiting={draft.data.length} />
+      <ExpenseApprovals expenses={expenses} workspaceId={workspaceId} />
+    </>
   );
 };
 
@@ -115,41 +149,72 @@ const ApprovalLists = ({
     from: "/_protected",
     select: (context) => context.user.id,
   });
-  const [{ data: submittedEntries }, { data: approvedEntries }] =
-    useSuspenseQueries({
-      queries: [
-        submittedMatterTimeOptions(workspaceId, userId),
-        approvedMatterTimeOptions(workspaceId, userId),
-      ],
-    });
+  // Above the sections, which come and go with their entries: what was chosen
+  // stays known when the last of them leaves and new ones arrive.
+  const reviews = useTimeReview();
+  const [submittedRead, approvedRead] = useQueries({
+    queries: [
+      submittedMatterTimeOptions(workspaceId, userId),
+      approvedMatterTimeOptions(workspaceId, userId),
+    ],
+  });
   // The route loader starts these beside the time above.
-  const expenses = useSuspenseQueries({
+  const expenseReads = useQueries({
     queries: (expensesGrant === null ? [] : [expensesGrant]).flatMap(
       (grant) => [
         draftMatterExpensesOptions({ grant, workspaceId }),
         approvedMatterExpensesOptions({ grant, workspaceId }),
       ],
     ),
-  }).flatMap(({ data }) => data);
-
+  });
+  const timeViews = [queryView(submittedRead), queryView(approvedRead)];
+  const expenseViews = expenseReads.map((read) => queryView(read));
+  useQueryViewErrors(timeViews, "MatterApprovalView.ApprovalLists:time");
+  useQueryViewErrors(expenseViews, "MatterApprovalView.ApprovalLists:expenses");
+  const submittedEntries = submittedRead.data;
+  const approvedEntries = approvedRead.data;
   if (
-    submittedEntries.length === 0 &&
-    approvedEntries.length === 0 &&
-    expenses.length === 0
+    submittedEntries === undefined ||
+    approvedEntries === undefined ||
+    expenseReads.some(({ data }) => data === undefined)
   ) {
-    return <NothingToApprove />;
+    return <UnreadLists reads={[...timeViews, ...expenseViews]} />;
   }
+  const expenses = expenseReads.flatMap(({ data = [] }) => data);
+
+  const waitingExpenses = expenses.filter(
+    ({ status }) => status === BILLING_STATUS.DRAFT,
+  );
+  const submitted = submittedEntries.map(reviewRowOf(workspaceId));
+  const review = reviews.of(workspaceId, submitted);
+  const showsTime =
+    submitted.length + approvedEntries.length > 0 ||
+    review.choice.type === "entries";
+  if (!showsTime && expenses.length === 0) {
+    return <NothingToReview />;
+  }
+  // The sections keep their order and their identity while work is decided: a
+  // half-written return comment or a checked entry must survive the last
+  // approval above it.
   return (
-    <div className="flex flex-col gap-6">
-      <TimeApprovals
-        approvedEntries={approvedEntries}
-        submittedEntries={submittedEntries}
-        workspaceId={workspaceId}
-      />
-      {expenses.length > 0 && (
-        <ExpenseApprovals expenses={expenses} workspaceId={workspaceId} />
+    <>
+      <ApprovalLead waiting={submitted.length + waitingExpenses.length} />
+      {showsTime && (
+        <TimeApprovals
+          approved={approvedEntries.map(reviewRowOf(workspaceId))}
+          key="time"
+          review={review}
+          submitted={submitted}
+        />
       )}
-    </div>
+      {expenses.length > 0 && (
+        <ExpenseApprovals
+          expenses={expenses}
+          key="expenses"
+          workspaceId={workspaceId}
+        />
+      )}
+    </>
   );
 };
 
@@ -177,69 +242,66 @@ const reviewRowOf =
   });
 
 const TimeApprovals = ({
-  workspaceId,
-  submittedEntries,
-  approvedEntries,
-}: Props & {
-  submittedEntries: readonly TimeEntryItem[];
-  approvedEntries: readonly TimeEntryItem[];
+  review,
+  submitted,
+  approved,
+}: {
+  review: TimeReview;
+  submitted: readonly TimeReviewRowData[];
+  approved: readonly TimeReviewRowData[];
 }) => {
   const t = useTranslations();
-  const submitted = submittedEntries.map(reviewRowOf(workspaceId));
-  const review = useTimeReview().of(workspaceId, submitted);
-  const approved = approvedEntries.map(reviewRowOf(workspaceId));
   // A checked entry that another approver handled meanwhile is no longer here.
   const selected = submitted.filter(review.isChecked);
+  const titleId = useId();
   const show = { timekeeper: true, matter: false, date: true };
 
   return (
-    <MatterTimeApprovalLayout
+    <BillingSection
       actions={
-        selected.length > 0 && (
+        (review.choice.type === "entries" || submitted.length > 1) && (
           <div className="flex flex-wrap items-center justify-end gap-2">
             <ReturnSelected review={review} selected={selected} />
-            <Button
-              loading={selected.some(({ id }) => review.isPending(id))}
-              onClick={() => review.approve(selected)}
-              size="sm"
-            >
-              {t("billing.approval.approveSelected", {
-                count: selected.length,
-              })}
-            </Button>
+            <ApproveChoice review={review} rows={submitted} />
           </div>
         )
       }
       title={t("billing.approval.timeEntries")}
+      titleId={titleId}
     >
-      <MatterTimeApprovalRows>
-        {submitted.map((row) => (
-          <TimeReviewRow
-            key={row.id}
-            review={review}
-            row={row}
-            show={show}
-            stage="submitted"
-          />
-        ))}
-      </MatterTimeApprovalRows>
-      {approved.length > 0 && (
-        <Heading level={3} tone="muted" variant="note">
-          {t("billing.statuses.approved")}
-        </Heading>
+      <ChoiceLeft review={review} rows={submitted} />
+      {submitted.length > 0 && (
+        <EntryRows>
+          {submitted.map((row) => (
+            <TimeReviewRow
+              frame="plain"
+              key={row.id}
+              review={review}
+              row={row}
+              show={show}
+              stage="submitted"
+            />
+          ))}
+        </EntryRows>
       )}
-      <MatterTimeApprovalRows>
-        {approved.map((row) => (
-          <TimeReviewRow
-            key={row.id}
-            review={review}
-            row={row}
-            show={show}
-            stage="approved"
-          />
-        ))}
-      </MatterTimeApprovalRows>
-    </MatterTimeApprovalLayout>
+      {approved.length > 0 && (
+        <ApprovedBand>{t("billing.statuses.approved")}</ApprovedBand>
+      )}
+      {approved.length > 0 && (
+        <EntryRows>
+          {approved.map((row) => (
+            <TimeReviewRow
+              frame="plain"
+              key={row.id}
+              review={review}
+              row={row}
+              show={show}
+              stage="approved"
+            />
+          ))}
+        </EntryRows>
+      )}
+    </BillingSection>
   );
 };
 
@@ -252,7 +314,9 @@ const ExpenseApprovals = ({
   expenses,
 }: Props & { expenses: readonly ExpenseItem[] }) => {
   const t = useTranslations();
-  const workDate = useWorkDate();
+  const listDate = useListDate();
+  const titleId = useId();
+  const categoryLabel = useExpenseCategoryLabel();
   const itemErrors = useItemErrors();
   const updateExpense = useUpdateExpense();
   const pending = usePendingRows();
@@ -282,46 +346,70 @@ const ExpenseApprovals = ({
       "matter-approval.update-expense",
     );
 
-  return (
-    <section className="flex flex-col gap-3">
-      <Heading level={2} variant="label">
-        {t("common.expenses")}
-      </Heading>
-      {expenses.map((expense) => (
-        <div
-          className="flex items-center gap-3 rounded-md border p-3"
-          key={expense.id}
-        >
-          <div className="min-w-0 flex-1">
-            <p className="text-sm" dir="auto">
-              {expense.userName}: {expense.description}
-            </p>
-            <p className="text-muted-foreground text-sm tabular-nums">
-              {workDate(expense.dateIncurred)} ·{" "}
-              {formatCurrencyAmount(expense.amount, expense.currency)}
-            </p>
-            <ItemError message={itemErrors.errors[expense.id]} />
-          </div>
-          {expense.status === "draft" ? (
-            <Button
+  const row = (expense: ExpenseItem) => {
+    const description = expense.description.trim();
+    const category = categoryLabel(expense.category);
+    const title = description === "" ? category : description;
+    const isDraft = expense.status === BILLING_STATUS.DRAFT;
+    const details = [
+      expense.userName,
+      listDate(expense.dateIncurred),
+      description === "" ? null : category,
+      expense.billable ? null : t("billing.nonBillable"),
+    ].filter((detail) => detail !== null);
+    return (
+      <EntryRow
+        actions={
+          isDraft
+            ? []
+            : [
+                {
+                  label: t("billing.revertToDraft"),
+                  icon: <UndoIcon />,
+                  onClick: () => setStatus(expense, "draft"),
+                },
+              ]
+        }
+        busyReason={pending.has(expense.id) ? t("common.saving") : undefined}
+        decision={
+          isDraft ? (
+            <DecisionButton
               loading={pending.has(expense.id)}
-              onClick={() => setStatus(expense, "approved")}
-              size="sm"
-            >
-              {t("billing.approve")}
-            </Button>
-          ) : (
-            <Button
-              loading={pending.has(expense.id)}
-              onClick={() => setStatus(expense, "draft")}
-              size="sm"
+              onDecide={() => setStatus(expense, "approved")}
               variant="outline"
             >
-              {t("billing.revertToDraft")}
-            </Button>
-          )}
-        </div>
-      ))}
-    </section>
+              {t("billing.approve")}
+            </DecisionButton>
+          ) : undefined
+        }
+        details={details}
+        figure={formatCurrencyAmount(expense.amount, expense.currency)}
+        frame="plain"
+        key={expense.id}
+        name={title}
+        note={<ItemError message={itemErrors.errors[expense.id]} />}
+        title={
+          <TruncatedText lines={3} render={<BidiText as="p" />}>
+            {title}
+          </TruncatedText>
+        }
+      />
+    );
+  };
+  const waiting = expenses.filter(
+    ({ status }) => status === BILLING_STATUS.DRAFT,
+  );
+  const approved = expenses.filter(
+    ({ status }) => status !== BILLING_STATUS.DRAFT,
+  );
+
+  return (
+    <BillingSection title={t("common.expenses")} titleId={titleId}>
+      {waiting.length > 0 && <EntryRows>{waiting.map(row)}</EntryRows>}
+      {approved.length > 0 && (
+        <ApprovedBand>{t("billing.statuses.approved")}</ApprovedBand>
+      )}
+      {approved.length > 0 && <EntryRows>{approved.map(row)}</EntryRows>}
+    </BillingSection>
   );
 };

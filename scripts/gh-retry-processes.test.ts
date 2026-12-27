@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -277,3 +285,96 @@ for (const scenario of scenarios) {
     }
   }, 10_000);
 }
+
+// A supervisor such as `timeout` signals the helper and then its whole group,
+// so a stop signal arrives again while the cleanup runs. This sends one at the
+// moment bash is most sensitive to it: while a trap is being changed.
+const SIGNAL_DURING_TRAP_CHANGE = `trap() {
+  case "\${FUNCNAME[1]:-}" in
+    hold_stop_signals|stop_owned_jobs|cleanup)
+      if ((BASH_SUBSHELL == 0)); then
+        builtin trap "$@" $(echo x >> "$FAKE_ROOT/repeated"; kill -s TERM $$)
+        return
+      fi
+      ;;
+  esac
+  builtin trap "$@"
+}
+`;
+// Repeats the signal while the helper waits for the command to finish.
+const SLOW_GH = `#!/bin/sh
+finish() {
+  for turn in 1 2 3; do kill -s TERM "$PPID"; sleep 0.05; done
+  : > "$FAKE_ROOT/finished"
+  exit 143
+}
+trap finish TERM
+ls "$TMPDIR" > "$FAKE_ROOT/scratch"
+echo $$ > "$FAKE_ROOT/pid.new"
+mv "$FAKE_ROOT/pid.new" "$FAKE_ROOT/pid"
+while [ -d "$FAKE_ROOT" ]; do sleep 0.05; done
+`;
+// macOS places `mktemp -d` outside TMPDIR.
+const LOCAL_MKTEMP = `#!/bin/sh
+exec /usr/bin/mktemp -d "$TMPDIR/scratch.XXXXXX"
+`;
+// Is ended by the repeated signal the first time it removes the responses.
+const INTERRUPTED_RM = `#!/bin/sh
+if [ "$1" = -rf ] && [ ! -e "$FAKE_ROOT/interrupted" ]; then
+  : > "$FAKE_ROOT/interrupted"
+  kill -s TERM "$PPID" $$
+fi
+exec /bin/rm "$@"
+`;
+
+test.each([
+  { signal: "SIGTERM", exit: 143 },
+  { signal: "SIGINT", exit: 130 },
+] as const)(
+  "a stop signal repeated during the cleanup after $signal changes nothing",
+  async ({ exit, signal }) => {
+    for (let run = 0; run < 3; run += 1) {
+      const directory = await mkdtemp(path.join(tmpdir(), "gh-retry-stop-"));
+      const file = (name: string) => path.join(directory, name);
+      const temporary = file("tmp");
+      await mkdir(temporary);
+      await writeFile(file("gh"), SLOW_GH, { mode: 0o700 });
+      await writeFile(file("rm"), INTERRUPTED_RM, { mode: 0o700 });
+      await writeFile(file("mktemp"), LOCAL_MKTEMP, { mode: 0o700 });
+      await writeFile(file("startup.sh"), SIGNAL_DURING_TRAP_CHANGE);
+      const child = Bun.spawn(["bash", HELPER, "run", "view", "4242"], {
+        env: {
+          ...Bun.env,
+          BASH_ENV: file("startup.sh"),
+          FAKE_ROOT: directory,
+          PATH: `${directory}:${Bun.env["PATH"] ?? ""}`,
+          TMPDIR: temporary,
+        },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      try {
+        await waitForFile(file("pid"));
+        const held = await readFile(file("scratch"), "utf-8");
+        expect(held.trim()).not.toBe("");
+        child.kill(signal);
+        const [stderr, exitCode] = await Promise.all([
+          new Response(child.stderr).text(),
+          child.exited,
+        ]);
+        expect(stderr).toBe("");
+        expect(exitCode).toBe(exit);
+        expect(await Bun.file(file("repeated")).exists()).toBe(true);
+        expect(await Bun.file(file("interrupted")).exists()).toBe(true);
+        expect(await Bun.file(file("finished")).exists()).toBe(true);
+        expect(await readdir(temporary)).toEqual([]);
+        const pid = Number(await readFile(file("pid"), "utf-8"));
+        expect(activePids()).not.toContain(pid);
+      } finally {
+        child.kill("SIGKILL");
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  },
+);

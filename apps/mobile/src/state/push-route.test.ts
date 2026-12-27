@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { routeForPush } from "./push-route";
+import { openedPush } from "./push-route";
+
+const routeForPush = (data: unknown) => openedPush(data).href;
 
 describe("where a tapped notification leads", () => {
   test("a mention on a list item opens the item in its matter", () => {
@@ -59,6 +61,44 @@ describe("where a tapped notification leads", () => {
     ).toEqual({
       params: { entityId: "t1", workspaceId: "w1" },
       pathname: "/matter/[workspaceId]/[entityId]",
+    });
+  });
+
+  test("news of a comment opens the task at that comment, and names what was read", () => {
+    expect(
+      openedPush({
+        stella: {
+          commentId: "c1",
+          entityId: "t1",
+          entityType: "task",
+          kind: "comment",
+          notificationId: "n1",
+          workspaceId: "w1",
+        },
+      }),
+    ).toEqual({
+      href: {
+        params: { commentId: "c1", entityId: "t1", workspaceId: "w1" },
+        pathname: "/matter/[workspaceId]/[entityId]",
+      },
+      notificationId: "n1",
+    });
+  });
+
+  test("a comment in a chat opens the chat at that comment", () => {
+    expect(
+      routeForPush({
+        stella: {
+          commentId: "comment-1",
+          entityId: "thread-1",
+          entityType: "chat_thread",
+          kind: "chat_comment",
+          workspaceId: null,
+        },
+      }),
+    ).toEqual({
+      params: { commentId: "comment-1", threadId: "thread-1" },
+      pathname: "/thread/[threadId]",
     });
   });
 

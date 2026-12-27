@@ -60,6 +60,17 @@
       "stopping": "{count, plural, one {Stabdoma # foninė užduotis…} few {Stabdomos # foninės užduotys…} many {Stabdoma # foninės užduoties…} other {Stabdoma # foninių užduočių…}}",
       "undelivered": "Jūsų kompiuteris atsijungė nepatvirtinęs sustabdymo. {count, plural, one {Jame fone galbūt vis dar vykdoma # užduotis.} few {Jame fone galbūt vis dar vykdomos # užduotys.} many {Jame fone galbūt vis dar vykdoma # užduoties.} other {Jame fone galbūt vis dar vykdoma # užduočių.}}"
     },
+    "comments": {
+      "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
+      "earlierVersion": "Komentarai apie ankstesnę atsakymo versiją",
+      "mentionNotReader": "Paminėti galima tik tuos, kurie jau gali atidaryti šį pokalbį. Pašalinkite vardą ir bandykite dar kartą.",
+      "messageGone": "Šios žinutės pokalbyje nebėra.",
+      "notSharedYet": "Dar nebendrinama",
+      "onlyPeople": "Tai mato tik žmonės.",
+      "reply": "Atsakyti",
+      "shareAndComment": "Bendrinti peržiūrai ir komentuoti",
+      "shareExplained": "Bendrinant matomas visas pokalbis, taip pat ir vėlesnės žinutės. DI čia nebenaudos jūsų asmeninės atminties ir jungčių."
+    },
     "composerMenu": "Atverti priedų ir įrankių meniu",
     "composerPlaceholder": "Klauskite programos stella",
     "dictate": "Diktuoti",
@@ -599,7 +610,8 @@
     "unread": "Neskaitytas",
     "unsupportedFileType": "Nepalaikomas failo tipas",
     "untitled": "Pokalbis be pavadinimo",
-    "uploadFailed": "Nepavyko apdoroti failo"
+    "uploadFailed": "Nepavyko apdoroti failo",
+    "waitingForYou": "{count, plural, one {# pokalbis laukia jūsų} few {# pokalbiai laukia jūsų} many {# pokalbio laukia jūsų} other {# pokalbių laukia jūsų}}"
   },
   "common": {
     "formerMember": "Buvęs narys",
@@ -869,7 +881,16 @@
     "warmTitle": "Laikyti mikrofoną parengtą"
   },
   "law": {
+    "country": {
+      "CZ": "Čekija",
+      "EU": "Europos Sąjunga",
+      "HU": "Vengrija",
+      "PL": "Lenkija",
+      "SK": "Slovakija"
+    },
+    "countryTitle": "Valstybė",
     "courtSentencesReadFailed": "Nepavyko įkelti teismo santraukų",
+    "emptyTitle": "Sprendimų dar nėra",
     "headnote": "Santrauka",
     "loadFailed": "Nepavyko įkelti teismų praktikos.",
     "newest": "Naujausi sprendimai",
@@ -877,6 +898,7 @@
     "noResultsHint": "Pabandykite mažiau arba kitų žodžių: terminų, kuriuos vartotų teismo sprendimas, o ne sakinio, kuriuo užduodamas klausimas.",
     "openSource": "Atverti pirminį šaltinį",
     "retry": "Bandyti dar kartą",
+    "searchPlaceholder": "Bylos numeris, ECLI arba žodžiai, pvz. 22 Cdo 2653/2012",
     "searchStopped": "Paieška sustojo nebaigta, todėl gali būti rezultatų, kurių ji nepasiekė. Pabandykite siauresnę paiešką.",
     "share": "Bendrinti",
     "textLeftCorpus": "Šis sprendimas čia nebepasiekiamas",
@@ -884,7 +906,13 @@
     "textReadFailed": "Nepavyko įkelti sprendimo teksto",
     "textUnavailable": "Šiam sprendimui teksto nėra",
     "textWithheld": "Šaltinio sąlygos neleidžia čia rodyti šio teksto",
-    "title": "Teismų praktika"
+    "title": "Teisinė duomenų bazė"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Pasikeitus teisės aktui, cituojamam įgūdyje, kurį galite redaguoti, pasiūlymą jūsų kompiuteryje parašo Claude Code arba Codex, naudodamas jūsų prenumeratą. Jis gauna seną ir naują nuostatos redakciją bei paveiktas įgūdžio eilutes.",
+    "running": "Jūsų kompiuteryje rašomas pasiūlymas dėl teisės akto pakeitimo",
+    "stopped": "Sustabdyta iki rytojaus",
+    "title": "Rašyti pasiūlymus pasikeitus teisės aktams jūsų kompiuteryje"
   },
   "link": {
     "cancel": "Atšaukti",
@@ -937,14 +965,18 @@
       "folder": "Aplankas",
       "task": "Užduotis"
     },
+    "lastActive": "Paskutinį kartą aktyvus: {time}",
     "loadFailed": "Nepavyko įkelti bylos.",
     "loadMore": "Įkelti daugiau",
     "loadMoreFailed": "Nepavyko įkelti daugiau įrašų.",
     "newTask": "Nauja užduotis",
+    "noDocuments": "Dokumentų dar nėra",
     "pauseTimer": "Pristabdyti laikmatį",
+    "recentDocuments": "Naujausi dokumentai",
     "resumeTimer": "Tęsti laikmatį",
     "retry": "Bandyti dar kartą",
     "scanDocument": "Nuskenuoti dokumentą",
+    "showAll": "Rodyti viską",
     "startTimer": "Paleisti laikmatį",
     "status": {
       "cancelled": "Atšaukta",
@@ -1031,6 +1063,7 @@
     "addPerson": "Pridėti „{name}“ kaip asmenį",
     "archivedEmpty": "Archyvuotų bylų nėra.",
     "archivedMatters": "Archyvuotos bylos",
+    "byClient": "Pagal klientą",
     "client": "Klientas",
     "contactsFailed": "Nepavyko įkelti kontaktų.",
     "create": "Sukurti",
@@ -1040,7 +1073,6 @@
     "emptyTitle": "Bylų dar nėra",
     "findClient": "Rasti arba pridėti kontaktą",
     "groupBy": "Grupuoti pagal",
-    "groupClient": "Klientas",
     "loadFailed": "Nepavyko įkelti jūsų bylų.",
     "name": "Bylos pavadinimas",
     "newMatter": "Nauja byla",
@@ -1059,12 +1091,37 @@
     "you": "Jūs"
   },
   "more": {
-    "timers": "Laikmačiai"
+    "timers": "Laikas"
   },
   "network": {
     "offline": "Neprisijungus · pakeitimai sinchronizuojami prisijungus"
   },
   "notifications": {
+    "cannotOpen": "Šio elemento nebegalima atidaryti",
+    "empty": "Pranešimų kol kas nėra",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> pakomentavo pokalbyje",
+      "chatShared": "<bdi>{actorName}</bdi> pasidalijo su jumis pokalbiu",
+      "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
+      "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",
+      "flowRunCompleted": "Darbo eiga <bdi>{flowName}</bdi> baigta",
+      "flowRunFailed": "Darbo eiga <bdi>{flowName}</bdi> nepavyko",
+      "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
+      "mention": "<bdi>{actorName}</bdi> paminėjo jus komentare",
+      "reportExportFailed": "Nepavyko eksportuoti ataskaitos",
+      "reportExportSucceeded": "Jūsų ataskaita paruošta",
+      "taskAssigned": "<bdi>{actorName}</bdi> jums priskyrė užduotį"
+    },
+    "loadFailed": "Nepavyko įkelti jūsų pranešimų.",
+    "markAllRead": "Žymėti visus kaip skaitytus",
+    "mute": {
+      "failed": "Pakeitimas neišsaugotas. Bandykite dar kartą.",
+      "mute": "Nutildyti šią užduotį. Apie jūsų paminėjimus vis tiek pranešime.",
+      "muted": "Nutildyta",
+      "unmute": "Nutildyta. Įjungti šios užduoties pranešimus"
+    },
+    "newCount": "{count, plural, one {# naujas} few {# nauji} many {# naujo} other {# naujų}}",
     "preferences": {
       "channel": {
         "email": "El. paštas",
@@ -1075,6 +1132,14 @@
         "announcement": {
           "description": "Kai jūsų organizacija paskelbia skelbimą.",
           "title": "Skelbimai"
+        },
+        "chatComment": {
+          "description": "Kai kas nors pakomentuoja jūsų pokalbyje arba po jūsų komentaro bendrinamame pokalbyje.",
+          "title": "Komentarai pokalbiuose"
+        },
+        "chatShared": {
+          "description": "Kai kas nors asmeniškai su jumis pasidalija pokalbiu.",
+          "title": "Su jumis bendrinami pokalbiai"
         },
         "comment": {
           "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",
@@ -1119,7 +1184,8 @@
       "saveFailed": "Šio nustatymo išsaugoti nepavyko. Bandykite dar kartą.",
       "saveUnconfirmed": "Jūsų serveris neatsakė, todėl šis nustatymas galėjo būti neišsaugotas. Įkelkite iš naujo ir pamatysite, kas išsaugota."
     },
-    "title": "Pranešimai"
+    "title": "Pranešimai",
+    "unreadLabel": "{count, plural, one {# neskaitytas pranešimas} few {# neskaityti pranešimai} many {# neskaityto pranešimo} other {# neskaitytų pranešimų}}"
   },
   "palette": {
     "noResults": "Niekas neatitinka „{query}“",
@@ -1221,6 +1287,8 @@
   },
   "settings": {
     "accountTitle": "Paskyra",
+    "betaLocalAgents": "Agentai jūsų kompiuteryje",
+    "betaRequiresFeatures": "Pirmiausia įjunkite: {features}",
     "deleteAccount": "Ištrinti paskyrą",
     "deleteAccountHint": "Atveria jūsų paskyrą žiniatinklyje, kur galite ją ištrinti kartu su viskuo, kas jūsų.",
     "dictationBuiltInMicrophone": "Visada naudoti iPhone mikrofoną",
@@ -1340,7 +1408,7 @@
   "tabs": {
     "chat": "Pokalbis",
     "close": "Uždaryti",
-    "law": "Teismų praktika",
+    "law": "Teisinė duomenų bazė",
     "matters": "Bylos",
     "more": "Daugiau",
     "settings": "Nustatymai",
@@ -1394,7 +1462,6 @@
     "emptyFilteredDescription": "Šį filtrą atitinkančios užduotys bus rodomos čia.",
     "emptyFilteredTitle": "Užduočių nėra",
     "emptyTitle": "Atvirų užduočių nėra",
-    "filter": "Filtras",
     "findMatter": "Rasti bylą",
     "linked": "Susieti elementai",
     "loadFailed": "Nepavyko įkelti jūsų užduočių.",
@@ -1410,6 +1477,7 @@
     "noAccess": "Neturi prieigos",
     "nobody": "Nepriskirta",
     "openMatter": "Atidaryti bylą",
+    "overdueOn": "Vėluoja nuo {day}",
     "pickDescription": "Pasirinkite užduotį iš sąrašo, kad ją matytumėte čia.",
     "pickTitle": "Pasirinkite užduotį",
     "priority": {
@@ -1458,7 +1526,7 @@
     "start": "Paleisti",
     "startFailed": "Nepavyko paleisti laikmačio. Bandykite dar kartą.",
     "startTimer": "Paleisti laikmatį",
-    "title": "Laikmačiai",
+    "title": "Laikas",
     "unavailable": "Jūsų organizacijoje laiko apskaita neįjungta."
   },
   "updates": {

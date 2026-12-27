@@ -10,6 +10,12 @@ declare module "*.png" {
   export default asset;
 }
 
+// Vector drawables Metro bundles for Android; importing one gives its asset id.
+declare module "*.xml" {
+  const asset: number;
+  export default asset;
+}
+
 // Fonts the document viewer's web bundle declares itself: there, importing
 // one gives the URL Metro serves it at.
 declare module "*.woff2" {

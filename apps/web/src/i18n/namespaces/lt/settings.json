@@ -75,11 +75,20 @@
     "expiredTitle": "Ši nuoroda nebegalioja",
     "invalidTitle": "Ši nuoroda negalioja"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Pasikeitus teisės aktui, cituojamam įgūdyje, kurį galite redaguoti, pasiūlymą jūsų kompiuteryje parašo Claude Code arba Codex, naudodamas jūsų prenumeratą. Jis gauna seną ir naują nuostatos redakciją bei paveiktas įgūdžio eilutes.",
+    "running": "Jūsų kompiuteryje rašomas pasiūlymas dėl teisės akto pakeitimo",
+    "stopped": "Sustabdyta iki rytojaus",
+    "title": "Rašyti pasiūlymus pasikeitus teisės aktams jūsų kompiuteryje"
+  },
   "notifications": {
+    "cannotOpen": "Šio elemento nebegalima atidaryti",
     "empty": "Pranešimų kol kas nėra",
     "emptyUnread": "Neskaitytų pranešimų nėra",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> pakomentavo pokalbyje",
+      "chatShared": "<bdi>{actorName}</bdi> pasidalijo su jumis pokalbiu",
       "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
       "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",
       "flowRunCompleted": "Darbo eiga <bdi>{flowName}</bdi> baigta",
@@ -92,6 +101,12 @@
     },
     "loadOlder": "Įkelti senesnius",
     "markAllRead": "Žymėti visus kaip skaitytus",
+    "mute": {
+      "mute": "Nutildyti šią užduotį. Apie jūsų paminėjimus vis tiek pranešime.",
+      "muted": "Nutildyta",
+      "unmute": "Nutildyta. Įjungti šios užduoties pranešimus"
+    },
+    "newCount": "{count, plural, one {# naujas} few {# nauji} many {# naujo} other {# naujų}}",
     "preferences": {
       "channel": {
         "inApp": "Programoje",
@@ -101,6 +116,14 @@
         "announcement": {
           "description": "Kai jūsų organizacija paskelbia skelbimą.",
           "title": "Skelbimai"
+        },
+        "chatComment": {
+          "description": "Kai kas nors pakomentuoja jūsų pokalbyje arba po jūsų komentaro bendrinamame pokalbyje.",
+          "title": "Komentarai pokalbiuose"
+        },
+        "chatShared": {
+          "description": "Kai kas nors asmeniškai su jumis pasidalija pokalbiu.",
+          "title": "Su jumis bendrinami pokalbiai"
         },
         "comment": {
           "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",
@@ -329,25 +352,39 @@
       "tokenHelp": "Žymos: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Žyma be reikšmės praleidžiama kartu su skyrikliu."
     },
     "invitations": {
+      "alreadyInvited": "Jau pakviesta",
+      "alreadyListed": "Jau sąraše: {value}",
+      "alreadyMember": "Jau yra narys",
       "cancelConfirmDescription": "Adresu {email} išsiųsta kvietimo nuoroda nebeveiks. Norėdami pakviesti šį asmenį dar kartą, išsiųskite naują kvietimą.",
       "cancelInvitation": "Atšaukti kvietimą",
-      "emailAddressLabel": "El. pašto adresas",
-      "emailAddressPlaceholder": "naudotojas@example.com",
+      "checkThese": "Patikrinkite šiuos kvietimus",
+      "editAddress": "Redaguoti {email}",
+      "emailAddressesLabel": "El. pašto adresai",
       "expires": "Baigia galioti",
-      "inviteMember": "Pakviesti narį",
-      "inviteMemberDescription": "Išsiųsti kvietimą prisijungti prie jūsų organizacijos",
+      "external": "Išorinis",
+      "invitePeople": "Pakviesti žmones",
+      "invitePeopleDescription": "Pakvieskite kolegas ar kitus žmones į savo organizaciją.",
       "invited": "Pakviesta",
       "keepInvitation": "Palikti kvietimą",
       "noInvitationsFound": "Kvietimų nerasta",
+      "nobodyToInvite": "Įveskite adresą žmogaus, kuris dar nėra narys.",
+      "outcomeInvited": "Pakviesta",
+      "outcomeNotSent": "Dar neišsiųsta",
+      "outcomeRefused": "Nepakviesta",
+      "peopleInvited": "{count, plural, one {Pakviestas # žmogus} few {Pakviesti # žmonės} many {Pakviesta # žmogaus} other {Pakviesta # žmonių}}",
+      "removeAddress": "Pašalinti {email}",
       "resendInvitation": "Išsiųsti kvietimą pakartotinai",
-      "sendInvitation": "Išsiųsti kvietimą",
+      "retryAddresses": "{count, plural, one {Bandyti dar kartą # adresą} few {Bandyti dar kartą # adresus} many {Bandyti dar kartą # adreso} other {Bandyti dar kartą # adresų}}",
+      "roleForAll": "Vaidmuo visiems sąraše",
+      "sendInvitations": "{count, plural, one {Siųsti # kvietimą} few {Siųsti # kvietimus} many {Siųsti # kvietimo} other {Siųsti # kvietimų}}",
       "statuses": {
         "accepted": "Priimtas",
         "canceled": "Atšauktas",
         "expired": "Nebegalioja",
         "pending": "Laukiama",
         "rejected": "Atmestas"
-      }
+      },
+      "unconfirmedReason": "Serveris neatsakė. Bandant dar kartą antras el. laiškas nebus išsiųstas."
     },
     "matterNumber": {
       "nextPreview": "Kita nuoroda",
@@ -1054,10 +1091,11 @@
       "knowhowGroups": "Dalijimosi žiniomis grupės",
       "knowhowGroupsEmpty": "Grupių dar nėra.",
       "lawSuggestions": {
-        "description": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę, daugiausia 5 kartus per dieną. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo. Tam naudojamas jūsų organizacijos DI raktas.",
+        "description": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę, daugiausia 5 kartus per dieną. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo. Jis rašomas sutikusio nario kompiuteryje, o kitu atveju – naudojant jūsų organizacijos DI raktą.",
+        "nobodyAgreed": "Pasiūlymai nerašomi: jūsų organizacija neturi savo DI rakto ir nė vienas narys nesutiko, kad būtų naudojamas jo kompiuteris.",
         "summary": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo.",
         "title": "Pasiūlymai pasikeitus teisės aktams",
-        "unavailable": "Pirmiausia pridėkite savo organizacijos DI raktą.",
+        "unavailable": "Pridėkite savo organizacijos DI raktą arba leiskite DI veiksmus narių kompiuteriuose.",
         "usedUpToday": "Šiandienos {limit} pasiūlymai išnaudoti. Kiti bus pateikti rytoj."
       },
       "legalPractice": "Teisinė praktika",

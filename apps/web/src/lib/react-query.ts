@@ -329,6 +329,31 @@ export const prefetchRouteQuery = async <
   );
 };
 
+/** `prefetchRouteQuery` for a list read page by page. */
+export const prefetchRouteInfiniteQuery = async <
+  TQueryFnData,
+  TError = Error,
+  TPageParam = unknown,
+  TData = InfiniteData<TQueryFnData, TPageParam>,
+  TQueryKey extends QueryKey = QueryKey,
+>(
+  queryClient: QueryClient,
+  options: InfiniteQueryExecuteOptions<
+    TQueryFnData,
+    TError,
+    TData,
+    TQueryKey,
+    TPageParam
+  >,
+  onError: (error: unknown) => void,
+) => {
+  await prefetchNonCriticalInfiniteQuery(
+    queryClient,
+    routeQueryOptions(options),
+    onError,
+  );
+};
+
 export const ensureRouteInfiniteQueryData = async <
   TQueryFnData,
   TError = Error,

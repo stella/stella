@@ -14,7 +14,7 @@ if (($# == 0)); then
   exit 2
 fi
 case "$1" in
-  api|run|release) ;;
+  api | run | release) ;;
   *) exec gh "$@" ;;
 esac
 
@@ -22,14 +22,21 @@ umask 077
 scratch=$(mktemp -d)
 command_pid=''
 watchdog=''
-stop_owned_jobs() {
-  trap '' TERM INT
+# A repeated stop signal must not disturb the cleanup. Bash reports a TERM that
+# is already pending when its trap becomes '' (ignore), so the trap stays a
+# no-op command. Unlike an ignored signal, a caught one ends a wait early and
+# ends the commands a cleanup starts: those steps repeat until they are done.
+hold_stop_signals() {
+  trap ':' TERM INT
   trap - EXIT
-  local owned_jobs pid
+}
+stop_owned_jobs() {
+  hold_stop_signals
+  local owned_jobs pid status
   # A startup TERM can be lost while GNU Bash initializes subshell traps.
-  : > "$scratch/stop-watchdog"
+  : >"$scratch/stop-watchdog"
   # Capture jobs before PID assignment too; cancellation can arrive after fork.
-  owned_jobs=$(jobs -p)
+  until owned_jobs=$(jobs -p); do :; done
   for pid in $owned_jobs; do
     if ((BASH_SUBSHELL > 0)); then
       # The disposable timer can lose TERM before exec too; it owns no cleanup.
@@ -39,20 +46,31 @@ stop_owned_jobs() {
     fi
   done
   for pid in $owned_jobs; do
-    wait "$pid" 2>/dev/null || true
+    # A repeated signal ends the wait before the job does. 127 says the job is
+    # already collected, so its id may belong to another process by now.
+    status=0
+    wait "$pid" 2>/dev/null || status=$?
+    while ((status != 127)) && kill -0 "$pid" 2>/dev/null; do
+      status=0
+      wait "$pid" 2>/dev/null || status=$?
+    done
   done
 }
 cleanup() {
   # Early watchdog termination can run the inherited EXIT trap on GNU Bash.
   # Only the owning shell may remove response files or terminate commands.
   ((BASH_SUBSHELL == 0)) || return 0
-  trap '' TERM INT
-  trap - EXIT
+  hold_stop_signals
   stop_owned_jobs
-  rm -rf "$scratch"
+  local status=143
+  while ((status > 128)); do
+    status=0
+    # Only rm's own errors are shown, not bash's report of a stopped rm.
+    { rm -rf "$scratch" 2>&3 || status=$?; } 3>&2 2>/dev/null
+  done
 }
 report_status() {
-  [[ -z "${GH_RETRY_STATUS_FILE:-}" ]] || printf '%s %s\n' "$1" "$2" > "$GH_RETRY_STATUS_FILE"
+  [[ -z "${GH_RETRY_STATUS_FILE:-}" ]] || printf '%s %s\n' "$1" "$2" >"$GH_RETRY_STATUS_FILE"
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
@@ -70,42 +88,55 @@ stdin_needed=false
 paginated=false
 exit_status=false
 # Consume option values as values; filenames after -- are never flags.
-for ((i=1; i<${#args[@]}; i+=1)); do
+for ((i = 1; i < ${#args[@]}; i += 1)); do
   arg="${args[i]}"
   case "$arg" in
-    --) [[ -n "$endpoint" ]] || endpoint="${args[i+1]:-}"; break ;;
-    --method|-X) i=$((i+1)); explicit_method="${args[i]:-}" ;;
+    --)
+      [[ -n "$endpoint" ]] || endpoint="${args[i + 1]:-}"
+      break
+      ;;
+    --method | -X)
+      i=$((i + 1))
+      explicit_method="${args[i]:-}"
+      ;;
     --method=*) explicit_method="${arg#*=}" ;;
     -X?*) explicit_method="${arg#-X}" ;;
     --input)
-      method=POST; i=$((i+1))
+      method=POST
+      i=$((i + 1))
       [[ "${args[i]:-}" != - ]] || stdin_needed=true
       ;;
-    --input=*) method=POST; [[ "$arg" != --input=- ]] || stdin_needed=true ;;
+    --input=*)
+      method=POST
+      [[ "$arg" != --input=- ]] || stdin_needed=true
+      ;;
     --paginate) paginated=true ;;
     --exit-status) exit_status=true ;;
     --exit-status=*)
       case "${arg#*=}" in
-        1|t|T|TRUE|true|True) exit_status=true ;;
-        0|f|F|FALSE|false|False) exit_status=false ;;
+        1 | t | T | TRUE | true | True) exit_status=true ;;
+        0 | f | F | FALSE | false | False) exit_status=false ;;
         *) exit_status=false ;;
       esac
       ;;
-    -f|-F|--field|--raw-field)
-      flag="$arg"; method=POST; i=$((i+1)); value="${args[i]:-}"
+    -f | -F | --field | --raw-field)
+      flag="$arg"
+      method=POST
+      i=$((i + 1))
+      value="${args[i]:-}"
       [[ "$value" != query=* ]] || query="${value#query=}"
       if [[ "$flag" == -F || "$flag" == --field ]] && [[ "$value" == *@- ]]; then stdin_needed=true; fi
       ;;
-    --field=*|--raw-field=*|-f?*|-F?*)
+    --field=* | --raw-field=* | -f?* | -F?*)
       method=POST
       case "$arg" in
-        --field=*|--raw-field=*) value="${arg#*=}" ;;
+        --field=* | --raw-field=*) value="${arg#*=}" ;;
         *) value="${arg:2}" ;;
       esac
       [[ "$value" != query=* ]] || query="${value#query=}"
       if [[ "$arg" == --field=* || "$arg" == -F?* ]] && [[ "$value" == *@- ]]; then stdin_needed=true; fi
       ;;
-    --jq|-q|--header|-H|--hostname|--cache|--template|-t|--preview|-p) i=$((i+1)) ;;
+    --jq | -q | --header | -H | --hostname | --cache | --template | -t | --preview | -p) i=$((i + 1)) ;;
     -*) ;;
     *) [[ -n "$endpoint" ]] || endpoint="$arg" ;;
   esac
@@ -114,28 +145,36 @@ done
 case "${args[0]}" in
   api)
     if [[ "$method" == GET || "$method" == HEAD ]]; then
-      retryable=true; transport_retryable=true; response_retryable=true
+      retryable=true
+      transport_retryable=true
+      response_retryable=true
     elif [[ "$endpoint" == graphql && "$query" =~ ^[[:space:]]*(query[[:space:]\(\{]|\{) && ! "$query" =~ (^|[^[:alnum:]_])mutation([^[:alnum:]_]|$) ]]; then
       # GraphQL queries use POST transport, but do not mutate repository state.
-      retryable=true; response_retryable=true
+      retryable=true
+      response_retryable=true
     fi
     ;;
   run)
     if [[ "${args[1]:-}" == list || "${args[1]:-}" == view || "${args[1]:-}" == watch || "${args[1]:-}" == download ]]; then
-      retryable=true; transport_retryable=true
+      retryable=true
+      transport_retryable=true
       [[ "$exit_status" == true ]] || response_retryable=true
     fi
     ;;
   release)
     case "${args[1]:-}" in
-      view|download) retryable=true; transport_retryable=true; response_retryable=true ;;
+      view | download)
+        retryable=true
+        transport_retryable=true
+        response_retryable=true
+        ;;
       upload)
         # Replacing assets by name is the only admitted write. Partial uploads
         # are replaced; creation, dispatch, status rows and mutations run once.
         for arg in "${args[@]}"; do
           [[ "$arg" != -- ]] || break
           case "$arg" in
-            --clobber|--clobber=true) retryable=true ;;
+            --clobber | --clobber=true) retryable=true ;;
             --clobber=false) retryable=false ;;
           esac
         done
@@ -154,7 +193,7 @@ budget=60
 release_exists=false
 if [[ "${GH_RETRY_RELEASE_EXISTS:-}" == 1 && "${args[0]}" == release ]]; then
   case "${args[1]:-}" in
-    view|upload)
+    view | upload)
       release_exists=true
       max_attempts=5
       budget=150
@@ -163,10 +202,10 @@ if [[ "${GH_RETRY_RELEASE_EXISTS:-}" == 1 && "${args[0]}" == release ]]; then
 fi
 
 if [[ "$stdin_needed" == true ]]; then
-  cat > "$scratch/input"
+  cat >"$scratch/input"
 else
   # Do not consume a caller's loop input merely because it invoked gh.
-  : > "$scratch/input"
+  : >"$scratch/input"
 fi
 
 # Downloads are isolated per attempt. A partial archive extraction never
@@ -176,18 +215,28 @@ clobber=false
 if [[ "${args[0]}" == run || "${args[0]}" == release ]] && [[ "${args[1]:-}" == download ]]; then
   destination=.
   has_directory=false
-  for ((i=2; i<${#args[@]}; i+=1)); do
+  for ((i = 2; i < ${#args[@]}; i += 1)); do
     case "${args[i]}" in
       --) break ;;
       # A named output file is written in place and would keep a failed
       # attempt's partial bytes; downloads go through --dir only.
-      -O|-O*|--output|--output=*)
+      -O | -O* | --output | --output=*)
         echo "GitHub downloads through the retry helper use --dir; --output is not supported" >&2
-        exit 2 ;;
-      -p|--pattern|-n|--name|-R|--repo) i=$((i+1)) ;;
-      -D|--dir) destination="${args[i+1]}"; args[i+1]="$scratch/download"; has_directory=true; i=$((i+1)) ;;
-      --dir=*) destination="${args[i]#*=}"; args[i]="--dir=$scratch/download"; has_directory=true ;;
-      --clobber|--clobber=true) clobber=true ;;
+        exit 2
+        ;;
+      -p | --pattern | -n | --name | -R | --repo) i=$((i + 1)) ;;
+      -D | --dir)
+        destination="${args[i + 1]}"
+        args[i + 1]="$scratch/download"
+        has_directory=true
+        i=$((i + 1))
+        ;;
+      --dir=*)
+        destination="${args[i]#*=}"
+        args[i]="--dir=$scratch/download"
+        has_directory=true
+        ;;
+      --clobber | --clobber=true) clobber=true ;;
       --clobber=false) clobber=false ;;
     esac
   done
@@ -195,7 +244,7 @@ if [[ "${args[0]}" == run || "${args[0]}" == release ]] && [[ "${args[1]:-}" == 
 fi
 
 started=$SECONDS
-for ((attempt=1; attempt<=max_attempts; attempt+=1)); do
+for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
   if [[ -n "$destination" ]]; then
     rm -rf "$scratch/download"
     mkdir "$scratch/download"
@@ -203,7 +252,7 @@ for ((attempt=1; attempt<=max_attempts; attempt+=1)); do
   # REST requests and recovery share a wall budget (60 seconds by default). High-level
   # first attempts keep their normal lifetime (watching/uploading artifacts).
   rm -f "$scratch/stop-watchdog"
-  GH_DEBUG=api gh "${args[@]}" < "$scratch/input" > "$scratch/output" 2> "$scratch/trace" &
+  GH_DEBUG=api gh "${args[@]}" <"$scratch/input" >"$scratch/output" 2>"$scratch/trace" &
   command_pid=$!
   watchdog=''
   if ((attempt > 1)) || [[ "${args[0]}" == api ]]; then
@@ -217,7 +266,7 @@ for ((attempt=1; attempt<=max_attempts; attempt+=1)); do
       timer=$!
       [[ ! -e "$scratch/stop-watchdog" ]] || exit 0
       wait "$timer"
-      : > "$scratch/deadline"
+      : >"$scratch/deadline"
       kill "$command_pid" 2>/dev/null || true
     ) </dev/null >/dev/null 2>&1 &
     watchdog=$!
@@ -225,7 +274,7 @@ for ((attempt=1; attempt<=max_attempts; attempt+=1)); do
   if wait "$command_pid"; then status=0; else status=$?; fi
   command_pid=''
   if [[ -n "$watchdog" ]]; then
-    : > "$scratch/stop-watchdog"
+    : >"$scratch/stop-watchdog"
     kill "$watchdog" 2>/dev/null || true
     wait "$watchdog" 2>/dev/null || true
     watchdog=''

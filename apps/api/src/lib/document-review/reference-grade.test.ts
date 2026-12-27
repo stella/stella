@@ -39,6 +39,10 @@ const targetBlocks = new Map([
   ["p-1", TARGET_BLOCK],
   ["p-2", AMBIGUOUS_TARGET_BLOCK],
 ]);
+const targetParagraphHashes = new Map([
+  ["p-1", "a".repeat(32)],
+  ["p-2", "b".repeat(32)],
+]);
 
 const position = (
   termKind: PositionTermKind = "parameter",
@@ -228,6 +232,7 @@ describe("block-id markers in prose", () => {
       }),
       position: position(),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -251,6 +256,7 @@ describe("block-id markers in prose", () => {
       }),
       position: position(),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -272,6 +278,7 @@ describe("block-id markers in prose", () => {
       }),
       position: position(),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -290,6 +297,7 @@ describe("block-id markers in prose", () => {
       }),
       position: sharedBlockIdPosition(),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -306,6 +314,7 @@ describe("block-id markers in prose", () => {
       }),
       position: sharedBlockIdPosition(),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -341,6 +350,7 @@ describe("normalizeReferenceGrading", () => {
       }),
       position: position("parameter"),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -411,6 +421,7 @@ describe("normalizeReferenceGrading", () => {
         raw: raw({ delta: answerForEveryKind }),
         position: position(termKind),
         targetBlocks,
+        targetParagraphHashes,
         targetLanguage: "EN-GB",
         perspective: buyer,
       });
@@ -444,6 +455,7 @@ describe("normalizeReferenceGrading", () => {
       }),
       position: position("parameter"),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -465,6 +477,7 @@ describe("normalizeReferenceGrading", () => {
         }),
         position: position(termKind),
         targetBlocks,
+        targetParagraphHashes,
         targetLanguage: "EN-GB",
         perspective: buyer,
       });
@@ -476,6 +489,7 @@ describe("normalizeReferenceGrading", () => {
           kind: "replaceBlock",
           blockId: "p-1",
           text: "Losses means all losses, damages and costs.",
+          blockContentHash: "a".repeat(32),
         });
         continue;
       }
@@ -507,6 +521,7 @@ describe("normalizeReferenceGrading", () => {
       }),
       position: position("parameter"),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -525,6 +540,7 @@ describe("normalizeReferenceGrading", () => {
         }),
         position: position("language"),
         targetBlocks,
+        targetParagraphHashes,
         targetLanguage: "EN-GB",
         perspective: buyer,
       });
@@ -542,6 +558,7 @@ describe("normalizeReferenceGrading", () => {
       }),
       position: position("language"),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -555,6 +572,7 @@ describe("normalizeReferenceGrading", () => {
       raw: raw({ targetCitations: [{ blockId: "unknown-block" }] }),
       position: position(),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -571,6 +589,7 @@ describe("normalizeReferenceGrading", () => {
       raw: raw({ assessment: "missing-from-target", targetCitations: [] }),
       position: position(),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: buyer,
     });
@@ -584,6 +603,7 @@ describe("normalizeReferenceGrading", () => {
       raw: raw({ impact: "unfavourable" }),
       position: position("language"),
       targetBlocks,
+      targetParagraphHashes,
       targetLanguage: "EN-GB",
       perspective: { type: "neutral" },
     });

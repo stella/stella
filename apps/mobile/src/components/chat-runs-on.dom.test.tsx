@@ -1,5 +1,4 @@
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
@@ -20,6 +19,9 @@ import type { ChatPlace, ReadChatPlace } from "@/state/chat-place";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// React DOM reads the page once, when it loads: the page comes first.
+const { createRoot } = await import("react-dom/client");
 
 const CODEX: ChatRunTarget = {
   kind: "local",

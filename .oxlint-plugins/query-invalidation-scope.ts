@@ -1,8 +1,10 @@
 import type { Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   type AstNode,
   type FilenameContext,
+  filenameForContext,
   getPropertyName,
   isAstNode,
   isIdentifier,
@@ -243,6 +245,180 @@ const isInEveryEntityOwner = (context: RuleContext, node: unknown): boolean => {
   return false;
 };
 
+// --- A read that refreshes itself --------------------------------------------
+//
+// `invalidateQueries` and `refetchQueries` start every matching read again and
+// wait for them. Called inside a query function with a key that covers that
+// query, the refresh reaches the read it runs in: the read waits for its own
+// end, or cancels and restarts itself together with the answer it asked for.
+//
+// Flags:
+//   queryKey: [...answerKeys.all(id), "poll"],
+//   queryFn: async ({ client }) => {
+//     await client.invalidateQueries({ queryKey: answerKeys.all(id) });
+//   }
+//
+// Allows a key of its own, a refresh that a `predicate` narrows, that refetches
+// nothing or that passes over running reads, and `resetQueries`, which ends the
+// running read before it starts the next.
+// Keys are compared as written, through local aliases and array spreads; two
+// members of one key factory are not resolved against each other.
+const SELF_REFRESH_RULE_NAME = "no-self-refresh";
+const SELF_REFRESH_METHODS = new Set(["invalidateQueries", "refetchQueries"]);
+
+type SourceTextContext = {
+  sourceCode: { getText: (node: AstNode) => string };
+};
+
+type KeyElement = { text: string; node: AstNode };
+
+/** The identifiers written in a node, in source order. */
+const identifiersIn = (
+  node: unknown,
+): Parameters<typeof resolveVariable>[1][] => {
+  if (Array.isArray(node)) {
+    return node.flatMap(identifiersIn);
+  }
+  if (!isAstNode(node)) {
+    return [];
+  }
+  return isIdentifierReference(node)
+    ? [node]
+    : Object.entries(node).flatMap(([key, child]) =>
+        key === "parent" ? [] : identifiersIn(child),
+      );
+};
+
+/** Written alike, and every name in them stands for the same variable. */
+const isSameElement = (
+  context: RuleContext,
+  one: KeyElement,
+  other: KeyElement | undefined,
+): boolean => {
+  if (other === undefined || one.text !== other.text) {
+    return false;
+  }
+  const names = identifiersIn(other.node);
+  return identifiersIn(one.node).every((identifier, index) => {
+    const name = names[index];
+    return (
+      name !== undefined &&
+      resolveVariable(context, identifier) === resolveVariable(context, name)
+    );
+  });
+};
+
+/** A key's elements as source text, with array spreads laid out in place. */
+const keyElements = (
+  context: RuleContext & SourceTextContext,
+  node: unknown,
+): KeyElement[] | null => {
+  const value = localValue(context, node);
+  if (value === null) {
+    return null;
+  }
+  // Layout and trailing commas are not part of a key; text inside quotes is.
+  const text = (part: AstNode) =>
+    context.sourceCode
+      .getText(part)
+      .replaceAll(
+        /("[^"]*"|'[^']*'|`[^`]*`)|\s+|,(?=\s*[)\]}])/gu,
+        (_match, quoted: string | undefined) => quoted ?? "",
+      );
+  if (value.type !== "ArrayExpression" || !Array.isArray(value.elements)) {
+    return [{ text: `...${text(value)}`, node: value }];
+  }
+  const elements: KeyElement[] = [];
+  for (const element of value.elements) {
+    if (!isAstNode(element)) {
+      return null;
+    }
+    if (element.type !== "SpreadElement") {
+      elements.push({ text: text(element), node: element });
+      continue;
+    }
+    const spread = keyElements(context, element.argument);
+    if (spread === null) {
+      return null;
+    }
+    for (const part of spread) {
+      elements.push(part);
+    }
+  }
+  return elements;
+};
+
+/** The `queryKey` beside the query function a node runs in, if any. */
+const enclosingQueryKey = (node: unknown): unknown => {
+  let current = isAstNode(node) ? node.parent : null;
+  while (isAstNode(current)) {
+    if (current.type === "Property" && propertyName(current) === "queryFn") {
+      return objectProperty(current.parent, "queryKey")?.value;
+    }
+    current = current.parent;
+  }
+  return undefined;
+};
+
+const refreshesItself = (
+  context: RuleContext & SourceTextContext,
+  node: AstNode,
+  argument: unknown,
+): boolean => {
+  const filters = localValue(context, argument);
+  const own = enclosingQueryKey(node);
+  const refetchType = localValue(
+    context,
+    objectProperty(filters, "refetchType")?.value,
+  );
+  const fetchStatus = localValue(
+    context,
+    objectProperty(filters, "fetchStatus")?.value,
+  );
+  if (
+    own === undefined ||
+    objectProperty(filters, "predicate") !== undefined ||
+    (refetchType?.type === "Literal" && refetchType.value === "none") ||
+    // The read it runs in is fetching, so neither of these reaches it.
+    (fetchStatus?.type === "Literal" &&
+      (fetchStatus.value === "idle" || fetchStatus.value === "paused"))
+  ) {
+    return false;
+  }
+  const ownElements = keyElements(context, own);
+  if (ownElements === null) {
+    return false;
+  }
+  const refreshed = objectProperty(filters, "queryKey")?.value;
+  if (refreshed === undefined) {
+    // Filters without a key reach every read, this one included. Filters
+    // built elsewhere are not resolved.
+    return (
+      argument === undefined ||
+      (filters?.type === "ObjectExpression" &&
+        Array.isArray(filters.properties) &&
+        filters.properties.every(
+          (property) => isAstNode(property) && property.type === "Property",
+        ))
+    );
+  }
+  const elements = keyElements(context, refreshed);
+  if (elements === null) {
+    return false;
+  }
+  const exact = localValue(context, objectProperty(filters, "exact")?.value);
+  if (
+    exact?.type === "Literal" &&
+    exact.value === true &&
+    elements.length !== ownElements.length
+  ) {
+    return false;
+  }
+  return elements.every((element, index) =>
+    isSameElement(context, element, ownElements[index]),
+  );
+};
+
 export default {
   meta: { name: "query-invalidation-scope" },
   rules: {
@@ -282,6 +458,36 @@ export default {
               !isInEveryEntityOwner(context, node)
             ) {
               context.report({ node, messageId: "broadMutation" });
+            }
+          },
+        };
+      },
+    },
+    [SELF_REFRESH_RULE_NAME]: {
+      meta: {
+        type: "problem",
+        schema: [],
+        messages: {
+          selfRefresh:
+            "This refresh covers the query it runs in, so the read waits for itself or cancels itself and never ends. Give the query a key outside the one it refreshes, or narrow the refresh with a predicate.",
+        },
+      },
+      createOnce(context) {
+        return {
+          CallExpression(node) {
+            const callee = unwrapExpression(node.callee);
+            if (
+              isAstNode(node) &&
+              callee?.type === "MemberExpression" &&
+              SELF_REFRESH_METHODS.has(memberPropertyName(callee) ?? "") &&
+              refreshesItself(context, node, node.arguments.at(0)) &&
+              guardEnforcesLine({
+                guard: SELF_REFRESH_RULE_NAME,
+                file: filenameForContext(context),
+                line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+              })
+            ) {
+              context.report({ node, messageId: "selfRefresh" });
             }
           },
         };

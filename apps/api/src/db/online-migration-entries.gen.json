@@ -90,6 +90,16 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-reread-ledger",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-reread-prior-keys",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-source-record-reference-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -405,6 +415,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-notification-comment",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-notification-task-assigned-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -520,6 +535,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-thread-comments",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-time-entry-submitted-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -584,6 +604,19 @@
         "tableName": "account",
         "isUnique": true,
         "definitionBody": "ON public.account USING btree (provider_id, account_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skill-law-jobs-waiting-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_law_jobs_waiting_idx",
+        "tableName": "agent_skill_law_jobs",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skill_law_jobs USING btree (organization_id, waits_until) WHERE (waits_until IS NOT NULL)"
       }
     ]
   },
@@ -1432,6 +1465,50 @@
         "tableName": "case_law_decisions",
         "isUnique": false,
         "definitionBody": "ON public.case_law_decisions USING btree (source_id, parser_version, parsed_input_state, id) WHERE ((source_raw_s3_key IS NOT NULL) AND (redacted_at IS NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-reread-ledger",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_reread_items_settle_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": true,
+        "definitionBody": "ON public.case_law_reread_items USING btree (run_id, settle_no)"
+      },
+      {
+        "name": "case_law_reread_items_lease_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (run_id, lease_until) WHERE (lease_until IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-reread-prior-packs",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_reread_items_prior_text_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_text_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_text_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      },
+      {
+        "name": "case_law_reread_items_prior_normalized_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_normalized_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_normalized_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      },
+      {
+        "name": "case_law_reread_items_prior_ast_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_ast_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_ast_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
       }
     ]
   },
@@ -2423,6 +2500,32 @@
     ]
   },
   {
+    "id": "indexes-notifications-comment-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "notifications_comment_idx",
+        "tableName": "notifications",
+        "isUnique": false,
+        "definitionBody": "ON public.notifications USING btree (comment_id) WHERE (comment_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-notifications-item-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "notifications_item_idx",
+        "tableName": "notifications",
+        "isUnique": false,
+        "definitionBody": "ON public.notifications USING btree (user_id, organization_id, entity_type, entity_id, created_at, id) WHERE in_inbox"
+      }
+    ]
+  },
+  {
     "id": "indexes-number-series-allocations-invoice-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2843,6 +2946,19 @@
     ]
   },
   {
+    "id": "indexes-thread-comments",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "comments_thread_id_idx",
+        "tableName": "comments",
+        "isUnique": false,
+        "definitionBody": "ON public.comments USING btree (thread_id, id)"
+      }
+    ]
+  },
+  {
     "id": "indexes-time-entries-approval-queue-idx",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -3097,6 +3213,16 @@
   },
   {
     "id": "repairs-case-law-replay-failure-code-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-reread-ledger-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-reread-prior-keys-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3531,6 +3657,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-notification-comment",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-notification-task-assigned-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3657,6 +3788,11 @@
   },
   {
     "id": "repairs-system-audit-changed-ids-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-thread-comments",
     "lifecycle": "pending",
     "type": "repairs"
   },

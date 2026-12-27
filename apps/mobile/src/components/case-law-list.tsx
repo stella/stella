@@ -1,20 +1,19 @@
 import { Suspense, use, useState, useTransition } from "react";
 
-import { panic, Result } from "better-result";
-import { FlatList, RefreshControl, ScrollView, View } from "react-native";
+import { Result } from "better-result";
+import { FlatList, RefreshControl } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { SEARCH_PAGE_END } from "@stll/api-contract/search";
-import type { SearchPageEnd } from "@stll/api-contract/search";
-import { Button } from "@stll/ui/button";
+import { ListGroupHeader, listPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
-import { Text } from "@stll/ui/text";
 
+import { ChoiceMenu } from "@/components/choice-menu";
 import { DecisionRow } from "@/components/decision-row";
-import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
+import { NoDecisions, SearchStoppedNote } from "@/components/no-decisions";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import { listContentStyle } from "@/components/screen-content";
@@ -23,7 +22,7 @@ import type { ApiError, Load } from "@/state/api-request";
 import {
   appendDecisionsPage,
   CASE_LAW_COUNTRIES,
-  countryLabel,
+  caseLawRegion,
   defaultCaseLawCountry,
   listDecisions,
   readNextDecisions,
@@ -40,7 +39,8 @@ type DecisionsRequest = {
 /**
  * The case law of one jurisdiction: its newest decisions, or those matching
  * what was typed into the header's search field once typing paused, as the
- * web's case-law index lists them. A choice of jurisdiction heads the list.
+ * web's legal database lists them. The jurisdiction is chosen beside the
+ * list's heading.
  */
 export const CaseLawList = ({ serverUrl }: { serverUrl: string }) => {
   const locale = useLocale();
@@ -132,38 +132,6 @@ const LoadedDecisions = ({
   );
 };
 
-/**
- * Where a search that stopped on its budget ends: in place of "no results"
- * when it found nothing, under the results when it found some, as on the web.
- */
-const SearchStoppedNote = ({ label }: { label: string }) => (
-  <Text className="p-4 text-center" variant="caption">
-    {label}
-  </Text>
-);
-
-/**
- * An empty list: only a finished search found nothing. One that stopped found
- * nothing yet, and an empty page with a next one says nothing while the end
- * reader loads on past it.
- */
-const NoDecisions = ({ end }: { end: SearchPageEnd }) => {
-  const t = useTranslations("law");
-  switch (end) {
-    case SEARCH_PAGE_END.STOPPED:
-      return <SearchStoppedNote label={t("searchStopped")} />;
-    case SEARCH_PAGE_END.MORE:
-      return null;
-    case SEARCH_PAGE_END.COMPLETE:
-      return (
-        <EmptyCard description={t("noResultsHint")} title={t("noResults")} />
-      );
-    default:
-      end satisfies never;
-      return panic("Unhandled search page end");
-  }
-};
-
 const DecisionTimeline = ({
   country,
   failure,
@@ -222,7 +190,7 @@ const DecisionTimeline = ({
       keyboardDismissMode="on-drag"
       ListEmptyComponent={
         failure === undefined ? (
-          <NoDecisions end={end} />
+          <NoDecisions end={end} query={query} />
         ) : (
           <LoadFailedCard
             error={failure}
@@ -247,32 +215,22 @@ const DecisionTimeline = ({
         </>
       }
       ListHeaderComponent={
-        <View className="gap-2 pb-1">
-          <ScrollView
-            alwaysBounceVertical={false}
-            accessibilityRole="tablist"
-            contentContainerStyle={{ gap: 6 }}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-          >
-            {CASE_LAW_COUNTRIES.map((option) => (
-              <Button
-                accessibilityState={{ selected: option === country }}
-                key={option}
-                onPress={() => {
-                  if (option !== country) {
-                    onCountry(option);
-                  }
-                }}
-                size="sm"
-                variant={option === country ? "secondary" : "ghost"}
-              >
-                {countryLabel(option)}
-              </Button>
-            ))}
-          </ScrollView>
-          {query === "" ? <Text variant="section">{t("newest")}</Text> : null}
-        </View>
+        <ListGroupHeader
+          action={
+            <ChoiceMenu
+              onChange={onCountry}
+              options={CASE_LAW_COUNTRIES.map((option) => ({
+                label: t(`country.${caseLawRegion(option)}`),
+                value: option,
+              }))}
+              title={t("countryTitle")}
+              value={country}
+            />
+          }
+          first
+        >
+          {query === "" ? t("newest") : undefined}
+        </ListGroupHeader>
       }
       onEndReached={() => {
         void loadMore();
@@ -285,7 +243,12 @@ const DecisionTimeline = ({
           tintColor={colors.muted}
         />
       }
-      renderItem={({ item }) => <DecisionRow decision={item} />}
+      renderItem={({ index, item }) => (
+        <DecisionRow
+          decision={item}
+          place={listPlace(index, decisions.length)}
+        />
+      )}
     />
   );
 };

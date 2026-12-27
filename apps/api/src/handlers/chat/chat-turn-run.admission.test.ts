@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import { chatMessages, chatTurns } from "@/api/db/schema";
 import type { ResponseHeaders } from "@/api/http/context";
@@ -748,7 +749,7 @@ describe("chat run admission follows owned settlement", () => {
           id: "approval-1",
           name: "web_search",
           arguments: "{}",
-          approval: { id: "approval-1", needsApproval: true },
+          approval: { id: engineApprovalId("approval-1"), needsApproval: true },
           state: "approval-requested",
         },
       ],
@@ -763,7 +764,11 @@ describe("chat run admission follows owned settlement", () => {
           id: "approval-1",
           name: "web_search",
           arguments: "{}",
-          approval: { id: "approval-1", needsApproval: true, approved: true },
+          approval: {
+            id: engineApprovalId("approval-1"),
+            needsApproval: true,
+            approved: true,
+          },
           state: "approval-responded",
         },
       ],
@@ -845,7 +850,10 @@ describe("chat run admission follows owned settlement", () => {
             id: "approval-1",
             name: "web_search",
             arguments: "{}",
-            approval: { id: "approval-1", needsApproval: true },
+            approval: {
+              id: engineApprovalId("approval-1"),
+              needsApproval: true,
+            },
             state: "approval-requested",
           },
         ],
@@ -860,7 +868,11 @@ describe("chat run admission follows owned settlement", () => {
             id: "approval-1",
             name: "web_search",
             arguments: "{}",
-            approval: { id: "approval-1", needsApproval: true, approved: true },
+            approval: {
+              id: engineApprovalId("approval-1"),
+              needsApproval: true,
+              approved: true,
+            },
             state: "approval-responded",
           },
         ],
@@ -906,7 +918,7 @@ describe("chat run admission follows owned settlement", () => {
       // The page's answer, which accepting the continuation stored: the
       // response says so as `ResumedAnswers.kept` writes it.
       const headers: ResponseHeaders = {
-        [CHAT_RESPONSE_HEADER.interruptsCommitted]: "approval-1",
+        [CHAT_RESPONSE_HEADER.interruptsCommitted]: "approval_approval-1",
       };
       const answers = new ResumedAnswers({ headers });
       const admission = new AbortController();
@@ -1011,7 +1023,9 @@ describe("chat run admission follows owned settlement", () => {
       expect(headers).toEqual(
         owned
           ? {}
-          : { [CHAT_RESPONSE_HEADER.interruptsCommitted]: "approval-1" },
+          : {
+              [CHAT_RESPONSE_HEADER.interruptsCommitted]: "approval_approval-1",
+            },
       );
       expect(run.committedAnswersChunk()).toBeNull();
     }

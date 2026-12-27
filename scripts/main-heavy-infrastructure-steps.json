@@ -112,7 +112,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
-      "Check changed shell, Swift and SQL sources",
+      "Check changed shell, Swift, SQL, Docker and Kotlin sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -708,6 +708,7 @@
       "Configure the Android project",
       "Install dependencies",
       "Setup Bun",
+      "Start the phone bundles in the app's engine",
       "Validate Expo dependency graph"
     ],
     "steps": [
@@ -1181,7 +1182,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
-      "Check changed shell, Swift and SQL sources",
+      "Check changed shell, Swift, SQL, Docker and Kotlin sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",

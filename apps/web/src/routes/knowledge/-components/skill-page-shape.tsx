@@ -66,6 +66,9 @@ export const SkillInstructionsTitle = ({
   </>
 );
 
+/** Marks the name of the file in the card, the page's first title. */
+export const SKILL_FILE_TITLE_SLOT = "skill-file-title";
+
 type SkillFileCardHeaderProps = {
   /** What can be done with the file, at the end of the line. */
   action: ReactNode;
@@ -78,7 +81,12 @@ export const SkillFileCardHeader = ({
   children,
 }: SkillFileCardHeaderProps) => (
   <div className="flex min-h-10 items-center gap-2 border-b px-3 py-1">
-    <p className="text-foreground flex min-w-0 flex-1 items-baseline gap-2 text-sm font-medium">
+    {/* Takes the focus only when a part of the page above it has left. */}
+    <p
+      className="text-foreground flex min-w-0 flex-1 items-baseline gap-2 text-sm font-medium outline-none"
+      data-slot={SKILL_FILE_TITLE_SLOT}
+      tabIndex={-1}
+    >
       {children}
     </p>
     {action}

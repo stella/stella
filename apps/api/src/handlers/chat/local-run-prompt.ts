@@ -231,6 +231,9 @@ const NO_EDITING_TOOL =
   "You have no tool here that changes it, puts suggestions or tracked changes into the editor, or adds comments. Never say or imply that you did.";
 const WORDING_IN_ANSWER =
   "When the user asks for a change, give the exact wording in your answer: for each place, quote the current text and write the text to replace it with, dependent places included (totals, defined names, dates, cross-references), so that the user can make the change in the editor.";
+/** How a run that is served `suggest_changes` changes the open document. */
+const suggestChangesSection = (suggestChanges: string) =>
+  `Call ${suggestChanges} when the user asks for a change to it or confirms one you proposed; a question or a request for findings is answered in text. Copy ids and hashes from OPEN DOCUMENT TEXT below; in a paragraph cut there, change only words you see. Put all changes of one request in one call, dependent places included. The user accepts each beside the document: never say that it was changed. No tool here reads its tracked changes or comments, answers comments, or accepts changes: say so. Editing the file in your folder does not change it; make a copy in outputs/ only when asked for one.`;
 const COPY_IN_OUTPUTS =
   "When the user wants a changed file, make it as a separate file in the outputs/ folder and say that it is a copy: the open document stays as it is.";
 
@@ -442,6 +445,7 @@ export const buildLocalRunActiveFilePrompt = ({
   const readContent = servedTool(tools, "read_content_across_matters");
   const listDocuments = servedTool(tools, "list_documents");
   const searchMatters = servedTool(tools, "search_across_matters");
+  const suggestChanges = servedTool(tools, "suggest_changes");
   return fitPromptParts({
     maxChars,
     parts: [
@@ -452,7 +456,11 @@ export const buildLocalRunActiveFilePrompt = ({
       'DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what\'s going on", "summarize this", "what does it say", "explain", and similar), and answer ONLY from that file. For an e-mail, its attachments are part of this scope: when the answer depends on one, read it by the document id the e-mail\'s read returned and cite that document for its contents.',
       joinLines(openFileLines({ editor, entityId, openFile, readContent })),
       ...citationParts,
-      `CHANGING THE OPEN DOCUMENT: ${NO_EDITING_TOOL} ${WORDING_IN_ANSWER} ${COPY_IN_OUTPUTS}`,
+      `CHANGING THE OPEN DOCUMENT: ${
+        suggestChanges === null || editor.type !== "listed"
+          ? `${NO_EDITING_TOOL} ${WORDING_IN_ANSWER} ${COPY_IN_OUTPUTS}`
+          : suggestChangesSection(suggestChanges)
+      }`,
       listDocuments === null || readContent === null
         ? ""
         : `Do NOT read the matter's other files for these open-ended questions. Widen the scope to the rest of the matter ONLY when the user explicitly asks (e.g., "compare with the other contracts", "search across the matter", or names another document). Then call ${listDocuments} with \`${MATTER_ID}: "${workspaceId}"\` (paginated) to find the other files, and read each with ${readContent}.${

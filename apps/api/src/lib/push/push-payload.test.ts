@@ -30,6 +30,7 @@ const pointer = (kind: NotificationKind): PushNotificationPointer => ({
   workspaceId: kind === "announcement" ? null : "ws-1",
   entityType: kind === "announcement" ? null : "entity",
   entityId: kind === "announcement" ? null : "entity-1",
+  commentId: null,
   documentComment:
     kind === "mention"
       ? {
@@ -85,6 +86,7 @@ describe("mobile push payload", () => {
         workspaceId: "ws-1",
         entityType: "entity",
         entityId: "entity-1",
+        commentId: null,
         documentCommentId: "5A3B1C2D@2026-12-01T09:00:00Z",
         documentPropertyId: "property-1",
       },
@@ -140,6 +142,7 @@ describe("mobile push payload", () => {
       workspaceId: null,
       entityType: null,
       entityId: null,
+      commentId: null,
     });
   });
 

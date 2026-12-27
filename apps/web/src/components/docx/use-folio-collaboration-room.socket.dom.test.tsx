@@ -263,7 +263,7 @@ afterAll(async () => {
 const SharedDocument = () => {
   const hasSessionChangesRef = useRef(false);
   const [enabled, setEnabled] = useState(true);
-  const state = useFolioCollaborationRoom({
+  const { state } = useFolioCollaborationRoom({
     hasSessionChangesRef,
     enabled,
     entityId: "entity-1",

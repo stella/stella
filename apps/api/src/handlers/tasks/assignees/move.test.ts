@@ -35,12 +35,15 @@ type MockDbOptions = {
   // Whether the upsert changed the row; a repeat of an existing assignment
   // returns nothing, exactly as the conditional upsert does.
   assignmentChanged?: boolean;
+  // False when the person to remove was not assigned.
+  wasAssigned?: boolean;
 };
 
 const createMock = ({
   task = { id: taskId, readOnly: false },
   isMember = true,
   assignmentChanged = true,
+  wasAssigned = true,
 }: MockDbOptions = {}) => {
   const deletedWhere: unknown[] = [];
   const insertedValues: Record<string, unknown>[] = [];
@@ -94,10 +97,13 @@ const createMock = ({
       },
     },
     delete: (table: unknown) => ({
-      where: async (condition: unknown) => {
+      where: (condition: unknown) => {
         if (table === taskAssignees) {
           deletedWhere.push(condition);
         }
+        return {
+          returning: async () => (wasAssigned ? [{ id: assignmentId }] : []),
+        };
       },
     }),
     insert: (table: unknown) => ({
@@ -272,6 +278,28 @@ describe("moveAssigneeHandler", () => {
     expect(insertedValues).toEqual([]);
     expect(owed).toEqual([]);
     expect(getCallCount()).toBe(1);
+  });
+
+  test("records no removal of someone who was not assigned", async () => {
+    const { safeDb, recordAuditEvent, auditEvents } = createMock({
+      wasAssigned: false,
+    });
+
+    const result = await withLostCommitEffects(
+      async () =>
+        await Result.gen(() =>
+          moveAssigneeHandler({
+            safeDb,
+            workspaceId,
+            actorUserId,
+            recordAuditEvent,
+            body: { taskId, fromUserId, toUserId: null },
+          }),
+        ),
+    );
+
+    expect(Result.isOk(result)).toBe(true);
+    expect(auditEvents).toEqual([]);
   });
 
   test("moves the assignee: removes fromUserId and adds toUserId in one locked transaction", async () => {

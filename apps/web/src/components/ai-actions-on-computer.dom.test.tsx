@@ -117,6 +117,8 @@ const skillDetail = {
   scope: "team" as const,
   origin: "authored" as const,
   userId: user.id,
+  citesLaw: false,
+  lawSuggestionWaitsUntil: null,
   editAccess: "content" as const,
   slug: "test-skill",
   name: "Test skill",

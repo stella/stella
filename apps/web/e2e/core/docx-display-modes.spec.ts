@@ -130,8 +130,11 @@ for (const mode of DISPLAY_MODES) {
         const pane = page.locator('[data-slot="inspector-dock-pane"]');
         const runs = pane.locator(".layout-run-text:visible");
         const tail = runs.filter({ hasText: "days" });
+        // The view's picker stands in the toolbar's "…" menu, which opens
+        // outside the pane.
+        const tools = pane.getByRole("button", { name: "More formatting" });
         const display = (view: DisplayMode) =>
-          pane.locator('[data-slot="select-trigger"]:visible').filter({
+          page.locator('[data-slot="select-trigger"]:visible').filter({
             hasText: views[view].label,
           });
         const checkText = async (view: DisplayMode, suffix: string) => {
@@ -144,15 +147,17 @@ for (const mode of DISPLAY_MODES) {
             .toBe(`Notice:${views[view].days}days${suffix}`);
         };
         const choose = async (from: DisplayMode, to: DisplayMode) => {
-          if (from === to) {
+          await tools.click(ready);
+          await expect(display(from)).toBeVisible(ready);
+          if (from !== to) {
+            await display(from).click(ready);
+            await page
+              .getByRole("option", { exact: true, name: views[to].label })
+              .click(ready);
             await expect(display(to)).toBeVisible(ready);
-            return;
           }
-          await display(from).click(ready);
-          await page
-            .getByRole("option", { exact: true, name: views[to].label })
-            .click(ready);
-          await expect(display(to)).toBeVisible(ready);
+          await page.keyboard.press("Escape");
+          await expect(display(to)).toBeHidden(ready);
         };
         const open = async () => {
           await openSavedView(page, "Table", ready);
@@ -166,7 +171,7 @@ for (const mode of DISPLAY_MODES) {
               '[aria-label="Document content"][contenteditable="true"]',
             ),
           ).toBeVisible(ready);
-          await expect(display("all-markup")).toBeVisible(ready);
+          await expect(tools).toBeVisible(ready);
         };
         await page.context().addCookies((await request.storageState()).cookies);
         await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
@@ -193,7 +198,6 @@ for (const mode of DISPLAY_MODES) {
         await page.keyboard.press("End");
         await page.keyboard.press("x");
         await checkText("all-markup", "x");
-        await expect(display("all-markup")).toBeVisible();
         await page.keyboard.type("yz");
         await checkText("all-markup", "xyz");
         // Close with a dirty edit while revisions are hidden. The saved

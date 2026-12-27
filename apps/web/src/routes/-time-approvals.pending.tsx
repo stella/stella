@@ -123,9 +123,9 @@ export const TimeApprovalPeopleSkeleton = () => (
         }
       />
       <TimeApprovalDay date={<FaceLabelPending className="w-16" />}>
-        <TimeReviewRowSkeleton />
-        <TimeReviewRowSkeleton />
-        <TimeReviewRowSkeleton />
+        <TimeReviewRowSkeleton frame="card" />
+        <TimeReviewRowSkeleton frame="card" />
+        <TimeReviewRowSkeleton frame="card" />
       </TimeApprovalDay>
     </TimeApprovalPerson>
   </div>

@@ -11,10 +11,12 @@ import {
 
 import {
   chatBackgroundTasksChangedRealtimeEvent,
+  chatCommentsChangedRealtimeEvent,
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
   type DesktopEditSessionRealtimeEvent,
+  lawSuggestionComputerChangedRealtimeEvent,
   newNotificationRealtimeEvent,
   type OrganizationRealtimeEvent,
   parseDesktopEditSessionRealtimeEvent,
@@ -136,9 +138,11 @@ const FANOUT_CASES: { [C in RealtimeChannel]: readonly ChannelEvent[C][] } = {
   user: [
     newNotificationRealtimeEvent(),
     chatBackgroundTasksChangedRealtimeEvent(),
+    chatCommentsChangedRealtimeEvent(),
     chatQueueChangedRealtimeEvent(),
     chatRunsChangedRealtimeEvent(),
     chatThreadsChangedRealtimeEvent(),
+    lawSuggestionComputerChangedRealtimeEvent(),
     timersChangedRealtimeEvent(),
   ],
   session: [

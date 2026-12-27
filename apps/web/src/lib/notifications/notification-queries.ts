@@ -1,12 +1,13 @@
-import { infiniteQueryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { firstNotificationPage } from "@stll/ui/notification-history";
 
 import { api } from "@/lib/api";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
+import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type NotificationsKey = {
@@ -18,6 +19,9 @@ const notificationKeys = {
   all: ({ organizationId, userId }: NotificationsKey) =>
     ["notifications", organizationId, userId] as const,
   list: (key: NotificationsKey) => [...notificationKeys.all(key), "list"],
+  /** Whether the reader silenced each task that is open. */
+  taskMuteStates: (key: NotificationsKey) =>
+    [...notificationKeys.all(key), "task-mute-states"] as const,
 };
 
 /**
@@ -91,6 +95,46 @@ export const firstNotificationsPageRefresh = ({
     },
   };
 };
+
+type TaskMuteStateKey = NotificationsKey & {
+  taskId: string;
+  workspaceId: string;
+};
+
+/** Whether the reader silenced one task, for a view of the task itself. */
+export const taskMuteStateOptions = ({
+  organizationId,
+  taskId,
+  userId,
+  workspaceId,
+}: TaskMuteStateKey) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...notificationKeys.taskMuteStates({ organizationId, userId }),
+        workspaceId,
+        taskId,
+      ],
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ signal }) => {
+        const task = api.tasks({
+          workspaceId: toSafeId<"workspace">(workspaceId),
+        })({ taskId: toSafeId<"entity">(taskId) });
+        return unwrapApiResponse(
+          await task["mute-state"].get({ fetch: { signal } }),
+        );
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
+
+/** Every open task's mute state, read again when any device changes one. */
+export const taskMuteStatesRefresh = (key: NotificationsKey) => ({
+  queryKey: notificationKeys.taskMuteStates(key),
+});
 
 type NotificationsQueryFn = NonNullable<
   ReturnType<typeof notificationsOptions>["queryFn"]

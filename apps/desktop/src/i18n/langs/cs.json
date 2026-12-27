@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "stella desktop najdete v oznamovací oblasti. Pokud se ikona skryje pod ^, přetáhněte ji na hlavní panel.",
     "doneTitle": "Hotovo, můžete začít",
     "enablingDictation": "Zapíná se diktování…",
+    "errorClose": "Toto okno se nepodařilo zavřít. Zkuste to znovu, nebo restartujte aplikaci stella desktop.",
     "errorLoad": "stella desktop nemohl načíst nastavení.",
     "fixBody": "stella desktop ho potřebuje pro něco, co jste nastavili. Znovu ho zapněte, nebo zvolte Teď ne a už se nebudeme ptát.",
     "fixTitle": "Oprávnění bylo vypnuto",

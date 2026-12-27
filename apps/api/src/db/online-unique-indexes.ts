@@ -26,6 +26,7 @@ const CASE_LAW_DECISIONS_SOURCE_FALLBACK_IDENTITY_IDX =
   "case_law_decisions_source_fallback_identity_idx";
 const CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX =
   "case_law_ingestion_failures_source_record_uidx";
+const CASE_LAW_REREAD_ITEMS_SETTLE_IDX = "case_law_reread_items_settle_idx";
 const CHAT_MESSAGES_ID_THREAD_UIDX = "chat_messages_id_thread_uidx";
 const CHAT_TURNS_ACTIVE_THREAD_V2_UIDX = "chat_turns_active_thread_v2_uidx";
 const CHAT_TURNS_ORG_RUN_ID_UIDX = "chat_turns_org_run_id_uidx";
@@ -103,6 +104,7 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   CASE_LAW_DECISIONS_SOURCE_FALLBACK_CONTENT_IDX,
   CASE_LAW_DECISIONS_SOURCE_FALLBACK_IDENTITY_IDX,
   CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX,
+  CASE_LAW_REREAD_ITEMS_SETTLE_IDX,
   CHAT_MESSAGES_ID_THREAD_UIDX,
   CHAT_TURNS_ACTIVE_THREAD_V2_UIDX,
   CHAT_TURNS_ORG_RUN_ID_UIDX,
@@ -452,6 +454,20 @@ export const SHAREPOINT_CREATE_ATTEMPT_UNIQUE_INDEXES = [
   introducedBy: OnlineStepIntroduction;
 })[];
 
+/** Each settled decision of a reread run has its own place in the order. */
+export const CASE_LAW_REREAD_SETTLE_UNIQUE_INDEXES = [
+  {
+    introducedBy: "20261227030606_case_law_reread_ledger",
+    createSql: `CREATE UNIQUE INDEX CONCURRENTLY "case_law_reread_items_settle_idx" ON public.case_law_reread_items USING btree (run_id, settle_no)`,
+    definitionBody: `ON public.case_law_reread_items USING btree (run_id, settle_no)`,
+    isUnique: true,
+    name: "case_law_reread_items_settle_idx",
+    tableName: "case_law_reread_items",
+  },
+] as const satisfies readonly (OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+})[];
+
 export type ExecutableOnlineUniqueIndexName =
   (typeof EXECUTABLE_ONLINE_UNIQUE_INDEX_NAMES)[keyof typeof EXECUTABLE_ONLINE_UNIQUE_INDEX_NAMES];
 
@@ -655,6 +671,7 @@ export const ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS: readonly (Omit<
   ...FALLBACK_DECISION_UNIQUE_INDEXES,
   ...LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES,
   ...SHAREPOINT_CREATE_ATTEMPT_UNIQUE_INDEXES,
+  ...CASE_LAW_REREAD_SETTLE_UNIQUE_INDEXES,
   ...REWRITTEN_MIGRATION_INDEXES.filter(({ isUnique }) => isUnique),
 ];
 

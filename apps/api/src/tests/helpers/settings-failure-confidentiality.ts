@@ -343,6 +343,7 @@ const assertReturnedAllowlist = (returned: unknown): void => {
         promptCachingEnabled: null,
         managedAIResidency: null,
         desktopAIActions: null,
+        lawSuggestions: null,
       } satisfies OrgSettingsForAuth),
     );
     return;

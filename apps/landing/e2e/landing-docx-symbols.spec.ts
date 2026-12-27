@@ -28,6 +28,7 @@ test("reopening Insert symbol continues at the current SAFE paragraph caret", as
     ).replaceAll(/\s+/gu, "");
   const before = await read();
   const insert = async (name: string, count: number) => {
+    await page.getByRole("button", { name: "More formatting" }).click();
     await page.getByRole("button", { name: /^insert symbol$/iu }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("textbox").fill(name);

@@ -43,11 +43,14 @@ import {
   streamChat,
 } from "@/api/handlers/chat/stream-chat";
 import type { StreamChatFinishEvent } from "@/api/handlers/chat/stream-chat";
+import updateThread from "@/api/handlers/chat/threads/update";
+import readToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import { createStellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import type { ChatPart } from "@/api/handlers/chat/types";
+import updateThreadModel from "@/api/handlers/chat/update-thread-model";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { ResponseSet } from "@/api/http/context";
 import { toResponse } from "@/api/http/respond";
@@ -64,6 +67,7 @@ import {
   createChatRefRegistry,
 } from "@/api/lib/chat/ref-registry";
 import { readChatThreadNames } from "@/api/lib/chat/thread-names";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { createReapOwnerlessChatTurnsTask } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
@@ -261,6 +265,12 @@ const readAcrossOrigins = (response: Response): Response => {
  *  `/v1/chat/threads/:threadId/messages`. */
 const CHAT_THREAD_MESSAGES_PATH =
   /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/messages$/u;
+/** The thread's web search setting: `/v1/chat/threads/:threadId`. */
+const CHAT_THREAD_PATH = /^\/v1\/chat\/threads\/(?<threadId>[^/]+)$/u;
+/** The thread's model choice: `/v1/chat/threads/:threadId/model`. */
+const CHAT_THREAD_MODEL_PATH =
+  /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/model$/u;
+const CHAT_TOOL_GRANT_COVERAGE_PATH = "/v1/chat/tool-grants/coverage";
 const LIVE_TURN_STATUSES = ["accepted", "running"] as const;
 /** The checks a hand-built send answers for: the stored thread's, the
  *  requests the provider was handed, and the run's independence from its
@@ -306,6 +316,7 @@ export type HarnessModel = Pick<
   | "stalled"
   | "startTurn"
   | "takeFindings"
+  | "takeModels"
   | "takeRequests"
 >;
 
@@ -323,6 +334,15 @@ const expectNoViolations = (violations: readonly OracleViolation[]): void => {
     panic(report);
   }
 };
+
+/**
+ * When a request loses its admission, before its run produces anything:
+ * - `preparing`: the send holds the turn and answers the request with a
+ *   refusal;
+ * - `started`: the run has the turn and answers with a stream.
+ */
+export const ADMISSION_LOSSES = ["preparing", "started"] as const;
+type AdmissionLoss = (typeof ADMISSION_LOSSES)[number];
 
 export const createApprovalHarness = ({
   compactMessages = compactMessagesForContext,
@@ -450,6 +470,26 @@ export const createApprovalHarness = ({
   const turnBudgets = new Map<string, ChatTurnBudget>();
   /** Threads whose next stream refuses to open (`refuseNextStream`). */
   const refusingThreads = new Set<string>();
+  /** Per thread: when its next request loses its admission. */
+  const admissionLosses = new Map<string, AdmissionLoss>();
+  /** Per thread: ends the admission its newest request holds. */
+  const heldAdmissions = new Map<string, AbortController>();
+  /** Ends `threadId`'s admission if it is to be lost at `loss`. */
+  const loseAdmissionAt = (threadId: string, loss: AdmissionLoss) => {
+    if (admissionLosses.get(threadId) !== loss) {
+      return;
+    }
+    admissionLosses.delete(threadId);
+    const held =
+      heldAdmissions.get(threadId) ??
+      panic("The request holds no admission to lose");
+    held.abort(
+      new ActionAdmissionError({
+        message: "Admission lease lost",
+        reason: "lease_lost",
+      }),
+    );
+  };
   /** Every run started on a thread, by its terminal promise. */
   const runSettlements = new Map<string, Promise<unknown>[]>();
   const notifyTurnSettlement = (threadId: string) => {
@@ -521,6 +561,8 @@ export const createApprovalHarness = ({
       await race?.();
       return await startExecutionAdmission(options);
     },
+    // Its readers are read from the shared pools, and nobody listens here.
+    announceCommentsChange: () => undefined,
     flushSearchRepairs: async () => await Promise.resolve(undefined),
     // A new thread's title is generated in the cloud, not on a computer.
     titleCompletionDeps: cloudOnlyCompletionDeps,
@@ -638,6 +680,7 @@ export const createApprovalHarness = ({
           }),
         };
       }
+      loseAdmissionAt(props.threadId, "started");
       const turnBudget = turnBudgets.get(props.threadId);
       const localRun = localRunOf?.(props.threadId);
       provider.startTurn(props.threadId, props.offer);
@@ -675,6 +718,25 @@ export const createApprovalHarness = ({
     }
     const created = createSendMessage({
       ...sendMessageDependencies,
+      startAdmission: async (options) => {
+        const admitted = await sendMessageDependencies.startAdmission(options);
+        if (Result.isError(admitted)) {
+          return admitted;
+        }
+        const held = new AbortController();
+        heldAdmissions.set(threadId, held);
+        const { reservePeriod, ...admission } = admitted.value;
+        return Result.ok({
+          ...admission,
+          // Reserved once the send holds the turn.
+          reservePeriod: async (...args) => {
+            const reserved = await reservePeriod(...args);
+            loseAdmissionAt(threadId, "preparing");
+            return reserved;
+          },
+          signal: AbortSignal.any([admission.signal, held.signal]),
+        });
+      },
       createRefRegistry: (bindings, retired) => {
         requestRegistry = createChatRefRegistry(bindings, retired);
         return refLedger.track(threadId, requestRegistry);
@@ -730,7 +792,7 @@ export const createApprovalHarness = ({
       // A recorder reads the request it is built for.
       createAuditRecorder: () => {
         request.request.headers.get("user-agent");
-        return async () => await Promise.resolve();
+        return recordAuditEvent;
       },
       getAccessibleWorkspaces: async () =>
         await Promise.resolve([
@@ -841,8 +903,10 @@ export const createApprovalHarness = ({
     activeFile,
     answerAgain,
     consult,
+    contextMatterIds = [],
     edits = false,
     message,
+    regenerates = false,
     resume,
     runId,
     runTarget,
@@ -852,9 +916,13 @@ export const createApprovalHarness = ({
     /** The question the request answers again, with its new answer. */
     answerAgain?: ChatSendRequest["answerAgain"];
     consult?: ChatSendRequest["consult"];
+    /** The matters the request names; none by default. */
+    contextMatterIds?: ChatSendRequest["contextMatterIds"];
     /** `message` rewrites the stored one and drops what follows it. */
     edits?: boolean | undefined;
     message: ChatSendRequest["message"];
+    /** `message`, the latest question, is answered again. */
+    regenerates?: boolean | undefined;
     /** A continuation names the interrupted run it resumes. */
     resume?: { interruptedRunId: string; items: InterruptResume } | undefined;
     runId: string;
@@ -879,8 +947,9 @@ export const createApprovalHarness = ({
             turnIntent: CHAT_TURN_INTENT.edit,
           }
         : {}),
+      ...(regenerates ? { turnIntent: CHAT_TURN_INTENT.regenerate } : {}),
       workspaceId: homeWorkspaceId,
-      contextMatterIds: [],
+      contextMatterIds,
       message,
       runId,
       sendMode: CHAT_SEND_MODE.rawOverride,
@@ -1158,7 +1227,13 @@ export const createApprovalHarness = ({
    */
   const sendAndCheck = async (
     ctx: SendMessageCtx,
-    { readAfterSettling = false }: { readAfterSettling?: boolean } = {},
+    {
+      onAccepted,
+      readAfterSettling = false,
+    }: {
+      onAccepted?: () => Promise<void>;
+      readAfterSettling?: boolean;
+    } = {},
   ) =>
     await measure("action", async () => {
       const body =
@@ -1170,6 +1245,7 @@ export const createApprovalHarness = ({
       if (!(result instanceof Response && result.ok)) {
         return { rejection: result, status: "rejected" } as const;
       }
+      await onAccepted?.();
       // Unread, the run still ends on its own: nothing it does waits on the page.
       const settledUnread = readAfterSettling
         ? await awaitSettledTurns(threadId)
@@ -1320,6 +1396,7 @@ export const createApprovalHarness = ({
   const crashDuring = async (
     body: SendBody,
     headers: RequestInit["headers"],
+    onAccepted: () => Promise<void>,
   ): Promise<Response> => {
     const threadId = body.threadId;
     const stalled = provider.stalled(threadId);
@@ -1333,6 +1410,7 @@ export const createApprovalHarness = ({
     if (!(result instanceof Response && result.ok)) {
       return toResponse(result, ctx.set);
     }
+    await onAccepted();
     // Reading the stream is what runs the turn; it stops at the stall. In
     // this process the run lives on, stalled, until `close` ends it.
     abandonedReads.add(drainResponse(result));
@@ -1548,6 +1626,17 @@ export const createApprovalHarness = ({
     return response;
   };
 
+  /** The matters a thread draws from, as stored. */
+  const storedMattersOf = async (threadId: string): Promise<string> =>
+    JSON.stringify(
+      (
+        await testDb.query.chatThreads.findFirst({
+          columns: { contextMatterIds: true },
+          where: { id: { eq: toSafeId<"chatThread">(threadId) } },
+        })
+      )?.contextMatterIds ?? null,
+    );
+
   /**
    * The route for the web client: the posted JSON is validated against the
    * route's body schema, sent to the real handler, checked, and its SSE body
@@ -1581,15 +1670,37 @@ export const createApprovalHarness = ({
     bufferedViews.delete(raw.threadId);
     const endRecord = beginRecord(raw);
     const { turnIntent } = raw.forwardedProps;
-    if (
-      turnIntent === CHAT_TURN_INTENT.regenerate ||
-      turnIntent === CHAT_TURN_INTENT.answerAgain
-    ) {
-      provider.promptLedgerOf(raw.threadId).replacesTail();
+    const since = provider.promptLedgerOf(raw.threadId).mark();
+    const mattersBefore = await storedMattersOf(raw.threadId);
+    let editedIndex = -1;
+    if (turnIntent === CHAT_TURN_INTENT.edit) {
+      const { truncateAfterMessageId } = raw.forwardedProps;
+      const userMessages = (await readThreadMessages(raw.threadId)).filter(
+        ({ role }) => role === "user",
+      );
+      editedIndex = userMessages.findIndex(
+        ({ id }) => id === truncateAfterMessageId,
+      );
     }
+    // What the request moves of the prompt, once the server accepted it.
+    const onAccepted = async () => {
+      const prompts = provider.promptLedgerOf(raw.threadId);
+      if (
+        turnIntent === CHAT_TURN_INTENT.regenerate ||
+        turnIntent === CHAT_TURN_INTENT.answerAgain
+      ) {
+        prompts.replacesTail(since);
+      }
+      if (editedIndex !== -1) {
+        prompts.replacesFrom(editedIndex, since);
+      }
+      if ((await storedMattersOf(raw.threadId)) !== mattersBefore) {
+        prompts.restarts(since);
+      }
+    };
     if (crashingThreads.delete(raw.threadId)) {
       try {
-        const refused = await crashDuring(raw, headers);
+        const refused = await crashDuring(raw, headers, onAccepted);
         await endRecord({
           ended: "complete",
           response: {
@@ -1613,6 +1724,7 @@ export const createApprovalHarness = ({
       const before = await readThreadMessages(raw.threadId);
       const result = await handle(ctx);
       if (result instanceof Response && result.ok) {
+        await onAccepted();
         return streamLive({
           before,
           ctx,
@@ -1628,7 +1740,7 @@ export const createApprovalHarness = ({
       };
     }
     const ctx = contextFromBody(raw, signal, headers);
-    const outcome = await sendAndCheck(ctx);
+    const outcome = await sendAndCheck(ctx, { onAccepted });
     if (outcome.status === "rejected") {
       return {
         done: Promise.resolve(),
@@ -1658,12 +1770,79 @@ export const createApprovalHarness = ({
     };
   };
 
+  /** The composer's settings writes, each answered by its own route. */
+  const patchThreadSettings = async (
+    url: URL,
+    init: RequestInit,
+  ): Promise<Response | undefined> => {
+    const setting = CHAT_THREAD_PATH.exec(url.pathname)?.groups;
+    const model = CHAT_THREAD_MODEL_PATH.exec(url.pathname)?.groups;
+    const threadId = setting?.["threadId"] ?? model?.["threadId"];
+    if (threadId === undefined) {
+      return undefined;
+    }
+    if (typeof init.body !== "string") {
+      return panic("The web chat page patched a non-JSON body");
+    }
+    const body: unknown = JSON.parse(init.body);
+    const set = { headers: {}, status: 200 };
+    const context = {
+      getOrgAISettings: createTestOrgAISettingsGetter({
+        orgAIConfig: organizationAIConfig,
+        promptCachingEnabled,
+      }),
+      getWorkspaceAccess: async () => await Promise.resolve(null),
+      memberRole: sessionMemberRole("owner"),
+      params: { threadId: toSafeId<"chatThread">(threadId) },
+      query: Object.fromEntries(url.searchParams),
+      recordAuditEvent,
+      request: new Request(url.toString(), init),
+      safeDb,
+      scopedDb,
+      session: { activeOrganizationId: ids.orgA },
+      set,
+      user: { id: userId },
+    };
+    inFlight += 1;
+    notifyInFlight();
+    try {
+      const answer: unknown =
+        setting === undefined
+          ? await updateThreadModel.handler(
+              asTestRaw<Parameters<typeof updateThreadModel.handler>[0]>({
+                ...context,
+                body: v.parse(updateThreadModel.config.body, body),
+                route:
+                  "/v1/chat/threads/:threadId/model" satisfies ApiRoutePath,
+              }),
+            )
+          : await updateThread.handler(
+              asTestRaw<Parameters<typeof updateThread.handler>[0]>({
+                ...context,
+                body: v.parse(updateThread.config.body, body),
+                route: "/v1/chat/threads/:threadId" satisfies ApiRoutePath,
+              }),
+            );
+      return toResponse(answer, set);
+    } finally {
+      inFlight -= 1;
+      notifyInFlight();
+    }
+  };
+
+  /** Every request a page made that is no read, since `takeWrites`. */
+  const writes: string[] = [];
   const originalFetch = globalThis.fetch;
   const routedFetch = async (
     input: string | URL | Request,
     init?: RequestInit,
   ): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
+    const method =
+      init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (method !== "GET" && method !== "HEAD") {
+      writes.push(`${method} ${url.pathname}`);
+    }
     const answer = await routeFetch(url, input, init);
     return url.origin === new URL(webApiOrigin()).origin
       ? readAcrossOrigins(answer)
@@ -1738,6 +1917,29 @@ export const createApprovalHarness = ({
       // Answered as the route answers it.
       return toResponse(answer, set);
     }
+    if (
+      url.pathname === CHAT_TOOL_GRANT_COVERAGE_PATH &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      const set = { headers: {}, status: 200 };
+      const answer: unknown = await readToolGrantCoverage.handler(
+        asTestRaw<Parameters<typeof readToolGrantCoverage.handler>[0]>({
+          memberRole: sessionMemberRole("owner"),
+          query: v.parse(
+            readToolGrantCoverage.config.query,
+            Object.fromEntries(url.searchParams),
+          ),
+          request: new Request(url.toString(), init),
+          route: CHAT_TOOL_GRANT_COVERAGE_PATH satisfies ApiRoutePath,
+          safeDb,
+          scopedDb,
+          session: { activeOrganizationId: ids.orgA },
+          set,
+          user: { id: userId },
+        }),
+      );
+      return toResponse(answer, set);
+    }
     const cancel = CHAT_TURN_CANCEL_PATH.exec(url.pathname)?.groups;
     if (
       cancel?.["threadId"] !== undefined &&
@@ -1766,6 +1968,12 @@ export const createApprovalHarness = ({
         inFlight -= 1;
         notifyInFlight();
         notifyTurnSettlement(cancel["threadId"]);
+      }
+    }
+    if (init?.method === "PATCH") {
+      const answer = await patchThreadSettings(url, init);
+      if (answer !== undefined) {
+        return answer;
       }
     }
     if (url.pathname !== CHAT_ROUTE_PATH || init?.method !== "POST") {
@@ -2044,6 +2252,16 @@ export const createApprovalHarness = ({
     refuseNextStream: (threadId: SafeId<"chatThread">) => {
       refusingThreads.add(threadId);
     },
+    /**
+     * Makes `threadId`'s next request lose its admission before its run
+     * produces anything: a continuation then returns to the card it answered.
+     */
+    loseNextAdmission: (
+      threadId: SafeId<"chatThread">,
+      loss: AdmissionLoss,
+    ) => {
+      admissionLosses.set(threadId, loss);
+    },
     /** The execution `threadId`'s crashed request left running, if any. */
     crashedExecutionOf: (threadId: SafeId<"chatThread">) =>
       crashedExecutions.get(threadId),
@@ -2129,8 +2347,14 @@ export const createApprovalHarness = ({
     /** A compaction checkpoint landed on `threadId`: its next model call
      *  starts from the summary rather than extending the calls before it. */
     compacted: (threadId: SafeId<"chatThread">) => {
-      provider.promptLedgerOf(threadId).compacted();
+      provider.promptLedgerOf(threadId).restarts();
     },
+    /** The model each of `threadId`'s scripted calls asked since the last
+     *  call; none on a replayed provider, which keeps no record of it. */
+    takeModels: (threadId: SafeId<"chatThread">) =>
+      provider.takeModels(threadId),
+    /** The write requests the pages sent since the last call. */
+    takeWrites: () => writes.splice(0),
     /** The provider options of `threadId`'s model calls so far. */
     modelOptionsOf: (threadId: SafeId<"chatThread">) =>
       provider.modelOptionsOf(threadId),

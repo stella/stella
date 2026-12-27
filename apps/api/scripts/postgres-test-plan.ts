@@ -29,6 +29,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/handlers/case-law/ingestion/background-replay-store.postgres.test.ts",
     "src/handlers/case-law/ingestion/background-replay.postgres.test.ts",
     "src/handlers/case-law/ingestion/corpus-stage-fences.postgres.test.ts",
+    "src/handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts",
     "src/handlers/case-law/ingestion/reconciliation-listing-revisions.postgres.test.ts",
     "src/handlers/case-law/withdraw-document.postgres.test.ts",
     "src/handlers/entities/versions/list.postgres.test.ts",
@@ -39,6 +40,9 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     // A worker must see only its own enqueue when claiming the next due key.
     "src/lib/case-law/citation-key-reopen-drain.postgres.test.ts",
     "src/lib/case-law/maintenance-lane-queue.postgres.test.ts",
+    // Both suites sweep every expired decision snapshot in the database.
+    "src/lib/case-law/reread-seam.postgres.test.ts",
+    "src/lib/case-law/reread-store.postgres.test.ts",
     "src/lib/case-law/sitemap-removal-refresh.postgres.test.ts",
     "src/lib/document-processing-retry.postgres.test.ts",
     "src/lib/email/correspondence/concurrent-filing.postgres.test.ts",
@@ -46,6 +50,8 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/lib/hosted-usage-provider/replay.postgres.test.ts",
     "src/lib/legal-search/corpus-index-generation-retire.postgres.test.ts",
     "src/lib/legal-search/corpus-index-projection-append-behind-cleanup.postgres.test.ts",
+    // Reads what holds while no index generation is active.
+    "src/lib/legal-search/corpus-index-projection-revision.postgres.test.ts",
     "src/lib/legal-search/corpus-index-route-proof-runner.postgres.test.ts",
     "src/lib/lists/sanctions/monitoring-concurrency.postgres.test.ts",
     "src/lib/lists/sanctions/monitoring-migrations.postgres.test.ts",

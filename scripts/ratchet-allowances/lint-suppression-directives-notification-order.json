@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "One comparison of a notification's (created_at, id) with another's, both columns compared inside Postgres at full precision. The rule guards against a JavaScript Date truncating a bound value, and no value is bound here."
+}

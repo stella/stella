@@ -1,11 +1,6 @@
 import { expect, test } from "bun:test";
 
-import {
-  cardListContentStyle,
-  listContentStyle,
-  READABLE_MAX_WIDTH,
-  screenContentStyle,
-} from "./screen-content";
+import { listContentStyle, READABLE_MAX_WIDTH } from "./screen-content";
 
 test.each([false, true])(
   "row list content has no inter-row gap and keeps horizontal padding with or without a bottom inset (empty: %s)",
@@ -30,24 +25,6 @@ test.each([false, true])(
       paddingHorizontal: 20,
       paddingTop,
       width: "100%",
-    });
-  },
-);
-
-test.each([false, true])(
-  "card list content keeps its screen padding and gap with or without a bottom inset (empty: %s)",
-  (empty) => {
-    const flexGrow = empty ? 0 : screenContentStyle.flexGrow;
-    expect(cardListContentStyle(empty)).toEqual({
-      ...screenContentStyle,
-      flexGrow,
-      paddingBottom: screenContentStyle.padding,
-    });
-    const bottomInset = 28;
-    expect(cardListContentStyle(empty, bottomInset)).toEqual({
-      ...screenContentStyle,
-      flexGrow,
-      paddingBottom: screenContentStyle.padding + bottomInset,
     });
   },
 );

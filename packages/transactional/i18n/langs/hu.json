@@ -55,6 +55,7 @@
     "matter": "Ügy",
     "mentionedBy": "Megemlítette",
     "report": "Jelentés",
+    "sharedBy": "Megosztotta",
     "task": "Feladat",
     "workflow": "Munkafolyamat"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Szervezete részleteket is feltüntet az értesítő e-mailekben. Egy adminisztrátor ezt a szervezet beállításaiban kikapcsolhatja.",
     "line": {
       "announcement": "Nyissa meg a stella alkalmazást az elolvasásához.",
+      "chatShared": "Nyissa meg a stella alkalmazást a csevegés elolvasásához.",
       "flowRunAwaitingApproval": "Nyissa meg a stella alkalmazást a lépés áttekintéséhez és jóváhagyásához.",
       "flowRunCompleted": "Nyissa meg a stella alkalmazást az eredmény megtekintéséhez.",
       "flowRunFailed": "Nyissa meg a stella alkalmazást, és nézze meg, mi történt.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "A szervezete közleményt tett közzé",
+    "chatComment": "Új megjegyzés érkezett egy csevegésben",
+    "chatShared": "Megosztottak Önnel egy csevegést",
     "comment": "Új megjegyzés érkezett egy feladathoz",
     "flowRunAwaitingApproval": "Egy munkafolyamat a jóváhagyására vár",
     "flowRunCompleted": "Egy munkafolyamat befejeződött",

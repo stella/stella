@@ -37,10 +37,8 @@ import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 import { getWeekendDays } from "@stll/ui/week";
 
-import {
-  plainDateEpoch,
-  SHORT_DATE,
-} from "@/components/billing/format-plain-date";
+import { plainDateEpoch } from "@/components/billing/format-plain-date";
+import { useListDateRange } from "@/components/billing/use-list-date";
 import { UserIdentity } from "@/components/user-avatar";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
@@ -88,6 +86,7 @@ export const ReportTable = ({ data, filter, onChange }: ReportTableProps) => {
   const locale = useMessageLocale();
   const formattingLocale = useFormattingLocale();
   const format = useFormatter();
+  const listDateRange = useListDateRange();
   const isMobile = useIsMobile();
   const [expanded, setExpanded] = useState(new Set<string>());
   const allColumns = reportColumns(filter, filter.bucket);
@@ -99,11 +98,7 @@ export const ReportTable = ({ data, filter, onChange }: ReportTableProps) => {
       );
     }
     const { from, to } = columnRange(id, filter);
-    return format.dateTimeRange(
-      plainDateEpoch(from),
-      plainDateEpoch(to),
-      SHORT_DATE,
-    );
+    return listDateRange(from, to);
   };
   const label = (row: TimeEntryReportRow) =>
     row.rowName ??

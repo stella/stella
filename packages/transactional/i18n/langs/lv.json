@@ -55,6 +55,7 @@
     "matter": "Lieta",
     "mentionedBy": "Pieminēja",
     "report": "Pārskats",
+    "sharedBy": "Kopīgoja",
     "task": "Uzdevums",
     "workflow": "Darbplūsma"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Jūsu organizācija paziņojumu e-pastos iekļauj detaļas. Administrators tās var izslēgt organizācijas iestatījumos.",
     "line": {
       "announcement": "Atveriet stella, lai to izlasītu.",
+      "chatShared": "Atveriet stella, lai izlasītu tērzēšanu.",
       "flowRunAwaitingApproval": "Atveriet stella, lai pārskatītu soli un to apstiprinātu.",
       "flowRunCompleted": "Atveriet stella, lai skatītu rezultātu.",
       "flowRunFailed": "Atveriet stella, lai redzētu, kas nogāja greizi.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "Jūsu organizācija publicēja paziņojumu",
+    "chatComment": "Tērzēšanā pievienots jauns komentārs",
+    "chatShared": "Ar jums kopīgota tērzēšana",
     "comment": "Uzdevumam pievienots jauns komentārs",
     "flowRunAwaitingApproval": "Darbplūsma gaida jūsu apstiprinājumu",
     "flowRunCompleted": "Darbplūsma ir pabeigta",

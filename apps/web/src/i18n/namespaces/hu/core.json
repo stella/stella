@@ -78,6 +78,7 @@
     "category": "Kategória",
     "categoryName": "Kategória neve",
     "changeColor": "Szín módosítása",
+    "changeNotSaved": "A módosítás nem lett mentve. Próbálja újra.",
     "changedTo": "erre módosítva:",
     "chooseAction": "Válassza ki a megerősítendő műveletet.",
     "chooseFile": "Fájl kiválasztása",
@@ -116,8 +117,6 @@
     "connect": "Csatlakozás",
     "connected": "Csatlakoztatva",
     "connecting": "Csatlakozás folyamatban…",
-    "connectionLost": "Kapcsolat megszakadt",
-    "connectionLostDescription": "Megszakadt a kapcsolat a szerverrel. Automatikus újrapróbálkozás.",
     "contactUs": "Lépjen kapcsolatba velünk",
     "convertTo": "Konvertálás",
     "copied": "Másolva",
@@ -181,6 +180,7 @@
     "done": "Kész",
     "doubleClickToRename": "Kattintson duplán az átnevezéshez",
     "download": "Letöltés",
+    "downloadCopy": "Másolat letöltése",
     "downloadOriginal": "Eredeti fájl letöltése",
     "downloading": "Letöltés folyamatban…",
     "dragAndDrop": {
@@ -243,6 +243,15 @@
           "draft": "Fellebbezés megírása",
           "number": "Számla: {number}",
           "review": "Szerződés ellenőrzése"
+        },
+        "mail": {
+          "client": {
+            "text": "Küldöm az aláírt szerződést."
+          },
+          "court": {
+            "name": "Törvényszék",
+            "text": "A tárgyalás új időpontja március 14., 9:00."
+          }
         },
         "matters": {
           "deadline": "Fellebbezés benyújtása",
@@ -407,6 +416,7 @@
     "nextMatch": "Következő találat",
     "noAuthor": "Nincs szerző",
     "noChangesToSave": "Nincs menthető módosítás.",
+    "noConnection": "Nincs kapcsolat a stella alkalmazással",
     "noDateToClear": "Nincs törölhető dátum.",
     "noFileChosen": "Nincs kiválasztott fájl",
     "noFiltersToClear": "Nincs törölhető szűrő.",
@@ -417,8 +427,10 @@
     "noType": "Nincs típus",
     "noVersions": "Nincs verzióelőzmény",
     "none": "Nincs",
+    "notConfirmed": "Nincs megerősítve",
     "notConnected": "Nincs csatlakoztatva",
     "notNow": "Most nem",
+    "notSaved": "Nincs mentve",
     "notStated": "Nincs megadva",
     "note": "Megjegyzés",
     "notes": "Megjegyzések",
@@ -455,6 +467,7 @@
     "reason": "Ok",
     "recommended": "Ajánlott",
     "reconnect": "Újracsatlakozás",
+    "reconnectFailed": "Többszöri újracsatlakozási kísérlet sem sikerült.",
     "reconnecting": "Újracsatlakozás…",
     "reference": "Hivatkozás",
     "refresh": "Frissítés",
@@ -508,6 +521,7 @@
     "selectTimeEntry": "Válasszon egy időbejegyzést.",
     "selected": "Kijelölve",
     "selectedCount": "{count, plural, one {# kijelölve} other {# kijelölve}}",
+    "sendAgain": "Újraküldés",
     "sending": "Küldés folyamatban…",
     "settings": "Beállítások",
     "showAll": "Az összes megjelenítése",
@@ -634,6 +648,8 @@
       "anonymizationTermConflict": "Az egyik kifejezés megegyezik a tiltólista egy másik, eltérő írásmódú elemével. Hagyja ki, vagy előbb távolítsa el a másik elemet.",
       "anonymizationTermLimitReached": "A tiltólista elérte a kifejezések maximális számát. Távolítsa el a már nem szükséges kifejezéseket, vagy adjon hozzá kevesebbet.",
       "browserSiteGrantLimitReached": "Legfeljebb 100 webhelyet engedélyezhet. Előbb távolítson el egyet a Beállítások, Kapcsolatok részen.",
+      "chatCommentMentionNotReader": "Csak az említhető meg, aki már meg tudja nyitni ezt a csevegést. Törölje a nevet, majd próbálja újra.",
+      "chatMessageNotFound": "Ez az üzenet már nincs a csevegésben.",
       "chatQueueSenderFull": "Ebben a csevegésben már annyi üzenete vár, amennyi egy személynek lehet. Várjon, amíg néhányat elküld a rendszer.",
       "chatShareAlreadyParticipant": "Ez a csevegés már meg van osztva ezzel a személlyel.",
       "chatShareCoworkUnavailableForLocalRun": "Ez a csevegés egy számítógépen fut, ezért csak olvasásra osztható meg. Futtassa a felhőben, hogy közösen dolgozhassanak benne.",
@@ -805,6 +821,7 @@
     "failedToSaveTemplate": "Nem sikerült menteni a sablont",
     "failedToStartWorkflow": "Nem sikerült elindítani a munkafolyamatot",
     "matterNotFound": "Ügy nem található",
+    "printFailed": "A dokumentumot nem sikerült kinyomtatni",
     "uploadFailed": "Feltöltés sikertelen"
   },
   "feedback": {
@@ -907,10 +924,12 @@
   "routeError": {
     "backToMatters": "Vissza az ügyekhez",
     "copyReference": "Hibahivatkozás másolása",
-    "descriptionAdministrator": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez, vagy forduljon rendszergazdájához az alábbi hivatkozással.",
-    "descriptionNone": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez.",
-    "descriptionReport": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez, vagy jelentse a problémát az alábbi hivatkozással.",
+    "descriptionAdministrator": "Próbálja újra kis idő múlva. Ha ismét előfordul, küldje el rendszergazdájának a Részletek alatti hivatkozást.",
+    "descriptionNone": "Próbálja újra kis idő múlva.",
+    "descriptionReport": "Próbálja újra kis idő múlva. Ha ismét előfordul, jelentse a Részletek alatt.",
     "errorReferencePending": "Várja meg, amíg megjelenik a hiba hivatkozási száma.",
+    "notAvailable": "Ez az oldal nem érhető el",
+    "notAvailableDescription": "Áthelyezték vagy törölték, vagy nem osztották meg Önnel.",
     "reference": "Hibahivatkozás",
     "reportProblem": "Probléma jelentése",
     "title": "Ezt az oldalt nem sikerült megnyitni"
@@ -1036,6 +1055,8 @@
     }
   },
   "session": {
+    "ended": "A munkamenete véget ért",
+    "endedDescription": "Bejelentkezés után visszatér erre az oldalra.",
     "expired": "A munkamenete lejárt",
     "expiredDescription": "Jelentkezzen be egy új lapon. A beírt tartalom ezen az oldalon marad.",
     "noOrganization": {
@@ -1076,7 +1097,6 @@
     "folderCreated": "Mappa létrehozva",
     "invitationCanceled": "Meghívó visszavonva",
     "invitationResent": "Meghívó újraküldve",
-    "invitationSent": "Meghívó elküldve",
     "matterNumberingUpdated": "Ügyszámozás frissítve",
     "memberAdded": "Tag hozzáadva",
     "memberRemoved": "Tag eltávolítva",

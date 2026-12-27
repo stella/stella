@@ -38,7 +38,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
-import type { InboxSignal } from "@/lib/inbox/queries";
+import type { InboxSignal, InboxSignalDetail } from "@/lib/inbox/queries";
 import { inboxSignalOptions } from "@/lib/inbox/queries";
 import {
   MEDIUM_DATE_SHORT_TIME_FORMAT,
@@ -161,7 +161,10 @@ const SignalHeader = ({ signal }: { signal: InboxSignal }) => {
   );
 };
 
-type EvidenceBodyProps = { evidence: SignalEvidence; signal: InboxSignal };
+type EvidenceBodyProps = {
+  evidence: SignalEvidence;
+  signal: InboxSignalDetail;
+};
 
 const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
   const t = useTranslations();
@@ -202,7 +205,12 @@ const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
         </div>
       );
     case SIGNAL_KIND.LAW_CHANGE:
-      return <LawChangeEvidence evidence={evidence} />;
+      return (
+        <LawChangeEvidence
+          evidence={evidence}
+          waitsForComputerUntil={signal.waitsForComputerUntil}
+        />
+      );
     case SIGNAL_KIND.HEARING_CHANGED:
       return (
         <DetailsGrid>

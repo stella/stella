@@ -20,12 +20,14 @@ import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
   agentSkillGrants,
+  agentSkillLawMemberSettings,
   BILLING_STATUS,
   billingDraftUserSettings,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatLimitReminders,
   chatQueuedMessages,
+  chatSubagentRuns,
   chatThreadReaderStates,
   chatThreads,
   chatThreadShares,
@@ -42,6 +44,7 @@ import {
   desktopRunners,
   dictationLearnedFixes,
   entities,
+  fileChatThreads,
   flowDefinitions,
   flowRuns,
   flowRunSteps,
@@ -62,6 +65,7 @@ import {
   taskAssignees,
   timeEntries,
   timerActivityDevices,
+  userFiles,
   WORK_OBLIGATION_EVENT_TYPE,
   WORK_OBLIGATION_STATUS,
   workObligationEvents,
@@ -95,10 +99,12 @@ import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   desktopEditClosureColumns,
   holdOrganizationMembers,
+  lockChatThreadsNoWaitOnTx,
   lockMemberDesktopEditPage,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
   lockWorkspaceLifecycles,
+  tryLockDepartingTimerOwner,
 } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -116,6 +122,7 @@ import {
   ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
   lockAssignablePeople,
 } from "@/api/lib/tasks/assignment-membership";
+import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -212,7 +219,8 @@ type ClearMemberAssignmentsOptions = {
   recordAuditEvent?: AuditRecorder | undefined;
 };
 
-const removalBusy = () =>
+/** A departure met work in progress: the caller retries it as it was. */
+export const memberCleanupBusy = () =>
   new HandlerError({
     status: 409,
     code: MEMBER_REMOVAL_BUSY_CODE,
@@ -232,7 +240,7 @@ export const tryLockMemberCleanupWorkspace = async (
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId));
   if (!advisory.at(0)?.locked) {
-    abortTransaction(removalBusy());
+    abortTransaction(memberCleanupBusy());
   }
   const locked = await Result.tryPromise({
     try: async () =>
@@ -246,7 +254,7 @@ export const tryLockMemberCleanupWorkspace = async (
   if (Result.isError(locked)) {
     abortTransaction(
       isPgError(locked.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-        ? removalBusy()
+        ? memberCleanupBusy()
         : locked.error,
     );
   }
@@ -275,7 +283,7 @@ export const tryHoldTaskRecipients = async (
   if (Result.isError(held)) {
     abortTransaction(
       isPgError(held.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-        ? removalBusy()
+        ? memberCleanupBusy()
         : held.error,
     );
   }
@@ -547,7 +555,9 @@ const clearMemberTaskAssignments = async ({
             },
             metadata: {
               kind: "task" as const,
-              change: reassignTo ? "assignee-reassigned" : "assignee-removed",
+              change: reassignTo
+                ? "assignee-reassigned"
+                : TASK_ASSIGNEE_AUDIT_CHANGE.REMOVED,
               role: row.role,
               cause: "membership_removed",
             },
@@ -825,7 +835,7 @@ const clearMemberContactAssignments = async ({
     if (Result.isError(contactResult)) {
       abortTransaction(
         isPgError(contactResult.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-          ? removalBusy()
+          ? memberCleanupBusy()
           : contactResult.error,
       );
     }
@@ -945,7 +955,7 @@ const clearMemberTimeEntryApprovals = async ({
     if (Result.isError(pending)) {
       abortTransaction(
         isPgError(pending.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-          ? removalBusy()
+          ? memberCleanupBusy()
           : pending.error,
       );
     }
@@ -1010,7 +1020,7 @@ const clearMemberRequestReceipts = async ({
         userId,
       });
       if (locked.status === "busy") {
-        abortTransaction(removalBusy());
+        abortTransaction(memberCleanupBusy());
       }
       if (locked.rows.length === 0) {
         return;
@@ -1267,6 +1277,35 @@ export const selectMemberCleanupWorkspaceIds = async ({
 };
 
 /**
+ * The chats an account's erasure takes content from: its own, and those that
+ * hold a file, a file link or a subagent run of it. Holding them, a hold's
+ * reach over that content cannot grow between the steps that delete it.
+ */
+const accountContentChatIds = (tx: Transaction, userId: SafeId<"user">) =>
+  tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(eq(chatThreads.userId, userId))
+    .union(
+      tx
+        .select({ id: userFiles.threadId })
+        .from(userFiles)
+        .where(eq(userFiles.userId, userId)),
+    )
+    .union(
+      tx
+        .select({ id: fileChatThreads.chatThreadId })
+        .from(fileChatThreads)
+        .where(eq(fileChatThreads.userId, userId)),
+    )
+    .union(
+      tx
+        .select({ id: chatSubagentRuns.threadId })
+        .from(chatSubagentRuns)
+        .where(eq(chatSubagentRuns.userId, userId)),
+    );
+
+/**
  * Account erasure tries the account's chat egress fences, then holds the
  * user's organization memberships, then every matter it changes without
  * waiting: organization removal and grants take a matter before a membership,
@@ -1284,13 +1323,45 @@ export const tryLockAccountMemberCleanup = async (
     (await tryLockAccountChatOwnerStoredContentTransitionsOnTx(tx, userId)) ===
     "busy"
   ) {
-    abortTransaction(removalBusy());
+    abortTransaction(memberCleanupBusy());
+  }
+  // The account's timers precede its memberships and matters, as in timer
+  // writes and organization removal.
+  const memberships = await tx
+    .selectDistinct({ organizationId: member.organizationId })
+    .from(member)
+    .where(eq(member.userId, userId));
+  const timers = await tryLockDepartingTimerOwner(tx, {
+    organizationIds: memberships.map((row) =>
+      brandPersistedOrganizationId(row.organizationId),
+    ),
+    userId,
+  });
+  if (timers === "busy") {
+    abortTransaction(memberCleanupBusy());
   }
   await tx
     .select({ id: member.id })
     .from(member)
     .where(eq(member.userId, userId))
     .for("update");
+  // After the memberships, which a chat's writer locks before the chat, and
+  // before the matters.
+  const chats = await Result.tryPromise({
+    try: async () =>
+      await lockChatThreadsNoWaitOnTx({
+        threadIds: accountContentChatIds(tx, userId),
+        tx,
+      }),
+    catch: (error) => error,
+  });
+  if (Result.isError(chats)) {
+    abortTransaction(
+      isPgError(chats.error, PG_ERROR.LOCK_NOT_AVAILABLE)
+        ? memberCleanupBusy()
+        : chats.error,
+    );
+  }
   for (const id of await selectMemberCleanupWorkspaceIds({ tx, userId })) {
     // db-await-in-loop: try each affected matter in ascending id order.
     await tryLockMemberCleanupWorkspace(tx, id);
@@ -2180,6 +2251,8 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   // The composite membership foreign key cascades on member deletion.
   [agentSkillGrants.organizationId, "cleared"],
   [agentSkillGrants.granteeUserId, "cleared"],
+  [agentSkillLawMemberSettings.organizationId, "cleared"],
+  [agentSkillLawMemberSettings.userId, "cleared"],
   [organizationGroupMembers.organizationId, "cleared"],
   [organizationGroupMembers.userId, "cleared"],
   [member.userId, "cleared"],

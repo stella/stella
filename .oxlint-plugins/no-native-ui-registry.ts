@@ -508,6 +508,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     "no-hand-built-step-marker/no-hand-built-step-marker",
     "hand-built step markers are reported there",
   ),
+  "step-progress-face": noNative(
+    "the step progress without steps to open, for a loading view",
+  ),
   steps: owned(
     "no-hand-built-step-marker/no-hand-built-step-marker",
     "hand-built step markers are reported there",
@@ -597,6 +600,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   "use-latest": notComponent("a React hook"),
   "use-mobile": notComponent("a React hook"),
   "use-prefers-reduced-motion": notComponent("a React hook"),
+  "use-screen-height": notComponent("a React hook"),
   "use-viewport-width": notComponent("a React hook"),
   utils: notComponent("class name helpers"),
   "view-toolbar": noNative(
@@ -873,11 +877,10 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   landing: webOnly("marketing sections for the website"),
   "landing-shell": webOnly("the landing layout of the web home screens"),
-  list: webOnly(
-    'the app\'s lists are FlatList rows of Button size="row" divided by Separator',
-  ),
+  // FlatList and SectionList still scroll and recycle the rows it draws.
+  list: renderer("ListSurface and ListItem from @stll/ui/list", []),
   "list-shell": webOnly(
-    "the web list's shell for loading views; the app's lists are FlatList rows",
+    "the web list's shell for loading views; the app's lists draw @stll/ui/list",
   ),
   loader: renderer("Loader from @stll/ui/loader", ["ActivityIndicator"]),
   "matter-icon": renderer("MatterIcon from @stll/ui/matter-icon", []),
@@ -969,6 +972,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "split-button": webOnly("the app has no split buttons"),
   "status-mark": webOnly("a web status glyph the app does not show"),
   "step-progress": webOnly("the app has no setup in steps"),
+  "step-progress-face": webOnly(
+    "the web's loading face of that progress; the app has no setup in steps",
+  ),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
     "StellaWordmarkLatin from @stll/ui/stella-wordmark",

@@ -7,7 +7,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   update,
-  "an administrator turns law suggestions on with the organization's own AI key, and is refused without one",
+  "an administrator turns law suggestions on with the organization's own AI key, and is refused without one while members' computers are off",
   async (verify, databaseUrl) => {
     await withLawSuggestionOwners(
       databaseUrl,

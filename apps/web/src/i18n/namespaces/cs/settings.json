@@ -75,11 +75,20 @@
     "expiredTitle": "Platnost odkazu vypršela",
     "invalidTitle": "Tento odkaz není platný"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Když se změní zákon citovaný v dovednosti, kterou můžete upravovat, napíše návrh Claude Code nebo Codex na vašem počítači a využije vaše vlastní předplatné. Dostane původní a nové znění ustanovení a dotčené řádky dovednosti.",
+    "running": "Na vašem počítači vzniká návrh při změně zákona",
+    "stopped": "Zastaveno do zítřka",
+    "title": "Psát na vašem počítači návrhy při změně zákona"
+  },
   "notifications": {
+    "cannotOpen": "Tuto položku už nelze otevřít",
     "empty": "Zatím žádná oznámení",
     "emptyUnread": "Žádná nepřečtená oznámení",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: nový komentář v chatu",
+      "chatShared": "<bdi>{actorName}</bdi>: sdílení chatu s vámi",
       "comment": "<bdi>{actorName}</bdi>: nový komentář k úkolu",
       "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",
       "flowRunCompleted": "Pracovní postup <bdi>{flowName}</bdi> byl dokončen",
@@ -92,6 +101,12 @@
     },
     "loadOlder": "Načíst starší",
     "markAllRead": "Označit vše jako přečtené",
+    "mute": {
+      "mute": "Ztlumit tento úkol. Zmínky o vás vám budeme dál oznamovat.",
+      "muted": "Ztlumeno",
+      "unmute": "Ztlumeno. Zrušit ztlumení tohoto úkolu"
+    },
+    "newCount": "{count, plural, one {# nové} few {# nová} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {
         "inApp": "V aplikaci",
@@ -101,6 +116,14 @@
         "announcement": {
           "description": "Když vaše organizace zveřejní oznámení.",
           "title": "Oznámení organizace"
+        },
+        "chatComment": {
+          "description": "Když někdo přidá komentář ve vašem chatu nebo pod váš komentář ve sdíleném chatu.",
+          "title": "Komentáře v chatech"
+        },
+        "chatShared": {
+          "description": "Když s vámi někdo jmenovitě začne sdílet chat.",
+          "title": "Chaty sdílené s vámi"
         },
         "comment": {
           "description": "Když někdo okomentuje váš úkol nebo úkol, který jste komentovali.",
@@ -329,25 +352,39 @@
       "tokenHelp": "Tokeny: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Token bez hodnoty se vynechá i s oddělovačem."
     },
     "invitations": {
+      "alreadyInvited": "Už pozván(a)",
+      "alreadyListed": "Už na seznamu: {value}",
+      "alreadyMember": "Už je členem",
       "cancelConfirmDescription": "Odkaz z pozvánky zaslané na {email} přestane fungovat. Pokud chcete tuto osobu pozvat znovu, pošlete novou pozvánku.",
       "cancelInvitation": "Zrušit pozvánku",
-      "emailAddressLabel": "E-mailová adresa",
-      "emailAddressPlaceholder": "uzivatel@example.com",
+      "checkThese": "Zkontrolujte tyto pozvánky",
+      "editAddress": "Upravit {email}",
+      "emailAddressesLabel": "E-mailové adresy",
       "expires": "Vyprší",
-      "inviteMember": "Pozvat člena",
-      "inviteMemberDescription": "Odeslat pozvánku do vaší organizace",
+      "external": "Externí",
+      "invitePeople": "Pozvat lidi",
+      "invitePeopleDescription": "Pozvěte kolegy nebo další osoby do své organizace.",
       "invited": "Pozváno",
       "keepInvitation": "Ponechat pozvánku",
       "noInvitationsFound": "Nebyly nalezeny žádné pozvánky",
+      "nobodyToInvite": "Zadejte adresu někoho, kdo ještě není členem.",
+      "outcomeInvited": "Pozváno",
+      "outcomeNotSent": "Zatím neodesláno",
+      "outcomeRefused": "Nepozváno",
+      "peopleInvited": "{count, plural, one {Pozvána # osoba} few {Pozvány # osoby} many {Pozváno # osoby} other {Pozváno # osob}}",
+      "removeAddress": "Odebrat {email}",
       "resendInvitation": "Znovu odeslat pozvánku",
-      "sendInvitation": "Odeslat pozvánku",
+      "retryAddresses": "{count, plural, one {Zkusit znovu # adresu} few {Zkusit znovu # adresy} many {Zkusit znovu # adresy} other {Zkusit znovu # adres}}",
+      "roleForAll": "Role pro všechny na seznamu",
+      "sendInvitations": "{count, plural, one {Odeslat pozvánku} few {Odeslat # pozvánky} many {Odeslat # pozvánky} other {Odeslat # pozvánek}}",
       "statuses": {
         "accepted": "Přijato",
         "canceled": "Zrušeno",
         "expired": "Platnost vypršela",
         "pending": "Čeká",
         "rejected": "Odmítnuto"
-      }
+      },
+      "unconfirmedReason": "Server neodpověděl. Opakováním se druhá pozvánka neodešle."
     },
     "matterNumber": {
       "nextPreview": "Další reference",
@@ -1054,10 +1091,11 @@
       "knowhowGroups": "Skupiny pro sdílení know-how",
       "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
       "lawSuggestions": {
-        "description": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění, nejvýše pětkrát denně. Nic se nezmění, dokud návrh někdo neschválí. Využívá se k tomu vlastní AI klíč vaší organizace.",
+        "description": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění, nejvýše pětkrát denně. Nic se nezmění, dokud návrh někdo neschválí. Návrh vzniká na počítači člena, který s tím souhlasil, jinak pomocí vlastního AI klíče vaší organizace.",
+        "nobodyAgreed": "Návrhy nevznikají: vaše organizace nemá vlastní AI klíč a žádný člen nesouhlasil s použitím svého počítače.",
         "summary": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění. Nic se nezmění, dokud návrh někdo neschválí.",
         "title": "Návrhy při změně zákona",
-        "unavailable": "Nejprve přidejte vlastní AI klíč vaší organizace.",
+        "unavailable": "Přidejte vlastní AI klíč vaší organizace, nebo povolte akce AI na počítačích členů.",
         "usedUpToday": "Dnešních {limit} návrhů je vyčerpáno. Další přijdou zítra."
       },
       "legalPractice": "Právní praxe",

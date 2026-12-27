@@ -31,7 +31,8 @@ const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
-const { localRunnersOptions } = await import("@/features/chat/queries");
+const { chatThreadOptions, fileChatThreadOptions, localRunnersOptions } =
+  await import("@/features/chat/queries");
 const { queryView } = await import("@/lib/query-view.logic");
 const { holdQueryRead } = await import("@/lib/react-query");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -138,8 +139,8 @@ const serve = ({
 type StoredChoice = {
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
-  runTarget?: ChatRunTarget;
-  runTargetSource?: ChatRunTargetSource;
+  runTarget: ChatRunTarget;
+  runTargetSource: ChatRunTargetSource;
   lastRunOn?: ChatLastRunOn | null;
 };
 
@@ -147,6 +148,7 @@ type StoredChoice = {
 const AUTO_ON_STELLA: StoredChoice = {
   model: null,
   reasoningEffort: null,
+  runTarget: { kind: "cloud", approvals: "ask" },
   runTargetSource: "chat",
 };
 
@@ -304,6 +306,7 @@ test("the menus stay disabled, and nothing is written, until the stored choice i
   read.resolve({
     model: CLOUD_MODEL,
     reasoningEffort: null,
+    runTarget: IN_CLOUD,
     runTargetSource: "chat",
   });
   await waitFor(() =>
@@ -1179,3 +1182,215 @@ test("choosing the computer while none is connected opens stella desktop on that
   await server.releaseNext();
   expect(desktop.open).toHaveBeenCalledTimes(1);
 });
+
+const FILE = {
+  entityId: "018f0000-0000-7000-8000-0000000000e1",
+  fieldId: "018f0000-0000-7000-8000-0000000000e2",
+  userId: "user-1",
+  workspaceId: "018f0000-0000-7000-8000-0000000000e3",
+};
+
+type FilePlace = Pick<
+  StoredChoice,
+  "lastRunOn" | "runTarget" | "runTargetSource"
+>;
+
+type ServeFileChatOptions = {
+  /** The chat the file's lookup finds; `null` before its first send. */
+  mapped: string | null;
+  /** Where the file's lookup says its chat runs. */
+  lookup: FilePlace;
+  /** Where the general read of a chat says it runs. */
+  read: FilePlace;
+};
+
+/** The server of a saved document's chat: the member's Codex is ready. */
+const serveFileChat = ({ mapped, lookup, read }: ServeFileChatOptions) => {
+  const patches: unknown[] = [];
+  const thread = {
+    activeTurnId: null,
+    attachedFiles: { fileCount: 0, files: [] },
+    messages: [],
+    olderCursor: null,
+    contextMatterIds: [],
+    lastActivityAt: null,
+    usedAnonymization: false,
+    webSearchAvailable: false,
+    webSearchEnabled: false,
+    model: null,
+    reasoningEffort: null,
+    context: null,
+  };
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/model")) {
+        const body: unknown = await request.json();
+        patches.push(body);
+        return Response.json(body);
+      }
+      if (pathname.endsWith("/tool-grants")) {
+        return Response.json({ grants: [] });
+      }
+      if (pathname.endsWith("/chat/local-runners")) {
+        return Response.json(CODEX_READY);
+      }
+      if (pathname.endsWith("/organization-settings/my-chat-run-on")) {
+        return Response.json({ lastRunOn: null });
+      }
+      if (pathname.endsWith("/file-thread")) {
+        return Response.json({ ...thread, threadId: mapped, ...lookup });
+      }
+      return pathname.endsWith("/messages")
+        ? Response.json({
+            ...thread,
+            access: { type: "owner", sharing: "private" },
+            authorship: { type: "owner" },
+            activeSkill: null,
+            activeTurnSteering: "not_steerable",
+            forkProvenance: { type: "none" },
+            threadRevision: null,
+            threadExists: false,
+            ...read,
+          })
+        : Response.json({ message: "Unexpected request" }, { status: 500 });
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  return { patches };
+};
+
+/** A fresh page: nothing the member chose before is in memory. */
+const freshPage = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+const lookUpFile = async (queryClient: InstanceType<typeof QueryClient>) =>
+  await queryClient.query({
+    ...fileChatThreadOptions({
+      activeOrganizationId: ORGANIZATION_ID,
+      key: FILE,
+      hasDocxEditSurface: true,
+    }),
+    staleTime: 0,
+  });
+
+const fileChatOptions = (threadId: ChatThreadRef["threadId"]) => {
+  const fileRef = {
+    scope: "workspace",
+    threadId,
+    workspaceId: FILE.workspaceId,
+  } as const;
+  const options = chatThreadOptions({
+    activeOrganizationId: ORGANIZATION_ID,
+    context: {
+      allowMissingThread: true,
+      getDocxSuggestionSurface: () => "file-overlay",
+    },
+    key: fileRef,
+  });
+  return { fileRef, options };
+};
+
+/** The composer beside the saved document, on `threadId`. */
+const renderFileComposer = (
+  queryClient: InstanceType<typeof QueryClient>,
+  threadId: ChatThreadRef["threadId"],
+) => {
+  const { fileRef, options } = fileChatOptions(threadId);
+  return renderHook(
+    () =>
+      useChatComposerModels({
+        activeOrganizationId: ORGANIZATION_ID,
+        threadRef: fileRef,
+        stored: queryView(useQuery(options)),
+        queryKey: options.queryKey,
+        holdRead: (client) => holdQueryRead(options, client),
+        runOn: "choice_from_cloud",
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            {children}
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+};
+
+const CLOUD_START: FilePlace = {
+  runTarget: IN_CLOUD,
+  runTargetSource: "available",
+};
+
+test("a file's chat reopened after a reload shows the computer and sends there", async () => {
+  const onComputer: FilePlace = { runTarget: CODEX, runTargetSource: "chat" };
+  serveFileChat({
+    mapped: "018f0000-0000-7000-8000-0000000000f1",
+    lookup: onComputer,
+    read: onComputer,
+  });
+  const queryClient = freshPage();
+  const { threadId } = await lookUpFile(queryClient);
+  const { result } = renderFileComposer(queryClient, threadId);
+  expect(result.current.runTarget).toEqual(CODEX);
+  expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
+});
+
+/** Opens a chat the document has none of yet, as the member comes to it. */
+const newFileChats = {
+  "New thread": async () =>
+    await Promise.resolve(
+      toChatThreadId("018f0000-0000-7000-8000-0000000000f2"),
+    ),
+  "the document reopened after its draft was read again": async (
+    queryClient: InstanceType<typeof QueryClient>,
+  ) => {
+    const { threadId } = await lookUpFile(queryClient);
+    await queryClient.query({
+      ...fileChatOptions(threadId).options,
+      staleTime: 0,
+    });
+    return (await lookUpFile(queryClient)).threadId;
+  },
+};
+
+test.each([
+  ["New thread", "last_choice"],
+  ["New thread", "available"],
+  ["the document reopened after its draft was read again", "last_choice"],
+  ["the document reopened after its draft was read again", "available"],
+] as const)(
+  "a new chat beside a saved document starts on stella until the member chooses otherwise: %s, %s",
+  async (opened, runTargetSource) => {
+    const { patches } = serveFileChat({
+      mapped: null,
+      lookup: CLOUD_START,
+      read: { runTarget: CODEX, runTargetSource, lastRunOn: LAST_ON_CODEX },
+    });
+    const queryClient = freshPage();
+    const { result } = renderFileComposer(
+      queryClient,
+      await newFileChats[opened](queryClient),
+    );
+    await waitFor(() => expect(result.current.runTarget).toEqual(IN_CLOUD));
+    expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(
+      IN_CLOUD,
+    );
+    const runOn = result.current.models.runTarget;
+    if (runOn.type !== "choice") {
+      throw new Error("The composer offers no Run on choice");
+    }
+    expect(runOn.startedInCloud).toBeNull();
+
+    act(() => {
+      runOn.select(CODEX);
+    });
+    expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
+    expect(patches).toEqual([
+      { model: null, reasoningEffort: null, runTarget: CODEX },
+    ]);
+  },
+);

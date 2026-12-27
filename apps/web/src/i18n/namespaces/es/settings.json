@@ -75,11 +75,20 @@
     "expiredTitle": "Este enlace ha caducado",
     "invalidTitle": "Este enlace no es válido"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Cuando cambia una ley citada en una habilidad que puedes editar, Claude Code o Codex redacta la sugerencia en tu ordenador con tu propia suscripción. Recibe la redacción anterior y la nueva de la disposición y las líneas afectadas de la habilidad.",
+    "running": "Redactando en tu ordenador una sugerencia por un cambio de la ley",
+    "stopped": "Detenido hasta mañana",
+    "title": "Redactar en tu ordenador sugerencias cuando cambia la ley"
+  },
   "notifications": {
+    "cannotOpen": "Este elemento ya no se puede abrir",
     "empty": "Aún no hay notificaciones",
     "emptyUnread": "No hay notificaciones sin leer",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
+      "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
       "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
       "flowRunAwaitingApproval": "El flujo de trabajo <bdi>{flowName}</bdi> espera tu aprobación",
       "flowRunCompleted": "El flujo de trabajo <bdi>{flowName}</bdi> ha finalizado",
@@ -92,6 +101,12 @@
     },
     "loadOlder": "Cargar anteriores",
     "markAllRead": "Marcar todo como leído",
+    "mute": {
+      "mute": "Silenciar esta tarea. Se le seguirá avisando de las menciones.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reactivar las notificaciones de esta tarea"
+    },
+    "newCount": "{count, plural, one {# nueva} many {# nuevas} other {# nuevas}}",
     "preferences": {
       "channel": {
         "inApp": "En la app",
@@ -101,6 +116,14 @@
         "announcement": {
           "description": "Cuando tu organización publica un anuncio.",
           "title": "Anuncios"
+        },
+        "chatComment": {
+          "description": "Cuando alguien comenta en tu chat o después de tu comentario en uno compartido.",
+          "title": "Comentarios en chats"
+        },
+        "chatShared": {
+          "description": "Cuando alguien comparte un chat contigo por tu nombre.",
+          "title": "Chats compartidos contigo"
         },
         "comment": {
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",
@@ -329,25 +352,39 @@
       "tokenHelp": "Marcadores: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Un marcador sin valor se omite junto con su separador."
     },
     "invitations": {
+      "alreadyInvited": "Ya tiene invitación",
+      "alreadyListed": "Ya en la lista: {value}",
+      "alreadyMember": "Ya es miembro",
       "cancelConfirmDescription": "El enlace de invitación enviado a {email} dejará de funcionar. Para volver a invitar a esta persona, envíe una nueva invitación.",
       "cancelInvitation": "Cancelar invitación",
-      "emailAddressLabel": "Dirección de correo electrónico",
-      "emailAddressPlaceholder": "usuario@example.com",
+      "checkThese": "Compruebe estas invitaciones",
+      "editAddress": "Editar {email}",
+      "emailAddressesLabel": "Direcciones de correo electrónico",
       "expires": "Expira",
-      "inviteMember": "Invitar miembro",
-      "inviteMemberDescription": "Enviar una invitación para unirse a su organización",
+      "external": "Externo",
+      "invitePeople": "Invitar a personas",
+      "invitePeopleDescription": "Invite a compañeros u otras personas a su organización.",
       "invited": "Invitado",
       "keepInvitation": "Mantener invitación",
       "noInvitationsFound": "No se encontraron invitaciones",
+      "nobodyToInvite": "Introduzca la dirección de alguien que aún no sea miembro.",
+      "outcomeInvited": "Invitación creada",
+      "outcomeNotSent": "Aún sin enviar",
+      "outcomeRefused": "Sin invitar",
+      "peopleInvited": "{count, plural, one {# persona invitada} many {# personas invitadas} other {# personas invitadas}}",
+      "removeAddress": "Quitar {email}",
       "resendInvitation": "Reenviar invitación",
-      "sendInvitation": "Enviar invitación",
+      "retryAddresses": "{count, plural, one {Reintentar # dirección} many {Reintentar # direcciones} other {Reintentar # direcciones}}",
+      "roleForAll": "Rol para todas las personas de la lista",
+      "sendInvitations": "{count, plural, one {Enviar invitación} many {Enviar # invitaciones} other {Enviar # invitaciones}}",
       "statuses": {
         "accepted": "Aceptada",
         "canceled": "Cancelada",
         "expired": "Caducada",
         "pending": "Pendiente",
         "rejected": "Rechazada"
-      }
+      },
+      "unconfirmedReason": "El servidor no respondió. Reintentar no enviará un segundo correo."
     },
     "matterNumber": {
       "nextPreview": "Siguiente referencia",
@@ -1054,10 +1091,11 @@
       "knowhowGroups": "Grupos de conocimiento",
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
       "lawSuggestions": {
-        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Para ello se usa la clave de IA propia de tu organización.",
+        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Se redacta en el ordenador de un miembro que haya aceptado; si no, con la clave de IA propia de tu organización.",
+        "nobodyAgreed": "No se redacta ninguna sugerencia: tu organización no tiene clave de IA propia y ningún miembro ha aceptado que se use su ordenador.",
         "summary": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción. Nada cambia hasta que alguien aprueba la sugerencia.",
         "title": "Sugerencias cuando cambia la ley",
-        "unavailable": "Añade primero la clave de IA propia de tu organización.",
+        "unavailable": "Añade la clave de IA propia de tu organización o permite las acciones de IA en los ordenadores de los miembros.",
         "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
       },
       "legalPractice": "Práctica jurídica",

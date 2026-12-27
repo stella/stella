@@ -78,6 +78,7 @@
     "category": "Category",
     "categoryName": "Category name",
     "changeColor": "Change color",
+    "changeNotSaved": "The change was not saved. Try again.",
     "changedTo": "changed to",
     "chooseAction": "Choose an action to confirm.",
     "chooseFile": "Choose file",
@@ -116,8 +117,6 @@
     "connect": "Connect",
     "connected": "Connected",
     "connecting": "Connecting…",
-    "connectionLost": "Connection lost",
-    "connectionLostDescription": "We lost the connection to the server. Retrying automatically.",
     "contactUs": "Contact us",
     "convertTo": "Convert to",
     "copied": "Copied",
@@ -181,6 +180,7 @@
     "done": "Done",
     "doubleClickToRename": "Double-click to rename",
     "download": "Download",
+    "downloadCopy": "Download copy",
     "downloadOriginal": "Download original",
     "downloading": "Downloading…",
     "dragAndDrop": {
@@ -243,6 +243,15 @@
           "draft": "Drafting the appeal",
           "number": "Invoice {number}",
           "review": "Contract review"
+        },
+        "mail": {
+          "client": {
+            "text": "Here is the signed agreement."
+          },
+          "court": {
+            "name": "Regional court",
+            "text": "The hearing moves to 14 March at 9:00."
+          }
         },
         "matters": {
           "deadline": "File the appeal",
@@ -407,6 +416,7 @@
     "nextMatch": "Next match",
     "noAuthor": "No author",
     "noChangesToSave": "There are no changes to save.",
+    "noConnection": "No connection to stella",
     "noDateToClear": "There is no date to clear.",
     "noFileChosen": "No file selected",
     "noFiltersToClear": "There are no filters to clear.",
@@ -417,8 +427,10 @@
     "noType": "No type",
     "noVersions": "No version history",
     "none": "None",
+    "notConfirmed": "Not confirmed",
     "notConnected": "Not connected",
     "notNow": "Not now",
+    "notSaved": "Not saved",
     "notStated": "Not stated",
     "note": "Note",
     "notes": "Notes",
@@ -455,6 +467,7 @@
     "reason": "Reason",
     "recommended": "Recommended",
     "reconnect": "Reconnect",
+    "reconnectFailed": "Several attempts to reconnect have failed.",
     "reconnecting": "Reconnecting…",
     "reference": "Reference",
     "refresh": "Refresh",
@@ -508,6 +521,7 @@
     "selectTimeEntry": "Select a time entry.",
     "selected": "Selected",
     "selectedCount": "{count, plural, one {# selected} other {# selected}}",
+    "sendAgain": "Send again",
     "sending": "Sending…",
     "settings": "Settings",
     "showAll": "Show all",
@@ -634,6 +648,8 @@
       "anonymizationTermConflict": "A term matches another entry on the deny list in a different spelling. Leave it out, or remove the other entry first.",
       "anonymizationTermLimitReached": "The deny list has reached its term limit. Remove terms you no longer need, or add fewer.",
       "browserSiteGrantLimitReached": "You can allow at most 100 websites. Remove one under Settings, Connections first.",
+      "chatCommentMentionNotReader": "Only people who can already open this chat can be named. Remove the name and try again.",
+      "chatMessageNotFound": "This message is no longer in the chat.",
       "chatQueueSenderFull": "You already have as many messages waiting in this chat as one person can. Wait until some are sent.",
       "chatShareAlreadyParticipant": "This chat is already shared with this person.",
       "chatShareCoworkUnavailableForLocalRun": "This chat runs on a computer, so it can only be shared to view. Run it in the cloud to work in it together.",
@@ -805,6 +821,7 @@
     "failedToSaveTemplate": "Failed to save template",
     "failedToStartWorkflow": "Failed to start workflow",
     "matterNotFound": "Matter not found",
+    "printFailed": "The document could not be printed",
     "uploadFailed": "Upload failed"
   },
   "feedback": {
@@ -907,10 +924,12 @@
   "routeError": {
     "backToMatters": "Return to matters",
     "copyReference": "Copy error reference",
-    "descriptionAdministrator": "Try again. If the problem continues, return to your matters or contact your administrator with the reference below.",
-    "descriptionNone": "Try again. If the problem continues, return to your matters.",
-    "descriptionReport": "Try again. If the problem continues, return to your matters or report it with the reference below.",
+    "descriptionAdministrator": "Try again in a moment. If it keeps happening, send your administrator the reference under Details.",
+    "descriptionNone": "Try again in a moment.",
+    "descriptionReport": "Try again in a moment. If it keeps happening, report it under Details.",
     "errorReferencePending": "Wait for the error reference to appear.",
+    "notAvailable": "This page is not available",
+    "notAvailableDescription": "It was moved or deleted, or it was not shared with you.",
     "reference": "Error reference",
     "reportProblem": "Report problem",
     "title": "This page couldn’t be opened"
@@ -1036,6 +1055,8 @@
     }
   },
   "session": {
+    "ended": "Your session has ended",
+    "endedDescription": "After signing in, you return to this page.",
     "expired": "Session expired",
     "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
     "noOrganization": {
@@ -1076,7 +1097,6 @@
     "folderCreated": "Folder created",
     "invitationCanceled": "Invitation canceled",
     "invitationResent": "Invitation resent",
-    "invitationSent": "Invitation sent",
     "matterNumberingUpdated": "Matter numbering updated",
     "memberAdded": "Member added",
     "memberRemoved": "Member removed",

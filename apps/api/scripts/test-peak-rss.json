@@ -13453,14 +13453,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/mcp-connectors/delete-connection.test.ts": {
-      "peakMb": 379,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/mcp-connectors/icons.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
@@ -18099,14 +18091,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-1"
-      }
-    },
-    "src/lib/billing/invoice-pdf/czech-typesetting.property.test.ts": {
-      "peakMb": 217,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
       }
     },
     "src/lib/billing/invoice-pdf/document.test.ts": {
@@ -36067,22 +36051,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-1"
-      }
-    },
-    "src/tests/helpers/transaction-recorder.postgres.test.ts": {
-      "peakMb": 217,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
-    "src/tests/helpers/transaction-recorder.test.ts": {
-      "peakMb": 289,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
       }
     },
     "src/tests/helpers/unchecked-publisher-page-sources.test.ts": {

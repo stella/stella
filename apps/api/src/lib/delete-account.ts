@@ -6,6 +6,7 @@ import { pushEach } from "@stll/collections";
 
 import { member, organization } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
+import { abortTransaction } from "@/api/db/safe-db";
 import {
   createAccountDeletionCleanupRequestDeps,
   enqueueAccountDeletionCleanup,
@@ -32,6 +33,7 @@ import {
   deletePushDevices,
   deleteSearchHistory,
   deleteUserFiles,
+  endOrganizationPresence,
   readTaskHandOver,
   reassignActiveTaskAssignmentsAndDropMemberships,
   recordAccountDeletionRequest,
@@ -50,7 +52,10 @@ import {
 import { lockAccountDirectoryRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
-import { tryLockAccountMemberCleanup } from "@/api/lib/member-assignment-offboarding";
+import {
+  memberCleanupBusy,
+  tryLockAccountMemberCleanup,
+} from "@/api/lib/member-assignment-offboarding";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import {
@@ -58,7 +63,10 @@ import {
   announceSignalSetChanged,
   broadcastOrganizationResourceSetUpdated,
 } from "@/api/lib/resource-realtime";
-import { heldMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  lockAccountHoldFences,
+  retainedMatterIdsForAccount,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 export { ACCOUNT_DELETION_ERROR_CODE };
 
@@ -216,7 +224,6 @@ export const verifyAndDeleteUser = async (
     try: async () => {
       const deletionRequestId = createSafeId<"accountDeletionRequest">();
       const s3KeysToDelete: string[] = [];
-      let retainedWorkspaceIds: SafeId<"workspace">[] = [];
       const memberOfOrganizationIds: SafeId<"organization">[] = [];
 
       // The code is consumed inside the deletion transaction, after every
@@ -239,14 +246,15 @@ export const verifyAndDeleteUser = async (
           await lockAccountRow(tx, currentUserId);
           const { organizationIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          retainedWorkspaceIds = await heldMatterIdsForAccount({
+          await lockAccountHoldFences({
             tx,
             organizationIds,
             userId: currentUserId,
           });
           // Ownership check with SELECT FOR UPDATE locks on owner rows.
           await assertUserIsNotSoleOrgOwner(tx, currentUserId);
-          // Organization membership -> every affected matter, without waiting.
+          // Organization membership -> the chats with the account's content ->
+          // every affected matter; chats and matters without waiting.
           await tryLockAccountMemberCleanup(tx, currentUserId);
         },
         afterConsume: async (tx) => {
@@ -266,12 +274,13 @@ export const verifyAndDeleteUser = async (
           });
           await revokeOAuthTokensAndGrants(tx, currentUserId);
           await deleteConnectedCredentialsAndOAuthState(tx, currentUserId);
-          await clearWorkspaceLeadRole(tx, currentUserId);
-          await resetFolioCollabUserState({
+          await endOrganizationPresence({
             tx,
             currentUserId,
-            retainedWorkspaceIds,
+            organizationIds,
           });
+          await clearWorkspaceLeadRole(tx, currentUserId);
+          await resetFolioCollabUserState({ tx, currentUserId });
 
           const taskReassignmentCount =
             await reassignActiveTaskAssignmentsAndDropMemberships({
@@ -285,14 +294,12 @@ export const verifyAndDeleteUser = async (
             tx,
             currentUserId,
             s3KeysToDelete,
-            retainedWorkspaceIds,
           });
           await deletePdfSigningSessions({ tx, currentUserId });
           await deletePendingUploads({
             tx,
             currentUserId,
             s3KeysToDelete,
-            retainedWorkspaceIds,
           });
           await deleteFileComparisonUploads({
             tx,
@@ -303,13 +310,8 @@ export const verifyAndDeleteUser = async (
             tx,
             currentUserId,
             s3KeysToDelete,
-            retainedWorkspaceIds,
           });
-          await deleteChatThreadsAndFileLinks({
-            tx,
-            currentUserId,
-            retainedWorkspaceIds,
-          });
+          await deleteChatThreadsAndFileLinks({ tx, currentUserId });
           await deletePrivateLegalReaderAnswers(tx, currentUserId);
           await deletePersonalAiMemories(tx, currentUserId);
           await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
@@ -323,6 +325,15 @@ export const verifyAndDeleteUser = async (
           await deletePersonalRecords(tx, currentUserId);
           await deleteLibraryUsage(tx, currentUserId);
 
+          // What the steps left under a hold, not what the fences saw.
+          const retained = await retainedMatterIdsForAccount({
+            tx,
+            organizationIds,
+            userId: currentUserId,
+          });
+          if (retained.type === "unfenced") {
+            abortTransaction(memberCleanupBusy());
+          }
           await recordAccountDeletionRequest({
             tx,
             deletionRequestId,
@@ -332,7 +343,7 @@ export const verifyAndDeleteUser = async (
             taskReassignmentCount,
             s3KeysToDelete,
             storageCleanupNotBefore,
-            retainedWorkspaceIds,
+            retainedWorkspaceIds: retained.workspaceIds,
           });
 
           await anonymizeDeletedAccountRow(tx, currentUserId);

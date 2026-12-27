@@ -37,9 +37,15 @@ import {
 } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
+  claimNext,
+  releaseReread,
+  stopReread,
+} from "@/api/lib/case-law/reread-ledger";
+import {
   clearExpiredRereadPriorStates,
   clearRereadPriorStateForDecisionsTx,
   createSealedRereadRunTx,
+  settleRereadItemTx,
 } from "@/api/lib/case-law/reread-store";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import {
@@ -50,6 +56,10 @@ import {
   guardPostgresSuiteSeeding,
   insertProjectedFixtureDecisions,
 } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
+import {
+  rereadFixtureDigests,
+  rereadFixtureEntries,
+} from "@/api/tests/helpers/decision-reread";
 import {
   interruptedScopedDb,
   transactionScopedDb,
@@ -64,6 +74,7 @@ const buildPriorState = (
   sourceRawS3Key: string,
   contentHash: string,
 ): CaseLawRereadPriorState => ({
+  decisionState: JSON.stringify({ row: { contentHash } }),
   textS3Key: keys.textKey,
   normalizedS3Key: keys.sectionsKey,
   astS3Key: keys.astKey,
@@ -221,6 +232,177 @@ if (!databaseUrl || !runPostgresTests) {
       }
     };
 
+    test("expired claims exhaust the attempt budget and close the run", async () => {
+      await ensureSource();
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            parserVersion: 1,
+            entries: rereadFixtureEntries([createSafeId<"caseLawDecision">()]),
+          }),
+      );
+      runIds.push(runId);
+      for (const attempts of [1, 2, 3]) {
+        expect(await claimNext(scopedDb, runId, 1)).toMatchObject({ attempts });
+        await db
+          .update(caseLawRereadItems)
+          .set({ leaseUntil: new Date(0) })
+          .where(eq(caseLawRereadItems.runId, runId));
+        expect(await claimNext(scopedDb, runId, 1)).toBe("retry");
+      }
+      expect(await claimNext(scopedDb, runId, 1)).toBe(1);
+      const [run] = await db
+        .select()
+        .from(caseLawRereadRuns)
+        .where(eq(caseLawRereadRuns.id, runId));
+      expect(run).toMatchObject({
+        status: "stopped",
+        stopReason: "technical",
+        settledCount: 1,
+      });
+      const [item] = await db
+        .select()
+        .from(caseLawRereadItems)
+        .where(eq(caseLawRereadItems.runId, runId));
+      expect(item).toMatchObject({
+        state: "refused",
+        attempts: 3,
+        settleNo: 1,
+        leaseUntil: null,
+      });
+      await expectPgError(
+        db
+          .update(caseLawRereadRuns)
+          .set({ status: "active", stopReason: null })
+          .where(eq(caseLawRereadRuns.id, runId)),
+        "23514",
+        /Invalid reread stop/u,
+      );
+    });
+
+    test("a busy release refunds the attempt, a failed one keeps it, and a stop is final", async () => {
+      await ensureSource();
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            parserVersion: 1,
+            entries: rereadFixtureEntries([createSafeId<"caseLawDecision">()]),
+          }),
+      );
+      runIds.push(runId);
+      const claim = async () => {
+        const item = await claimNext(scopedDb, runId, 1);
+        if (typeof item !== "object") {
+          return expect.unreachable("the run has a free item");
+        }
+        return item;
+      };
+      const state = async () => {
+        const [row] = await db
+          .select({
+            attempts: caseLawRereadItems.attempts,
+            leaseUntil: caseLawRereadItems.leaseUntil,
+            status: caseLawRereadRuns.status,
+            stopReason: caseLawRereadRuns.stopReason,
+            technicalStreak: caseLawRereadRuns.technicalStreak,
+          })
+          .from(caseLawRereadItems)
+          .innerJoin(
+            caseLawRereadRuns,
+            eq(caseLawRereadRuns.id, caseLawRereadItems.runId),
+          )
+          .where(eq(caseLawRereadRuns.id, runId));
+        return row;
+      };
+
+      const busy = await claim();
+      await scopedDb(async (tx) => await releaseReread(tx, busy, true));
+      expect(await state()).toMatchObject({
+        attempts: 0,
+        leaseUntil: null,
+        technicalStreak: 0,
+      });
+
+      const failed = await claim();
+      await scopedDb(async (tx) => await releaseReread(tx, failed, false));
+      // The lease is gone, so a second release of the same claim is a no-op.
+      await scopedDb(async (tx) => await releaseReread(tx, failed, false));
+      expect(await state()).toMatchObject({
+        attempts: 1,
+        leaseUntil: null,
+        technicalStreak: 1,
+      });
+
+      await scopedDb(async (tx) => await stopReread(tx, runId, "technical"));
+      await scopedDb(async (tx) => await stopReread(tx, runId, "later"));
+      expect(await state()).toMatchObject({
+        status: "stopped",
+        stopReason: "technical",
+      });
+      expect(await claimNext(scopedDb, runId, 1)).toBe(1);
+    });
+
+    test.each(["technical", "cap", "completed"])(
+      "a stop is final whether the run works or is paused, whatever its reason (%s)",
+      async (reason) => {
+        await ensureSource();
+        for (const settled of [0, 1]) {
+          const { runId } = await scopedDb(
+            async (tx) =>
+              await createSealedRereadRunTx(tx, {
+                sourceId,
+                parserVersion: 1,
+                stopAfter: 1,
+                entries: rereadFixtureEntries([
+                  createSafeId<"caseLawDecision">(),
+                  createSafeId<"caseLawDecision">(),
+                ]),
+              }),
+          );
+          runIds.push(runId);
+          const readRun = async () => {
+            const [run] = await db
+              .select({
+                status: caseLawRereadRuns.status,
+                stopReason: caseLawRereadRuns.stopReason,
+              })
+              .from(caseLawRereadRuns)
+              .where(eq(caseLawRereadRuns.id, runId));
+            return run;
+          };
+          if (settled === 1) {
+            const item = await claimNext(scopedDb, runId, 1);
+            if (typeof item !== "object") {
+              expect.unreachable("the run has a free item");
+            }
+            await scopedDb(
+              async (tx) =>
+                await settleRereadItemTx(tx, {
+                  runId,
+                  seq: item.seq,
+                  outcome: { state: "moved" },
+                }),
+            );
+            expect(await claimNext(scopedDb, runId, 1)).toBe(0);
+            expect(await readRun()).toEqual({
+              status: "paused",
+              stopReason: null,
+            });
+          }
+
+          await scopedDb(async (tx) => await stopReread(tx, runId, reason));
+
+          expect(await readRun()).toEqual({
+            status: "stopped",
+            stopReason: reason,
+          });
+          expect(await claimNext(scopedDb, runId, 1)).toBe(1);
+        }
+      },
+    );
+
     const seedDecision = async (bodyText: string) => {
       await ensureSource();
       const id = createSafeId<"caseLawDecision">();
@@ -265,6 +447,9 @@ if (!databaseUrl || !runPostgresTests) {
           state: "done",
           completedAt: sql`now()`,
           priorSnapshot,
+          priorTextS3Key: priorSnapshot.textS3Key,
+          priorNormalizedS3Key: priorSnapshot.normalizedS3Key,
+          priorAstS3Key: priorSnapshot.astS3Key,
           priorExpiresAt,
         })
         .where(
@@ -319,6 +504,7 @@ if (!databaseUrl || !runPostgresTests) {
       // Run INSERT must start unsealed and status='active'.
       await expectPgError(
         db.insert(caseLawRereadRuns).values({
+          parserVersion: 1,
           id: createSafeId<"caseLawRereadRun">(),
           sourceId,
           listedCount: 0,
@@ -329,6 +515,7 @@ if (!databaseUrl || !runPostgresTests) {
       );
       await expectPgError(
         db.insert(caseLawRereadRuns).values({
+          parserVersion: 1,
           id: createSafeId<"caseLawRereadRun">(),
           sourceId,
           listedCount: 0,
@@ -343,6 +530,7 @@ if (!databaseUrl || !runPostgresTests) {
       const unsealedRun = createSafeId<"caseLawRereadRun">();
       runIds.push(unsealedRun);
       await db.insert(caseLawRereadRuns).values({
+        parserVersion: 1,
         id: unsealedRun,
         sourceId,
         listedCount: 1,
@@ -350,6 +538,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
       await expectPgError(
         db.insert(caseLawRereadItems).values({
+          ...rereadFixtureDigests,
           runId: unsealedRun,
           seq: 1,
           decisionId: first.id,
@@ -361,6 +550,7 @@ if (!databaseUrl || !runPostgresTests) {
       );
       await expectPgError(
         db.insert(caseLawRereadItems).values({
+          ...rereadFixtureDigests,
           runId: unsealedRun,
           seq: 1,
           decisionId: first.id,
@@ -370,6 +560,9 @@ if (!databaseUrl || !runPostgresTests) {
             first.sourceRawS3Key,
             first.contentHash,
           ),
+          priorTextS3Key: first.keys.textKey,
+          priorNormalizedS3Key: first.keys.sectionsKey,
+          priorAstS3Key: first.keys.astKey,
           priorExpiresAt: sql`now() + interval '30 days'`,
         }),
         "23514",
@@ -378,6 +571,7 @@ if (!databaseUrl || !runPostgresTests) {
 
       // Sealing under REPEATABLE READ is refused with 23514.
       await db.insert(caseLawRereadItems).values({
+        ...rereadFixtureDigests,
         runId: unsealedRun,
         seq: 1,
         decisionId: first.id,
@@ -400,7 +594,8 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [first.id, second.id],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([first.id, second.id]),
             stopAfter: 200,
           }),
       );
@@ -428,6 +623,7 @@ if (!databaseUrl || !runPostgresTests) {
       // Adding an item after sealing fails with 23514.
       await expectPgError(
         db.insert(caseLawRereadItems).values({
+          ...rereadFixtureDigests,
           runId,
           seq: 3,
           decisionId: extra.id,
@@ -467,6 +663,57 @@ if (!databaseUrl || !runPostgresTests) {
         "23514",
         /Cannot unseal or alter immutable metadata/u,
       );
+
+      for (const metadata of [{ stopAfter: 201 }, { parserVersion: 2 }]) {
+        await expectPgError(
+          db
+            .update(caseLawRereadRuns)
+            .set(metadata)
+            .where(eq(caseLawRereadRuns.id, runId)),
+          "23514",
+          /Cannot unseal or alter immutable metadata/u,
+        );
+      }
+      const storedRun = await db
+        .select({
+          stopAfter: caseLawRereadRuns.stopAfter,
+          parserVersion: caseLawRereadRuns.parserVersion,
+        })
+        .from(caseLawRereadRuns)
+        .where(eq(caseLawRereadRuns.id, runId));
+      expect(storedRun).toEqual([{ stopAfter: 200, parserVersion: 1 }]);
+
+      for (const digests of [
+        { inputDigest: "3".repeat(64) },
+        { outputDigest: "4".repeat(64) },
+      ]) {
+        await expectPgError(
+          db
+            .update(caseLawRereadItems)
+            .set(digests)
+            .where(
+              and(
+                eq(caseLawRereadItems.runId, runId),
+                eq(caseLawRereadItems.seq, 1),
+              ),
+            ),
+          "23514",
+          /Immutable reread item/u,
+        );
+      }
+      const storedDigests = await db
+        .select({
+          inputDigest: caseLawRereadItems.inputDigest,
+          outputDigest: caseLawRereadItems.outputDigest,
+        })
+        .from(caseLawRereadItems)
+        .where(
+          and(
+            eq(caseLawRereadItems.runId, runId),
+            eq(caseLawRereadItems.seq, 1),
+          ),
+        );
+      expect(storedDigests).toEqual([rereadFixtureDigests]);
 
       // Altering item identity fails with 23514.
       await expectPgError(
@@ -545,6 +792,80 @@ if (!databaseUrl || !runPostgresTests) {
       expect(remainingItems).toEqual([]);
     });
 
+    test("settlement requires all three matching pointers and freezes each until clearing", async () => {
+      const row = await seedDecision("Dovolání se odmítá.");
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            parserVersion: 1,
+            entries: rereadFixtureEntries([row.id]),
+          }),
+      );
+      runIds.push(runId);
+      const snapshot = buildPriorState(
+        row.id,
+        row.keys,
+        row.sourceRawS3Key,
+        row.contentHash,
+      );
+      const keys = {
+        priorTextS3Key: row.keys.textKey,
+        priorNormalizedS3Key: row.keys.sectionsKey,
+        priorAstS3Key: row.keys.astKey,
+      };
+      const expiresAt = sql`now() + interval '30 days'`;
+      await expectPgError(
+        db
+          .update(caseLawRereadItems)
+          .set({ state: "done", completedAt: sql`now()` })
+          .where(eq(caseLawRereadItems.runId, runId)),
+        "23514",
+        /prior_keys_match_state/u,
+      );
+      for (const key of Object.keys(keys)) {
+        for (const replacement of [null, "other"]) {
+          // db-await-in-loop: each rejected transition must leave the item pending
+          await expectPgError(
+            db
+              .update(caseLawRereadItems)
+              .set({
+                state: "done",
+                completedAt: sql`now()`,
+                priorExpiresAt: expiresAt,
+                priorSnapshot: snapshot,
+                ...keys,
+                [key]: replacement,
+              })
+              .where(eq(caseLawRereadItems.runId, runId)),
+            "23514",
+            /prior_keys_match_state/u,
+          );
+        }
+      }
+      await markItemDoneWithPrior(runId, 1, snapshot, expiresAt);
+      for (const key of Object.keys(keys)) {
+        // db-await-in-loop: probe each column separately
+        await expectPgError(
+          db
+            .update(caseLawRereadItems)
+            .set({ [key]: "other" })
+            .where(eq(caseLawRereadItems.runId, runId)),
+          "23514",
+          /Cannot alter a finished/u,
+        );
+      }
+      await expectPgError(
+        db
+          .update(caseLawRereadItems)
+          .set({ priorExpiresAt: sql`now()` })
+          .where(eq(caseLawRereadItems.runId, runId)),
+        "23514",
+        /Cannot alter a finished/u,
+      );
+      expect((await readItem(runId, 1))?.priorSnapshot).toEqual(snapshot);
+    });
+
     test("prior_state mark guard refuses redacted, withdrawn, retired, and missing decisions, and serializes with erasure in both orders across two connections", async () => {
       const redacted = await seedDecision("Rozhodnutí již vymazané.");
       const withdrawn = await seedDecision("Rozhodnutí již stažené.");
@@ -558,14 +879,15 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [
+            parserVersion: 1,
+            entries: rereadFixtureEntries([
               redacted.id,
               withdrawn.id,
               retired.id,
               deleted.id,
               raceA.id,
               raceB.id,
-            ],
+            ]),
           }),
       );
       runIds.push(runId);
@@ -662,15 +984,28 @@ if (!databaseUrl || !runPostgresTests) {
           pidB = rows.at(0)?.pid ?? 0;
           snapPidReadyA();
           await tx.unsafe(
-            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_expires_at = now() + interval '30 days' WHERE run_id = $2 AND seq = 5`,
-            [priorA, runId],
+            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_text_s3_key = $2, prior_normalized_s3_key = $3, prior_ast_s3_key = $4, prior_expires_at = now() + interval '30 days' WHERE run_id = $5 AND seq = 5`,
+            [
+              priorA,
+              raceA.keys.textKey,
+              raceA.keys.sectionsKey,
+              raceA.keys.astKey,
+              runId,
+            ],
           );
         });
         await snapPidStartedA;
         await waitForBlockedBy(observer, pidB, pidA);
+        // Listening before the release: the refusal can arrive before the
+        // other connection's commit does.
+        const snapshotRefused = expectPgError(
+          snapTxA,
+          "23514",
+          /marked case-law decision/u,
+        );
         releaseEraseA();
         await eraseTxA;
-        await expectPgError(snapTxA, "23514", /marked case-law decision/u);
+        await snapshotRefused;
         expect((await readItem(runId, 5))?.priorSnapshot).toBeNull();
 
         // Order B: snapshot first -> trigger takes FOR SHARE on decision ->
@@ -698,8 +1033,14 @@ if (!databaseUrl || !runPostgresTests) {
           );
           pidB = rows.at(0)?.pid ?? 0;
           await tx.unsafe(
-            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_expires_at = now() + interval '30 days' WHERE run_id = $2 AND seq = 6`,
-            [priorB, runId],
+            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_text_s3_key = $2, prior_normalized_s3_key = $3, prior_ast_s3_key = $4, prior_expires_at = now() + interval '30 days' WHERE run_id = $5 AND seq = 6`,
+            [
+              priorB,
+              raceB.keys.textKey,
+              raceB.keys.sectionsKey,
+              raceB.keys.astKey,
+              runId,
+            ],
           );
           snapLockedB();
           await snapHoldB;
@@ -750,12 +1091,14 @@ if (!databaseUrl || !runPostgresTests) {
         const runA = createSafeId<"caseLawRereadRun">();
         runIds.push(runA);
         await db.insert(caseLawRereadRuns).values({
+          parserVersion: 1,
           id: runA,
           sourceId,
           listedCount: 1,
           sealedAt: null,
         });
         await db.insert(caseLawRereadItems).values({
+          ...rereadFixtureDigests,
           runId: runA,
           seq: 1,
           decisionId: d1.id,
@@ -797,30 +1140,38 @@ if (!databaseUrl || !runPostgresTests) {
           pidB = rows.at(0)?.pid ?? 0;
           insertPidReadyA();
           await tx.unsafe(
-            `INSERT INTO case_law_reread_items (run_id, seq, decision_id) VALUES ($1, 2, $2)`,
-            [runA, d2.id],
+            `INSERT INTO case_law_reread_items (run_id, seq, decision_id, input_digest, output_digest) VALUES ($1, 2, $2, $3, $4)`,
+            [
+              runA,
+              d2.id,
+              rereadFixtureDigests.inputDigest,
+              rereadFixtureDigests.outputDigest,
+            ],
           );
         });
         await insertPidStartedA;
         await waitForBlockedBy(observer, pidB, pidA);
-        releaseSealA();
-        await txA;
-        await expectPgError(
+        const insertRefused = expectPgError(
           insertB,
           "23514",
           /Cannot insert items into a sealed case-law reread run/u,
         );
+        releaseSealA();
+        await txA;
+        await insertRefused;
 
         // Order B: concurrent INSERT holds FOR SHARE first -> seal blocked by pidB -> fails 23514.
         const runB = createSafeId<"caseLawRereadRun">();
         runIds.push(runB);
         await db.insert(caseLawRereadRuns).values({
+          parserVersion: 1,
           id: runB,
           sourceId,
           listedCount: 1,
           sealedAt: null,
         });
         await db.insert(caseLawRereadItems).values({
+          ...rereadFixtureDigests,
           runId: runB,
           seq: 1,
           decisionId: d1.id,
@@ -841,8 +1192,13 @@ if (!databaseUrl || !runPostgresTests) {
           );
           pidB = rows.at(0)?.pid ?? 0;
           await tx.unsafe(
-            `INSERT INTO case_law_reread_items (run_id, seq, decision_id) VALUES ($1, 2, $2)`,
-            [runB, d2.id],
+            `INSERT INTO case_law_reread_items (run_id, seq, decision_id, input_digest, output_digest) VALUES ($1, 2, $2, $3, $4)`,
+            [
+              runB,
+              d2.id,
+              rereadFixtureDigests.inputDigest,
+              rereadFixtureDigests.outputDigest,
+            ],
           );
           insertLockedB();
           await insertReadyB;
@@ -866,13 +1222,14 @@ if (!databaseUrl || !runPostgresTests) {
         });
         await sealPidStartedB;
         await waitForBlockedBy(observer, pidA, pidB);
-        releaseInsertB();
-        await txB;
-        await expectPgError(
+        const sealRefused = expectPgError(
           sealA,
           "23514",
           /item count \(2\) does not match listed_count \(1\)/u,
         );
+        releaseInsertB();
+        await txB;
+        await sealRefused;
       });
     });
 
@@ -888,7 +1245,8 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [target.id, neighbor.id],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([target.id, neighbor.id]),
           }),
       );
       runIds.push(runId);
@@ -1004,12 +1362,13 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [
+            parserVersion: 1,
+            entries: rereadFixtureEntries([
               canonical.id,
               retiredAlias.id,
               markOnlyTarget.id,
               neighbor.id,
-            ],
+            ]),
           }),
       );
       runIds.push(runId);
@@ -1104,13 +1463,14 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [
+            parserVersion: 1,
+            entries: rereadFixtureEntries([
               ownerRedacted.id,
               ingestionWithdrawn.id,
               sqlRetired.id,
               sqlDeleted.id,
               live.id,
-            ],
+            ]),
           }),
       );
       runIds.push(runId);
@@ -1169,6 +1529,9 @@ if (!databaseUrl || !runPostgresTests) {
               ownerRedacted.sourceRawS3Key,
               ownerRedacted.contentHash,
             ),
+            priorTextS3Key: ownerRedacted.keys.textKey,
+            priorNormalizedS3Key: ownerRedacted.keys.sectionsKey,
+            priorAstS3Key: ownerRedacted.keys.astKey,
             priorExpiresAt: futureExpiry,
             priorClearedAt: null,
             priorClearReason: null,
@@ -1198,14 +1561,16 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [shared.id],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([shared.id]),
           }),
       );
       const { runId: run2 } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [shared.id, other.id],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([shared.id, other.id]),
           }),
       );
       runIds.push(run1, run2);
@@ -1300,7 +1665,11 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [...decisions.map(({ id }) => id), live.id],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([
+              ...decisions.map(({ id }) => id),
+              live.id,
+            ]),
           }),
       );
       runIds.push(runId);
@@ -1389,6 +1758,9 @@ if (!databaseUrl || !runPostgresTests) {
               decisions[0]!.sourceRawS3Key,
               decisions[0]!.contentHash,
             ),
+            priorTextS3Key: decisions[0]!.keys.textKey,
+            priorNormalizedS3Key: decisions[0]!.keys.sectionsKey,
+            priorAstS3Key: decisions[0]!.keys.astKey,
             priorExpiresAt: sql`now() + interval '30 days'`,
             priorClearedAt: null,
             priorClearReason: null,
@@ -1413,14 +1785,16 @@ if (!databaseUrl || !runPostgresTests) {
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [decision.id],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([decision.id]),
           }),
       );
       const { runId: runB } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
-            decisionIds: [decision.id],
+            parserVersion: 1,
+            entries: rereadFixtureEntries([decision.id]),
           }),
       );
       runIds.push(runA, runB);

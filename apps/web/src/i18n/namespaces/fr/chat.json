@@ -278,6 +278,14 @@
     "chatAbout": "Insérer dans la conversation IA",
     "choosePromptImprovementStrategy": "Options d’amélioration du prompt",
     "commandsSection": "Commandes",
+    "comments": {
+      "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "earlierVersion": "Commentaires sur une version antérieure de la réponse",
+      "notSharedYet": "Pas encore partagé",
+      "onlyPeople": "Seules des personnes voient ceci.",
+      "shareAndComment": "Partager en lecture et commenter",
+      "shareExplained": "Le partage montre toute la conversation, y compris les messages à venir. L’IA cesse alors d’utiliser ici votre mémoire personnelle et vos connecteurs."
+    },
     "composer": {
       "waitForChat": "Attendez que l’envoi soit de nouveau possible dans cette conversation."
     },
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "Le brouillon contient d’autres modifications",
     "takeOverDraftChangedDescription": "Publiez-les ou abandonnez-les d’abord. La proposition les écraserait.",
     "takenOver": "Reprise dans le brouillon",
-    "updateToCurrent": "Mettre à jour vers la version actuelle"
+    "updateToCurrent": "Mettre à jour vers la version actuelle",
+    "writtenInCloudInstead": "Rédigée dans le cloud, car aucun ordinateur d’un membre ne s’en est chargé",
+    "writtenOnMemberComputer": "Rédigée sur l’ordinateur d’un membre · {harness}"
   },
   "webSearch": {
     "settings": {

@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Seadistage enne aadressi loomist sissetulev kirjavahetus.",
     "addressTitle": "Toimiku e-posti aadress",
-    "assertedOriginal": "Algsed päised (edasi saatja esitatud)",
     "attachmentCountMismatch": "Algse sõnumi manuseid: {expected, number}. Siin salvestatud: {linked, number}. Kontrollige algset sõnumit.",
     "authResults": {
       "fail": "Ebaõnnestunud",
+      "none": "Kontroll pole saadaval",
       "pass": "Läbitud",
       "unknown": "Määramata"
     },
     "backToList": "Tagasi kirjavahetuse juurde",
+    "copyAddress": "Kopeeri toimiku e-posti aadress",
     "courtPortal": {
       "details": "Kleepige ühe kättetoimetamise andmed. Need salvestatakse tekstifailina koos valitud EPOK-kinnituse ja manustega.",
       "invalid": "Lisage eraldi ridadele üks Identyfikator ja üks Sygnatura, kokku kuni {limit, number} märki.",
@@ -56,7 +57,7 @@
       },
       "title": "Tagasi lükatud sõnumid"
     },
-    "empty": "Kirjavahetust veel pole.",
+    "emptyDescription": "Sellesse toimikusse saadetud e-kirjad on siin koos manustega, nii et keegi ei pea postkastist otsima.",
     "filers": "Esitajad",
     "forwardedBy": "Edasi saatis <address>{sender}</address>",
     "forwardedByAuthenticated": "Edasi saatis <address>{sender}</address> · autenditud",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Valige loetav e-Doręczenia ZIP-arhiiv ühe PPSA-E sõnumiga PDF-vormingus, kuni {size, number} MB ja {entries, number} kirjet.",
     "markHandled": "Märgi käsitletuks",
     "markNew": "Märgi uueks",
+    "newMessages": "{count, plural, one {{shown} uus sõnum} other {{shown} uut sõnumit}}",
     "noAddress": "Aktiivset e-posti aadressi pole.",
     "openSourceFile": "Ava e-kirja fail",
     "originalSender": "Algne saatja",
@@ -76,9 +78,11 @@
     "rotateAddress": "Vaheta aadress",
     "rotateConsequence": "Toimik saab uue aadressi. Vanale aadressile saadetud e-kirjad ei jõua enam toimikusse. Seda toimingut ei saa tagasi võtta.",
     "rotateTitle": "Kas vahetada {address}?",
+    "senderUnconfirmed": "See sõnum ei pruugi tegelikult pärineda aadressilt <address>{sender}</address>.",
     "sentAt": "Saadetud",
+    "sentTo": "Saaja: <name>{recipients}</name>",
+    "sentToWithCopies": "Saaja: <name>{recipients}</name>, koopia: <name>{copies}</name>",
     "sharedMailboxFiler": "Jagatud postkast {address}, kinnitas {approver}",
-    "statedInFile": "Päised (failis esitatud)",
     "states": {
       "handled": "Käsitletud"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Kustuta versioon",
     "descriptionPlaceholder": "Lisa märkus selle versiooni kohta…",
     "displayFailed": "Seda faili ei õnnestunud kuvada.",
+    "documentActions": "Dokumendi toimingud",
     "downloadRedline": "Laadi alla redline",
     "dropToUploadVersion": "Kukutage uue versioonina üleslaadimiseks",
     "editLatestVersionDescription": "See ei ole praegune versioon. Brauseris muutmiseks määrake see esmalt uusimaks versiooniks ja seejärel avage see muutmiseks.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "Selles versioonis pole faili",
     "noFullScreenPreview": "Sellel failitüübil pole täisekraani eelvaadet.",
     "noLabel": "Silt puudub",
+    "peopleInDocument": "{count, plural, one {Dokumendis on # inimene} other {Dokumendis on # inimest}}",
     "recoveryDraftExpiry": "Koopia saab alla laadida kuni {expiresAt}.",
     "recoveryDrafts": "Salvestatud mustandid",
     "recoveryDraftsFailed": "Salvestatud mustandeid ei saanud laadida.",
@@ -286,7 +292,8 @@
     "lawChange": {
       "affected": "Muudatus puudutab oskuse „<bdi>{skillName}</bdi>“ {count, plural, one {# tekstilõiku} other {# tekstilõiku}}",
       "openSkill": "Ava oskus",
-      "transitional": "Üleminekusätted"
+      "transitional": "Üleminekusätted",
+      "waiting": "Soovitus ootab liikme arvutit kuni {date}."
     },
     "origin": {
       "manual": "Kolleeg",
@@ -409,7 +416,6 @@
       "partial": "Ei õnnestunud importida {failed, number} faili (kokku {total, plural, one {# fail} other {# faili}}).",
       "progress": "Imporditud {done, number}/{total, number}",
       "unchanged": "Juba ajakohane",
-      "unconfirmed": "Kinnitamata",
       "unconfirmedCount": "{count, plural, one {# fail jäi kinnitamata; importige see uuesti.} other {# faili jäid kinnitamata; importige need uuesti.}}",
       "unconfirmedReason": "Import peatus enne selle faili kinnitamist. Importige see uuesti.",
       "versioned": "Uus versioon"
@@ -1144,7 +1150,18 @@
           "pending": "Kinnitus ootel",
           "rejected": "Kinnitus tagasi lükatud"
         },
+        "assignees": {
+          "added": "Määras täitjaks {name} ülesandele",
+          "addedUnnamed": "Määras täitja ülesandele",
+          "removed": "Eemaldas täitja {name} ülesandelt",
+          "removedUnnamed": "Eemaldas täitja ülesandelt"
+        },
         "automatedService": "Automaatne teenus",
+        "comments": {
+          "added": "Kommenteeris ülesannet",
+          "deleted": "Kustutas kommentaari ülesandelt",
+          "edited": "Muutis kommentaari ülesandel"
+        },
         "deletedUser": "Kustutatud kasutaja",
         "details": {
           "approval": "Kinnitus",
@@ -1162,8 +1179,12 @@
           "decided": "Otsustas {count, plural, one {# leiu} other {# leidu}} dokumendi ülevaatuses",
           "started": "Alustas ülevaatust dokumendile"
         },
+        "documentTranslation": {
+          "started": "Alustas tõlget dokumendile"
+        },
         "empty": "Selles toimikus pole veel tegevust.",
         "fields": {
+          "assignee": "täitja",
           "dueDate": "tähtaeg",
           "name": "nimi",
           "parentFolder": "ülemkaust",
@@ -1204,6 +1225,7 @@
           "chat": "Vestlus",
           "mcp": "Ühendatud tööriist"
         },
+        "targetDeleted": "kustutatud",
         "targets": {
           "automation": "automatiseerimine",
           "correspondence": "kirjavahetus",
@@ -1391,7 +1413,6 @@
         "discardDescription": "Lehtede muudatused lähevad kaotsi.",
         "discardTitle": "Kas loobuda muudatustest?",
         "documentLimit": "Korraldaja toetab kuni {maxSources} PDF-faili või {maxPages} lehekülge.",
-        "downloadCopy": "Laadi koopia alla",
         "downloadSelectedPages": "Laadi valitud lehed alla",
         "duplicate": "Loo duplikaat",
         "editPages": "Muuda lehti",
@@ -1641,6 +1662,14 @@
         "loadingTemplates": "Mallide laadimine…",
         "noTemplates": "Aruandemalle pole saadaval.",
         "openReport": "Ava aruanne",
+        "page": {
+          "exportAgain": "Eksportige see toimikust uuesti.",
+          "failed": "Aruannet ei õnnestunud koostada",
+          "gone": "See aruanne ei ole enam saadaval",
+          "preparing": "Aruannet koostatakse",
+          "preparingDetail": "Võite sellelt lehelt lahkuda. Aruanne koostatakse taustal.",
+          "title": "Aruande eksport"
+        },
         "submit": "Ekspordi aruanne",
         "templateLabel": "Aruandemall",
         "title": "Ekspordi aruanne",

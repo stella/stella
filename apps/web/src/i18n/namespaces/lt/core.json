@@ -78,6 +78,7 @@
     "category": "Kategorija",
     "categoryName": "Kategorijos pavadinimas",
     "changeColor": "Pakeisti spalvą",
+    "changeNotSaved": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
     "changedTo": "pakeista į",
     "chooseAction": "Pasirinkite veiksmą, kurį norite patvirtinti.",
     "chooseFile": "Pasirinkti failą",
@@ -116,8 +117,6 @@
     "connect": "Prijungti",
     "connected": "Prijungta",
     "connecting": "Jungiamasi…",
-    "connectionLost": "Ryšys nutrūko",
-    "connectionLostDescription": "Praradome ryšį su serveriu. Bandoma automatiškai iš naujo.",
     "contactUs": "Susisiekite su mumis",
     "convertTo": "Konvertuoti į",
     "copied": "Nukopijuota",
@@ -181,6 +180,7 @@
     "done": "Atlikta",
     "doubleClickToRename": "Spustelėkite du kartus, kad pervadintumėte",
     "download": "Atsisiųsti",
+    "downloadCopy": "Atsisiųsti kopiją",
     "downloadOriginal": "Atsisiųsti originalą",
     "downloading": "Atsisiunčiama…",
     "dragAndDrop": {
@@ -243,6 +243,15 @@
           "draft": "Apeliacinio skundo rengimas",
           "number": "Sąskaita {number}",
           "review": "Sutarties peržiūra"
+        },
+        "mail": {
+          "client": {
+            "text": "Siunčiu pasirašytą sutartį."
+          },
+          "court": {
+            "name": "Apygardos teismas",
+            "text": "Posėdis perkeliamas į kovo 14 d. 9.00 val."
+          }
         },
         "matters": {
           "deadline": "Pateikti apeliacinį skundą",
@@ -407,6 +416,7 @@
     "nextMatch": "Kitas atitikmuo",
     "noAuthor": "Be autoriaus",
     "noChangesToSave": "Nėra pakeitimų, kuriuos būtų galima įrašyti.",
+    "noConnection": "Nėra ryšio su stella",
     "noDateToClear": "Nėra datos, kurią būtų galima išvalyti.",
     "noFileChosen": "Failas nepasirinktas",
     "noFiltersToClear": "Nėra filtrų, kuriuos būtų galima išvalyti.",
@@ -417,8 +427,10 @@
     "noType": "Be tipo",
     "noVersions": "Nėra versijų istorijos",
     "none": "Nėra",
+    "notConfirmed": "Nepatvirtinta",
     "notConnected": "Neprijungta",
     "notNow": "Ne dabar",
+    "notSaved": "Neišsaugota",
     "notStated": "Nenurodyta",
     "note": "Pastaba",
     "notes": "Pastabos",
@@ -455,6 +467,7 @@
     "reason": "Priežastis",
     "recommended": "Rekomenduojami",
     "reconnect": "Prisijungti iš naujo",
+    "reconnectFailed": "Keli bandymai prisijungti iš naujo nepavyko.",
     "reconnecting": "Jungiamasi iš naujo…",
     "reference": "Nuoroda",
     "refresh": "Atnaujinti",
@@ -508,6 +521,7 @@
     "selectTimeEntry": "Pasirinkite laiko apskaitos įrašą.",
     "selected": "Pasirinkta",
     "selectedCount": "{count, plural, one {# pasirinktas} few {# pasirinkti} many {# pasirinkto} other {# pasirinktų}}",
+    "sendAgain": "Siųsti dar kartą",
     "sending": "Siunčiama…",
     "settings": "Nustatymai",
     "showAll": "Rodyti viską",
@@ -634,6 +648,8 @@
       "anonymizationTermConflict": "Vienas terminas sutampa su kitu sąrašo įrašu, tik parašytas kitaip. Praleiskite jį arba pirmiausia pašalinkite kitą įrašą.",
       "anonymizationTermLimitReached": "Sąrašas pasiekė terminų ribą. Pašalinkite nebereikalingus terminus arba pridėkite mažiau.",
       "browserSiteGrantLimitReached": "Galite leisti ne daugiau kaip 100 svetainių. Pirmiausia pašalinkite vieną skiltyje Nustatymai, Ryšiai.",
+      "chatCommentMentionNotReader": "Paminėti galima tik tuos, kurie jau gali atidaryti šį pokalbį. Pašalinkite vardą ir bandykite dar kartą.",
+      "chatMessageNotFound": "Šios žinutės pokalbyje nebėra.",
       "chatQueueSenderFull": "Šiame pokalbyje jau laukia tiek jūsų žinučių, kiek gali turėti vienas asmuo. Palaukite, kol kai kurios bus išsiųstos.",
       "chatShareAlreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
       "chatShareCoworkUnavailableForLocalRun": "Šis pokalbis veikia kompiuteryje, todėl jį galima bendrinti tik skaityti. Kad galėtumėte jame dirbti kartu, paleiskite jį debesyje.",
@@ -805,6 +821,7 @@
     "failedToSaveTemplate": "Nepavyko išsaugoti šablono",
     "failedToStartWorkflow": "Nepavyko paleisti darbo eigos",
     "matterNotFound": "Byla nerasta",
+    "printFailed": "Nepavyko išspausdinti dokumento",
     "uploadFailed": "Įkėlimas nepavyko"
   },
   "feedback": {
@@ -907,10 +924,12 @@
   "routeError": {
     "backToMatters": "Grįžti į bylas",
     "copyReference": "Kopijuoti klaidos nuorodą",
-    "descriptionAdministrator": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas arba susisiekite su administratoriumi naudodami toliau pateiktą nuorodą.",
-    "descriptionNone": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas.",
-    "descriptionReport": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas arba praneškite apie ją naudodami toliau pateiktą nuorodą.",
+    "descriptionAdministrator": "Po akimirkos bandykite dar kartą. Jei tai kartojasi, nusiųskite administratoriui nuorodą iš skilties „Detalės“.",
+    "descriptionNone": "Po akimirkos bandykite dar kartą.",
+    "descriptionReport": "Po akimirkos bandykite dar kartą. Jei tai kartojasi, praneškite skiltyje „Detalės“.",
     "errorReferencePending": "Palaukite, kol bus parodytas klaidos identifikatorius.",
+    "notAvailable": "Šis puslapis nepasiekiamas",
+    "notAvailableDescription": "Jis perkeltas arba ištrintas, arba su jumis nebendrinamas.",
     "reference": "Klaidos nuoroda",
     "reportProblem": "Pranešti apie problemą",
     "title": "Nepavyko atidaryti šio puslapio"
@@ -1036,6 +1055,8 @@
     }
   },
   "session": {
+    "ended": "Jūsų sesija pasibaigė",
+    "endedDescription": "Prisijungę grįšite į šį puslapį.",
     "expired": "Jūsų sesija baigėsi",
     "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
     "noOrganization": {
@@ -1076,7 +1097,6 @@
     "folderCreated": "Aplankas sukurtas",
     "invitationCanceled": "Kvietimas atšauktas",
     "invitationResent": "Kvietimas išsiųstas pakartotinai",
-    "invitationSent": "Kvietimas išsiųstas",
     "matterNumberingUpdated": "Bylų numeracija atnaujinta",
     "memberAdded": "Narys pridėtas",
     "memberRemoved": "Narys pašalintas",

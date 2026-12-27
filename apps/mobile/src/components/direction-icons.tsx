@@ -1,0 +1,34 @@
+import type { ComponentProps } from "react";
+
+import { I18nManager } from "react-native";
+
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon } from "@/icons.gen";
+
+type DirectionIconProps = Pick<
+  ComponentProps<typeof ChevronRightIcon>,
+  "color" | "size"
+>;
+
+/**
+ * Turns a glyph drawn for left to right around where the app reads from the
+ * right. The system mirrors the layout there, not what a glyph shows.
+ */
+const alongReading = () =>
+  I18nManager.isRTL ? { transform: [{ scaleX: -1 }] } : undefined;
+
+/** The mark at the end of a row that opens something. */
+export const OnwardIcon = (props: DirectionIconProps) => (
+  <ChevronRightIcon {...props} style={alongReading()} />
+);
+
+/** The way back within a screen. */
+export const BackIcon = (props: DirectionIconProps) => (
+  <ArrowLeftIcon {...props} style={alongReading()} />
+);
+
+/** Whether what a heading folds is open: down when it is, onward when not. */
+export const DisclosureIcon = ({
+  open,
+  ...props
+}: DirectionIconProps & { open: boolean }) =>
+  open ? <ChevronDownIcon {...props} /> : <OnwardIcon {...props} />;

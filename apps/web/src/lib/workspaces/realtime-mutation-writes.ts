@@ -104,6 +104,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/workspaces/:workspaceId",
     },
   ],
+  generateAnswerMarks: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/workspaces/:workspaceId/bounding-boxes",
+    },
+  ],
   importLinkedRecord: [
     {
       type: "handler-route",
@@ -246,6 +253,32 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/chat/threads/:threadId/shares/me",
+    },
+  ],
+  createThreadComment: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/messages/:messageId/comments",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/shares/messages/:messageId/comments",
+    },
+  ],
+  updateThreadComment: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/chat/threads/:threadId/comments/:commentId",
+    },
+  ],
+  deleteThreadComment: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/threads/:threadId/comments/:commentId",
     },
   ],
   changeChatLimitReminder: [
@@ -883,6 +916,18 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/law-suggestions",
     },
   ],
+  changeLawSuggestionsOnComputer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/my-law-suggestions",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/my-law-suggestions/stop",
+    },
+  ],
   updateVerificationDecisionModel: [
     {
       type: "handler-route",
@@ -1278,6 +1323,15 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization/delete",
     } satisfies AuthPluginEndpointWrite<"deleteOrganization">,
     { type: "handler-route", method: "POST", route: "/organizations/leave" },
+  ],
+  inviteMembers: [
+    {
+      type: "auth-plugin-endpoint",
+      plugin: "organization",
+      endpoint: "createInvitation",
+      method: "POST",
+      route: "/organization/invite-member",
+    } satisfies AuthPluginEndpointWrite<"createInvitation">,
   ],
   addDictationVocabulary: [
     {

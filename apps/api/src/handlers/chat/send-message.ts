@@ -22,6 +22,7 @@ import {
   isLocallySynthesizedConsult,
 } from "@stll/api-contract/chat-consult";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
@@ -201,6 +202,7 @@ import type {
   LocalChatRun,
   LocalRunAppIssuer,
 } from "@/api/handlers/chat/local-run-chunks";
+import { openDocumentForLocalRun } from "@/api/handlers/chat/local-run-open-document";
 import { openFileForLocalRun } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
@@ -395,6 +397,8 @@ import {
   hasPersistedGeneratedDocumentActiveDraftContext,
 } from "@/api/lib/chat/active-draft-context";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import { announceChatCommentsChange } from "@/api/lib/chat/comment-announcement";
+import type { AnnounceChatCommentsChange } from "@/api/lib/chat/comment-announcement";
 import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
 import {
@@ -1594,6 +1598,7 @@ type AcceptIncomingTurnOptions = {
   threadSettings: SendThreadSettings;
   validationThreadState: ThreadValidationState;
   workspaceId: SafeId<"workspace"> | null;
+  announceCommentsChange: AnnounceChatCommentsChange;
   flushSearchRepairs: FlushChatSearchRepairs;
   /** The member's command the request carries, its receipt already read. */
   command: ChatCommand | undefined;
@@ -1693,6 +1698,7 @@ const acceptIncomingTurn = async ({
   userId,
   validationThreadState,
   workspaceId,
+  announceCommentsChange,
   flushSearchRepairs,
   command,
 }: AcceptIncomingTurnOptions) =>
@@ -2030,6 +2036,14 @@ const acceptIncomingTurn = async ({
         );
       }
       ({ execution: turnExecution, superseded } = accepted.value);
+      if (deleteMessageIdsBeforeLatest.length > 0) {
+        // People's comments on them stay, and stand elsewhere now.
+        announceCommentsChange({
+          organizationId,
+          threadId: body.threadId,
+          userId,
+        });
+      }
     }
     if (
       turnAcceptance !== undefined &&
@@ -2623,6 +2637,7 @@ export type SendMessageDependencies = {
   startAdmission?: typeof startExecutionAdmission;
   compactMessagesForContext: typeof compactMessagesForContext;
   createRefRegistry: typeof createChatRefRegistry;
+  announceCommentsChange: AnnounceChatCommentsChange;
   flushSearchRepairs: FlushChatSearchRepairs;
   loadExternalMcpTools: typeof loadExternalMcpToolsForUser;
   loadWebSearchProviders: typeof loadWebSearchProvidersForOrg;
@@ -2655,6 +2670,7 @@ export type SendMessageDependencies = {
 export const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: announceChatCommentsChange,
   flushSearchRepairs: flushChatThreadSearchRepairs,
   loadExternalMcpTools: loadExternalMcpToolsForUser,
   loadWebSearchProviders: loadWebSearchProvidersForOrg,
@@ -2700,14 +2716,22 @@ const currentExecutionContextReader = (dependencies: SendMessageDependencies) =>
   dependencies.resolveCurrentExecutionContext ??
   resolveCredentialMemberExecutionContext;
 
-type LoadTurnPromptTargetOptions = Parameters<
-  typeof loadLocalRunMcpTools
->[0] & {
+type LoadTurnPromptTargetOptions = Omit<
+  Parameters<typeof loadLocalRunMcpTools>[0],
+  "openDocument"
+> & {
   /** The chat tools a turn on stella's models registers. */
   cloudTools: () => ChatToolAvailability;
   consult: ChatConsultRequest | undefined;
   loadMcpTools: typeof loadLocalRunMcpTools;
+  /** The document a run on the computer may suggest changes to. */
+  loadOpenDocument: () => ReturnType<typeof openDocumentForLocalRun>;
   runTarget: ChatRunTarget | undefined;
+};
+
+type TurnPromptTarget = {
+  openDocument: ChatLocalRunDocument | null;
+  promptTarget: ChatPromptTarget;
 };
 
 /**
@@ -2723,35 +2747,50 @@ const loadTurnPromptTarget = async ({
   cloudTools,
   consult,
   loadMcpTools,
+  loadOpenDocument,
   runTarget,
   ...run
 }: LoadTurnPromptTargetOptions): Promise<
-  Result<ChatPromptTarget, HandlerError<500>>
+  Result<TurnPromptTarget, HandlerError<500> | SafeDbError>
 > => {
   if (consult !== undefined) {
     return Result.ok({
-      type: "consult_answer",
-      writtenOn: isLocallySynthesizedConsult(consult) ? "computer" : "stella",
+      openDocument: null,
+      promptTarget: {
+        type: "consult_answer",
+        writtenOn: isLocallySynthesizedConsult(consult) ? "computer" : "stella",
+      },
     });
   }
   if (
     runTarget === undefined ||
     runTarget.kind === CHAT_RUN_TARGET_KIND.cloud
   ) {
-    return Result.ok({ type: "cloud", tools: cloudTools() });
+    return Result.ok({
+      openDocument: null,
+      promptTarget: { type: "cloud", tools: cloudTools() },
+    });
   }
-  const served = await loadMcpTools(run);
+  const opened = await loadOpenDocument();
+  if (Result.isError(opened)) {
+    return Result.err(opened.error);
+  }
+  const openDocument = opened.value;
+  const served = await loadMcpTools({ ...run, openDocument });
   return served.map((tools) => ({
-    type: "local_run",
-    ...tools,
-    webSearch:
-      CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
-        runTarget.approvals
-      ],
-    stellaWrites:
-      CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
-        runTarget.approvals
-      ],
+    openDocument,
+    promptTarget: {
+      type: "local_run",
+      ...tools,
+      webSearch:
+        CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
+          runTarget.approvals
+        ],
+      stellaWrites:
+        CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
+          runTarget.approvals
+        ],
+    },
   }));
 };
 
@@ -2766,12 +2805,23 @@ const interfaceLanguageOf = (userContext: IncomingUserContext | undefined) =>
     ? undefined
     : (resolveUiLocale(userContext.locale) ?? undefined);
 
-const localRunForTurn = (
-  localRun: LocalChatRun | undefined,
-  attachments: readonly LocalRunAttachment[],
-  origin: LocalRunAppIssuer,
-): LocalChatRun | undefined =>
-  localRun?.withAttachments(attachments).withResourceOrigin(origin);
+type LocalRunForTurnOptions = {
+  attachments: readonly LocalRunAttachment[];
+  localRun: LocalChatRun | undefined;
+  openDocument: ChatLocalRunDocument | null;
+  origin: LocalRunAppIssuer;
+};
+
+const localRunForTurn = ({
+  attachments,
+  localRun,
+  openDocument,
+  origin,
+}: LocalRunForTurnOptions): LocalChatRun | undefined =>
+  localRun
+    ?.withAttachments(attachments)
+    .withOpenDocument(openDocument)
+    .withResourceOrigin(origin);
 
 const validateConsultTurn = ({
   consult,
@@ -2808,6 +2858,30 @@ const SHAREPOINT_REFRESH_FAILED = failureSink({
 const SHAREPOINT_REFRESH_PERMISSIONS = {
   entity: ["update"],
 } as const satisfies PermissionInput;
+
+/**
+ * How this turn's changes to the open document are made. A run on the member's
+ * computer always leaves them for review, whatever the send says: it never
+ * writes a version, so nothing is pulled or bound for one. An approval response
+ * on `suggest_changes` pins the turn to auto: only the apply variant requests
+ * approval, and the composer selection may have changed since the call was
+ * issued.
+ */
+const turnEditApplyMode = ({
+  editApplyMode,
+  message,
+  runTarget,
+}: Pick<
+  ChatSendRequest,
+  "editApplyMode" | "message" | "runTarget"
+>): NonNullable<ChatToolsInput["editApplyMode"]> => {
+  if (runTarget?.kind === CHAT_RUN_TARGET_KIND.local) {
+    return CHAT_EDIT_APPLY_MODE.manual;
+  }
+  return hasSuggestChangesApprovalResponse(message.parts)
+    ? CHAT_EDIT_APPLY_MODE.auto
+    : (editApplyMode ?? DEFAULT_CHAT_EDIT_APPLY_MODE);
+};
 
 type RefreshAutomaticEditTargetOptions = Omit<
   Parameters<typeof resolveRegisteredDocxEditMode>[0],
@@ -3112,16 +3186,9 @@ export const createSendMessage = (
       // exclusive `suggest_changes` variants (client-executed queue for
       // manual, server-executed apply for auto) `getChatTools` registers,
       // and (for auto) which redline representation it applies with.
-      // Resolved once and reused for both the validation and streaming tool
-      // sets below, matching every other per-turn setting on this path. An
-      // approval response on `suggest_changes` pins the turn to auto: only
-      // the apply variant requests approval, and the composer selection may
-      // have changed since the call was issued.
-      const editApplyMode = hasSuggestChangesApprovalResponse(
-        requestedBody.message.parts,
-      )
-        ? CHAT_EDIT_APPLY_MODE.auto
-        : (requestedBody.editApplyMode ?? DEFAULT_CHAT_EDIT_APPLY_MODE);
+      // Resolved once (the apply mode by `turnEditApplyMode`, when the turn's
+      // place is known) and reused for both the validation and streaming tool
+      // sets below, matching every other per-turn setting on this path.
       const docxEditRepresentation =
         requestedBody.docxEditRepresentation ??
         DEFAULT_DOCX_EDIT_REPRESENTATION;
@@ -3198,6 +3265,7 @@ export const createSendMessage = (
           userId: user.id,
         }),
       );
+      const editApplyMode = turnEditApplyMode(body);
       await refreshAutomaticEditTarget({
         accessibleWorkspaceIds,
         activeFile,
@@ -3508,6 +3576,7 @@ export const createSendMessage = (
           userId: user.id,
           validationThreadState,
           workspaceId,
+          announceCommentsChange: dependencies.announceCommentsChange,
           flushSearchRepairs: dependencies.flushSearchRepairs,
           command,
           answerAgain,
@@ -3845,6 +3914,15 @@ export const createSendMessage = (
           consult: body.consult,
           loadMcpTools:
             dependencies.loadLocalRunMcpTools ?? loadLocalRunMcpTools,
+          loadOpenDocument: async () =>
+            await openDocumentForLocalRun({
+              activeFile: boundActiveFile,
+              matterStatus: (matterId) => workspaceStatusById.get(matterId),
+              runWorkspaceIds: toolWorkspaceIds,
+              safeDb,
+              sendMode: body.sendMode,
+              workspaceId,
+            }),
           organizationId: session.activeOrganizationId,
           runId: body.runId,
           runTarget: body.runTarget,
@@ -3855,7 +3933,7 @@ export const createSendMessage = (
           await lifecycle.failCurrentTurn("internal", true);
           return Result.err(promptTargetResult.error);
         }
-        const promptTarget = promptTargetResult.value;
+        const { openDocument, promptTarget } = promptTargetResult.value;
         const promptToolNames = (): ReadonlySet<string> => {
           switch (promptTarget.type) {
             case "cloud":
@@ -4337,11 +4415,12 @@ export const createSendMessage = (
                   promptCacheKey: chatContext.promptCacheKey,
                   place: chatStreamPlaceOf({
                     body,
-                    localRun: localRunForTurn(
+                    localRun: localRunForTurn({
+                      attachments: chatContext.localRunAttachments,
                       localRun,
-                      chatContext.localRunAttachments,
-                      visualOrigin,
-                    ),
+                      openDocument,
+                      origin: visualOrigin,
+                    }),
                     participants: () =>
                       chatConsultParticipants({
                         accessibleWorkspaceIds,

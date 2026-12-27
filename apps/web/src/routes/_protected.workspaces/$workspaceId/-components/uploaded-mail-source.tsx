@@ -3,7 +3,6 @@ import { useTranslations } from "use-intl";
 
 import type { CorrespondenceChannel } from "@stll/api-contract/correspondence";
 import { Button } from "@stll/ui/button";
-import { Heading } from "@stll/ui/heading";
 
 import { openEntityInInspector } from "@/components/chat/entity-open";
 import type { TranslationKey } from "@/i18n/types";
@@ -58,25 +57,20 @@ export const UploadedSource = ({
     uploaderName = uploader.userName;
   }
   return (
-    <section className="space-y-3 rounded-lg border p-4">
-      <Heading level={2} variant="label">
-        {t(labels.title)}
-      </Heading>
-      <span className="block space-y-1 text-xs">
-        <span className="block">
-          <bdi dir="auto">
-            {t("correspondence.uploadedBy", { name: uploaderName })}
-          </bdi>
-        </span>
+    <>
+      <div className="flex flex-col gap-1 text-sm">
+        <bdi dir="auto">
+          {t("correspondence.uploadedBy", { name: uploaderName })}
+        </bdi>
         <OriginalSignature domain={signatureDomain} />
         {channel === "data_box" && (
-          <span className="text-muted-foreground block">
+          <span className="text-muted-foreground">
             {t("correspondence.dataBox.sealNotVerified")}
           </span>
         )}
-      </span>
+      </div>
       <Button
-        className="min-h-11"
+        className="self-start"
         onClick={() =>
           detached(
             openEntityInInspector({
@@ -96,6 +90,6 @@ export const UploadedSource = ({
       >
         {t(labels.open)}
       </Button>
-    </section>
+    </>
   );
 };

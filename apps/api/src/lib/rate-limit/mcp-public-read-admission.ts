@@ -8,7 +8,6 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { env } from "@/api/env";
 import { detached } from "@/api/lib/analytics/capture";
 import { contextStore } from "@/api/lib/async-context/context-stores";
-import type { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { McpRequestContext } from "@/api/mcp/context";
@@ -25,31 +24,21 @@ import {
   RELEASE_SCRIPT,
   withAcquiredConcurrencyLease,
 } from "./concurrency-lease";
+import {
+  type createPublicReadLines,
+  getPublicReadLines,
+} from "./mcp-public-read-lines";
 
 const PUBLIC_READ_LEASE_MS = 30_000;
-/**
- * The most a refused read is told to wait: how long a held slot is expected to
- * stay held. Public reads free their slots within seconds, while the lease's
- * expiry is a renewal horizon about a lease ahead, not when the read ends. It
- * stays above a request's own slot wait, so a read that has just waited for a
- * slot is not told to come back sooner than it waited.
- */
 export const PUBLIC_READ_RETRY_CAP_MS = 5000;
-/**
- * How often a waiting read asks the store again. Slots free on any API task, so
- * a waiter learns of one by asking; a freed slot stays idle at most the longer
- * of these. The spread keeps reads sent together from asking together.
- */
+
 const SLOT_POLL_MIN_MS = 75;
 const SLOT_POLL_MAX_MS = 125;
 /** How long a place in the line outlives its last attempt: a poll, a command
  *  that ran into its timeout, and a slow turn of the event loop. */
 const LINE_PLACE_MS = 1000;
-/**
- * Reads that may wait per slot. Reads deeper in the line would seldom reach a
- * slot inside a request's wait, so they are told at once instead.
- */
-const WAITING_READS_PER_SLOT = 4;
+
+export const WAITING_READS_PER_SLOT = 25;
 
 type PublicReadDegradation = {
   phase: "acquire" | LeaseDegradation["phase"];
@@ -146,10 +135,6 @@ const slotWaitSink = contextStore<(waitedMs: number) => void>(
   "public-read.slot-wait-sink",
 );
 
-/**
- * Run `fn` with the time its request spent waiting for a slot reported to
- * `sink`, so a call can say how much of its time was waiting.
- */
 export const runWithPublicReadSlotWaitSink = <T>(
   sink: (waitedMs: number) => void,
   fn: () => T,
@@ -164,44 +149,11 @@ export const reportPublicReadSlotWait = (waitedMs: number): void => {
 export type PublicReadSlotWait =
   /** Answer the refusal at once. */
   | { type: "none" }
-  /**
-   * A request with no time to wait: answer the refusal at once, and answer
-   * busy should the store not have replied within `withinMs`, the time the
-   * request has left.
-   */
-  | { type: "once"; withinMs: number }
   /** A request waits on it: at most `maxMs`, and not at all behind a full line. */
   | { type: "bounded"; maxMs: number };
 
-const slotWaitBounds = (wait: PublicReadSlotWait, limit: number) => {
-  switch (wait.type) {
-    case "none":
-      return { maxMs: 0, lineLength: 0, attemptMs: Number.POSITIVE_INFINITY };
-    case "once":
-      return { maxMs: 0, lineLength: 0, attemptMs: wait.withinMs };
-    case "bounded":
-      return {
-        maxMs: wait.maxMs,
-        lineLength: limit * WAITING_READS_PER_SLOT,
-        attemptMs: Number.POSITIVE_INFINITY,
-      };
-    default:
-      wait satisfies never;
-      return panic("Unhandled public-read slot wait");
-  }
-};
-
-type SlotAttempt =
-  | { type: "leased"; attemptAt: number }
-  | { type: "refused"; refusal: ActionAdmissionError }
-  | { type: "uncertain"; reason: PublicReadDegradation["reason"] };
-
 type StoreReply = Result<unknown, unknown>;
 
-/**
- * The one end of a wait: its deadline or its caller's abort, whichever comes
- * first. Pauses and attempts alike race it, so neither can outlast the wait.
- */
 const startWaitEnd = (
   deadline: number,
   timing: AdmissionTiming,
@@ -232,98 +184,85 @@ type AwaitSlotOptions = {
   /** Give up what `last` left once the store has answered it; not awaited. */
   leaveLine: (last: Promise<StoreReply>) => void;
   maxMs: number;
-  /** How long an attempt without a wait may take before the read is busy. */
-  attemptMs: number;
+  slot: string;
+  limit: number;
+  lineLength: number;
+  lines: ReturnType<typeof createPublicReadLines>;
+  onWaited: McpPublicReadAdmissionOptions<unknown>["onWaited"];
   timing: AdmissionTiming;
   random: () => number;
   signal: AbortSignal | undefined;
 };
 
-/**
- * Ask for a slot until one is held, the wait ends, or the store is lost.
- *
- * The wait is counted from the first attempt, and nothing the store says past
- * its end counts: the read answers busy at the deadline even while an attempt,
- * the first included, is under way, and a slot that attempt still gets is given
- * back, since the time left belongs to the work. Without a wait there is one
- * attempt, which ends at `attemptMs` or the command's own deadline.
- */
 const awaitSlot = async ({
   attempt,
   leaveLine,
   maxMs,
-  attemptMs,
+  slot,
+  limit,
+  lineLength,
+  lines,
+  onWaited,
   timing,
   random,
   signal,
-}: AwaitSlotOptions): Promise<{ slot: SlotAttempt; waitedMs: number }> => {
-  const startedAt = timing.now();
-  const readReply = (reply: StoreReply, attemptAt: number) => {
-    if (Result.isError(reply)) {
-      return { type: "uncertain", reason: "unavailable" } as const;
-    }
-    if (reply.value === 1) {
-      return { type: "leased", attemptAt } as const;
-    }
-    const waiting = concurrencyWaitingRefusal(reply.value);
-    if (waiting !== null) {
-      return { type: "waiting", refusal: waiting } as const;
-    }
-    const refusal = concurrencyBusyRefusal(reply.value);
-    return refusal === null
-      ? ({ type: "uncertain", reason: "invalid_reply" } as const)
-      : ({ type: "refused", refusal } as const);
-  };
-
-  // The answer should the store not have said anything by the deadline.
-  let refusal = concurrencyBusyError(LINE_PLACE_MS);
-  const gaveUp = (last: Promise<StoreReply>) => {
-    leaveLine(last);
+}: AwaitSlotOptions) => {
+  const turn = lines.join({
+    slot,
+    limit,
+    lineLength: maxMs > 0 ? lineLength : 0,
+  });
+  if (!turn) {
+    onWaited?.(0);
     return {
-      slot: { type: "refused", refusal } as const,
-      waitedMs: timing.now() - startedAt,
-    };
-  };
-  if (maxMs <= 0) {
-    // A caller that cancels meanwhile is answered with its own reason once
-    // the attempt is decided, as a read that got its slot would be.
-    const attemptEnd = startWaitEnd(startedAt + attemptMs, timing, undefined);
-    try {
-      const last = attempt(0);
-      const reply = await Promise.race([last, attemptEnd.reached]);
-      if (reply === "ended" || attemptEnd.isOver()) {
-        return gaveUp(last);
-      }
-      const only = readReply(reply, startedAt);
-      return {
-        slot:
-          only.type === "waiting"
-            ? { type: "refused", refusal: only.refusal }
-            : only,
-        waitedMs: 0,
-      };
-    } finally {
-      attemptEnd.stop();
-    }
+      type: "refused",
+      error: concurrencyBusyError(PUBLIC_READ_RETRY_CAP_MS, "public_read"),
+    } as const;
   }
-  const waitEnd = startWaitEnd(startedAt + maxMs, timing, signal);
-  try {
-    for (let asked = 1; ; asked += 1) {
-      const attemptAt = timing.now();
-      const last = attempt(LINE_PLACE_MS);
-      const reply = await Promise.race([last, waitEnd.reached]);
-      if (reply === "ended" || waitEnd.isOver()) {
-        return gaveUp(last);
+  const started = timing.now();
+  const deadline = maxMs > 0 ? started + maxMs : Infinity;
+  const drain = lines.drain.signal;
+  const end = startWaitEnd(
+    deadline,
+    timing,
+    signal ? AbortSignal.any([signal, drain]) : drain,
+  );
+  let refusal: ReturnType<typeof concurrencyBusyError> | undefined;
+  let attemptAt = started;
+
+  const acquire = async () => {
+    let last: Promise<StoreReply> | undefined;
+    if (turn.queued) {
+      await Promise.race([turn.start, end.reached]);
+      turn.uncount();
+    }
+    while (!end.isOver()) {
+      attemptAt = timing.now();
+      last = attempt(maxMs > 0 ? LINE_PLACE_MS : 0);
+      const reply = await Promise.race([last, end.reached]);
+      if (reply === "ended" || end.isOver()) {
+        break;
       }
-      const state = readReply(reply, attemptAt);
-      if (state.type !== "waiting") {
-        return {
-          slot: state,
-          // Decided at the first attempt: not waited for.
-          waitedMs: asked === 1 ? 0 : timing.now() - startedAt,
-        };
+      if (Result.isError(reply)) {
+        return { type: "uncertain", reason: "unavailable" } as const;
       }
-      ({ refusal } = state);
+      if (reply.value === 1) {
+        return { type: "leased" } as const;
+      }
+
+      const waiting = concurrencyWaitingRefusal(reply.value);
+      if (!waiting || maxMs <= 0) {
+        const busy =
+          waiting ?? concurrencyBusyRefusal(reply.value, "public_read");
+        return busy
+          ? ({ type: "refused", error: busy } as const)
+          : ({ type: "uncertain", reason: "invalid_reply" } as const);
+      }
+
+      refusal = waiting;
+      if (!turn.countWait()) {
+        break;
+      }
       const polled = Promise.withResolvers<undefined>();
       const cancelPoll = timing.schedule(
         () => {
@@ -339,15 +278,28 @@ const awaitSlot = async ({
           },
         }),
       );
-      await Promise.race([polled.promise, waitEnd.reached]);
+      await Promise.race([polled.promise, end.reached]);
       cancelPoll();
-      if (waitEnd.isOver()) {
-        return gaveUp(last);
-      }
     }
-  } finally {
-    waitEnd.stop();
+    if (last) {
+      leaveLine(last);
+    }
+    const error: unknown = signal?.aborted
+      ? signal.reason
+      : (refusal ??
+        concurrencyBusyError(PUBLIC_READ_RETRY_CAP_MS, "public_read"));
+    return { type: "refused", error } as const;
+  };
+  const acquired = await acquire();
+  end.stop();
+  turn.finish(acquired.type !== "refused");
+  onWaited?.(
+    turn.queued || refusal || end.isOver() ? timing.now() - started : 0,
+  );
+  if (acquired.type === "refused") {
+    return acquired;
   }
+  return { ...acquired, attemptAt, release: turn.release };
 };
 
 type McpPublicReadAdmissionOptions<T> = {
@@ -358,6 +310,7 @@ type McpPublicReadAdmissionOptions<T> = {
   wait?: PublicReadSlotWait;
   /** Told the time spent waiting for a slot, before `run` or the refusal. */
   onWaited?: (waitedMs: number) => void;
+  lines?: ReturnType<typeof createPublicReadLines>;
   limit?: number;
   leaseMs?: number;
   timing?: AdmissionTiming;
@@ -370,16 +323,13 @@ type McpPublicReadAdmissionOptions<T> = {
   >[0]["scheduleTimeout"];
 };
 
-/**
- * Run a public-law read under one of its caller's slots. A wait holds no slot
- * and starts nothing, so it adds no load beyond the store's.
- */
 export const withMcpPublicReadAdmission = async <T>({
   caller,
   signal,
   run,
   wait = { type: "none" },
   onWaited,
+  lines = getPublicReadLines(),
   limit = env.MCP_PUBLIC_READ_CALLER_CONCURRENCY,
   leaseMs = PUBLIC_READ_LEASE_MS,
   timing = defaultAdmissionTiming,
@@ -395,22 +345,16 @@ export const withMcpPublicReadAdmission = async <T>({
     return Result.err(signal.reason);
   }
   const slot = mcpPublicReadCallerKey(caller);
-  const leaseKey = coordinationKey({
-    scope: "action-admission",
-    slot,
-    suffix: "mcp-public-read",
-  });
-  const lineKey = coordinationKey({
-    scope: "action-admission",
-    slot,
-    suffix: "mcp-public-read:waiting",
-  });
-  const placesKey = coordinationKey({
-    scope: "action-admission",
-    slot,
-    suffix: "mcp-public-read:places",
-  });
-  const keys = [leaseKey, lineKey, placesKey];
+  const maxMs = wait.type === "bounded" ? wait.maxMs : 0;
+  const lineLength = Math.min(100, limit * WAITING_READS_PER_SLOT);
+  const key = (suffix: string) =>
+    coordinationKey({ scope: "action-admission", slot, suffix });
+  const leaseKey = key("mcp-public-read");
+  const keys = [
+    leaseKey,
+    key("mcp-public-read:waiting"),
+    key("mcp-public-read:places"),
+  ];
   const leaseId = Bun.randomUUIDv7();
   /** After `last`, if given, so the store cannot grant it after the release. */
   const releaseLeftover = (last?: Promise<unknown>) => {
@@ -419,8 +363,8 @@ export const withMcpPublicReadAdmission = async <T>({
       await releasePlace({ keys, leaseId, redis, redisReady, scheduleTimeout });
     }, "mcp-public-read.acquire-cleanup");
   };
-  const { maxMs, lineLength, attemptMs } = slotWaitBounds(wait, limit);
-  const { slot: acquired, waitedMs } = await awaitSlot({
+
+  const acquired = await awaitSlot({
     attempt: async (placeMs) =>
       await executeAdmissionCommand({
         script: QUEUED_ACQUIRE_SCRIPT,
@@ -441,12 +385,15 @@ export const withMcpPublicReadAdmission = async <T>({
       }),
     leaveLine: releaseLeftover,
     maxMs,
-    attemptMs,
+    slot,
+    limit,
+    lineLength,
+    lines,
+    onWaited,
     timing,
     random,
     signal,
   });
-  onWaited?.(waitedMs);
   let admission:
     | { status: "leased" }
     | { status: "lease_lost" }
@@ -517,9 +464,12 @@ export const withMcpPublicReadAdmission = async <T>({
     case "leased":
       break;
     case "refused":
-      return Result.err(acquired.refusal);
+      return Result.err(acquired.error);
     case "uncertain":
-      return await runUnleased({ phase: "acquire", reason: acquired.reason });
+      return await runUnleased({
+        phase: "acquire",
+        reason: acquired.reason,
+      }).finally(acquired.release);
     default:
       acquired satisfies never;
       return panic("Unhandled public-read slot attempt");
@@ -548,21 +498,10 @@ export const withMcpPublicReadAdmission = async <T>({
       combined.throwIfAborted();
       return await run(combined);
     },
-  });
-  return outcome.map((value) => {
-    switch (admission.status) {
-      case "leased":
-      case "lease_lost":
-        return { status: "leased", value } as const;
-      case "degraded":
-        return {
-          status: "degraded",
-          degradation: admission.degradation,
-          value,
-        } as const;
-      default:
-        admission satisfies never;
-        return panic("Unhandled public-read admission outcome");
-    }
-  });
+  }).finally(acquired.release);
+  return outcome.map((value): PublicReadAdmissionOutcome<T> =>
+    admission.status === "degraded"
+      ? { status: "degraded", degradation: admission.degradation, value }
+      : { status: "leased", value },
+  );
 };

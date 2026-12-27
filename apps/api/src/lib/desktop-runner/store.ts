@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import {
   and,
+  type AnyColumn,
   asc,
   desc,
   eq,
@@ -19,6 +20,7 @@ import {
   sql,
   type SQLWrapper,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
@@ -28,6 +30,7 @@ import {
   CHAT_BACKGROUND_STOP_CONFIRM_MS,
   type ChatBackgroundTasks,
 } from "@stll/api-contract/chat-background-tasks";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import {
   DESKTOP_RUNNER_REQUEST_EVENT,
   type DesktopRunnerRequestEvent,
@@ -2251,6 +2254,24 @@ export type ConnectedRunner = {
   readonly approvedFolderIds: readonly string[];
 };
 
+/** Whether the member a row of `owner`'s table names has a connected runner. */
+export const connectedRunnerExists = (
+  db: Pick<DesktopRunnerDb, "select">,
+  owner: { organizationId: AnyColumn; userId: AnyColumn },
+) =>
+  exists(
+    db
+      .select({ desktopId: runner.desktopId })
+      .from(runner)
+      .where(
+        and(
+          eq(runner.organizationId, owner.organizationId),
+          eq(runner.userId, owner.userId),
+          eq(runner.connection, "connected"),
+        ),
+      ),
+  );
+
 /** A member's connected runners seen since `seenSince`, most recent first. */
 export const readConnectedRunners = async (
   db: Pick<DesktopRunnerDb, "select">,
@@ -2330,6 +2351,8 @@ type InsertRunOptions = {
   linkedFolderId: string | null;
   /** The chat turn that starts and reads the run, when one does. */
   chat?: ChatRunBinding | null;
+  /** The document the run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
   /**
    * The `run.start` as stored: `withNote` when a restore of the chat's folder
    * was not told to an accepted run yet, chosen inside the admission.
@@ -2525,6 +2548,7 @@ export const insertAssignedRun = async (
       linkedFolderId,
       chatThreadId: options.chat?.threadId ?? null,
       chatTurnId: options.chat?.turnId ?? null,
+      openDocument: options.openDocument ?? null,
       state: "assigned",
       leaseExpiresAt: leaseUntil(now, options.leaseMs),
       createdAt: now,
@@ -3258,7 +3282,8 @@ export type ChatRunSession =
  *   resume appends, a fork writes a new one) and is never cut in place, so
  *   what it held through that boundary is still what that run left, and the
  *   new session holds exactly the chat up to that answer. The session itself
- *   is not changed, so a retried start forks the same prefix again.
+ *   is not changed, so a retried start forks the same prefix again. A point
+ *   from before a run that lost its session is not forked.
  * - Fresh, for anything else: an answer from the cloud or from another
  *   computer, harness or folder in its place, or a harness that cannot fork.
  *   A revision since the continued run's turn began of any message before
@@ -3386,6 +3411,22 @@ export const readChatRunSession = async (
   if (!capabilities.includes("fork")) {
     return { type: "fresh" };
   }
+  // A later run that lost its session: whichever session that was, an earlier
+  // run may have left the same one, so no point before the loss is forked.
+  const lostRuns = alias(runs, "lost_run");
+  const lostSince = db
+    .select({ runId: lostRuns.runId })
+    .from(lostRuns)
+    .where(
+      and(
+        eq(lostRuns.chatThreadId, runs.chatThreadId),
+        eq(lostRuns.desktopId, runs.desktopId),
+        eq(lostRuns.harness, runs.harness),
+        sql`${lostRuns.linkedFolderId} IS NOT DISTINCT FROM ${runs.linkedFolderId}`,
+        isNotNull(lostRuns.harnessSessionLost),
+        sql`(${lostRuns.createdAt}, ${lostRuns.runId}) > (select r.created_at, r.run_id from desktop_runner_runs r where r.run_id = ${runs.runId})`,
+      ),
+    );
   // The run whose completed turn answered that message, at the point its
   // turn ended in its session.
   const forked = (
@@ -3403,6 +3444,7 @@ export const readChatRunSession = async (
           eq(runs.outcome, "completed"),
           isNotNull(runs.harnessSessionId),
           isNotNull(runs.harnessBoundary),
+          notExists(lostSince),
           eq(chatTurns.threadId, chat.threadId),
           eq(chatTurns.assistantMessageId, sql`(${continued})`),
           unrevisedSince(chatTurns.id),

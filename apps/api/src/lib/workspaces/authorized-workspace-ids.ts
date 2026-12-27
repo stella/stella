@@ -220,6 +220,17 @@ export const memberReachesMatterSql = (
   sql<boolean>`stella_workspace_access(${organizationId}, ${userId}, ${workspaceId}::uuid)`;
 
 /**
+ * Every matter one organization member reaches now, as a row source with
+ * `workspace_id`: `memberReachesMatterSql` for a statement that asks about
+ * many matters, which this answers in one call for each member.
+ */
+export const memberMattersSql = ({
+  organizationId,
+  userId,
+}: MemberScope): SQL =>
+  sql`stella_authorized_workspace_ids(${organizationId}, ${userId})`;
+
+/**
  * Whether one organization member reaches every matter of a stored list now,
  * none of them being deleted: `memberReachableMatterIds` as a condition on
  * the row that stores the list, for a statement that must decide and write at

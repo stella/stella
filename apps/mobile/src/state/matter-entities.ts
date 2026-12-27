@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { ENTITY_KINDS } from "@stll/api-contract";
 import { documentFormat } from "@stll/api-contract/document-format";
 import type { DocumentFormat } from "@stll/api-contract/document-format";
+import { CALENDAR_METADATA_DATE } from "@stll/api-contract/entity-views";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -147,6 +148,39 @@ export const listMatterEntities = async ({
       items: page.items.map((row) => toMatterEntity(row, fileFieldId)),
       nextCursor: page.nextCursor,
     });
+  });
+
+/** The matter's documents changed last, wherever their folders are. */
+export const listRecentDocuments = async ({
+  fetch,
+  fileFieldId,
+  limit,
+  source,
+  workspaceId,
+}: {
+  readonly fetch: Fetch;
+  readonly fileFieldId: string | null;
+  readonly limit: number;
+  readonly source: AccessTokenSource;
+  readonly workspaceId: string;
+}): Promise<Result<MatterEntity[], ApiError>> =>
+  await Result.gen(async function* () {
+    const page = yield* Result.await(
+      requestApi({
+        fetch,
+        source,
+        path: entitiesPath(workspaceId),
+        schema: entityPageSchema,
+        body: {
+          limit,
+          excludedKinds: ENTITY_KINDS.filter((kind) => kind !== "document"),
+          fieldMode: "visible",
+          fieldIds: fileFieldId === null ? [] : [fileFieldId],
+          sorts: [{ propertyId: CALENDAR_METADATA_DATE.UPDATED, desc: true }],
+        },
+      }),
+    );
+    return Result.ok(page.items.map((row) => toMatterEntity(row, fileFieldId)));
   });
 
 /** Pages joined in order; a row a later page repeats keeps its first place. */

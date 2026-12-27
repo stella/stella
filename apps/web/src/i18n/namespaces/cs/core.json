@@ -78,6 +78,7 @@
     "category": "Kategorie",
     "categoryName": "Název kategorie",
     "changeColor": "Změnit barvu",
+    "changeNotSaved": "Změnu se nepodařilo uložit. Zkuste to znovu.",
     "changedTo": "změněno na",
     "chooseAction": "Vyberte akci, kterou chcete potvrdit.",
     "chooseFile": "Vybrat soubor",
@@ -116,8 +117,6 @@
     "connect": "Připojit",
     "connected": "Připojeno",
     "connecting": "Připojování…",
-    "connectionLost": "Spojení ztraceno",
-    "connectionLostDescription": "Ztratili jsme spojení se serverem. Automaticky opakujeme.",
     "contactUs": "Kontaktujte nás",
     "convertTo": "Převést na",
     "copied": "Zkopírováno",
@@ -181,6 +180,7 @@
     "done": "Hotovo",
     "doubleClickToRename": "Dvojklikem přejmenujete",
     "download": "Stáhnout",
+    "downloadCopy": "Stáhnout kopii",
     "downloadOriginal": "Stáhnout originál",
     "downloading": "Stahování…",
     "dragAndDrop": {
@@ -243,6 +243,15 @@
           "draft": "Sepsání odvolání",
           "number": "Faktura {number}",
           "review": "Kontrola smlouvy"
+        },
+        "mail": {
+          "client": {
+            "text": "Posílám podepsanou smlouvu."
+          },
+          "court": {
+            "name": "Krajský soud",
+            "text": "Jednání se přesouvá na 14. března v 9:00."
+          }
         },
         "matters": {
           "deadline": "Podat odvolání",
@@ -407,6 +416,7 @@
     "nextMatch": "Další výskyt",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Žádné změny k uložení.",
+    "noConnection": "Aplikace stella není připojena",
     "noDateToClear": "Není zadáno žádné datum.",
     "noFileChosen": "Žádný soubor nebyl vybrán",
     "noFiltersToClear": "Nejsou nastaveny žádné filtry.",
@@ -417,8 +427,10 @@
     "noType": "Bez typu",
     "noVersions": "Žádná historie verzí",
     "none": "Žádné",
+    "notConfirmed": "Nepotvrzeno",
     "notConnected": "Nepřipojeno",
     "notNow": "Teď ne",
+    "notSaved": "Neuloženo",
     "notStated": "Neuvedeno",
     "note": "Poznámka",
     "notes": "Poznámky",
@@ -455,6 +467,7 @@
     "reason": "Důvod",
     "recommended": "Doporučené",
     "reconnect": "Připojit znovu",
+    "reconnectFailed": "Několik pokusů o obnovení spojení selhalo.",
     "reconnecting": "Obnovování spojení…",
     "reference": "Reference",
     "refresh": "Obnovit",
@@ -508,6 +521,7 @@
     "selectTimeEntry": "Vyberte časový záznam.",
     "selected": "Vybráno",
     "selectedCount": "{count, plural, one {# vybrán} few {# vybrány} other {# vybráno} many {# vybráno}}",
+    "sendAgain": "Odeslat znovu",
     "sending": "Odesílání…",
     "settings": "Nastavení",
     "showAll": "Zobrazit vše",
@@ -634,6 +648,8 @@
       "anonymizationTermConflict": "Jedna z položek už v seznamu je, jen s jiným zápisem. Vynechte ji, nebo nejprve odeberte tu původní.",
       "anonymizationTermLimitReached": "Tolik položek se do seznamu nevejde. Odeberte ty, které už nepotřebujete, nebo jich přidejte méně.",
       "browserSiteGrantLimitReached": "Povolit lze nejvýše 100 webů. Nejdřív některý odeberte v Nastavení, v části Připojení.",
+      "chatCommentMentionNotReader": "Označit lze jen toho, kdo už tento chat může otevřít. Odeberte jméno a zkuste to znovu.",
+      "chatMessageNotFound": "Tato zpráva už v chatu není.",
       "chatQueueSenderFull": "V tomto chatu už čeká tolik vašich zpráv, kolik může mít jeden člověk. Počkejte, až se některé odešlou.",
       "chatShareAlreadyParticipant": "Tento chat už je s touto osobou sdílený.",
       "chatShareCoworkUnavailableForLocalRun": "Tento chat běží na počítači, takže ho lze sdílet jen ke čtení. Aby v něm šlo spolupracovat, spusťte ho v cloudu.",
@@ -805,6 +821,7 @@
     "failedToSaveTemplate": "Nepodařilo se uložit vzor",
     "failedToStartWorkflow": "Nepodařilo se spustit pracovní postup",
     "matterNotFound": "Spis nenalezen",
+    "printFailed": "Dokument se nepodařilo vytisknout",
     "uploadFailed": "Nahrávání selhalo"
   },
   "feedback": {
@@ -907,10 +924,12 @@
   "routeError": {
     "backToMatters": "Zpět na spisy",
     "copyReference": "Kopírovat referenci chyby",
-    "descriptionAdministrator": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům nebo kontaktujte správce s referencí níže.",
-    "descriptionNone": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům.",
-    "descriptionReport": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům nebo jej nahlaste s referencí níže.",
+    "descriptionAdministrator": "Zkuste to za chvíli znovu. Pokud se to opakuje, pošlete správci referenci z části Detaily.",
+    "descriptionNone": "Zkuste to za chvíli znovu.",
+    "descriptionReport": "Zkuste to za chvíli znovu. Pokud se to opakuje, nahlaste to v části Detaily.",
     "errorReferencePending": "Počkejte, až se zobrazí identifikátor chyby.",
+    "notAvailable": "Tato stránka není dostupná",
+    "notAvailableDescription": "Byla přesunuta nebo smazána, nebo s vámi nebyla sdílena.",
     "reference": "Reference chyby",
     "reportProblem": "Nahlásit problém",
     "title": "Tuto stránku se nepodařilo otevřít"
@@ -1036,6 +1055,8 @@
     }
   },
   "session": {
+    "ended": "Vaše přihlášení skončilo",
+    "endedDescription": "Po přihlášení se vrátíte na tuto stránku.",
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
     "noOrganization": {
@@ -1076,7 +1097,6 @@
     "folderCreated": "Složka vytvořena",
     "invitationCanceled": "Pozvánka zrušena",
     "invitationResent": "Pozvánka znovu odeslána",
-    "invitationSent": "Pozvánka odeslána",
     "matterNumberingUpdated": "Číslování spisů aktualizováno",
     "memberAdded": "Člen přidán",
     "memberRemoved": "Člen odebrán",

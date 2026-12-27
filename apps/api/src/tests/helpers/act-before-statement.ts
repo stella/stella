@@ -1,68 +1,41 @@
-import { drizzle } from "drizzle-orm/pglite";
-
-import { markRlsDatabase } from "@/api/db/scoped";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { allRelations } from "@/api/tests/security/test-utils";
+import { interceptClient } from "@/api/tests/helpers/intercept-client";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 type ActBeforeStatementOptions = {
-  /** The first statement of a transaction this holds for is preceded by
-   *  `act`. */
+  /** The first statement this holds for is preceded by `act`. */
   matches: (statement: string) => boolean;
-  /** Writes through the transaction's own connection. */
-  act: (database: TestDatabase) => Promise<void>;
+  /**
+   * What happens at that moment. Writes through `database` land on the
+   * transaction's own connection, and are undone if it rolls back; a
+   * rejection fails the statement, and the transaction unless the code under
+   * test catches it; a pending promise holds the transaction open, and with it
+   * PGlite's only connection.
+   */
+  act: (database: TestDatabase) => Promise<unknown>;
 };
 
 /**
- * `database`, with `act` run once inside a transaction just before the first
- * statement `matches` names. PGlite holds one connection, so another
- * session's commit cannot land between two statements of a transaction; a
- * write made there is what READ COMMITTED shows the next statement of one
- * that did.
+ * `database`, with `act` run once just before the first statement `matches`
+ * names. PGlite holds one connection, so another session's commit cannot land
+ * between two statements of a transaction; a write made there is what READ
+ * COMMITTED shows the next statement of one that did.
+ *
+ * Assert `acted()`: a moment the code never reached proves nothing.
  */
 export const actBeforeStatement = (
   database: TestDatabase,
   { act, matches }: ActBeforeStatementOptions,
 ) => {
   let acted = false;
-  const intercept = <TClient extends object>(client: TClient): TClient =>
-    new Proxy(client, {
-      get: (target, property): unknown => {
-        const member: unknown = Reflect.get(target, property, target);
-        if (typeof member !== "function") {
-          return member;
-        }
-        const call = (args: readonly unknown[]): unknown =>
-          Reflect.apply(member, target, args);
-        switch (property) {
-          case "transaction":
-            return async (run: (tx: object) => Promise<unknown>) =>
-              await call([async (tx: object) => await run(intercept(tx))]);
-          case "query":
-            return async (statement: string, ...rest: unknown[]) => {
-              if (!acted && matches(statement)) {
-                acted = true;
-                await act(databaseOn(target));
-              }
-              return await call([statement, ...rest]);
-            };
-          default:
-            return (...args: unknown[]) => call(args);
-        }
-      },
-    });
   return {
     acted: () => acted,
-    database: databaseOn(intercept(database.$client)),
+    database: interceptClient(database, {
+      beforeStatement: async (statement, connection) => {
+        if (!acted && matches(statement)) {
+          acted = true;
+          await act(connection());
+        }
+      },
+    }),
   };
 };
-
-const databaseOn = (client: object): TestDatabase =>
-  asTestRaw<TestDatabase>(
-    markRlsDatabase(
-      drizzle({
-        client: asTestRaw<TestDatabase["$client"]>(client),
-        relations: allRelations,
-      }),
-    ),
-  );

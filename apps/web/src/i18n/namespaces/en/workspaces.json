@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Set up incoming correspondence before creating an address.",
     "addressTitle": "Matter email address",
-    "assertedOriginal": "Original headers (as stated by the forwarder)",
     "attachmentCountMismatch": "Attachments in the original message: {expected, number}. Filed here: {linked, number}. Check the original message.",
     "authResults": {
       "fail": "Fail",
+      "none": "No check available",
       "pass": "Pass",
       "unknown": "Not determined"
     },
     "backToList": "Back to correspondence",
+    "copyAddress": "Copy matter email address",
     "courtPortal": {
       "details": "Paste one delivery’s details. They will be saved as a text file alongside the EPOK receipt and attachments you select.",
       "invalid": "Include one Identyfikator and one Sygnatura on separate lines, up to {limit, number} characters in total.",
@@ -56,7 +57,7 @@
       },
       "title": "Rejected deliveries"
     },
-    "empty": "No correspondence yet.",
+    "emptyDescription": "Emails sent to this matter are kept here with their attachments, so nobody has to search a mailbox.",
     "filers": "Filers",
     "forwardedBy": "Forwarded by <address>{sender}</address>",
     "forwardedByAuthenticated": "Forwarded by <address>{sender}</address> · authenticated",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Choose a readable e-Doręczenia ZIP containing one PPSA-E message PDF, up to {size, number} MB and {entries, number} entries.",
     "markHandled": "Mark handled",
     "markNew": "Mark new",
+    "newMessages": "{count, plural, one {{shown} new message} other {{shown} new messages}}",
     "noAddress": "No email address is active.",
     "openSourceFile": "Open email file",
     "originalSender": "Original sender",
@@ -76,9 +78,11 @@
     "rotateAddress": "Rotate address",
     "rotateConsequence": "The matter gets a new address. Email sent to the old address will no longer reach the matter. This cannot be undone.",
     "rotateTitle": "Rotate {address}?",
+    "senderUnconfirmed": "This message may not really come from <address>{sender}</address>.",
     "sentAt": "Sent on",
+    "sentTo": "To <name>{recipients}</name>",
+    "sentToWithCopies": "To <name>{recipients}</name>, cc <name>{copies}</name>",
     "sharedMailboxFiler": "Shared mailbox {address}, approved by {approver}",
-    "statedInFile": "Headers (as stated in the file)",
     "states": {
       "handled": "Handled"
     },
@@ -219,6 +223,7 @@
     "deleteVersion": "Delete version",
     "descriptionPlaceholder": "Add a note about this version…",
     "displayFailed": "This file couldn't be displayed.",
+    "documentActions": "Document actions",
     "downloadRedline": "Download redline",
     "dropToUploadVersion": "Drop to upload as new version",
     "editLatestVersionDescription": "This is not the current version. To edit it in the browser, first make it the latest version, then unlock it for editing.",
@@ -237,6 +242,7 @@
     "noFileInVersion": "No file in this version",
     "noFullScreenPreview": "This file type has no full-screen preview.",
     "noLabel": "No label",
+    "peopleInDocument": "{count, plural, one {# person in the document} other {# people in the document}}",
     "recoveryDraftExpiry": "Download a copy by {expiresAt}.",
     "recoveryDrafts": "Saved drafts",
     "recoveryDraftsFailed": "Could not load saved drafts.",
@@ -286,7 +292,8 @@
     "lawChange": {
       "affected": "Affects {count, plural, one {# passage} other {# passages}} in <bdi>{skillName}</bdi>",
       "openSkill": "Open skill",
-      "transitional": "Transitional provisions"
+      "transitional": "Transitional provisions",
+      "waiting": "The suggestion is waiting for a member's computer until {date}."
     },
     "origin": {
       "manual": "Colleague",
@@ -409,7 +416,6 @@
       "partial": "{failed, number} of {total, plural, one {# file} other {# files}} could not be imported.",
       "progress": "Imported {done, number} of {total, number}",
       "unchanged": "Already up to date",
-      "unconfirmed": "Not confirmed",
       "unconfirmedCount": "{count, plural, one {# file was not confirmed; import it again.} other {# files were not confirmed; import them again.}}",
       "unconfirmedReason": "The import stopped before this file was confirmed. Import it again.",
       "versioned": "New version"
@@ -1144,7 +1150,18 @@
           "pending": "Approval pending",
           "rejected": "Approval rejected"
         },
+        "assignees": {
+          "added": "Assigned {name} to",
+          "addedUnnamed": "Assigned someone to",
+          "removed": "Unassigned {name} from",
+          "removedUnnamed": "Unassigned someone from"
+        },
         "automatedService": "Automated service",
+        "comments": {
+          "added": "Commented on",
+          "deleted": "Deleted a comment on",
+          "edited": "Edited a comment on"
+        },
         "deletedUser": "Deleted user",
         "details": {
           "approval": "Approval",
@@ -1162,8 +1179,12 @@
           "decided": "Decided {count, plural, one {# finding} other {# findings}} in the review of",
           "started": "Started a review of"
         },
+        "documentTranslation": {
+          "started": "Started a translation of"
+        },
         "empty": "No activity in this matter yet.",
         "fields": {
+          "assignee": "assignee",
           "dueDate": "due date",
           "name": "name",
           "parentFolder": "parent folder",
@@ -1204,6 +1225,7 @@
           "chat": "Chat conversation",
           "mcp": "Connected tool"
         },
+        "targetDeleted": "deleted",
         "targets": {
           "automation": "automation",
           "correspondence": "correspondence",
@@ -1391,7 +1413,6 @@
         "discardDescription": "Your page edits will be lost.",
         "discardTitle": "Discard changes?",
         "documentLimit": "The organizer supports up to {maxSources} PDFs or {maxPages} pages.",
-        "downloadCopy": "Download copy",
         "downloadSelectedPages": "Download selected pages",
         "duplicate": "Make a copy",
         "editPages": "Edit pages",
@@ -1641,6 +1662,14 @@
         "loadingTemplates": "Loading templates…",
         "noTemplates": "No report templates available.",
         "openReport": "Open report",
+        "page": {
+          "exportAgain": "Export it again from the matter.",
+          "failed": "The report could not be made",
+          "gone": "This report is no longer available",
+          "preparing": "Preparing your report",
+          "preparingDetail": "You can leave this page. The report is made in the background.",
+          "title": "Report export"
+        },
         "submit": "Export report",
         "templateLabel": "Report template",
         "title": "Export report",

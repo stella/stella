@@ -93,10 +93,6 @@
       "Cannot access refs during render"
     ]
   },
-  "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts::useCreateBBoxes": {
-    "memos": 1,
-    "reasons": ["Cannot access refs during render"]
-  },
   "apps/web/src/components/workspaces/row-actions.tsx::RowActions": {
     "memos": 0,
     "reasons": [
@@ -173,12 +169,6 @@
     "memos": 2,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day.tsx::PersonalTimesheetDay": {
-    "memos": 1,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx::FilesystemView": {
     "memos": 18,
     "reasons": ["Use of incompatible library"]
@@ -191,12 +181,6 @@
     "memos": 0,
     "reasons": [
       "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
-  "apps/web/src/routes/_protected.workspaces/-components/pdf-viewer-controls.tsx::PdfViewerControls": {
-    "memos": 0,
-    "reasons": [
-      "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"
     ]
   },
   "apps/web/src/routes/auth/-organization.page.tsx::OrganizationList": {

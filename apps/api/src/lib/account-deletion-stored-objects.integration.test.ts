@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
-import type { PgInsertValue } from "drizzle-orm/pg-core";
+import type { PgInsertValue, PgTable } from "drizzle-orm/pg-core";
 
 import { createTestClock } from "@stll/test-kit";
 
@@ -19,7 +19,9 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { pendingUploadS3KeysForDeletion } from "@/api/lib/pending-upload-keys";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
-import { landBeforeDelete } from "@/api/tests/helpers/late-row";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import { deletesFrom } from "@/api/tests/helpers/intercept-client";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
@@ -42,9 +44,25 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-/** Runs `use` in a transaction that is rolled back. */
-const inTransaction = async (use: (tx: Transaction) => Promise<void>) => {
-  await database
+type LateRow = {
+  table: PgTable;
+  /** Writes the row another connection commits meanwhile. */
+  land: (connection: TestDatabase) => Promise<unknown>;
+};
+
+/**
+ * Runs `use` in a transaction that is rolled back, with a row landing after
+ * every read ahead of the delete from `table` and right before that delete.
+ */
+const inTransaction = async (
+  { land, table }: LateRow,
+  use: (tx: Transaction) => Promise<void>,
+) => {
+  const raced = actBeforeStatement(database, {
+    matches: deletesFrom(table),
+    act: land,
+  });
+  await raced.database
     .transaction(async (tx) => {
       await use(testTransaction(tx));
       tx.rollback();
@@ -54,6 +72,7 @@ const inTransaction = async (use: (tx: Transaction) => Promise<void>) => {
         throw error;
       }
     });
+  expect(raced.acted()).toBe(true);
 };
 
 const clock = createTestClock();
@@ -131,19 +150,18 @@ describe("account deletion queues the objects of every row it deletes", () => {
     const without = desktopSession({ fileType: "docx" });
     const late = desktopSession({ fileType: "docx", ...updatedAt });
     const s3KeysToDelete: string[] = [];
-    await inTransaction(async (tx) => {
+    const landed = {
+      table: desktopEditSessions,
+      land: async (connection: TestDatabase) =>
+        await connection.insert(desktopEditSessions).values(late),
+    };
+    await inTransaction(landed, async (tx) => {
       await tx.insert(desktopEditSessions).values([...kept, without]);
-      await landBeforeDelete({
-        land: async () => await tx.insert(desktopEditSessions).values(late),
-        run: async () =>
-          await deleteDesktopEditSessionsAndHandoffs({
-            tx,
-            currentUserId: userId,
-            retainedWorkspaceIds: [],
-            s3KeysToDelete,
-          }),
-        table: desktopEditSessions,
+      await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
+      await deleteDesktopEditSessionsAndHandoffs({
         tx,
+        currentUserId: userId,
+        s3KeysToDelete,
       });
       expect(
         await tx
@@ -173,19 +191,18 @@ describe("account deletion queues the objects of every row it deletes", () => {
     });
     const late = versionUpload("scanning");
     const s3KeysToDelete: string[] = [];
-    await inTransaction(async (tx) => {
+    const landed = {
+      table: pendingUploads,
+      land: async (connection: TestDatabase) =>
+        await connection.insert(pendingUploads).values(late),
+    };
+    await inTransaction(landed, async (tx) => {
       await tx.insert(pendingUploads).values([scanning, finalized, presigned]);
-      await landBeforeDelete({
-        land: async () => await tx.insert(pendingUploads).values(late),
-        run: async () =>
-          await deletePendingUploads({
-            tx,
-            currentUserId: userId,
-            retainedWorkspaceIds: [],
-            s3KeysToDelete,
-          }),
-        table: pendingUploads,
+      await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
+      await deletePendingUploads({
         tx,
+        currentUserId: userId,
+        s3KeysToDelete,
       });
       expect(
         await tx
@@ -221,18 +238,17 @@ describe("account deletion queues the objects of every row it deletes", () => {
     const staged = comparisonUpload();
     const late = comparisonUpload();
     const s3KeysToDelete: string[] = [];
-    await inTransaction(async (tx) => {
+    const landed = {
+      table: fileComparisonUploads,
+      land: async (connection: TestDatabase) =>
+        await connection.insert(fileComparisonUploads).values(late),
+    };
+    await inTransaction(landed, async (tx) => {
       await tx.insert(fileComparisonUploads).values(staged);
-      await landBeforeDelete({
-        land: async () => await tx.insert(fileComparisonUploads).values(late),
-        run: async () =>
-          await deleteFileComparisonUploads({
-            tx,
-            currentUserId: userId,
-            s3KeysToDelete,
-          }),
-        table: fileComparisonUploads,
+      await deleteFileComparisonUploads({
         tx,
+        currentUserId: userId,
+        s3KeysToDelete,
       });
       expect(
         await tx

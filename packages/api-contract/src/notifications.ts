@@ -16,6 +16,8 @@
 export const NOTIFICATION_KIND = {
   MENTION: "mention",
   COMMENT: "comment",
+  CHAT_COMMENT: "chat_comment",
+  CHAT_SHARED: "chat_shared",
   TASK_ASSIGNED: "task_assigned",
   REPORT_EXPORT_SUCCEEDED: "report_export_succeeded",
   REPORT_EXPORT_FAILED: "report_export_failed",
@@ -30,6 +32,8 @@ export type NotificationKind =
 export const NOTIFICATION_KINDS = [
   NOTIFICATION_KIND.MENTION,
   NOTIFICATION_KIND.COMMENT,
+  NOTIFICATION_KIND.CHAT_COMMENT,
+  NOTIFICATION_KIND.CHAT_SHARED,
   NOTIFICATION_KIND.TASK_ASSIGNED,
   NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
   NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
@@ -46,14 +50,16 @@ export const NOTIFICATION_KINDS = [
 const NOTIFICATION_KIND_RANK = {
   [NOTIFICATION_KIND.MENTION]: 1,
   [NOTIFICATION_KIND.COMMENT]: 2,
-  [NOTIFICATION_KIND.TASK_ASSIGNED]: 3,
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: 4,
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: 5,
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: 6,
-  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 7,
-  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 8,
-  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 9,
-  [NOTIFICATION_KIND.ANNOUNCEMENT]: 10,
+  [NOTIFICATION_KIND.CHAT_COMMENT]: 3,
+  [NOTIFICATION_KIND.TASK_ASSIGNED]: 4,
+  [NOTIFICATION_KIND.CHAT_SHARED]: 5,
+  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: 6,
+  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: 7,
+  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: 8,
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 9,
+  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 10,
+  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 11,
+  [NOTIFICATION_KIND.ANNOUNCEMENT]: 12,
 } as const satisfies Record<NotificationKind, number>;
 
 /**
@@ -74,6 +80,8 @@ export type DocumentCommentRef = {
 export const NOTIFICATION_KIND_MESSAGE_KEY = {
   [NOTIFICATION_KIND.MENTION]: "mention",
   [NOTIFICATION_KIND.COMMENT]: "comment",
+  [NOTIFICATION_KIND.CHAT_COMMENT]: "chatComment",
+  [NOTIFICATION_KIND.CHAT_SHARED]: "chatShared",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "taskAssigned",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: "reportExportSucceeded",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: "reportExportFailed",
@@ -117,6 +125,36 @@ export const NOTIFICATION_ENTITY_TYPES = [
 ] as const satisfies readonly NotificationEntityType[];
 
 /**
+ * One value per item an inbox lists: what its rows point at, or the row itself
+ * when it points at nothing. An item keeps it while its newest event changes.
+ */
+export const notificationItemKey = ({
+  entityId,
+  entityType,
+  id,
+}: {
+  entityId: string | null;
+  entityType: NotificationEntityType | null;
+  id: string;
+}): string =>
+  entityType === null || entityId === null ? id : `${entityType}:${entityId}`;
+
+/** Whether a person silenced an item: then only a mention of them reaches them. */
+export const NOTIFICATION_MUTE_STATE = {
+  muted: "muted",
+  unmuted: "unmuted",
+} as const;
+export type NotificationMuteState =
+  (typeof NOTIFICATION_MUTE_STATE)[keyof typeof NOTIFICATION_MUTE_STATE];
+
+/**
+ * How long an email waits for its notification to be read in the app. The
+ * wait is the job's own, kept in the queue, so a restart neither loses nor
+ * restarts it.
+ */
+export const NOTIFICATION_EMAIL_DELAY_SECONDS = 120;
+
+/**
  * Values a message parameter may take. Deliberately narrow: metadata is
  * message input, not a payload, so it can never carry nested state.
  */
@@ -140,6 +178,9 @@ export type NotificationMetadataByKind = TotalMetadataMap<{
   [NOTIFICATION_KIND.MENTION]: { actorName: string };
   // Who wrote it, never the words: the link opens the comment as it is now.
   [NOTIFICATION_KIND.COMMENT]: { actorName: string };
+  [NOTIFICATION_KIND.CHAT_COMMENT]: { actorName: string };
+  // Who shared it, never the chat's title.
+  [NOTIFICATION_KIND.CHAT_SHARED]: { actorName: string };
   // Who assigned it, never the task's name: like a mention, the row is a
   // pointer, and the link opens the task as it is now rather than a title
   // frozen at the moment of assignment.

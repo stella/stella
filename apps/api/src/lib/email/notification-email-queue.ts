@@ -1,16 +1,24 @@
 import type { Queue } from "bullmq";
 
+import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@stll/api-contract/notifications";
 import { chunk } from "@stll/concurrency/chunk";
 
+import { env } from "@/api/env";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import { createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { isTransactionalEmailConfigured } from "@/api/lib/email/email";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 export const NOTIFICATION_EMAIL_QUEUE_NAME = "notification-emails";
 const NOTIFICATION_EMAIL_JOB_NAME = "send";
+
+/** Only a local or end-to-end stack may shorten it: elsewhere the API refuses to start. */
+export const NOTIFICATION_EMAIL_DELAY_MS =
+  (env.E2E_NOTIFICATION_EMAIL_DELAY_SECONDS ??
+    NOTIFICATION_EMAIL_DELAY_SECONDS) * 1000;
 
 /** Jobs per `addBulk`. */
 const ENQUEUE_BATCH_SIZE = 100;
@@ -21,12 +29,19 @@ const QUEUE_OPERATION_TIMEOUT_MS = 2000;
  * one recipient, so naming it names both; the worker reads the recipient and
  * their settings from the database, never from the job.
  */
-export type NotificationEmailJobData = { notificationId: string };
+export type NotificationEmailJobData = {
+  notificationId: string;
+  /**
+   * The claim of an earlier attempt, if the mail service refused the email and
+   * the claim could not be given back: this job may take it over.
+   */
+  refusedClaim?: TimestampCasToken;
+};
 
 /**
  * Retries back off from thirty seconds; five attempts span about fifteen
- * minutes. Finished jobs are kept for a day, which is what makes a second
- * enqueue of the same notification a no-op.
+ * minutes. Finished jobs are kept for a day, so a second enqueue of the same
+ * notification is a no-op; the claim on its row stops one after that.
  */
 const NOTIFICATION_EMAIL_JOB_ATTEMPTS = 5;
 
@@ -67,7 +82,10 @@ export const enqueueNotificationEmails = async (
           batch.map((notificationId) => ({
             name: NOTIFICATION_EMAIL_JOB_NAME,
             data: { notificationId },
-            opts: { jobId: notificationEmailJobId(notificationId) },
+            opts: {
+              delay: NOTIFICATION_EMAIL_DELAY_MS,
+              jobId: notificationEmailJobId(notificationId),
+            },
           })),
         ),
       {

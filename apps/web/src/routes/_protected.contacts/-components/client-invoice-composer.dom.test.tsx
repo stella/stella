@@ -26,6 +26,7 @@ const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
@@ -417,10 +418,12 @@ const mount = async (client = newClient()) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={MEMBER}>
-            <RouterProvider router={router} />
-            <SavesBesideComposer />
-          </AuthenticatedUserProvider>
+          <PendingTextIntlScope formattingLocale="en">
+            <AuthenticatedUserProvider user={MEMBER}>
+              <RouterProvider router={router} />
+              <SavesBesideComposer />
+            </AuthenticatedUserProvider>
+          </PendingTextIntlScope>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -871,11 +874,9 @@ test("an invoice being saved stays on screen when its work is refreshed away", a
     screen.queryByText(messages.billing.invoiceComposer.nothingToBill),
   ).toBeNull();
   expect(
-    screen.getByText(
-      (text) =>
-        text.startsWith("Excl. VAT") &&
-        text.endsWith(`Total ${formatCurrencyAmount(24_600, "EUR")}`),
-    ),
+    screen.getByRole("heading", {
+      name: formatCurrencyAmount(24_600, "EUR"),
+    }),
   ).toBeDefined();
   await act(async () => reply.resolve(null));
   await screen.findByRole("heading", {

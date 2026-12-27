@@ -36,6 +36,7 @@ const notification: PushNotificationPointer = {
   workspaceId: "ws-1",
   entityType: "flow_run",
   entityId: "run-1",
+  commentId: null,
   documentComment: null,
   details: null,
 };
@@ -140,6 +141,7 @@ describe("push delivery", () => {
       workspaceId: "ws-1",
       entityType: "flow_run",
       entityId: "run-1",
+      commentId: null,
       documentCommentId: null,
       documentPropertyId: null,
     });

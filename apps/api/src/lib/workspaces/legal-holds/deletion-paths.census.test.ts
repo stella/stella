@@ -153,11 +153,7 @@ const STORAGE_DELETIONS = new Set([
   "deleteObject",
   "deleteObjects",
 ]);
-const HOLD_CHECKS = new Set([
-  "heldContactIds",
-  "requireNoHold",
-  "heldMatterIdsForAccount",
-]);
+const HOLD_CHECKS = new Set(["heldContactIds", "requireNoHold"]);
 /**
  * Checks a domain module makes for its own deletes: each takes the fence,
  * reads the `...Held` rule after it, and says what the delete must keep.
@@ -167,6 +163,7 @@ const DOMAIN_HOLD_CHECKS = new Map([
 ]);
 /** The calls that take the fence without checking a target. */
 const HOLD_FENCES = new Set([
+  "lockAccountHoldFences",
   "lockLegalHoldOrganization",
   "lockOrganizationForWholeOrganizationWork",
   "shareLegalHoldFences",
@@ -221,10 +218,6 @@ const EXCEPTIONS = new Map([
   [
     "lib/library/source-upload.ts",
     "Internal library source objects are organization-wide reference books, not matter evidence subject to litigation holds.",
-  ],
-  [
-    "lib/account-deletion-steps.ts",
-    "The account deletion caller computes heldMatterIdsForAccount inside the same transaction and passes retained matter ids to selective erasure; held sources are excluded from row and storage cleanup.",
   ],
   [
     "handlers/uploads/delete.ts",
@@ -390,11 +383,11 @@ const COMPUTED_TABLE_EXCEPTIONS = new Map([
 const CALLER_FENCED = new Map([
   [
     "lib/account-deletion-steps.ts",
-    "The account deletion takes every fence of the member's organizations in heldMatterIdsForAccount before its first step.",
+    "The account deletion takes every fence of the member's organizations in lockAccountHoldFences before its first step.",
   ],
   [
     "lib/auth-artifacts.ts",
-    "The member removal shares its organization's fence as its first statement; the account deletion takes every fence in heldMatterIdsForAccount.",
+    "The member removal shares its organization's fence as its first statement; the account deletion takes every fence in lockAccountHoldFences.",
   ],
   [
     "lib/workspaces/legal-holds/matter-derived-records.ts",
@@ -402,8 +395,18 @@ const CALLER_FENCED = new Map([
   ],
 ]);
 
+/**
+ * The module's one function its hold-governed deletes run through, which
+ * checks what the caller fenced. A delete there outside it is uncovered.
+ */
+const DELETE_OWNERS = new Map([
+  ["lib/account-deletion-steps.ts", "holdGovernedRows"],
+]);
+
 type Deletion = {
   location: string;
+  /** The calls the delete is, or is chained into, an argument of. */
+  passedTo: string[];
   guarded: boolean;
   /** Whether it excludes held rows, but no fence precedes it here. */
   unfenced: boolean;
@@ -638,6 +641,21 @@ const censusSource = (
     }
     return false;
   };
+  /** Up to the statement: a call in the same expression only. */
+  const receivingCalls = (node: Node): string[] => {
+    const calls: string[] = [];
+    const passed = new Set([node]);
+    for (const current of ancestorsOf(node, parents)) {
+      if (isFunctionLike(current)) {
+        break;
+      }
+      if (current.type === "CallExpression" && !passed.has(current.callee)) {
+        calls.push(canonicalName(current.callee) ?? COMPUTED_TABLE);
+      }
+      passed.add(current);
+    }
+    return calls;
+  };
   const deletions: Deletion[] = [];
   const recordDeletion = ({
     node,
@@ -652,6 +670,7 @@ const censusSource = (
     const fenced = follows(fencedFrom, node);
     deletions.push({
       location: `${locate(node.start).line}:${name}`,
+      passedTo: receivingCalls(node),
       guarded: checked || (excludesHeld && fenced),
       unfenced: !checked && excludesHeld && !fenced,
       exemptible: !neverExempt(name),
@@ -842,13 +861,15 @@ const uncoveredModule = (path: string, source: string): string[] => {
   const excepted = EXCEPTIONS.has(path);
   const computedExcepted = COMPUTED_TABLE_EXCEPTIONS.has(path);
   const callerFenced = CALLER_FENCED.has(path);
+  const owner = DELETE_OWNERS.get(path);
   return censusSource(source, path)
     .deletions.filter(
-      ({ exemptible, guarded, location, unfenced }) =>
-        !guarded &&
-        !(callerFenced && unfenced) &&
-        !(excepted && exemptible) &&
-        !(computedExcepted && location.endsWith(`:${COMPUTED_TABLE}`)),
+      ({ exemptible, guarded, location, passedTo, unfenced }) =>
+        (owner !== undefined && unfenced && !passedTo.includes(owner)) ||
+        (!guarded &&
+          !(callerFenced && unfenced) &&
+          !(excepted && exemptible) &&
+          !(computedExcepted && location.endsWith(`:${COMPUTED_TABLE}`))),
     )
     .map(({ location }) => `${path}:${location}`);
 };
@@ -1072,9 +1093,15 @@ describe("legal hold deletion path census", () => {
       aiMemoryHeld: "aiMemories",
       chatSubagentRunHeld: "chatSubagentRuns",
       chatThreadHeld: "chatThreads",
+      desktopEditHandoffHeld: "desktopEditHandoffs",
+      desktopEditSessionHeld: "desktopEditSessions",
+      fileChatThreadHeld: "fileChatThreads",
+      folioCollabRoomHeld: "folioCollabRooms",
       matterHeld: "workspaces",
       pdfSigningSessionHeld: "pdfSigningSessions",
+      pendingUploadHeld: "pendingUploads",
       skillBlindTestHeld: "skillBlindTests",
+      userFileHeld: "userFiles",
     });
   });
 
@@ -1086,6 +1113,7 @@ describe("legal hold deletion path census", () => {
     expect(censusSource(source).deletions).toEqual([
       {
         location: "1:workspaceContacts",
+        passedTo: ["execute"],
         guarded: false,
         unfenced: false,
         exemptible: true,
@@ -1185,6 +1213,26 @@ describe("legal hold deletion path census", () => {
     ] as const) {
       expect(
         uncoveredModule(teardown, `${imports}\nawait ${statement};`),
+      ).toEqual([...uncovered]);
+    }
+  });
+
+  test("an account deletion step's delete goes through the module's one owner", () => {
+    const path = "lib/account-deletion-steps.ts";
+    const remove =
+      "tx.delete(aiMemories).where(not(aiMemoryHeld)).returning(columns)";
+    for (const [statement, uncovered] of [
+      [`holdGovernedRows(${remove}, options)`, []],
+      [`queueDeletedObjects(holdGovernedRows(${remove}, options), keys)`, []],
+      [remove, [`${path}:2:aiMemories`]],
+      [`queueDeletedObjects(${remove}, keys)`, [`${path}:2:aiMemories`]],
+    ] as const) {
+      expect(
+        uncoveredModule(
+          path,
+          `import { aiMemoryHeld } from "@/api/lib/workspaces/legal-holds/holds";\nawait ${statement};`,
+        ),
+        statement,
       ).toEqual([...uncovered]);
     }
   });

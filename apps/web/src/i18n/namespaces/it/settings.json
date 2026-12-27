@@ -75,11 +75,20 @@
     "expiredTitle": "Questo link è scaduto",
     "invalidTitle": "Questo link non è valido"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Quando cambia una legge citata in una skill che puoi modificare, Claude Code o Codex scrive il suggerimento sul tuo computer usando il tuo abbonamento. Riceve il testo precedente e quello nuovo della disposizione e le righe interessate della skill.",
+    "running": "Sul tuo computer è in corso la scrittura di un suggerimento per una modifica della legge",
+    "stopped": "Interrotto fino a domani",
+    "title": "Scrivi sul tuo computer i suggerimenti quando cambia la legge"
+  },
   "notifications": {
+    "cannotOpen": "Questo elemento non si può più aprire",
     "empty": "Nessuna notifica",
     "emptyUnread": "Nessuna notifica non letta",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> ha commentato in una chat",
+      "chatShared": "<bdi>{actorName}</bdi> ha condiviso una chat con te",
       "comment": "<bdi>{actorName}</bdi> ha commentato un’attività",
       "flowRunAwaitingApproval": "Il flusso di lavoro <bdi>{flowName}</bdi> attende la tua approvazione",
       "flowRunCompleted": "Il flusso di lavoro <bdi>{flowName}</bdi> è terminato",
@@ -92,6 +101,12 @@
     },
     "loadOlder": "Carica le precedenti",
     "markAllRead": "Segna tutte come lette",
+    "mute": {
+      "mute": "Disattiva le notifiche di questa attività. Le menzioni verranno comunque segnalate.",
+      "muted": "Silenziata",
+      "unmute": "Silenziata. Riattiva le notifiche di questa attività"
+    },
+    "newCount": "{count, plural, one {# nuova} many {# nuove} other {# nuove}}",
     "preferences": {
       "channel": {
         "inApp": "Nell’app",
@@ -101,6 +116,14 @@
         "announcement": {
           "description": "Quando la tua organizzazione pubblica un annuncio.",
           "title": "Annunci"
+        },
+        "chatComment": {
+          "description": "Quando qualcuno commenta nella tua chat o dopo un tuo commento in una chat condivisa.",
+          "title": "Commenti nelle chat"
+        },
+        "chatShared": {
+          "description": "Quando qualcuno condivide una chat con te per nome.",
+          "title": "Chat condivise con te"
         },
         "comment": {
           "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
@@ -329,25 +352,39 @@
       "tokenHelp": "Token: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Un token senza valore viene omesso, insieme al suo separatore."
     },
     "invitations": {
+      "alreadyInvited": "Già invitato/a",
+      "alreadyListed": "Già in elenco: {value}",
+      "alreadyMember": "È già membro",
       "cancelConfirmDescription": "Il link di invito inviato a {email} smetterà di funzionare. Per invitare di nuovo questa persona, invia un nuovo invito.",
       "cancelInvitation": "Annulla invito",
-      "emailAddressLabel": "Indirizzo email",
-      "emailAddressPlaceholder": "utente@esempio.com",
+      "checkThese": "Controlla questi inviti",
+      "editAddress": "Modifica {email}",
+      "emailAddressesLabel": "Indirizzi email",
       "expires": "Scade",
-      "inviteMember": "Invita membro",
-      "inviteMemberDescription": "Invia un invito a unirsi alla tua organizzazione",
+      "external": "Esterno",
+      "invitePeople": "Invita persone",
+      "invitePeopleDescription": "Invita colleghi o altre persone nella tua organizzazione.",
       "invited": "Invitato",
       "keepInvitation": "Mantieni l’invito",
       "noInvitationsFound": "Nessun invito trovato",
+      "nobodyToInvite": "Inserisci l’indirizzo di una persona che non è ancora membro.",
+      "outcomeInvited": "Invito creato",
+      "outcomeNotSent": "Non ancora inviato",
+      "outcomeRefused": "Non invitato/a",
+      "peopleInvited": "{count, plural, one {# persona invitata} many {# persone invitate} other {# persone invitate}}",
+      "removeAddress": "Rimuovi {email}",
       "resendInvitation": "Invia di nuovo l’invito",
-      "sendInvitation": "Invia invito",
+      "retryAddresses": "{count, plural, one {Riprova # indirizzo} many {Riprova # indirizzi} other {Riprova # indirizzi}}",
+      "roleForAll": "Ruolo per tutte le persone in elenco",
+      "sendInvitations": "{count, plural, one {Invia invito} many {Invia # inviti} other {Invia # inviti}}",
       "statuses": {
         "accepted": "Accettato",
         "canceled": "Annullato",
         "expired": "Scaduto",
         "pending": "In attesa",
         "rejected": "Rifiutato"
-      }
+      },
+      "unconfirmedReason": "Il server non ha risposto. Riprovando non verrà inviata una seconda email."
     },
     "matterNumber": {
       "nextPreview": "Prossimo riferimento",
@@ -1054,10 +1091,11 @@
       "knowhowGroups": "Gruppi di condivisione delle conoscenze",
       "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
       "lawSuggestions": {
-        "description": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione, al massimo 5 volte al giorno. Nulla cambia finché qualcuno non approva il suggerimento. Viene usata la chiave AI della tua organizzazione.",
+        "description": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione, al massimo 5 volte al giorno. Nulla cambia finché qualcuno non approva il suggerimento. Viene scritto sul computer di un membro che ha acconsentito, altrimenti con la chiave AI della tua organizzazione.",
+        "nobodyAgreed": "Non viene scritto alcun suggerimento: la tua organizzazione non ha una propria chiave AI e nessun membro ha acconsentito all’uso del proprio computer.",
         "summary": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione. Nulla cambia finché qualcuno non approva il suggerimento.",
         "title": "Suggerimenti quando cambia la legge",
-        "unavailable": "Aggiungi prima la chiave AI della tua organizzazione.",
+        "unavailable": "Aggiungi la chiave AI della tua organizzazione o consenti le azioni AI sui computer dei membri.",
         "usedUpToday": "I {limit} suggerimenti di oggi sono esauriti. I prossimi arriveranno domani."
       },
       "legalPractice": "Attività legale",

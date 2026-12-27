@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,10 +13,10 @@ import path from "node:path";
 import {
   DESKTOP_SUPPORT_FLOOR_PATH,
   moveDesktopSupportFloor,
-  readDesktopRebuildPaths,
   readDesktopSupportFloor,
   resolveDesktopSupportFloor,
 } from "./check-desktop-support-floor";
+import { readDesktopRebuildPaths } from "./desktop-rebuild-paths";
 import { MAINTENANCE_CUT_GATES } from "./prepare-maintenance-release-gates";
 import { parseReleaseManifest } from "./promoted-release-policy";
 
@@ -332,6 +333,47 @@ describe("the committed desktop support floor", () => {
       },
       overriddenByAllowUnprovenMain: false,
     });
+  });
+
+  test.each([
+    {
+      message: "declares no rebuild_paths",
+      name: "names no paths",
+      script: "#!/usr/bin/env bash\n",
+    },
+    { message: "cannot read", name: "is missing", script: null },
+  ])("cannot decide when the rebuild script $name", ({ message, script }) => {
+    const checkout = mkdtempSync(path.join(tmpdir(), "stella-support-floor-"));
+    try {
+      for (const file of [
+        "apps/landing/src/data/changelog-release-dates.json",
+        DESKTOP_SUPPORT_FLOOR_PATH,
+        "packages/portable-path/src/index.ts",
+        "scripts/check-desktop-support-floor.ts",
+        "scripts/desktop-rebuild-paths.ts",
+        "scripts/promoted-release-policy.ts",
+      ]) {
+        mkdirSync(path.dirname(path.join(checkout, file)), { recursive: true });
+        copyFileSync(path.join(ROOT, file), path.join(checkout, file));
+      }
+      if (script !== null) {
+        writeFileSync(
+          path.join(checkout, "scripts/detect-desktop-release-changes.sh"),
+          script,
+        );
+      }
+      const gate = Bun.spawnSync(
+        [
+          process.execPath,
+          path.join(checkout, "scripts/check-desktop-support-floor.ts"),
+        ],
+        { stderr: "pipe", stdout: "ignore" },
+      );
+      expect(gate.stderr.toString()).toContain(message);
+      expect(gate.exitCode).toBe(2);
+    } finally {
+      rmSync(checkout, { force: true, recursive: true });
+    }
   });
 
   test("the desktop rebuild paths are read from their owner", () => {

@@ -11,6 +11,8 @@ import {
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
+
 import {
   chatMessages,
   chatThreads,
@@ -239,7 +241,10 @@ const createRunningTurn = async (): Promise<Fixture> => {
     {
       type: EventType.CUSTOM,
       name: OWNER_ONLY_EVENT,
-      value: { toolCallId: "call-1", approval: { id: "approval-1" } },
+      value: {
+        toolCallId: "call-1",
+        approval: { id: engineApprovalId("call-1") },
+      },
     },
   ]);
   return {

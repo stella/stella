@@ -75,11 +75,20 @@
     "expiredTitle": "Dieser Link ist abgelaufen",
     "invalidTitle": "Dieser Link ist ungültig"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Ändert sich ein Gesetz, das in einem Skill zitiert wird, den Sie bearbeiten dürfen, schreibt Claude Code oder Codex auf Ihrem Computer den Vorschlag und nutzt dafür Ihr eigenes Abonnement. Übermittelt werden die alte und die neue Fassung der Vorschrift und die betroffenen Zeilen des Skills.",
+    "running": "Auf Ihrem Computer entsteht ein Vorschlag zu einer Gesetzesänderung",
+    "stopped": "Bis morgen gestoppt",
+    "title": "Vorschläge bei Gesetzesänderungen auf Ihrem Computer schreiben"
+  },
   "notifications": {
+    "cannotOpen": "Lässt sich nicht mehr öffnen",
     "empty": "Noch keine Benachrichtigungen",
     "emptyUnread": "Keine ungelesenen Benachrichtigungen",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
+      "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
       "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> abgeschlossen",
@@ -92,6 +101,12 @@
     },
     "loadOlder": "Ältere laden",
     "markAllRead": "Alle als gelesen markieren",
+    "mute": {
+      "mute": "Diese Aufgabe stummschalten. Erwähnungen werden Ihnen weiterhin gemeldet.",
+      "muted": "Stumm",
+      "unmute": "Stumm. Stummschaltung dieser Aufgabe aufheben"
+    },
+    "newCount": "{count, plural, one {# neu} other {# neu}}",
     "preferences": {
       "channel": {
         "inApp": "In der App",
@@ -101,6 +116,14 @@
         "announcement": {
           "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
           "title": "Ankündigungen"
+        },
+        "chatComment": {
+          "description": "Wenn jemand in Ihrem Chat oder nach Ihrem Kommentar in einem geteilten Chat kommentiert.",
+          "title": "Kommentare in Chats"
+        },
+        "chatShared": {
+          "description": "Wenn jemand einen Chat namentlich mit Ihnen teilt.",
+          "title": "Mit Ihnen geteilte Chats"
         },
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
@@ -329,25 +352,39 @@
       "tokenHelp": "Platzhalter: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Ein Platzhalter ohne Wert entfällt samt Trennzeichen."
     },
     "invitations": {
+      "alreadyInvited": "Bereits eingeladen",
+      "alreadyListed": "Bereits auf der Liste: {value}",
+      "alreadyMember": "Bereits Mitglied",
       "cancelConfirmDescription": "Der an {email} gesendete Einladungslink funktioniert dann nicht mehr. Um diese Person erneut einzuladen, senden Sie eine neue Einladung.",
       "cancelInvitation": "Einladung stornieren",
-      "emailAddressLabel": "E-Mail-Adresse",
-      "emailAddressPlaceholder": "benutzer@example.com",
+      "checkThese": "Prüfen Sie diese Einladungen",
+      "editAddress": "{email} bearbeiten",
+      "emailAddressesLabel": "E-Mail-Adressen",
       "expires": "Läuft ab",
-      "inviteMember": "Mitglied einladen",
-      "inviteMemberDescription": "Senden Sie eine Einladung zu Ihrer Organisation",
+      "external": "Extern",
+      "invitePeople": "Personen einladen",
+      "invitePeopleDescription": "Laden Sie Kolleginnen, Kollegen oder andere Personen in Ihre Organisation ein.",
       "invited": "Eingeladen",
       "keepInvitation": "Einladung behalten",
       "noInvitationsFound": "Keine Einladungen gefunden",
+      "nobodyToInvite": "Geben Sie die Adresse einer Person ein, die noch kein Mitglied ist.",
+      "outcomeInvited": "Eingeladen",
+      "outcomeNotSent": "Noch nicht gesendet",
+      "outcomeRefused": "Nicht eingeladen",
+      "peopleInvited": "{count, plural, one {# Person eingeladen} other {# Personen eingeladen}}",
+      "removeAddress": "{email} entfernen",
       "resendInvitation": "Einladung erneut senden",
-      "sendInvitation": "Einladung senden",
+      "retryAddresses": "{count, plural, one {# Adresse erneut versuchen} other {# Adressen erneut versuchen}}",
+      "roleForAll": "Rolle für alle auf der Liste",
+      "sendInvitations": "{count, plural, one {Einladung senden} other {# Einladungen senden}}",
       "statuses": {
         "accepted": "Angenommen",
         "canceled": "Storniert",
         "expired": "Abgelaufen",
         "pending": "Ausstehend",
         "rejected": "Abgelehnt"
-      }
+      },
+      "unconfirmedReason": "Der Server hat nicht geantwortet. Ein erneuter Versuch sendet keine zweite E-Mail."
     },
     "matterNumber": {
       "nextPreview": "Nächstes Aktenzeichen",
@@ -1054,10 +1091,11 @@
       "knowhowGroups": "Know-how-Gruppen",
       "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
       "lawSuggestions": {
-        "description": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor, höchstens fünfmal am Tag. Nichts ändert sich, bis jemand den Vorschlag genehmigt. Dafür wird der eigene KI-Schlüssel Ihrer Organisation verwendet.",
+        "description": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor, höchstens fünfmal am Tag. Nichts ändert sich, bis jemand den Vorschlag genehmigt. Er entsteht auf dem Computer eines Mitglieds, das zugestimmt hat, sonst mit dem eigenen KI-Schlüssel Ihrer Organisation.",
+        "nobodyAgreed": "Es entstehen keine Vorschläge: Ihre Organisation hat keinen eigenen KI-Schlüssel, und kein Mitglied hat der Nutzung seines Computers zugestimmt.",
         "summary": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor. Nichts ändert sich, bis jemand den Vorschlag genehmigt.",
         "title": "Vorschläge bei Gesetzesänderungen",
-        "unavailable": "Fügen Sie zuerst den eigenen KI-Schlüssel Ihrer Organisation hinzu.",
+        "unavailable": "Fügen Sie den eigenen KI-Schlüssel Ihrer Organisation hinzu oder erlauben Sie KI-Aktionen auf den Computern der Mitglieder.",
         "usedUpToday": "Die heutigen {limit} Vorschläge sind aufgebraucht. Die nächsten folgen morgen."
       },
       "legalPractice": "Rechtspraxis",

@@ -18,6 +18,7 @@ import type {
   DesktopRunnerCheckpointEvent,
 } from "@stll/api-contract/desktop-runner";
 import { DICTATION_CLEANUP_TEXT_SYSTEM_PROMPT } from "@stll/api-contract/dictation-cleanup-model";
+import { scheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createDetached } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -36,10 +37,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../harness/adapter";
-import {
-  createChunkCoalescer,
-  scheduleTimeout,
-} from "../harness/chunk-coalescer";
+import { createChunkCoalescer } from "../harness/chunk-coalescer";
 import {
   type ClaudeCodeHarnessAdapterOptions,
   claudeCodeLaunch,
@@ -332,6 +330,8 @@ export type SidecarHostOptions = {
    * desktop's `harness.process_granted` before the run or probe fails.
    */
   processGrantTimeoutMs: number;
+  /** How long a kept process waits for the chat's next turn. */
+  liveSessionIdleMs?: number;
   /** The browser tools each run gets; `null` without a browser bridge. */
   browser: LocalBrowserMcp | null;
 };
@@ -1775,16 +1775,24 @@ export class SidecarHost {
       idle: setTimeout(() => {
         this.options.log("ended a chat's background work at the idle limit");
         this.track(this.endLive(entry));
-      }, LIVE_SESSION_IDLE_MS),
+      }, this.options.liveSessionIdleMs ?? LIVE_SESSION_IDLE_MS),
     };
     this.live.set(workspaceDir, entry);
     this.options.log("kept a harness process for its background work");
+    let told: number | null = null;
+    // A process held for an unread result alone reported its 0 already.
+    const tell = (count: number) => {
+      if (count !== told) {
+        told = count;
+        this.reportTasks(entry.runId, count);
+      }
+    };
     const forgetEnded = () => {
       if (this.live.get(workspaceDir) !== entry) {
         return;
       }
       this.forgetLive(entry);
-      this.reportTasks(entry.runId, 0);
+      tell(0);
       this.dropEndpoints(entry);
       this.track(this.reportLateLoss(entry));
     };
@@ -1795,12 +1803,12 @@ export class SidecarHost {
         return;
       }
       if (this.live.get(workspaceDir) === entry) {
-        this.reportTasks(entry.runId, count);
+        tell(count);
       }
     });
     // A session that held only a result had no count left to change.
     this.detached(session.ended.then(forgetEnded), "sidecar.live.ended");
-    this.reportTasks(entry.runId, session.backgroundTasks);
+    tell(session.backgroundTasks);
   }
 
   /** Take a kept process out of the folder's keeping. */

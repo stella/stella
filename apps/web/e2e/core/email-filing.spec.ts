@@ -111,7 +111,6 @@ test(
       timeoutMs: JOB_SCRIPT_TIMEOUT_MS,
     });
     await expect(message).toBeVisible(filed);
-    await expect(message).toContainText("Uploaded email file");
     await expect(message).toContainText(SENDER);
 
     const [record, ...others] = await readFiledMail(request, matter.id);
@@ -138,8 +137,11 @@ test(
     ).toBe(true);
 
     await message.click(ready);
+    const details = page.getByRole("button", { name: "Details", exact: true });
+    await details.click(ready);
     await expect(page.getByText(`Uploaded by ${UPLOADER}`)).toBeVisible(ready);
     await page.reload({ waitUntil: "commit" });
+    await details.click(ready);
     await expect(page.getByText(`Uploaded by ${UPLOADER}`)).toBeVisible(ready);
     await expect(page.getByText(BODY)).toBeVisible(ready);
     // The email opens in a frame that may run no script, and the browser says

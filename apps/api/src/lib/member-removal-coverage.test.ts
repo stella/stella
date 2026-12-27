@@ -48,6 +48,8 @@ const OWED_WORK_MEMBER_IDS = {
     "Whom a stored version's word count runs as; the count belongs to the matter and is still stored.",
   "task_comment_mention.userIds":
     "Whom a comment names; read again against the membership and the matter before anyone is told.",
+  "chat_comment_mention.userIds":
+    "Whom a comment in a chat names; read again against who reads the chat before anyone is told.",
   "document_comment_mention.mentions.authorId":
     "Who wrote the comment; read again against the membership and the matter before anyone is told.",
   "document_comment_mention.mentions.userId":
@@ -216,6 +218,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "correspondence_filers.filed_by_display",
   "database_backfill_states.batch",
   "desktop_edit_handoffs.linked_account",
+  // The matter, document and file version open beside the run's chat.
+  "desktop_runner_runs.open_document",
   // Harness reports: ids, states, versions and models.
   "desktop_runners.harnesses",
   // Folders linked on the computer: link ids, folder names and states.
@@ -627,6 +631,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "document_comment_mentions.author_id":
     "Retained attribution or request history; this column grants no matter membership.",
+  "inbox_item_marks.user_id":
+    "Whose Inbox a mark is about; the row policy also requires present access to the matter.",
+  "inbox_item_marks.passed_on_to":
+    "Whom an item was passed on to; reading it also requires present access to the matter.",
   "comment_mentions.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "comments.author_id":
@@ -659,6 +667,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "matter_inbound_addresses.revoked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "notification_mutes.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
   "notifications.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "push_devices.user_id":
@@ -835,6 +845,10 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "A share naming the person stays while they stay in the organization; every read re-checks access to the thread's matters, so it shows nothing until they can open them again, and organization removal deletes it.",
   "timer_activity_devices.user_id":
     "The person's own phones in the organization, which stays theirs; the Lock Screen names a matter only while the person can still reach it, and organization removal deletes the rows.",
+  "agent_skill_law_member_settings.organization_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
+  "agent_skill_law_member_settings.user_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
   "billing_draft_user_settings.user_id":
     "Organization-wide consent and preferences remain for the person's other matters; organization removal deletes them.",
   "request_idempotency_receipts.user_id":

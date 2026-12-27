@@ -278,6 +278,14 @@
     "chatAbout": "تحدّث عن هذا",
     "choosePromptImprovementStrategy": "خيارات تحسين الطلب",
     "commandsSection": "الأوامر",
+    "comments": {
+      "cannotOpenYet": "{names}: لا وصول إلى هذه الدردشة بعد.",
+      "earlierVersion": "تعليقات على نسخة سابقة من الإجابة",
+      "notSharedYet": "لم تتم المشاركة بعد",
+      "onlyPeople": "يراها الأشخاص فقط.",
+      "shareAndComment": "مشاركة للعرض والتعليق",
+      "shareExplained": "المشاركة تُظهر الدردشة كاملة، والرسائل اللاحقة أيضًا. ويتوقف الذكاء الاصطناعي هنا عن استخدام ذاكرتك الشخصية وموصّلاتك."
+    },
     "composer": {
       "waitForChat": "انتظر حتى تصبح الدردشة جاهزة للإرسال."
     },
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "تحتوي المسودة على تعديلات أخرى",
     "takeOverDraftChangedDescription": "انشرها أو تجاهلها أولًا، وإلا استبدلها الاقتراح.",
     "takenOver": "نُقل إلى المسودة",
-    "updateToCurrent": "التحديث إلى النسخة الحالية"
+    "updateToCurrent": "التحديث إلى النسخة الحالية",
+    "writtenInCloudInstead": "كُتب في السحابة لأن أيًّا من أجهزة الأعضاء لم يتولَّه",
+    "writtenOnMemberComputer": "كُتب على حاسوب أحد الأعضاء · {harness}"
   },
   "webSearch": {
     "settings": {

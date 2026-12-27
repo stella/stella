@@ -162,5 +162,9 @@
   {
     "name": "Test desktop bridge CI guards",
     "reason": "Replaced by Test desktop bridge version guard: the desktop Rust change selection it also tested moved into the CI planner, whose tests cover it."
+  },
+  {
+    "name": "Test journey checks",
+    "reason": "Renamed to Test scheduled read journeys, which runs the same tests after the dependency install they now need."
   }
 ]

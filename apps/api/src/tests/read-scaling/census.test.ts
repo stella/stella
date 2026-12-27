@@ -82,6 +82,7 @@ import {
 } from "./global-search-split";
 import { graphToolsScalingScenarios } from "./graph-tools";
 import { hiddenTextScalingScenario } from "./hidden-text";
+import { inboxScalingScenarios } from "./inbox";
 import { internalLibraryScalingScenarios } from "./internal-library";
 import { invoicePaymentScalingScenarios } from "./invoice-payments";
 import { invoiceSendScalingScenarios } from "./invoice-sends";
@@ -99,7 +100,9 @@ import { memberRoleScalingScenario } from "./member-role";
 import { memoryGetScalingScenario } from "./memory-get";
 import { mobileClientMetadataScalingScenario } from "./mobile-client-metadata";
 import { mobileUpdateScalingScenario } from "./mobile-updates";
+import { myLawSuggestionsScalingScenario } from "./my-law-suggestions";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
+import { notificationsScalingScenario } from "./notifications";
 import { organizationAuditExportScalingScenario } from "./organization-audit-export";
 import { organizationCreateScalingScenario } from "./organization-create";
 import { organizationGroupScalingScenarios } from "./organization-groups";
@@ -161,6 +164,7 @@ import {
 } from "./surface";
 import {
   taskCommentsScalingScenario,
+  taskMuteStateScalingScenario,
   taskPeopleScalingScenario,
 } from "./task-comments";
 import { timeEntryReportScalingScenario } from "./time-entry-report";
@@ -254,9 +258,12 @@ const measuredApiScenarios = [
   ...similarDocumentsScalingScenarios,
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,
+  ...inboxScalingScenarios,
   memberCandidatesScalingScenario,
   taskCommentsScalingScenario,
+  taskMuteStateScalingScenario,
   taskPeopleScalingScenario,
+  notificationsScalingScenario,
   hiddenTextScalingScenario,
   mobileUpdateScalingScenario,
   pinSyncScalingScenario,
@@ -286,6 +293,7 @@ const measuredApiScenarios = [
   memoryGetScalingScenario,
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,
+  myLawSuggestionsScalingScenario,
 ];
 const measuredApiReads = [
   ...apiApp.routes

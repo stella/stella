@@ -170,6 +170,7 @@ export {
   BanknoteIcon,
   BatteryFullIcon,
   BellIcon,
+  BellOffIcon,
   BlocksIcon,
   BoldIcon,
   BookTextIcon,
@@ -402,5 +403,6 @@ export {
   XIcon,
   XSquareIcon,
   ZapIcon,
+  ZoomInIcon,
 } from "lucide-react";
 // @generated-end
