@@ -234,9 +234,10 @@ const TimersBody = ({
   }
   if (timers.value.length === 0) {
     return (
-      <EmptyCard title={t("emptyTitle")}>
-        <StartTimer label={t("startTimer")} />
-      </EmptyCard>
+      <EmptyCard
+        action={<StartTimer label={t("startTimer")} />}
+        title={t("emptyTitle")}
+      />
     );
   }
   // The server keeps one timer running; it opens the screen.

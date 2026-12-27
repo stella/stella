@@ -241,11 +241,6 @@ const PARAM_EXEMPTIONS = [
       "This retired opaque table URL is a redirect-only compatibility leaf.",
   },
   {
-    path: "/tools/$slug",
-    reason:
-      "Public tool slugs resolve from a static registry and have a dedicated leaf not-found component.",
-  },
-  {
     path: "/knowledge/library_/$workId/$editionId",
     reason:
       "Internal library reader resolves work and edition inside its member-only query and renders not-found feedback inline.",
@@ -286,7 +281,7 @@ test("every parameterized route and child-bearing layout has a not-found policy"
   })) satisfies RouteNotFoundCensusEntry[];
   expect(
     entries.flatMap(({ path, rendersShell }) => (rendersShell ? [path] : [])),
-  ).toEqual(expect.arrayContaining(["/law", "/tools"]));
+  ).toEqual(expect.arrayContaining(["/law"]));
   const routerSource = await readFile(
     nodePath.join(import.meta.dir, "../../router.tsx"),
     "utf-8",

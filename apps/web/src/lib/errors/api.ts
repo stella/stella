@@ -43,6 +43,7 @@ import {
   FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   normalizeApiError,
   parseApiErrorValue,
@@ -678,6 +679,7 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenLimitReached]:
     "errors.apiCodes.scimTokenLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotActive]: STATUS_ERROR_KEYS.conflict,
   [SSO_SETTINGS_REFUSAL_CODE.scimOperationFailed]:
     "errors.apiCodes.scimOperationFailed",
 } as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
@@ -750,6 +752,7 @@ const CODE_ERROR_KEYS = {
     "internalLibrary.collectionLimitReached",
   [CATEGORY_NOT_FOUND_ERROR_CODE]: "templates.categoryMissing",
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
+  [MATTER_DELETION_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
   vat_rate_missing: "errors.apiCodes.vatRateMissing",

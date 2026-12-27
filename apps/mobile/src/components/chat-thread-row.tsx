@@ -369,24 +369,14 @@ const ThreadPressable = ({
         >
           <ListItemContent
             description={thread.matterName}
-            title={
-              <View className="flex-row items-center gap-1.5">
-                {unread ? (
-                  <View className="bg-info size-2 rounded-full" />
-                ) : null}
-                <View className="flex-1">
-                  <Text numberOfLines={2} variant="rowTitle">
-                    {title}
-                  </Text>
-                </View>
-              </View>
-            }
+            title={title}
             trailing={
               <View className="flex-row items-center gap-1.5">
                 {mark === undefined ? null : <RunStateMark state={mark} />}
                 <Text variant="caption">{when}</Text>
               </View>
             }
+            unread={unread}
           >
             {sharedBy === undefined ? null : (
               <ChatThreadSharedBy owner={sharedBy} />

@@ -631,6 +631,13 @@ export const reapOwnerlessChatTurnOnTx = async ({
   await interruptExpiredRunningChatTurnOnTx({ pings, threadId, tx });
 };
 
+/** Why a thread cannot take a new turn. */
+export type ChatTurnRefusal = "history-changed" | "turn-running";
+
+/** Whether the thread takes a new turn, by its running turn alone. */
+type ChatTurnReservation =
+  Exclude<ChatTurnRefusal, "history-changed"> | "reserved" | "thread-gone";
+
 /**
  * Lock the thread before a caller writes its new user message. A running turn
  * cannot be superseded while its lease is live, nor a handed-over one before
@@ -638,7 +645,7 @@ export const reapOwnerlessChatTurnOnTx = async ({
  * lapses, end the turn atomically under the same lock so it cannot block
  * every future message.
  */
-export const canAcceptChatTurnOnTx = async ({
+export const reserveChatTurnOnTx = async ({
   pings,
   threadId,
   tx,
@@ -646,9 +653,9 @@ export const canAcceptChatTurnOnTx = async ({
   pings: ChatRunPings;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<boolean> => {
+}): Promise<ChatTurnReservation> => {
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-    return false;
+    return "thread-gone";
   }
   await interruptExpiredRunningChatTurnOnTx({ pings, threadId, tx });
   const live = await tx.query.chatTurns.findFirst({
@@ -658,11 +665,8 @@ export const canAcceptChatTurnOnTx = async ({
     },
     columns: { id: true },
   });
-  return live === undefined;
+  return live === undefined ? "reserved" : "turn-running";
 };
-
-/** Why a thread cannot take a new turn. */
-export type ChatTurnRefusal = "history-changed" | "turn-running";
 
 /**
  * Lock the thread before a caller writes a new user message, and hold the
@@ -682,11 +686,11 @@ export const reservePlannedChatTurnOnTx = async ({
   pings: ChatRunPings;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<ChatTurnRefusal | "reserved" | "thread-gone"> => {
+}): Promise<ChatTurnRefusal | ChatTurnReservation> => {
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
     return "thread-gone";
   }
-  // Compared before `canAcceptChatTurnOnTx` ends an expired turn: that writes
+  // Compared before `reserveChatTurnOnTx` ends an expired turn: that writes
   // the message the expired turn resumed, a change this transaction makes.
   if (
     !(await isChatHistorySnapshotCurrentOnTx({
@@ -697,9 +701,7 @@ export const reservePlannedChatTurnOnTx = async ({
   ) {
     return "history-changed";
   }
-  return (await canAcceptChatTurnOnTx({ pings, threadId, tx }))
-    ? "reserved"
-    : "turn-running";
+  return await reserveChatTurnOnTx({ pings, threadId, tx });
 };
 
 /**
@@ -835,6 +837,7 @@ const cutShortHeldMessageOnTx = async ({
  */
 export type ChatTurnAcceptanceResult =
   | { type: "refused" }
+  | { type: "thread-gone" }
   | {
       superseded: PersistableTerminalAssistantMessage | undefined;
       type: "accepted";
@@ -858,14 +861,21 @@ export const insertChatTurnAcceptanceOnTx = async ({
   const now = databaseNow();
   // The caller normally reserved this lock before persisting the user
   // message. Keep the check here too so direct callers retain the invariant.
-  if (
-    !(await canAcceptChatTurnOnTx({
-      pings,
-      threadId: acceptance.threadId,
-      tx,
-    }))
-  ) {
-    return { type: "refused" };
+  const reservation = await reserveChatTurnOnTx({
+    pings,
+    threadId: acceptance.threadId,
+    tx,
+  });
+  switch (reservation) {
+    case "reserved":
+      break;
+    case "thread-gone":
+      return { type: "thread-gone" };
+    case "turn-running":
+      return { type: "refused" };
+    default:
+      reservation satisfies never;
+      return panic("Unhandled chat turn reservation");
   }
   const awaiting = await tx.query.chatTurns.findFirst({
     where: {

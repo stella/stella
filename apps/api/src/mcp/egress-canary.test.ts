@@ -31,6 +31,7 @@ import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-conte
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
+  storedInvoiceVersion,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1913,7 +1914,7 @@ describe("MCP anonymization canary corpus", () => {
               ...buyerSeeds,
               paidAt: null,
               createdAt: new Date("2026-01-01"),
-              updatedAt: new Date("2026-01-01"),
+              updatedAt: storedInvoiceVersion("2026-01-01"),
               payments: [],
               timeEntries: [
                 {

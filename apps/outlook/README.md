@@ -200,10 +200,10 @@ Exchange"). It does not advertise a mobile command surface. Browser sample
 data is restricted to development builds; a production build fails closed
 when the Office runtime is unavailable.
 
-The add-in declares `en-US` as its only Marketplace locale. Runtime locale
-selection prefers Office's display language, then the browser language, and
-falls back to English. Adding a language needs a complete message catalog and
-matching localized manifest resources.
+The pane speaks every language stella ships (`src/i18n/langs`, keyed by
+`@stll/locales`): Outlook's display language, else the browser's, else
+English. The manifest declares `en-US` as the add-in's only Marketplace locale;
+localized manifest resources come with a listing in that language.
 
 There is no event-based activation or Smart Alerts. `src/commands.ts` is an
 isolated Office-only runtime, checked at build time against React and

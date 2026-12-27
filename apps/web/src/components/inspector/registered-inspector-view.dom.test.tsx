@@ -31,6 +31,7 @@ const neverLoads = Promise.withResolvers<{ default: () => null }>();
 const LOADING_VIEW = "test-loading-view";
 registerInspectorView<null>({
   type: LOADING_VIEW,
+  audience: "member",
   render: lazy(async () => await neverLoads.promise),
   railIcon: () => null,
   validate: (payload): payload is null => payload === null,

@@ -61,6 +61,7 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { subscribeUser } from "@/api/lib/sse";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { apiApp } from "@/api/server";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   initAgentAuthTestDb,
@@ -716,6 +717,7 @@ describe("SCIM provisioning boundaries", () => {
       organizationId: revoked.organizationId,
       credentialId: credential?.credentialId ?? panic("no SCIM credential"),
       actorId: revoked.owner.userId,
+      recordAuditEvent: auditRecorderDouble(),
     });
     expect(Result.isOk(revocation)).toBe(true);
     expect((await scimRequest(revoked.token, "GET", "Users")).status).toBe(401);

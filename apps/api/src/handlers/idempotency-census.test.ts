@@ -128,6 +128,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PUT /v1/inbox/passed-on": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/inbox/seen": {
     type: "non-replay",
     reason: "current-state",

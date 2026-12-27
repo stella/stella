@@ -379,6 +379,7 @@ import type {
   SafeHandlerGenerator,
 } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { CONTENT_DELIVERY_AUDIT_ACTION } from "@/api/lib/audited-download";
@@ -1381,26 +1382,23 @@ const answeredApprovalToolNamesOf = ({
       : null,
   );
 
-type CreateTurnVisualOriginOptions = {
+type ContinuedAnswerOptions = {
   incomingMessage: Pick<PersistableChatMessage, "id" | "role">;
   persistedMessage: ThreadValidationState["persistedMessage"];
 };
 
-const createTurnVisualOrigin = ({
+/** What the turn this request goes on with has stored of its answer. */
+const continuedAnswer = ({
   incomingMessage,
   persistedMessage,
-}: CreateTurnVisualOriginOptions) =>
-  createVisualResourceOrigin({
-    persistedParts:
-      incomingMessage.role === "assistant" &&
-      persistedMessage?.role === "assistant"
-        ? chatMessageFromPersisted({
-            content: persistedMessage.content,
-            id: incomingMessage.id,
-            role: persistedMessage.role,
-          }).parts
-        : [],
-  });
+}: ContinuedAnswerOptions) =>
+  incomingMessage.role === "assistant" && persistedMessage?.role === "assistant"
+    ? chatMessageFromPersisted({
+        content: persistedMessage.content,
+        id: incomingMessage.id,
+        role: persistedMessage.role,
+      })
+    : undefined;
 
 type MemberCommandRequest = {
   headers: Readonly<Record<string, string>>;
@@ -3786,15 +3784,16 @@ export const createSendMessage = (
         // catalog and connector tools, which are known only later. Skill
         // availability is decided over the same inputs before the catalog
         // reaches the prompt, so an offered skill always has its tools.
-        const visualOrigin =
+        const storedAnswer =
           answerAgain === null
-            ? createTurnVisualOrigin({
+            ? continuedAnswer({
                 incomingMessage: body.message,
                 persistedMessage: validationThreadState.persistedMessage,
               })
-            : createVisualResourceOrigin({
-                persistedParts: answerAgain.message.parts,
-              });
+            : answerAgain.message;
+        const visualOrigin = createVisualResourceOrigin({
+          persistedParts: arrayOrEmpty(storedAnswer?.parts),
+        });
         const visualTools = {
           origin: visualOrigin,
           preview: async (document: string) =>
@@ -4111,6 +4110,7 @@ export const createSendMessage = (
                   sourceScopes,
                   mentionedEntities: chatContext.mentionedEntities,
                   latestUserMessageUrls,
+                  storedAnswer,
                   externalConnectors,
                   modelAdmission,
                   externalTools: externalMcpTools?.tools,

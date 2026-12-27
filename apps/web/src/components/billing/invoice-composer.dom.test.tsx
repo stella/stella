@@ -127,6 +127,11 @@ const prefill = (issueBlockers: InvoiceIssueBlocker[]) =>
 
 /** A fixed answer to the issue request; without one the server issues it. */
 let transitionAnswer: Response | null = null;
+/** What the stored invoice is worth when it is read. */
+let storedAmount = 20_000;
+/** Holds back every read of the invoice after the first. */
+let holdLaterReads: Promise<undefined> | undefined;
+let invoiceReads = 0;
 /** When the issue request loses its reply. */
 let lostReply: "before_commit" | "after_commit" | null = null;
 /** What the person gets in place of the lost reply. */
@@ -202,11 +207,15 @@ globalThis.fetch = Object.assign(
       if (!invoiceReadable) {
         throw new TypeError("Connection lost while reading the invoice");
       }
+      invoiceReads += 1;
+      if (invoiceReads > 1) {
+        await holdLaterReads;
+      }
       return Response.json({
         id: INVOICE_ID,
         status: invoiceStatus,
         invoiceNumber: invoiceStatus === "draft" ? null : INVOICE_NUMBER,
-        totalAmount: 20_000,
+        totalAmount: storedAmount,
         currency: "EUR",
         dueDate: "2026-11-13",
       });
@@ -234,6 +243,9 @@ afterEach(async () => {
   holdDraft = undefined;
   transitionAnswer = null;
   lostReply = null;
+  storedAmount = 20_000;
+  holdLaterReads = undefined;
+  invoiceReads = 0;
   lostAs = "connection";
   voidedOnceIssued = false;
   invoiceStatus = "draft";
@@ -553,6 +565,26 @@ test.each([{ kind: "connection" }, { kind: "crash" }] as const)(
     ).toHaveLength(1);
   },
 );
+
+test("a draft read back after a lost issue shows what it is worth now", async () => {
+  lostReply = "before_commit";
+  storedAmount = 45_600;
+  const laterReads = Promise.withResolvers<undefined>();
+  holdLaterReads = laterReads.promise;
+  await mountAtIssueStep([]);
+
+  await click(messages.billing.invoiceComposer.issueInvoice);
+
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  expect(document.body.textContent).toContain("456.00");
+  expect(document.body.textContent).not.toContain("200.00");
+  await act(async () => {
+    laterReads.resolve(undefined);
+    await laterReads.promise;
+  });
+});
 
 test("an issue nobody can confirm says so until the invoice can be read", async () => {
   lostReply = "after_commit";

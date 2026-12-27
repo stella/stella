@@ -182,8 +182,9 @@ export const deliverKeyboardOutcome = (
 ): boolean =>
   keyboardDictation()?.deliver(
     jobId,
-    outcome.type,
-    outcome.type === "text" ? outcome.text : null,
+    // The iOS keyboard takes any text as "text".
+    outcome.type === "partial" && Platform.OS === "ios" ? "text" : outcome.type,
+    "text" in outcome ? outcome.text : null,
   ) ?? false;
 
 /** The recorded pieces waiting for transcription, each handed over once. */

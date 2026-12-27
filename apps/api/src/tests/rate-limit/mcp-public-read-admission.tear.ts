@@ -4,7 +4,11 @@ import { panic, Result } from "better-result";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { ADMISSION_COMMAND_TIMEOUT_MS } from "@/api/lib/rate-limit/concurrency-lease";
-import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import {
+  WAITING_READS_PER_SLOT,
+  withMcpPublicReadAdmission,
+} from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { createPublicReadLines } from "@/api/lib/rate-limit/mcp-public-read-lines";
 import {
   createFakePublicReadSlots,
   createManualTiming,
@@ -15,21 +19,18 @@ import {
  * over two slots and a store that stalls, on a clock the model moves.
  */
 const LIMIT = 2;
-const LINE_LENGTH = LIMIT * 4;
+const LINE_LENGTH = LIMIT * WAITING_READS_PER_SLOT;
 const WAIT_MS = 3000;
 /** A wait that ends while the first attempt is still out, if the store stalls. */
 const BRIEF_WAIT_MS = 100;
 const REPLY_STALL_MS = 300;
 /** Long enough for attempts to be given up, and cleaned up after. */
 const ATTEMPT_STALL_MS = ADMISSION_COMMAND_TIMEOUT_MS + 100;
-/**
- * Two of the longest polls: one for the first waiter to learn of a slot that
- * came free, and one for the next, should the first reach its deadline before
- * it asks.
- */
-const OFFER_MS = 2 * 125;
+// Allow a remote poll after a stalled attempt.
+const OFFER_MS = 250;
 
-type ReadStatus = "waiting" | "running" | "answered" | "refused" | "failed";
+type ReadStatus =
+  "waiting" | "running" | "answered" | "cancelled" | "refused" | "failed";
 
 type Wait = "bounded" | "brief";
 
@@ -75,6 +76,7 @@ type Snap = {
 };
 
 type App = {
+  lines: ReturnType<typeof createPublicReadLines>;
   clock: ReturnType<typeof createManualTiming>;
   slots: ReturnType<typeof createFakePublicReadSlots>;
   reads: Read[];
@@ -90,8 +92,7 @@ const caller = {
 };
 
 const running = (app: App) =>
-  app.reads.filter(({ status, unleased }) => status === "running" && !unleased)
-    .length;
+  app.reads.filter(({ status }) => status === "running").length;
 
 const arrive = (app: App, wait: Wait) => {
   const finished = Promise.withResolvers<undefined>();
@@ -112,6 +113,7 @@ const arrive = (app: App, wait: Wait) => {
   const outcome = withMcpPublicReadAdmission({
     caller,
     limit: LIMIT,
+    lines: app.lines,
     signal: controller.signal,
     // Spread over the whole range, and the same in every replay.
     random: () => ((app.reads.indexOf(read) + 1) * 0.37) % 1,
@@ -135,6 +137,11 @@ const arrive = (app: App, wait: Wait) => {
   }).then((admitted) => {
     if (Result.isOk(admitted)) {
       read.status = "answered";
+    } else if (
+      controller.signal.aborted &&
+      admitted.error === controller.signal.reason
+    ) {
+      read.status = "cancelled";
     } else {
       read.status =
         ActionAdmissionError.is(admitted.error) &&
@@ -152,6 +159,7 @@ const slotsHost = host<App, Act, Reply, Snap>({
     const clock = createManualTiming();
     return {
       clock,
+      lines: createPublicReadLines(),
       slots: createFakePublicReadSlots(clock.timing.now),
       reads: [],
       outcomes: [],
@@ -244,19 +252,14 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
   check: (w) => {
     const { reads, mostRunning, leased, waiting } = w.snapshots.slots;
     const waitingReads = indexesOf(reads, "waiting");
-    const runningReads = indexesOf(reads, "running").filter(
-      (read) => reads[read]?.unleased === false,
-    );
+    const runningReads = indexesOf(reads, "running");
+    const held = runningReads.filter((read) => reads[read]?.unleased === false);
     assert(
-      mostRunning <= LIMIT && leased === runningReads.length,
+      mostRunning <= LIMIT && leased === held.length,
       "slots-bound",
       "more reads ran than there are slots, or a slot leaked",
     );
-    assert(
-      waiting === waitingReads.length,
-      "places-match",
-      "the line holds a place no read waits in, or a read waits without one",
-    );
+    assert(waiting === 0, "places-match", "local waits reached the store");
     assert(
       waitingReads.length <= LINE_LENGTH,
       "line-bound",
@@ -268,10 +271,16 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
       "a slot stayed free while a read waited",
     );
     assert(
-      Math.min(...waitingReads) > Math.max(...runningReads) ||
-        waitingReads.length === 0,
-      "arrival-order",
-      "a later read runs while an earlier one waits",
+      waitingReads.every(
+        (id) =>
+          reads
+            .slice(id + 1)
+            .filter(
+              ({ status }) => status === "running" || status === "answered",
+            ).length < LIMIT,
+      ),
+      "bounded-overtakes",
+      "too many later reads passed a waiting read",
     );
     assert(
       reads.every(({ wait, waitedMs }) => (waitedMs ?? 0) <= MAX_WAIT_MS[wait]),
