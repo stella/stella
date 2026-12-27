@@ -32,7 +32,7 @@ import {
 import { publisherDetailsMatch } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionWritePlan } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
-import { sweepRawWriteLostToErasureTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
+import { sweepLostRawWriteTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   reconcileStableProjection,
@@ -419,7 +419,10 @@ export const lostRowWriteStatus = async (
       sharedTextRuleEpoch: true,
       parserVersion: true,
     },
-    extras: { hasStoredDocument: rowHoldsDocumentFor },
+    extras: {
+      hasStoredDocument: rowHoldsDocumentFor,
+      loadable: loadableDecisionSql,
+    },
   });
   if (winner !== undefined && winner.sourceId !== sourceId) {
     // The update's source predicate turned it away: neither this
@@ -428,8 +431,14 @@ export const lostRowWriteStatus = async (
     return DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER;
   }
   if (winner?.redactedAt) {
-    await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
+    await sweepLostRawWriteTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
+  }
+  if (winner?.loadable === false && inputProvenance.type === "observation") {
+    // As for an absorbed identity, only the canonical document's own
+    // listing can refresh it. The retired mirror has no work to resume.
+    await sweepLostRawWriteTx(tx, { rawWrites, id, sourceId });
+    return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
   }
   const publisherRefresh =
     inputProvenance.type === "observation" ||
