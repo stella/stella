@@ -31,6 +31,7 @@ import {
   LaptopIcon,
   MegaphoneIcon,
   MessageSquareIcon,
+  RotateCcwIcon,
   SquareCheckIcon,
   TriangleAlertIcon,
   UsersIcon,
@@ -447,6 +448,7 @@ const NOTIFICATION_MARK = {
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: { icon: InboxIcon, tone: null },
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: { icon: CircleCheckIcon, tone: null },
   [NOTIFICATION_KIND.REQUEST_DECLINED]: { icon: CircleOffIcon, tone: null },
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: { icon: RotateCcwIcon, tone: null },
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: {
     icon: FileCheckIcon,
     tone: null,
@@ -481,7 +483,8 @@ const notificationActor = ({ kind, metadata }: Notification): string | null => {
     kind !== NOTIFICATION_KIND.TASK_ASSIGNED &&
     kind !== NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON &&
     kind !== NOTIFICATION_KIND.REQUEST_ACCEPTED &&
-    kind !== NOTIFICATION_KIND.REQUEST_DECLINED
+    kind !== NOTIFICATION_KIND.REQUEST_DECLINED &&
+    kind !== NOTIFICATION_KIND.REQUEST_REOPENED
   ) {
     return null;
   }
@@ -779,6 +782,7 @@ const NOTIFICATION_MESSAGE_KEY = {
     "notifications.kind.inboxItemPassedOn",
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: "notifications.kind.requestAccepted",
   [NOTIFICATION_KIND.REQUEST_DECLINED]: "notifications.kind.requestDeclined",
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: "notifications.kind.requestReopened",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]:
     "notifications.kind.reportExportSucceeded",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]:
@@ -872,6 +876,11 @@ const NotificationMessage = ({
       });
     case NOTIFICATION_KIND.REQUEST_DECLINED:
       return t.rich("notifications.kind.requestDeclined", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_REOPENED:
+      return t.rich("notifications.kind.requestReopened", {
         actorName: parameter(metadata, "actorName"),
         bdi,
       });

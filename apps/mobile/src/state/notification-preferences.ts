@@ -55,6 +55,7 @@ const kindEntries = {
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REQUEST_DECLINED]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channelSetSchema,
   [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: channelSetSchema,

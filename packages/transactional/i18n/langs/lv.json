@@ -107,6 +107,7 @@
     "mention": "Jūs tikāt pieminēts komentārā",
     "requestAccepted": "Jūsu pieprasījums ir pieņemts",
     "requestDeclined": "Jūsu pieprasījums ir noraidīts",
+    "requestReopened": "Jūsu pieprasījums atkal ir atvērts",
     "taskAssigned": "Jums piešķirts uzdevums"
   },
   "reportExportStatus": {

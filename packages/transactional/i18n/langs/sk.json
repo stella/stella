@@ -107,6 +107,7 @@
     "mention": "Niekto vás spomenul v komentári",
     "requestAccepted": "Vaša žiadosť bola prijatá",
     "requestDeclined": "Vaša žiadosť bola zamietnutá",
+    "requestReopened": "Vaša žiadosť je znovu otvorená",
     "taskAssigned": "Bola vám pridelená úloha"
   },
   "reportExportStatus": {

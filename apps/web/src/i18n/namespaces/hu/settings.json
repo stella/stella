@@ -100,6 +100,7 @@
       "reportExportSucceeded": "A jelentése elkészült",
       "requestAccepted": "<bdi>{actorName}</bdi> elfogadta a kérését",
       "requestDeclined": "<bdi>{actorName}</bdi> elutasította a kérését",
+      "requestReopened": "<bdi>{actorName}</bdi> újra megnyitotta a kérését",
       "taskAssigned": "<bdi>{actorName}</bdi> feladatot osztott ki Önnek"
     },
     "loadOlder": "Régebbiek betöltése",
@@ -171,6 +172,10 @@
         "requestDeclined": {
           "description": "Amikor valaki elutasítja egy kérését.",
           "title": "Elutasított kérések"
+        },
+        "requestReopened": {
+          "description": "Amikor valaki újra megnyitja egy kérését.",
+          "title": "Újra megnyitott kérések"
         },
         "taskAssigned": {
           "description": "Amikor valaki feladatot oszt ki Önnek.",

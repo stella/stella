@@ -116,6 +116,7 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: SignalRef;
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: SignalRef;
   [NOTIFICATION_KIND.REQUEST_DECLINED]: SignalRef;
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: SignalRef;
   [NOTIFICATION_KIND.TASK_ASSIGNED]: {
     entityType: "task";
     entityId: SafeId<"entity">;

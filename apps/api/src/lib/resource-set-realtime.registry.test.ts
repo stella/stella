@@ -81,6 +81,7 @@ const UNCLASSIFIED_WRITE_CAPABILITIES: readonly string[] = [
   "signals.acceptances.create",
   "signals.assignments.create",
   "signals.dismissals.create",
+  "signals.reopenings.create",
   "signals.requests.create",
   "signals.snoozes.create",
   "skills.discover",

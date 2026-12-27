@@ -38,6 +38,7 @@ export const SIGNAL_EVENT_TYPE = {
   ACCEPTED: "accepted",
   DISMISSED: "dismissed",
   ASSIGNED: "assigned",
+  REOPENED: "reopened",
 } as const;
 export type SignalEventType =
   (typeof SIGNAL_EVENT_TYPE)[keyof typeof SIGNAL_EVENT_TYPE];
@@ -48,6 +49,7 @@ export const SIGNAL_EVENT_TYPES = [
   SIGNAL_EVENT_TYPE.ACCEPTED,
   SIGNAL_EVENT_TYPE.DISMISSED,
   SIGNAL_EVENT_TYPE.ASSIGNED,
+  SIGNAL_EVENT_TYPE.REOPENED,
 ] as const satisfies readonly SignalEventType[];
 
 /** What an accepted suggestion produced, for provenance from the result back. */

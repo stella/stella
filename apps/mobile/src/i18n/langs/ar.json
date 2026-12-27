@@ -1114,6 +1114,7 @@
       "reportExportSucceeded": "تقريرك جاهز",
       "requestAccepted": "<bdi>{actorName}</bdi>: قبول طلبك",
       "requestDeclined": "<bdi>{actorName}</bdi>: رفض طلبك",
+      "requestReopened": "<bdi>{actorName}</bdi>: إعادة فتح طلبك",
       "taskAssigned": "<bdi>{actorName}</bdi>: مهمة جديدة لك"
     },
     "loadFailed": "تعذّر تحميل إشعاراتك.",
@@ -1187,6 +1188,10 @@
         "requestDeclined": {
           "description": "عندما يرفض أحد طلبًا قدمته.",
           "title": "الطلبات المرفوضة"
+        },
+        "requestReopened": {
+          "description": "عندما يعيد أحد فتح طلب قدمته.",
+          "title": "الطلبات المعاد فتحها"
         },
         "taskAssigned": {
           "description": "عندما يسند إليك أحد مهمة.",

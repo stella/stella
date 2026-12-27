@@ -52,6 +52,7 @@ export const NOTIFICATION_CHANNEL_DEFAULTS = {
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: channels(true, false, false),
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: channels(true, false, false),
   [NOTIFICATION_KIND.REQUEST_DECLINED]: channels(true, false, false),
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: channels(true, false, false),
   [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: channels(true, true, true),
   [NOTIFICATION_KIND.FLOW_RUN_FAILED]: channels(true, true, false),
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channels(true, true, false),
@@ -116,6 +117,9 @@ export const resolveNotificationPreferences = (
     ),
     [NOTIFICATION_KIND.REQUEST_DECLINED]: entry(
       NOTIFICATION_KIND.REQUEST_DECLINED,
+    ),
+    [NOTIFICATION_KIND.REQUEST_REOPENED]: entry(
+      NOTIFICATION_KIND.REQUEST_REOPENED,
     ),
     [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: entry(
       NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,

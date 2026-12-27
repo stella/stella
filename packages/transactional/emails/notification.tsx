@@ -39,6 +39,7 @@ const NOTIFICATION_EMAIL_LINE_KEYS = {
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: "notificationEmail.line.inboxItem",
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: "notificationEmail.line.inboxItem",
   [NOTIFICATION_KIND.REQUEST_DECLINED]: "notificationEmail.line.inboxItem",
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: "notificationEmail.line.inboxItem",
   [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]:
     "notificationEmail.line.flowRunAwaitingApproval",
   [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]:

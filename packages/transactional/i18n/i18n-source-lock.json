@@ -88,6 +88,7 @@
   "pushAlert.mention": "You were mentioned in a comment",
   "pushAlert.requestAccepted": "Your request was accepted",
   "pushAlert.requestDeclined": "Your request was declined",
+  "pushAlert.requestReopened": "Your request is open again",
   "pushAlert.taskAssigned": "A task was assigned to you",
   "reportExportStatus.action": "Open stella",
   "reportExportStatus.completedBody": "Your report export is ready. Open stella to view or download it.",

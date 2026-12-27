@@ -100,6 +100,7 @@
       "reportExportSucceeded": "Jūsu pārskats ir gatavs",
       "requestAccepted": "<bdi>{actorName}</bdi> pieņēma jūsu pieprasījumu",
       "requestDeclined": "<bdi>{actorName}</bdi> noraidīja jūsu pieprasījumu",
+      "requestReopened": "<bdi>{actorName}</bdi> atkārtoti atvēra jūsu pieprasījumu",
       "taskAssigned": "<bdi>{actorName}</bdi> jums piešķīra uzdevumu"
     },
     "loadOlder": "Ielādēt vecākos",
@@ -171,6 +172,10 @@
         "requestDeclined": {
           "description": "Kad kāds noraida jūsu pieprasījumu.",
           "title": "Noraidītie pieprasījumi"
+        },
+        "requestReopened": {
+          "description": "Kad kāds atkārtoti atver jūsu pieprasījumu.",
+          "title": "Atkārtoti atvērtie pieprasījumi"
         },
         "taskAssigned": {
           "description": "Kad kāds jums piešķir uzdevumu.",

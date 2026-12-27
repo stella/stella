@@ -107,6 +107,7 @@
     "mention": "Hai ricevuto una menzione in un commento",
     "requestAccepted": "La tua richiesta è stata accettata",
     "requestDeclined": "La tua richiesta è stata rifiutata",
+    "requestReopened": "La tua richiesta è di nuovo aperta",
     "taskAssigned": "Ti è stata assegnata un’attività"
   },
   "reportExportStatus": {

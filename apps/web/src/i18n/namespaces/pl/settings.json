@@ -100,6 +100,7 @@
       "reportExportSucceeded": "Twój raport jest gotowy",
       "requestAccepted": "<bdi>{actorName}</bdi>: Twoja prośba została zaakceptowana",
       "requestDeclined": "<bdi>{actorName}</bdi>: Twoja prośba została odrzucona",
+      "requestReopened": "<bdi>{actorName}</bdi>: Twoja prośba została ponownie otwarta",
       "taskAssigned": "<bdi>{actorName}</bdi>: nowe zadanie dla Ciebie"
     },
     "loadOlder": "Wczytaj starsze",
@@ -171,6 +172,10 @@
         "requestDeclined": {
           "description": "Gdy ktoś odrzuci Twoją prośbę.",
           "title": "Odrzucone prośby"
+        },
+        "requestReopened": {
+          "description": "Gdy ktoś ponownie otworzy Twoją prośbę.",
+          "title": "Ponownie otwarte prośby"
         },
         "taskAssigned": {
           "description": "Gdy ktoś przypisze Ci zadanie.",

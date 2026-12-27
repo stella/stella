@@ -107,6 +107,7 @@
     "mention": "Wspomniano o Tobie w komentarzu",
     "requestAccepted": "Twoja prośba została zaakceptowana",
     "requestDeclined": "Twoja prośba została odrzucona",
+    "requestReopened": "Twoja prośba jest znowu otwarta",
     "taskAssigned": "Przydzielono Ci zadanie"
   },
   "reportExportStatus": {

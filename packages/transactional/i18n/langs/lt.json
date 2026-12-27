@@ -107,6 +107,7 @@
     "mention": "Jus paminėjo komentare",
     "requestAccepted": "Jūsų prašymas priimtas",
     "requestDeclined": "Jūsų prašymas atmestas",
+    "requestReopened": "Jūsų prašymas vėl atidarytas",
     "taskAssigned": "Jums priskirta užduotis"
   },
   "reportExportStatus": {

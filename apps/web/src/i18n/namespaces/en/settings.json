@@ -100,6 +100,7 @@
       "reportExportSucceeded": "Your report is ready",
       "requestAccepted": "<bdi>{actorName}</bdi> accepted your request",
       "requestDeclined": "<bdi>{actorName}</bdi> declined your request",
+      "requestReopened": "<bdi>{actorName}</bdi> reopened your request",
       "taskAssigned": "<bdi>{actorName}</bdi> assigned you a task"
     },
     "loadOlder": "Load older",
@@ -171,6 +172,10 @@
         "requestDeclined": {
           "description": "When someone declines a request you made.",
           "title": "Declined requests"
+        },
+        "requestReopened": {
+          "description": "When someone reopens a request you made.",
+          "title": "Reopened requests"
         },
         "taskAssigned": {
           "description": "When someone assigns a task to you.",

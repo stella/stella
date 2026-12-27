@@ -102,6 +102,7 @@ export { default as constraints_sharepoint_file_link_push_constraints } from "./
 export { default as constraints_sharepoint_file_link_sync_constraints } from "./online-migration-entries/constraints-sharepoint-file-link-sync-constraints";
 export { default as constraints_sharepoint_file_write_policy_constraints } from "./online-migration-entries/constraints-sharepoint-file-write-policy-constraints";
 export { default as constraints_sharepoint_push_attempt_create_constraints } from "./online-migration-entries/constraints-sharepoint-push-attempt-create-constraints";
+export { default as constraints_signal_events } from "./online-migration-entries/constraints-signal-events";
 export { default as constraints_skill_law_proposals } from "./online-migration-entries/constraints-skill-law-proposals";
 export { default as constraints_skill_law_signals } from "./online-migration-entries/constraints-skill-law-signals";
 export { default as constraints_system_audit_changed_ids_constraints } from "./online-migration-entries/constraints-system-audit-changed-ids-constraints";
@@ -413,6 +414,7 @@ export { default as repairs_sharepoint_file_link_push_constraint_validation } fr
 export { default as repairs_sharepoint_file_link_sync_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-link-sync-constraint-validation";
 export { default as repairs_sharepoint_file_write_policy_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-write-policy-constraint-validation";
 export { default as repairs_sharepoint_push_attempt_create_constraint_validation } from "./online-migration-entries/repairs-sharepoint-push-attempt-create-constraint-validation";
+export { default as repairs_signal_events } from "./online-migration-entries/repairs-signal-events";
 export { default as repairs_skill_law_proposals } from "./online-migration-entries/repairs-skill-law-proposals";
 export { default as repairs_skill_law_signals } from "./online-migration-entries/repairs-skill-law-signals";
 export { default as repairs_system_audit_changed_ids_constraint_validation } from "./online-migration-entries/repairs-system-audit-changed-ids-constraint-validation";

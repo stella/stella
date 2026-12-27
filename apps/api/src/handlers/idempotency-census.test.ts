@@ -1321,6 +1321,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/signals/:signalId/acceptances": { type: "replay" },
   "POST /v1/signals/:signalId/assignments": { type: "replay" },
   "POST /v1/signals/:signalId/dismissals": { type: "replay" },
+  "POST /v1/signals/:signalId/reopenings": { type: "replay" },
   "POST /v1/signals/:signalId/snoozes": { type: "replay" },
   "POST /v1/signals/requests": {
     type: "non-replay",
