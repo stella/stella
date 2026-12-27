@@ -1,9 +1,12 @@
+import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
+import { CatalogueRow } from "@/components/catalogue/catalogue-row";
 import { ToolDetailPanelView } from "@/features/knowledge/views/tools/tool-detail-panel-view";
 import { ToolsCatalogueView } from "@/features/knowledge/views/tools/tools-catalogue-view";
 import type {
@@ -70,7 +73,49 @@ describe("tools catalogue", () => {
   });
 });
 
+describe("tools catalogue controls", () => {
+  test("the jurisdiction filter is a closed disclosure before hydration", () => {
+    const name = messages.onboarding.stepJurisdiction;
+    // An early click is replayed only on a control that says it opens one.
+    const trigger = new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`, "u")
+      .exec(catalogue([TOOL]))
+      ?.at(0);
+    expect(trigger).toContain('aria-expanded="false"');
+  });
+
+  test("a row that links to its tool's page is a link, not a toggle", () => {
+    const html = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CatalogueRow
+          display={TOOL}
+          link={createElement("a", { href: "/knowledge/tools/registry" })}
+        />
+      </QueryClientProvider>,
+    );
+    const link = /<a[^>]*href="\/knowledge\/tools\/registry"[^>]*>/u
+      .exec(html)
+      ?.at(0);
+    expect(link).toBeDefined();
+    expect(link).not.toContain("aria-pressed");
+    expect(html).toContain(TOOL.displayName);
+  });
+});
+
 describe("tool detail panel", () => {
+  test("names the tool once, at the level its place gives it", () => {
+    const titled = (titleLevel?: 1) =>
+      render(
+        <ToolDetailPanelView
+          onClose={() => undefined}
+          titleLevel={titleLevel}
+          tool={DETAIL}
+        />,
+      );
+    expect(titled()).toMatch(/<h2[^>]*>.*Registry.*<\/h2>/u);
+    expect(titled()).not.toContain("<h1");
+    expect(titled(1)).toMatch(/<h1[^>]*>.*Registry.*<\/h1>/u);
+  });
+
   test("shows long-form content and the footer only when given", () => {
     const bare = render(
       <ToolDetailPanelView onClose={() => undefined} tool={DETAIL} />,

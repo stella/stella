@@ -130,6 +130,8 @@
     "./heading": "./src/components/heading.tsx",
     "./icon-row": "./src/components/icon-row.tsx",
     "./icons": "./src/icons.ts",
+    "./skill-icon": "./src/skill-icon.ts",
+    "./skill-mark": "./src/components/skill-mark.tsx",
     "./identity-text": "./src/components/identity-text.tsx",
     "./input": {
       "react-native": "./src/components/input.native.tsx",

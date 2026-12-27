@@ -234,13 +234,84 @@ const DATABASE_HANDLE = /^(?:tx|db|trx|database|transaction)$|(?:Db|Tx)$/u;
 const STORAGE_DELETIONS = new Set([
   "deleteOrganizationFileWithSignal",
   "deleteOrganizationFilesWithSignal",
+  "deleteUnheldOrganizationFiles",
   "deleteS3Keys",
   "deleteS3Objects",
   "deleteS3ObjectWithSignal",
   "deleteCorpusS3ObjectOnce",
+  "deletePublishedUploadCopy",
   "deleteObject",
   "deleteObjects",
 ]);
+/**
+ * The calls that delete an object without asking a hold. No exception of a
+ * module covers one: a matter's object goes through the checked owner
+ * (`delete-organization-file.ts`), and the modules that may not are below.
+ */
+const UNCHECKED_STORAGE_DELETIONS: ReadonlySet<string> = new Set([
+  "deleteS3ObjectWithSignal",
+  "deleteCorpusS3ObjectOnce",
+  "deletePublishedUploadCopy",
+]);
+/** The name the census gives a delete on the storage client itself. */
+const STORAGE_CLIENT_DELETE = "storageClient";
+const deletesUnchecked = (name: string): boolean =>
+  UNCHECKED_STORAGE_DELETIONS.has(name) || name === STORAGE_CLIENT_DELETE;
+const UNCHECKED_STORAGE_EXCEPTIONS = new Map([
+  ["lib/s3.ts", "Defines the raw transport primitives."],
+  [
+    "lib/files/delete-organization-file.ts",
+    "The checked owner: it deletes only what the hold rule let go in the same transaction.",
+  ],
+  [
+    "lib/uploads/staged-object-deletion.ts",
+    "Deletes the staged copy of a finalized upload; a hold keeps the published document, which holds the same bytes.",
+  ],
+  [
+    "lib/email/inbound/ses.ts",
+    "Deletes a consumed inbound envelope from the mail bucket; the matter's copy has its own key.",
+  ],
+  [
+    "lib/health/readiness.ts",
+    "Deletes only the dedicated RAW_SOURCE_READINESS_KEY health probe object.",
+  ],
+  [
+    "lib/legal-search/corpus-address-holds.ts",
+    "Deletes public legal-corpus packs, which belong to no tenant matter.",
+  ],
+  [
+    "lib/legal-search/raw-source-storage.ts",
+    "Deletes public legal-corpus raw sources, which belong to no tenant matter.",
+  ],
+  [
+    "lib/legal-search/cz-isir-attachment-raw-sweep.ts",
+    "Deletes raw attachments of public proceedings, which belong to no tenant matter.",
+  ],
+  [
+    "handlers/case-law/ingestion/cz-isir-proceeding-removal.ts",
+    "Deletes raw sources of public proceedings, which belong to no tenant matter.",
+  ],
+]);
+/**
+ * An unchecked delete a module above exports for one caller. The exception
+ * covers that call only, no other unchecked delete of the caller.
+ */
+const UNCHECKED_STORAGE_CALLERS = new Map([
+  [
+    "deletePublishedUploadCopy",
+    {
+      path: "handlers/uploads/update.ts",
+      reason:
+        "Finalize deletes the staged copy once the document that holds the same bytes is published.",
+    },
+  ],
+]);
+const uncheckedExceptionCovers = (path: string, name: string): boolean => {
+  const caller = UNCHECKED_STORAGE_CALLERS.get(name);
+  return caller === undefined
+    ? UNCHECKED_STORAGE_EXCEPTIONS.has(path) && deletesUnchecked(name)
+    : caller.path === path;
+};
 const HOLD_CHECKS = new Set(["heldContactIds", "requireNoHold"]);
 /**
  * Checks a domain module makes for its own deletes: each takes the fence,
@@ -274,6 +345,10 @@ const CHAT_ROW_LOCKS = new Set([
 ]);
 /** The deletes of what is a chat's that need no row, by module and function. */
 const CHAT_ROW_EXCEPTIONS = new Map([
+  [
+    "lib/member-assignment-offboarding.ts#clearMemberConnectorAuthorization",
+    "Deletes only the outbound actions that never left, which no hold retains, whatever their chat drew on.",
+  ],
   [
     "lib/organization-storage-teardown.ts#completeOrganizationDeletion",
     "Any active hold of the organization refuses its deletion, whatever a chat in it drew on.",
@@ -312,7 +387,7 @@ const EXCEPTIONS = new Map([
   ],
   [
     "lib/files/delete-organization-file.ts",
-    "Canonical file deletion owner performs its legal-hold check in the surrounding transaction callback.",
+    "The guarded organization-file deletion owner itself; its other entry points call the checked one.",
   ],
   [
     "lib/files/organization-file-usage.ts",
@@ -339,22 +414,6 @@ const EXCEPTIONS = new Map([
     "Internal library source objects are organization-wide reference books, not matter evidence subject to litigation holds.",
   ],
   [
-    "handlers/uploads/delete.ts",
-    "Deletes only tmpUploadKeys and legacyTmpUploadKey staging objects; persistent matter and entity copies have separate final keys.",
-  ],
-  [
-    "handlers/uploads/update.ts",
-    "Failed upload replacement deletes only tmpUploadKeys and legacyTmpUploadKey staging objects, before publication as persistent matter content.",
-  ],
-  [
-    "handlers/contacts/extract-procuracao.ts",
-    "Deletes the one-use extraction staging upload after extracted output is finalized; persistent matter content has separate final keys.",
-  ],
-  [
-    "lib/s3.ts",
-    "Raw transport primitive; tenant callers use the guarded organization-file deletion owner; corpus objects are public-law data.",
-  ],
-  [
     "lib/files/utils.ts",
     "Both batch deletion adapters delegate to the guarded organization-file deletion owner.",
   ],
@@ -369,18 +428,6 @@ const EXCEPTIONS = new Map([
   [
     "lib/legal-search/corpus-storage.ts",
     "Deletes public legal-corpus objects, which have no tenant matter or entity ownership.",
-  ],
-  [
-    "lib/legal-search/corpus-address-holds.ts",
-    "Deletes public legal-corpus packs, which have no tenant matter or entity ownership.",
-  ],
-  [
-    "lib/legal-search/raw-source-storage.ts",
-    "Deletes public legal-corpus raw sources, which have no tenant matter or entity ownership.",
-  ],
-  [
-    "lib/health/readiness.ts",
-    "Deletes only the dedicated RAW_SOURCE_READINESS_KEY health probe object.",
   ],
   [
     "lib/account-export/queue.ts",
@@ -408,7 +455,7 @@ const EXCEPTIONS = new Map([
   ],
   [
     "handlers/entities/finalize-desktop-edit-session.ts",
-    "Failed edit object cleanup delegates to the guarded organization-file deletion owner; local filesystem fallback removes unpublished temporary objects.",
+    "Edit object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
     "handlers/entities/copy-utils.ts",
@@ -424,7 +471,7 @@ const EXCEPTIONS = new Map([
   ],
   [
     "lib/uploads/staged-object-deletion.ts",
-    "Expired staging object cleanup (comparisons, uploads to read contacts from) delegates to the guarded organization-file deletion owner, which checks holds for the key.",
+    "Staged object cleanup (comparisons, uploads and files to read contacts from) delegates to the guarded organization-file deletion owner.",
   ],
   [
     "lib/uploads/promote-tmp-object.ts",
@@ -472,7 +519,7 @@ const EXCEPTIONS = new Map([
   ],
   [
     "handlers/reports/report-export-queue.ts",
-    "Deletes a generated report export its writer left unpublished (exports/ keys), not the retained matter sources it was generated from; the key has no organization prefix, so no hold applies.",
+    "Unpublished report cleanup delegates to the guarded organization-file deletion owner, which knows an export as a copy no hold keeps.",
   ],
 ]);
 
@@ -507,6 +554,10 @@ const CALLER_FENCED = new Map([
   [
     "lib/auth-artifacts.ts",
     "The member removal shares its organization's fence as its first statement; the account deletion takes every fence in lockAccountHoldFences.",
+  ],
+  [
+    "lib/member-assignment-offboarding.ts",
+    "The member removal shares its organization's fence as its first statement.",
   ],
   [
     "lib/workspaces/legal-holds/matter-derived-records.ts",
@@ -615,6 +666,19 @@ const censusSource = (
         ? table
         : undefined,
     );
+  });
+  /** The names that hold the storage client: `const s3 = getS3()`. */
+  const storageClients = new Set<string>();
+  walk(program, (node) => {
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init?.type === "CallExpression" &&
+      node.init.callee.type === "Identifier" &&
+      (imports.get(node.init.callee.name) ?? node.init.callee.name) === "getS3"
+    ) {
+      storageClients.add(node.id.name);
+    }
   });
   const canonicalName = (expression: Node): string | undefined => {
     const node =
@@ -850,9 +914,18 @@ const censusSource = (
       passedTo: receivingCalls(node),
       guarded: checked || (excludesHeld && fenced),
       unfenced: !checked && excludesHeld && !fenced,
-      exemptible: !neverExempt(name),
+      exemptible: !neverExempt(name) && !deletesUnchecked(name),
     });
   };
+  // A raw delete handed on by name (`deleteObject = deleteS3ObjectWithSignal`)
+  // runs elsewhere, so its import is what the census records.
+  for (const statement of topLevelImports(program)) {
+    for (const { imported } of namedImports(statement)) {
+      if (UNCHECKED_STORAGE_DELETIONS.has(imported)) {
+        recordDeletion({ node: statement, name: imported });
+      }
+    }
+  }
   /** Record a row deletion, unless it names a table no hold concerns. */
   const recordRowDeletion = ({
     table,
@@ -934,10 +1007,16 @@ const censusSource = (
         name === "delete" &&
         callee.type === "MemberExpression" &&
         !callee.computed &&
-        callee.object.type === "CallExpression" &&
-        canonicalName(callee.object.callee) === "getS3";
+        ((callee.object.type === "CallExpression" &&
+          canonicalName(callee.object.callee) === "getS3") ||
+          (callee.object.type === "Identifier" &&
+            storageClients.has(callee.object.name)));
       if (storageDeletion || sdkDeletion || bunStorageDeletion) {
-        recordDeletion({ node, name });
+        recordDeletion({
+          node,
+          name:
+            sdkDeletion || bunStorageDeletion ? STORAGE_CLIENT_DELETE : name,
+        });
       } else if (
         name === "delete" &&
         argument !== undefined &&
@@ -1034,6 +1113,10 @@ const mayDelete = (source: string): boolean =>
     (name) => source.includes(name),
   );
 
+/** The name in a deletion's `line:name` location. */
+const nameAt = (location: string): string =>
+  location.slice(location.indexOf(":") + 1);
+
 const uncoveredModule = (path: string, source: string): string[] => {
   const excepted = EXCEPTIONS.has(path);
   const computedExcepted = COMPUTED_TABLE_EXCEPTIONS.has(path);
@@ -1046,6 +1129,7 @@ const uncoveredModule = (path: string, source: string): string[] => {
         (!guarded &&
           !(callerFenced && unfenced) &&
           !(excepted && exemptible) &&
+          !uncheckedExceptionCovers(path, nameAt(location)) &&
           !(computedExcepted && location.endsWith(`:${COMPUTED_TABLE}`))),
     )
     .map(({ location }) => `${path}:${location}`);
@@ -1142,6 +1226,39 @@ describe("legal hold deletion path census", () => {
     `,
       ),
     ).toEqual([]);
+  });
+
+  test.each([
+    'import { deleteS3ObjectWithSignal } from "@/api/lib/s3"; await deleteS3ObjectWithSignal(key, signal);',
+    'import { deleteS3ObjectWithSignal as erase } from "@/api/lib/s3"; const run = ({ remove = erase }) => remove(key);',
+    "await getS3().delete(key);",
+    "const s3 = getS3(); await s3.delete(key);",
+    "await client.send(new DeleteObjectCommand({ Bucket, Key }));",
+  ])(
+    "no module exception covers a storage delete that asks no hold: %s",
+    (statement) => {
+      const path = "handlers/uploads/update.ts";
+      const excepted = "lib/files/utils.ts";
+      expect(EXCEPTIONS.has(excepted)).toBe(true);
+      expect(uncoveredModule(path, statement).length).toBeGreaterThan(0);
+      expect(uncoveredModule(excepted, statement).length).toBeGreaterThan(0);
+      expect(
+        uncoveredModule("lib/uploads/staged-object-deletion.ts", statement),
+      ).toEqual([]);
+    },
+  );
+
+  test("only its one caller may delete the staged copy of a published upload", () => {
+    const source =
+      'import { deletePublishedUploadCopy } from "@/api/lib/uploads/staged-object-deletion"; await deletePublishedUploadCopy(key);';
+    expect(uncoveredModule("handlers/uploads/update.ts", source)).toEqual([]);
+    for (const path of [
+      "handlers/uploads/delete.ts",
+      "lib/files/utils.ts",
+      "lib/uploads/staged-object-deletion.ts",
+    ]) {
+      expect(uncoveredModule(path, source).length, path).toBeGreaterThan(0);
+    }
   });
 
   test("comments and unused imports cannot satisfy a hold check", () => {
@@ -1290,6 +1407,7 @@ describe("legal hold deletion path census", () => {
       fileChatThreadHeld: "fileChatThreads",
       folioCollabRoomHeld: "folioCollabRooms",
       matterHeld: "workspaces",
+      outboundActionHeld: "outboundActions",
       pdfSigningSessionHeld: "pdfSigningSessions",
       pendingUploadHeld: "pendingUploads",
       skillBlindTestHeld: "skillBlindTests",
@@ -1534,6 +1652,8 @@ describe("legal hold deletion path census", () => {
   test("every production deletion module checks holds or names its guarded boundary", async () => {
     const uncovered: string[] = [];
     const exercisedExceptions = new Set<string>();
+    const uncheckedStorageModules = new Set<string>();
+    const uncheckedStorageCalls = new Set<string>();
     const computedTableModules = new Set<string>();
     const callerFencedModules = new Set<string>();
     const unheldChats = new Set<string>();
@@ -1552,8 +1672,20 @@ describe("legal hold deletion path census", () => {
           continue;
         }
         const census = censusSource(source, relativePath);
-        if (census.deletions.length > 0 && EXCEPTIONS.has(path)) {
+        if (
+          census.deletions.some(({ exemptible }) => exemptible) &&
+          EXCEPTIONS.has(path)
+        ) {
           exercisedExceptions.add(path);
+        }
+        for (const name of census.deletions.map(({ location }) =>
+          nameAt(location),
+        )) {
+          if (UNCHECKED_STORAGE_CALLERS.has(name)) {
+            uncheckedStorageCalls.add(name);
+          } else if (deletesUnchecked(name)) {
+            uncheckedStorageModules.add(path);
+          }
         }
         if (
           census.deletions.some(
@@ -1583,6 +1715,12 @@ describe("legal hold deletion path census", () => {
     expect([...EXCEPTIONS.keys()].toSorted()).toEqual(
       [...exercisedExceptions].toSorted(),
     );
+    expect([...UNCHECKED_STORAGE_EXCEPTIONS.keys()].toSorted()).toEqual(
+      [...uncheckedStorageModules].toSorted(),
+    );
+    expect([...UNCHECKED_STORAGE_CALLERS.keys()].toSorted()).toEqual(
+      [...uncheckedStorageCalls].toSorted(),
+    );
     expect([...COMPUTED_TABLE_EXCEPTIONS.keys()].toSorted()).toEqual(
       [...computedTableModules].toSorted(),
     );
@@ -1594,6 +1732,8 @@ describe("legal hold deletion path census", () => {
     );
     for (const reason of [
       ...EXCEPTIONS.values(),
+      ...UNCHECKED_STORAGE_EXCEPTIONS.values(),
+      ...[...UNCHECKED_STORAGE_CALLERS.values()].map(({ reason: why }) => why),
       ...COMPUTED_TABLE_EXCEPTIONS.values(),
       ...CALLER_FENCED.values(),
       ...CHAT_ROW_EXCEPTIONS.values(),

@@ -68,6 +68,7 @@
       "flowRunAwaitingApproval": "Öffnen Sie stella, um den Schritt zu prüfen und freizugeben.",
       "flowRunCompleted": "Öffnen Sie stella, um das Ergebnis zu sehen.",
       "flowRunFailed": "Öffnen Sie stella, um zu sehen, was schiefgelaufen ist.",
+      "inboxItem": "Öffnen Sie stella, um die Details zu sehen.",
       "localRunLimitReset": "Öffnen Sie stella, um den Chat fortzusetzen.",
       "mention": "Öffnen Sie stella, um den Kommentar zu lesen.",
       "taskAssigned": "Öffnen Sie stella, um die Aufgabe zu sehen."
@@ -101,8 +102,11 @@
     "flowRunAwaitingApproval": "Ein Workflow wartet auf Ihre Freigabe",
     "flowRunCompleted": "Ein Workflow wurde abgeschlossen",
     "flowRunFailed": "Ein Workflow ist fehlgeschlagen",
+    "inboxItemPassedOn": "Ihnen wurde ein Eintrag weitergegeben",
     "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
     "mention": "Sie wurden in einem Kommentar erwähnt",
+    "requestAccepted": "Ihre Anfrage wurde angenommen",
+    "requestDeclined": "Ihre Anfrage wurde abgelehnt",
     "taskAssigned": "Ihnen wurde eine Aufgabe zugewiesen"
   },
   "reportExportStatus": {

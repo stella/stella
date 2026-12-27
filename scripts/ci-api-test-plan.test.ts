@@ -1,21 +1,35 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
 
 import { restrictApiTestFiles } from "../apps/api/scripts/test-file-shards";
-import { allApiTests } from "./api-test-impact";
+import {
+  allApiTests,
+  buildImportGraph,
+  selectApiTestImpact,
+} from "./api-test-impact";
+import { withRepository } from "./api-test-impact.test-support";
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import { selectedTestJobs } from "./ci-affected-selection";
 import {
   parseApiTestImpact,
   planCiApiTests,
+  selectCiApiTests,
   serializeApiTestFilesOutput,
 } from "./ci-api-test-plan";
 import { PLAN_SELECTION_LIMITS } from "./plan-output-codec";
+import { workflowJobSteps } from "./workflow-steps";
 
 const selected = () => ({
   mode: "selected" as const,
@@ -30,6 +44,193 @@ const matrixShards = (plan: ReturnType<typeof planCiApiTests>) => {
   }
   return plan.matrix.shard;
 };
+
+test("a selection without its generated sources or durations runs every API test", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "api-plan-inputs-"));
+  try {
+    const file = (name: string, contents: string) => {
+      const target = path.join(directory, name);
+      writeFileSync(target, contents);
+      return target;
+    };
+    const recorded = file(
+      "recorded.json",
+      '{"src/a.test.ts":{"seconds":2,"source":"measured"}}',
+    );
+    for (const folder of ["apps/api/src/tests", "packages", "apps/web"]) {
+      mkdirSync(path.join(directory, folder), { recursive: true });
+    }
+    file(
+      "turbo.json",
+      '{"tasks":{"@stll/api#test":{"inputs":["$TURBO_DEFAULT$"]}}}',
+    );
+    file("apps/api/package.json", '{"name":"@stll/api"}');
+    file("apps/api/src/tests/setup-env.ts", "export {};");
+    file("apps/api/src/a.ts", "export const a = 1;");
+    file("apps/api/src/a.test.ts", 'import "./a";');
+    file("apps/api/src/b.test.ts", "export {};");
+    const plan = (
+      durationPath: string | undefined,
+      runtimeSourcesReady: boolean,
+    ) =>
+      planCiApiTests({
+        event: "pull_request",
+        scopeUnknown: false,
+        testJobs: FULL_TEST_JOB_SHARDS,
+        select: () =>
+          selectCiApiTests({
+            changed: ["apps/api/src/a.ts"],
+            durationPath,
+            root: directory,
+            runtimeSourcesReady,
+          }),
+      });
+    expect(plan(recorded, true).impact).toEqual({
+      mode: "selected",
+      files: ["src/a.test.ts"],
+      shards: 1,
+    });
+    for (const [durationPath, ready] of [
+      [recorded, false],
+      [undefined, true],
+      ["", true],
+      [path.join(directory, "absent.json"), true],
+      [file("broken.json", "{"), true],
+      [file("empty.json", "{}"), true],
+    ] as const) {
+      const { impact, ...rest } = plan(durationPath, ready);
+      expect(impact, String(durationPath)).toEqual({
+        mode: "all",
+        files: [],
+        shards: 12,
+      });
+      expect(rest.type).toBe("run");
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// A planner that starts before its inputs exist still answers: without the
+// durations every file weighs the same, without the generated sources every
+// test that reaches one is selected. Only the order of the steps shows it.
+test("the plan prepares what the API test planners read before they run", () => {
+  const root = path.resolve(import.meta.dir, "..");
+  const workflow: unknown = Bun.YAML.parse(
+    readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf-8"),
+  );
+  const steps = workflowJobSteps(workflow, "ci-plan");
+  const scripts = steps.map((step) =>
+    Array.from(
+      String(step["run"]).matchAll(/\bbun (?<script>scripts\/[\w-]+\.ts)/gu),
+      (match) => match.groups?.["script"] ?? "",
+    ),
+  );
+  const graph = buildImportGraph(root, [...new Set(scripts.flat())]);
+  const installed = steps.findIndex((step) => step["id"] === "api-test-deps");
+  const planners = steps.flatMap((step, index) =>
+    index > installed &&
+    String(step["if"]).includes("steps.api-test-deps.outcome") &&
+    scripts[index]?.some((script) =>
+      graph.closure(script).has("scripts/api-test-impact.ts"),
+    )
+      ? [{ index, name: String(step["name"]) }]
+      : [],
+  );
+  const names = planners.map(({ name }) => name);
+  expect(names).toContain("Select affected API test files");
+  expect(names).toContain("Select affected Postgres test files");
+  const first = Math.min(...planners.map(({ index }) => index));
+  const at = (id: string) => {
+    const index = steps.findIndex((step) => step["id"] === id);
+    expect(index, id).toBeGreaterThan(-1);
+    return index;
+  };
+  expect(at("api-runtime-sources")).toBeLessThan(first);
+  expect(at("api-test-duration-cache")).toBeLessThan(at("api-test-durations"));
+  expect(at("api-test-durations")).toBeLessThan(first);
+  expect(steps[at("api-test-durations")]?.["run"]).toContain(
+    'echo "API_TEST_DURATIONS_FILE=$RUNNER_TEMP/api-test-durations.json" >> "$GITHUB_ENV"',
+  );
+});
+
+// The slowest files of one selection, with the seconds main recorded for them.
+const RECORDED_SECONDS = {
+  "src/answer-again-refusals.test.ts": 79,
+  "src/answer-again.test.ts": 142,
+  "src/browse-web-conversation.test.ts": 115,
+  "src/desktop-wall.test.ts": 89,
+  "src/document-edit-tools.test.ts": 85,
+  "src/live-reload-parity-0.test.ts": 85,
+  "src/live-reload-parity-1.test.ts": 142,
+  "src/live-reload-parity-4.test.ts": 172,
+  "src/live-reload-parity-properties.test.ts": 280,
+  "src/new-chat-local-run.test.ts": 97,
+  "src/provider-request-cache.test.ts": 155,
+  "src/provider-request-schemas-0.test.ts": 199,
+  "src/provider-request-schemas-1.test.ts": 192,
+  "src/provider-request-schemas-2.test.ts": 125,
+  "src/provider-wire-transcripts.test.ts": 146,
+  "src/saved-state-compat-0.test.ts": 123,
+  "src/saved-state-compat-3.test.ts": 107,
+  "src/saved-state-compat-4.test.ts": 130,
+  "src/send-message-refused-settings.test.ts": 123,
+  "src/stored-parts-send-mode.test.ts": 132,
+};
+
+test("recorded seconds size the shards, and a selection without any is spread widest", () => {
+  withRepository((root, write) => {
+    for (const file of Object.keys(RECORDED_SECONDS)) {
+      write(`apps/api/${file}`, 'import "./handler";');
+    }
+    write(
+      "durations.json",
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries({
+            ...RECORDED_SECONDS,
+            "src/handler.test.ts": 1,
+          }).map(([file, seconds]) => [file, { seconds, source: "measured" }]),
+        ),
+      ),
+    );
+    const shards = (durations: string) =>
+      selectApiTestImpact({
+        root,
+        changed: ["apps/api/src/handler.ts"],
+        durationPath: durations && path.join(root, durations),
+      }).shards;
+    // 2719 seconds.
+    expect(shards("durations.json")).toBe(3);
+    for (const unmeasured of ["", "missing.json"]) {
+      expect(shards(unmeasured)).toBe(12);
+    }
+  });
+});
+
+test("a source of a generated module selects the tests that reach that module", () => {
+  withRepository((root, write) => {
+    // The generated file names no import of the package it is built from.
+    write(
+      "apps/api/src/mcp/generated/capability-dispatch.ts",
+      "export const dispatch = {};",
+    );
+    write(
+      "apps/api/src/run.ts",
+      'export { dispatch } from "./mcp/generated/capability-dispatch";',
+    );
+    write("apps/api/src/run.test.ts", 'import "./run";');
+    write("packages/example/src/schema.ts", "export const schema = 1;");
+    write("packages/example/src/schema.test.ts", 'import "./schema";');
+    const select = (changed: string) =>
+      selectApiTestImpact({ root, changed: [changed] });
+    expect(select("packages/example/src/schema.ts")).toMatchObject({
+      mode: "selected",
+      files: ["src/run.test.ts"],
+    });
+    expect(select("packages/example/src/schema.test.ts").mode).toBe("none");
+  });
+});
 
 test("pull requests omit idle API runners and keep the rest/web runners", () => {
   const plan = planCiApiTests({

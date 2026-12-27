@@ -108,6 +108,7 @@ import { CASE_LAW_COVERAGE_FIXTURE } from "@/api/tests/helpers/case-law-coverage
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
+  storedInvoiceVersion,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -1960,7 +1961,7 @@ const CONTRACT_CORPUS = {
                 buyerCountry: "CZ",
                 paidAt: null,
                 createdAt: new Date("2026-02-01"),
-                updatedAt: new Date("2026-02-01"),
+                updatedAt: storedInvoiceVersion("2026-02-01"),
                 payments: [
                   {
                     id: toSafeId<"invoicePayment">(uid(107)),

@@ -64,6 +64,15 @@ const allowUrl = (allowlist: FetchUrlAllowlist, url: string): void => {
   }
 };
 
+const allowSearchResults = (
+  allowlist: FetchUrlAllowlist,
+  results: WebSearchOutput["results"],
+): void => {
+  for (const { url } of results) {
+    allowUrl(allowlist, url);
+  }
+};
+
 const webSearchInputSchema = v.strictObject({
   query: v.pipe(
     v.string(),
@@ -195,8 +204,8 @@ const createWebSearchTool = (
         // provider's own ordering is the only thing that matters.
         for (const [index, result] of results.entries()) {
           result.id = `${context.toolCallId}-${index}`;
-          allowUrl(fetchableUrls, result.url);
         }
+        allowSearchResults(fetchableUrls, results);
         const output: WebSearchOutput = {
           query,
           jurisdiction: normalizedJurisdiction,
@@ -279,17 +288,27 @@ export const createWebSearchTools = ({
   webSearchProvider,
   urlFetcher,
   latestUserMessageUrls = [],
+  storedSearches = [],
   observeWebSearch = () => undefined,
 }: {
   webSearchProvider: WebSearchProvider;
   urlFetcher: UrlFetcher | null;
   /** URLs the user wrote in the turn's latest message; readable as offered. */
   latestUserMessageUrls?: readonly string[] | undefined;
+  /**
+   * What `web_search` returned in earlier requests of this turn: one that
+   * waited for the member goes on in another request, and its searches count
+   * there as they did before.
+   */
+  storedSearches?: readonly WebSearchOutput[] | undefined;
   observeWebSearch?: WebSearchRequestObserver | undefined;
 }): WebSearchToolSet => {
   const fetchableUrls: FetchUrlAllowlist = new Set();
   for (const url of latestUserMessageUrls) {
     allowUrl(fetchableUrls, url);
+  }
+  for (const { results } of storedSearches) {
+    allowSearchResults(fetchableUrls, results);
   }
   const tools: WebSearchToolSet = {
     [WEB_SEARCH_TOOL_NAME]: createWebSearchTool(

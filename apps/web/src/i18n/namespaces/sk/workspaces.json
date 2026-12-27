@@ -779,6 +779,8 @@
         "title": "Odstrániť odkazy na vzory Wordu?",
         "unknownLocation": "Umiestnenie vzoru: adresa, ktorú stella nedokáže overiť"
       },
+      "changedElsewhere": "Niekto iný tento súbor medzitým zmenil. Váš text sa neuložil, ale zostal tu. Skôr než súbor zavriete alebo stránku znova načítate, skopírujte si ho.",
+      "changedMeanwhile": "Niekto iný tento súbor medzitým uložil. Váš text zostal zachovaný a je porovnaný s novou verziou. Ak ju chcete nahradiť, uložte ho znova.",
       "checkingFiles": "Kontrola súborov…",
       "desktopEdit": {
         "accountRequiredTitle": "Pripojte stella desktop k svojmu účtu",

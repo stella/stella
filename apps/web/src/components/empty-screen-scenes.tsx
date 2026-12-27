@@ -49,6 +49,7 @@ const GLASS_PLACEMENT = {
   invoices: 4,
   mail: 10,
   matters: 1,
+  skills: 10,
   templates: 2,
   time: 9,
   workflows: 5,
@@ -147,11 +148,14 @@ const Swap = <Choice extends string>({
 
 /** The one question a scene lets the reader answer. */
 const Choice = <Value extends string>({
+  isOneRow = false,
   label,
   onChange,
   options,
   value,
 }: {
+  /** Labels short enough to stand side by side on a phone too. */
+  isOneRow?: boolean;
   label: string;
   onChange: (value: Value) => void;
   options: readonly { label: ReactNode; value: Value }[];
@@ -159,7 +163,10 @@ const Choice = <Value extends string>({
 }) => (
   <ToggleGroup<Value>
     aria-label={label}
-    className="h-auto max-w-full max-sm:grid max-sm:grid-cols-2"
+    className={cn(
+      "h-auto max-w-full",
+      !isOneRow && "max-sm:grid max-sm:grid-cols-2",
+    )}
     onValueChange={([next]) => {
       if (next !== undefined) {
         onChange(next);
@@ -639,12 +646,13 @@ export const TimePreview = () => {
           </span>
         </div>
       </SetupSurface>
-      <SetupSurface className="absolute inset-x-8 bottom-8 sm:inset-x-auto sm:end-10 sm:bottom-10 sm:w-80">
+      <SetupSurface className="absolute inset-x-8 bottom-8 sm:inset-x-auto sm:end-10 sm:bottom-10 sm:w-64">
         <div className="flex flex-col gap-3 p-4">
           <PictureText className="text-sm font-medium">
             {t("invoices.call")}
           </PictureText>
           <Choice
+            isOneRow
             label={words("duration")}
             onChange={setLength}
             options={CALL_LENGTHS.map((value) => ({
@@ -799,6 +807,29 @@ export const WorkflowsPreview = () => {
           </li>
         </ol>
       </div>
+    </Stage>
+  );
+};
+
+/** A lease goes in, and the skill finds what the firm would have found. */
+export const SkillsPreview = () => {
+  const t = useTranslations("knowledge.agentSkills.overview");
+  return (
+    <Stage answer={0} name="skills">
+      <SetupSurface className="absolute end-4 top-14 w-fit max-w-[80%] sm:end-16">
+        <span className="flex flex-col gap-2.5 px-5 py-3.5 text-sm">
+          <File kind="word" name="Commercial lease.docx" />
+          {t("sceneAsk")}
+        </span>
+      </SetupSurface>
+      <SetupSurface className="absolute start-4 top-48 w-[calc(100%-2rem)] max-w-sm sm:start-16">
+        <div className="flex flex-col gap-2 px-5 py-4">
+          <span className="text-base font-medium">{t("sceneFound")}</span>
+          <span className="text-muted-foreground text-sm">
+            {t("sceneClause")}
+          </span>
+        </div>
+      </SetupSurface>
     </Stage>
   );
 };

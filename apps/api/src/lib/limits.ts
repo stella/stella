@@ -1232,6 +1232,22 @@ export const LIMITS = {
    *  retryable. */
   workPoolDocumentMaskMaxWaiters: 8,
   workPoolDocumentMaskMaxWaitMs: 10_000,
+  /** Chat scripts one API process runs at once. Each is a process that may
+   *  reach `chatScriptWorkerRssMaxBytes` inside the API container's limit. */
+  workPoolChatScriptSlots: 2,
+  /** Users whose next script may wait for a slot, and how long, before the
+   *  script is refused as busy. */
+  workPoolChatScriptMaxWaiters: 8,
+  workPoolChatScriptMaxWaitMs: 15_000,
+  /** How long a script may hold its slot. The run's own start and total limits
+   *  end it first. */
+  workPoolChatScriptDeadlineMs: 150_000,
+  /** Scripts of one user that may wait behind that user's running one, each
+   *  up to `workPoolChatScriptMaxWaitMs`: the parallel subagents of one call. */
+  chatScriptMaxWaitersPerUser: 7,
+  /** Resident memory of one script process: the engine's own memory ceiling
+   *  plus the runtime around it. */
+  chatScriptWorkerRssMaxBytes: 256 * 1024 * 1024,
   /** Max distinct footer parts one DOCX stamp operation may update. */
   docxStampFooterPartsMax: 64,
   /** Max org-wide custom blacklist terms for anonymization. */

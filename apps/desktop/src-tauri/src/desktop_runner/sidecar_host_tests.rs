@@ -2200,3 +2200,53 @@ fn an_ending_during_the_resume_still_tells_the_api_how_each_run_ended() {
     the_api_hears_the_end(HeldBack::Resume, ended_by);
   }
 }
+
+#[tokio::test(start_paused = true)]
+async fn background_work_holds_sleep_once_per_run_until_zero_expiry_or_disconnect() {
+  use super::journal::{AccountReports, Journal, JournalBacking};
+  use super::lifecycle_tests::go_by;
+  use super::sidecar_host::{BACKGROUND_HOLD_LIMIT, relay_background};
+  use crate::harness_sidecar::{BackgroundTasks, KeptReport};
+  use crate::keep_awake::{KeepAwake, NoSystemInTests};
+  use tokio::sync::mpsc;
+
+  let awake = KeepAwake::new(Box::new(NoSystemInTests), Default::default());
+  let journal = Arc::new(SharedJournal::default());
+  journal.replace(ACCOUNT.to_owned(), Journal::open(JournalBacking::Memory, 0));
+  let (live, mut sent) = mpsc::unbounded_channel();
+  journal.set_live(live);
+  let account = AccountReports::new(ACCOUNT.to_owned(), journal);
+  let (holder, reports) = mpsc::unbounded_channel();
+  let relay = tokio::spawn(relay_background(account, reports, Arc::clone(&awake)));
+  let report = |run_id: &str, count| {
+    holder
+      .send(KeptReport::Background(BackgroundTasks {
+        run_id: run_id.to_owned(),
+        count,
+      }))
+      .unwrap();
+  };
+  for (id, count, holds) in [
+    ("first", 2, 1),
+    ("first", 1, 1),
+    ("second", 1, 2),
+    ("second", 0, 1),
+    ("second", 0, 1),
+  ] {
+    report(id, count);
+    sent.recv().await.unwrap();
+    assert_eq!(awake.holds(), holds);
+  }
+  go_by(BACKGROUND_HOLD_LIMIT / 2).await;
+  report("first", 1);
+  report("third", 1);
+  sent.recv().await.unwrap();
+  sent.recv().await.unwrap();
+  assert_eq!(awake.holds(), 2);
+  // Replaying the first count did not prolong it. The third is still live.
+  go_by(BACKGROUND_HOLD_LIMIT / 2 + Duration::from_secs(1)).await;
+  assert_eq!(awake.holds(), 1);
+  drop(holder);
+  relay.await.unwrap();
+  assert_eq!(awake.holds(), 0);
+}

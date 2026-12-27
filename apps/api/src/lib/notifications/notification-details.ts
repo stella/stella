@@ -233,6 +233,11 @@ const detailPlan = async (
           metadataText(metadata, "actorName"),
         ],
       ];
+    // What an item of the Inbox says stays there.
+    case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
+    case NOTIFICATION_KIND.REQUEST_ACCEPTED:
+    case NOTIFICATION_KIND.REQUEST_DECLINED:
+      return [];
     case NOTIFICATION_KIND.FLOW_RUN_COMPLETED:
     case NOTIFICATION_KIND.FLOW_RUN_FAILED:
     case NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL:

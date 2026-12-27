@@ -94,6 +94,14 @@ describe("decision usage accounting", () => {
         rawUsageMicroUnits: 4200,
         unitsConsumed: keySource === "byok" ? 0 : 63,
         isByok: keySource === "byok",
+        modelProvider: "typesafe",
+        modelId: "jev-test",
+        requestedModelId: client.model,
+        inputTokens: 1_000_000,
+        outputTokens: 400,
+        cacheReadTokens: null,
+        cacheWriteTokens: null,
+        reasoningTokens: null,
       });
     },
   );

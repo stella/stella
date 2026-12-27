@@ -44,6 +44,7 @@ export const ENUM_COLUMN_ROLES = {
     tier: ATTRIBUTE,
   },
   agent_skills: {
+    icon: ATTRIBUTE,
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
     // A library item takes no transitions; publish-draft.ts alone moves it.

@@ -50,6 +50,14 @@ test(
     await expect(creator).toBeHidden(ready);
 
     const row = page.getByRole("listitem").filter({ hasText: STYLE });
+    const openEditor = async () => {
+      await row
+        .getByRole("button", { name: "Actions", exact: true })
+        .click(ready);
+      await page
+        .getByRole("menuitem", { name: "Edit", exact: true })
+        .click(ready);
+    };
     const editor = page.getByRole("dialog", { name: "Edit style set" });
     const font = editor
       .getByRole("textbox", { name: "Font family", exact: true })
@@ -58,7 +66,7 @@ test(
       name: "Left margin",
       exact: true,
     });
-    await row.getByRole("button", { name: "Edit", exact: true }).click(ready);
+    await openEditor();
     await expect(font).toHaveValue(FONT, ready);
     await editor.getByRole("tab", { name: "Page", exact: true }).click(ready);
     await margin.fill(String(MARGIN_PT), ready);
@@ -82,7 +90,7 @@ test(
       settings.page.marginLeftPt,
       "the style set keeps its changed margin",
     ).toBe(MARGIN_PT);
-    await row.getByRole("button", { name: "Edit", exact: true }).click(ready);
+    await openEditor();
     await expect(font).toHaveValue(FONT, ready);
     await editor.getByRole("tab", { name: "Page", exact: true }).click(ready);
     await expect(margin).toHaveValue(String(MARGIN_PT), ready);

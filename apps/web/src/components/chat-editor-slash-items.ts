@@ -5,6 +5,8 @@ import {
   compareSkillMenuPosition,
   joinSkillMenu,
 } from "@stll/api-contract/skill-menu";
+import { DEFAULT_SKILL_ICON } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import type {
   SlashItem,
@@ -52,7 +54,7 @@ export const skillLastChange = ({
 
 type SlashShortcutRow = Pick<
   ChatPrompt,
-  "command" | "id" | "name" | "scope"
+  "command" | "icon" | "id" | "name" | "scope"
 > & {
   prompt: string;
 };
@@ -63,6 +65,8 @@ type SlashSkillRow = {
   body?: string | null;
   description: string;
   enabled: boolean;
+  /** Absent for a built-in skill, which carries the common one. */
+  icon?: SkillIconName;
   id: string;
   name: string;
   scope: SlashSkillScope;
@@ -164,6 +168,7 @@ export const buildChatSlashItems = ({
   const promptItems: SlashItem[] = shortcuts.map((shortcut) => ({
     kind: "prompt" as const,
     prompt: {
+      icon: shortcut.icon,
       id: shortcut.id,
       scope: shortcut.scope,
       name: shortcut.name,
@@ -208,6 +213,7 @@ const toSkillItem = (row: SlashSkillRow): SlashItem => ({
     name: row.name,
     slug: row.slug,
     description: row.description,
+    icon: row.icon ?? DEFAULT_SKILL_ICON,
     scope: row.scope,
   },
 });
@@ -235,6 +241,7 @@ export const commandShortcutRowsFromSkillPages = (
       continue;
     }
     rows.push({
+      icon: row.icon,
       id: row.id,
       scope: row.scope,
       name: row.name,

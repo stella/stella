@@ -118,7 +118,6 @@ export const ROUTE_AREA_PATTERNS = {
   "/onboarding": "web_app",
   "/settings": "web_app",
   "/settings/account/desktop": "desktop",
-  "/tools": "web_app",
   "/workspaces": "matters",
   "/workspaces/*/expenses": "billing",
   "/workspaces/*/invoices": "billing",

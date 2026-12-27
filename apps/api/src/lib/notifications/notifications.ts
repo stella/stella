@@ -63,6 +63,14 @@ type ChatRef = {
 /** A comment in a chat: the chat, opened at the comment. */
 type ChatCommentRef = ChatRef & { commentId: SafeId<"comment"> };
 
+/** An item of the Inbox, which opens there. */
+type SignalRef = {
+  entityType: typeof NOTIFICATION_ENTITY_TYPE.SIGNAL;
+  entityId: SafeId<"signal">;
+  /** The item's matter; null for one outside any. */
+  workspaceId: SafeId<"workspace"> | null;
+};
+
 /**
  * What each kind points at. The pointer is derived from the kind, not chosen
  * per call, so a producer cannot file a flow-run notification against a report
@@ -105,6 +113,9 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
   };
   [NOTIFICATION_KIND.CHAT_COMMENT]: ChatCommentRef;
   [NOTIFICATION_KIND.CHAT_SHARED]: ChatRef;
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: SignalRef;
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: SignalRef;
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: SignalRef;
   [NOTIFICATION_KIND.TASK_ASSIGNED]: {
     entityType: "task";
     entityId: SafeId<"entity">;

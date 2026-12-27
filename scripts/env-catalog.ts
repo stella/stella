@@ -1210,8 +1210,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   VITE_PUBLIC_KNOWLEDGE_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_PUBLIC_LAW_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_PUBLIC_LAW_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_PUBLIC_TOOLS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_PUBLIC_TOOLS_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SELFHOST: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SEO_INDEXABLE: ENV_CREDENTIAL_KIND.notCredential,
   VITE_TERMS_URL: ENV_CREDENTIAL_KIND.notCredential,
@@ -1575,8 +1573,6 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
   "PUBLIC_POSTHOG_HOST",
   "PUBLIC_POSTHOG_UI_HOST",
   "PUBLIC_POSTHOG_TOKEN",
-  "PUBLIC_TOOLS_ENABLED",
-  "PUBLIC_TOOLS_INDEXING_ENABLED",
   "SEO_INDEXABLE",
   "STELLA_API_CPUS",
   "STELLA_API_ENV_FILE",
@@ -1898,6 +1894,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_DEPLOYMENT_STABLE_PROBES",
   "API_DEPLOYMENT_URL",
   "API_SCOPE_UNKNOWN",
+  // ci-plan tells its API test planners whether the generated sources exist.
+  "RUNTIME_SOURCES_READY",
+  // Set on the API shards that leave the Tear models to the first one.
+  "API_TEAR_MODELS",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
   // Resolved weight identity changes the Turbo test cache key.
@@ -2182,6 +2182,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_CONVERTER_TESTS",
   "STELLA_RUN_CORPUS_ENGINE_TESTS",
   "STELLA_RUN_POSTGRES_TESTS",
+  // The interrupted reread a parent test hands its child process.
+  "REREAD_TEST_CASE",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.

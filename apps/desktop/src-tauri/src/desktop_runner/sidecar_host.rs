@@ -977,16 +977,45 @@ async fn journal(
   }
 }
 
+/// A kept process has a four-hour idle limit. Allow time for it to shut
+/// down, but never block sleep indefinitely if a disconnect hid the zero.
+pub(super) const BACKGROUND_HOLD_LIMIT: Duration = Duration::from_secs(5 * 60 * 60);
+
 /// Hand every background task count and every lost session of a kept
 /// process a holder reports to the account it works for, whose runner sends
 /// them upstream.
-async fn relay_background(
+pub(super) async fn relay_background(
   account: AccountReports,
   mut reports: mpsc::UnboundedReceiver<KeptReport>,
+  awake: Arc<crate::keep_awake::KeepAwake>,
 ) {
-  while let Some(report) = reports.recv().await {
+  use tokio::time::{Instant, timeout_at};
+
+  // The holder outlives runner sockets. Dropping its channel releases all
+  // remaining holds, including those for runs still waiting for a zero.
+  let mut holds = HashMap::<String, (Instant, crate::keep_awake::WorkHold)>::new();
+  loop {
+    let report = match holds.values().map(|(until, _)| *until).min() {
+      None => reports.recv().await,
+      Some(until) => match timeout_at(until, reports.recv()).await {
+        Ok(report) => report,
+        Err(_) => {
+          let now = Instant::now();
+          holds.retain(|_, (until, _)| *until > now);
+          continue;
+        }
+      },
+    };
+    let Some(report) = report else { break };
     match report {
       KeptReport::Background(BackgroundTasks { run_id, count }) => {
+        if count == 0 {
+          holds.remove(&run_id);
+        } else {
+          holds
+            .entry(run_id.clone())
+            .or_insert_with(|| (Instant::now() + BACKGROUND_HOLD_LIMIT, awake.hold()));
+        }
         account.background(run_id, count);
       }
       KeptReport::SessionLost(lost) => account.session_lost(lost),
@@ -1441,7 +1470,11 @@ impl HarnessHost for SidecarHarnessHost {
           account.namespace.to_owned(),
           Arc::clone(&self.shared.journal),
         );
-        tokio::spawn(relay_background(kept, reports));
+        tokio::spawn(relay_background(
+          kept,
+          reports,
+          Arc::clone(crate::keep_awake::global()),
+        ));
       }
       Err(error) => {
         tracing::warn!(
