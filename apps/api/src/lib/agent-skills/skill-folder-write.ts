@@ -596,6 +596,17 @@ const EXCLUDED_TEXT_COLUMNS = {
   sizeBytes: sql`excluded.size_bytes`,
 };
 
+const citationRecheckDelta = (
+  previous: SkillRow["citationReview"],
+  next: SkillRow["citationReview"],
+) => {
+  const confirmed = (state: SkillRow["citationReview"]) =>
+    state?.anchors.filter((a) => a.checkedAt !== null).length ?? 0;
+  const before = confirmed(previous);
+  const after = confirmed(next);
+  return before === after ? null : { old: before, new: after };
+};
+
 type WritePublishedFolderOptions = AuditedWrite & {
   editorId: SafeId<"user">;
   /** Every file that differs from the published folder. */
@@ -732,20 +743,20 @@ export const writePublishedFolder = async (
   // The hash covers the row and its files and goes out in the same write:
   // the revision trigger snapshots whatever hash the row carries.
   const contentHash = await skillContentHashAfter(tx, { patch: text, skillId });
+  const promoted =
+    published.citationReview?.pending?.hash === contentHash
+      ? publishCitationReview(published.citationReview, contentHash)
+      : null;
+  const delta = promoted
+    ? citationRecheckDelta(published.citationReview, promoted)
+    : null;
   const [row] = await tx
     .update(agentSkills)
     .set({
       ...text,
       ...release,
       contentHash,
-      ...(published.citationReview?.pending?.hash === contentHash
-        ? {
-            citationReview: publishCitationReview(
-              published.citationReview,
-              contentHash,
-            ),
-          }
-        : {}),
+      ...(promoted ? { citationReview: promoted } : {}),
       copyWrites: sql`${agentSkills.copyWrites} + 1`,
       updatedBy: editorId,
     })
@@ -759,6 +770,7 @@ export const writePublishedFolder = async (
   }
   await recordAuditEvent(tx, {
     ...audit,
+    ...(delta ? { changes: { ...audit.changes, citationRecheck: delta } } : {}),
     resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
     resourceId: skillId,
   });
@@ -902,16 +914,13 @@ export const writeSkillCheckSummary = async (
       )
       .returning({ id: agentSkills.id });
     if (previous && written.length > 0) {
-      const confirmed = (state: SkillRow["citationReview"]) =>
-        state?.anchors.filter((a) => a.checkedAt !== null).length ?? 0;
-      const before = confirmed(previous);
-      const after = confirmed(review);
-      if (before !== after) {
+      const delta = citationRecheckDelta(previous, review);
+      if (delta) {
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
           resourceId: build.skillId,
-          changes: { citationRecheck: { old: before, new: after } },
+          changes: { citationRecheck: delta },
         });
       }
     }
