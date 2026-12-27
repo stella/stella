@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 2,
+  "reason": "The phone's JavaScript engine lacks a standard array method and drops named groups in matchAll; packages from npm call both, so one file adds them to the built-in prototypes, which no-extend-native bans. The gzip trailer of a dictated Word file holds a CRC-32, which is defined over bits and which no-bitwise bans."
+}

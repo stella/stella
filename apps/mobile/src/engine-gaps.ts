@@ -5,9 +5,10 @@
  * (metro.config.cjs), hence as a plain script: no imports, no exports.
  */
 
+/* oxlint-disable no-extend-native -- this file gives the engine the standard methods it lacks */
+
 // `toSorted` is missing. Packages call it, some while they load.
 if (!("toSorted" in Array.prototype)) {
-  // oxlint-disable-next-line no-extend-native -- adds a standard method the engine lacks
   Object.defineProperty(Array.prototype, "toSorted", {
     configurable: true,
     value(
@@ -31,7 +32,6 @@ const keepsNames = Array.from(
   ({ groups }) => groups !== undefined,
 );
 if (keepsNames.includes(false)) {
-  // oxlint-disable-next-line no-extend-native -- replaces a standard method the engine gets wrong
   Object.defineProperty(RegExp.prototype, Symbol.matchAll, {
     configurable: true,
     value(this: RegExp, text: string): IterableIterator<RegExpExecArray> {
