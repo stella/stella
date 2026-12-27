@@ -304,14 +304,17 @@ test("every projected and legacy anchor opens across stale caches", () => {
           visible.join("\n\n") || fallbackText,
         );
         for (const chunk of [...current, ...previous]) {
-          const { anchorId, text, seq } = chunk;
-          if (anchorId !== null) {
-            const selected = selectCorpusPassage({ ...payload, anchorId });
-            expect(selected.status).toBe("found");
-            if (current.includes(chunk)) {
-              expect(selected).toMatchObject({ text, seq });
-            }
+          const { anchorId } = chunk;
+          if (anchorId === null) {
+            continue;
           }
+          const { text, seq } =
+            current.find((c) => c.anchorId === anchorId) ?? chunk;
+          expect(selectCorpusPassage({ ...payload, anchorId })).toEqual({
+            status: "found",
+            text,
+            seq,
+          });
         }
       },
     ),

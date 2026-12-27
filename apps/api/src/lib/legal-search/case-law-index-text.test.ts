@@ -10,6 +10,11 @@ import {
   hasUsableAst,
   plainTextOf,
 } from "@stll/legal-ast/document-ast";
+import {
+  parseSource,
+  staticPropertyName,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 import { PARSER_PARITY_MANIFEST } from "@/api/handlers/case-law/ingestion/parsers/parity-manifest";
 import { caseLawIndexText } from "@/api/lib/legal-search/case-law-index-text";
@@ -22,11 +27,11 @@ import {
 const samples = [
   ...Object.entries(CASE_LAW_CONFORMANCE_FIXTURES).map(([name, fixture]) => ({
     name,
-    read: () => buildCaseLawFixture(fixture()),
+    read: async () => buildCaseLawFixture(fixture()),
   })),
   ...PARSER_PARITY_MANIFEST.map((entry) => ({
     name: entry.fixture,
-    read: () => parserParityOutput(entry),
+    read: async () => parserParityOutput(entry),
   })),
 ];
 
@@ -81,32 +86,66 @@ for (const { name, read } of samples) {
 }
 
 test("passage paths only read stored text at declared boundaries", async () => {
+  type Exception = [reason: string, read: string, ...otherReads: string[]];
+  const stored = "block.plainText";
   const exceptions = {
-    "case-law-index-text": ["text: fallbackText", "{ plainText }"], // publisher text and reader supplement
-    "corpus-passage-reader": [],
-    "corpus-index-projection-builder": [],
-    "../case-law/corpus-plain-text": Array.from(
-      { length: 5 },
-      () => "block.plainText",
-    ), // legacy read and note replacement
-    "../corpus-index/chunking": [
-      "typeof block.plainText", // shape check
-      "block.plainText.length", // old v11 split
-      "(block) => block.plainText", // historical note comparison
+    "case-law-index-text": [
+      ["Publisher fallback", "text: fallbackText"],
+      ["Reader supplement", "plainText"],
+      ["Indexed passage", "text"],
     ],
-  } as const;
-  const reads = (source: string) =>
-    source.match(
-      /(?:typeof |\(block\) => )?\bblock\.plainText(?:\.length)?|\bpayload\.text|text: fallbackText|\{ plainText \}/gu,
-    ) ?? [];
-  for (const [file, allowed] of Object.entries(exceptions)) {
+    "corpus-passage-reader": [["Selection", "chunk.text", "selected.text"]],
+    "corpus-index-projection-builder": [
+      ["Stem field name", "stemmed.fields.text"],
+      ["Legislation writers", "text", "text", "text"],
+      ["Legislation input", "payload.text", "payload.text", "payload.text"],
+      ["Legislation passage", "text"],
+    ],
+    "../case-law/corpus-plain-text": [
+      ["Note replacement", stored, stored, stored],
+      ["Read fallback", "plainText", stored, "cell.plainText", stored],
+    ],
+    "../corpus-index/chunking": [
+      ["Merge tail", "text", "previous.text", "previous.text"],
+      ["Heading path", "entry.text"],
+      ["Shape, v11 split and blank check", stored, stored, "text"],
+      ["Note comparison", stored, "previous.text", "chunk.text"],
+      ["Legislation", stored, ...Array.from({ length: 6 }, () => stored)],
+    ],
+  } satisfies Record<string, Exception[]>;
+  const reads = (source: string) => {
+    const found: string[] = [];
+    walk(parseSource("passages.ts", source).program, (node, parents) => {
+      let name;
+      if (node.type === "MemberExpression") {
+        const { property: key, computed } = node;
+        name = staticPropertyName({ key, computed });
+      } else if (
+        node.type === "Property" &&
+        parents.at(-1)?.type === "ObjectPattern"
+      ) {
+        name = staticPropertyName(node);
+      }
+      if (name === "plainText" || name === "text") {
+        found.push(source.slice(node.start, node.end));
+      }
+    });
+    return found;
+  };
+  for (const [file, groups] of Object.entries(exceptions)) {
     const source = await Bun.file(`${import.meta.dir}/${file}.ts`).text();
-    const [scoped = ""] = source.split(
-      /type LegislationManifest|const legislationAstBoundaries/u,
+    expect(reads(source), file).toEqual(
+      groups.flatMap(([, ...allowed]) => allowed),
     );
-    expect([...reads(scoped)]).toEqual([...allowed]);
-    for (const fault of ["block.plainText", "payload.text"]) {
-      expect([...reads(`${scoped}\n${fault}`)]).not.toEqual([...allowed]);
-    }
+  }
+  for (const fault of [
+    "b.plainText",
+    'block["plainText"]',
+    "const { text, ast } = p",
+    "p?.text",
+    "type LegislationManifest = string; cell.plainText",
+    "const { inlines, plainText: stored } = b",
+  ]) {
+    expect(reads(fault), fault).toHaveLength(1);
   }
 });

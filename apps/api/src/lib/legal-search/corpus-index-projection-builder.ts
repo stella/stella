@@ -24,7 +24,6 @@ import {
   usProvisionKeysOfTexts,
 } from "@/api/lib/case-law/us-provision-keys";
 import {
-  caseLawIndexedPassageText,
   ChunkBudgetError,
   chunkLegislationDocument,
 } from "@/api/lib/corpus-index/chunking";
@@ -616,7 +615,8 @@ export const buildCaseLawProjection = (
       ({ name }) => name,
     ),
   );
-  const { chunks, publisherAst, editionTexts } = caseLawIndexText(payload);
+  const { chunks, publisherAst, editionTexts, indexedText } =
+    caseLawIndexText(payload);
   const groupContract = groupContractProjection(options, editionTexts);
   const shared = {
     ...sharedFields(input, revision),
@@ -654,8 +654,7 @@ export const buildCaseLawProjection = (
   );
   const documents: CaseLawProjectionDocument[] = [];
   for (const chunk of chunks) {
-    // Source-supplied plain text and fallback text can bypass inline projection.
-    const text = caseLawIndexedPassageText(chunk.text);
+    const text = indexedText(chunk);
     const textStem =
       stemmed === null ? null : stemCorpusText(text, stemmed.language);
     if (!chunk.otherEdition) {

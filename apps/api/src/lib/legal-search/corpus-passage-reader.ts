@@ -62,11 +62,13 @@ type PassageSelection =
   | { status: "found"; seq: number | null; text: string }
   | { status: "anchor_not_found" };
 
+// Only corpus-snippet-compare.ts uses this lookup, and passage splits can differ between index generations.
 const passageLookup = (payload: {
   ast: DocumentAst | EmptyAst | null;
   text: string;
 }) => {
-  const { chunks, ast, byAnchor } = caseLawIndexText(payload);
+  const byAnchor = new Map<string, string>();
+  const { chunks, ast } = caseLawIndexText(payload, byAnchor);
   let legacy: typeof chunks | undefined;
   return (anchorId: string): PassageSelection => {
     const matches = (chunk: (typeof chunks)[number]) =>

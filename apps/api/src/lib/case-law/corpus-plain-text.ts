@@ -129,7 +129,7 @@ export const corpusBlockTextProjection = (
     if (purpose === "read" && noteLabels.size === 0) {
       return block.plainText;
     }
-    if (!block.rows?.length) {
+    if (block.rows === undefined || block.rows.length === 0) {
       return inlineText(block);
     }
     let changed = purpose === "index";

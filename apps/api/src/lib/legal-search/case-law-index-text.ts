@@ -10,25 +10,37 @@ import {
 } from "@stll/legal-ast/document-ast";
 
 import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
-import { chunkDocument } from "@/api/lib/corpus-index/chunking";
+import {
+  caseLawIndexedPassageText,
+  chunkDocument,
+  type CorpusChunk,
+} from "@/api/lib/corpus-index/chunking";
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
 
-export const caseLawIndexText = ({
-  ast: raw,
-  text: fallbackText,
-}: CorpusDocumentPayload) => {
+export const caseLawIndexText = (
+  { ast: raw, text: fallbackText }: CorpusDocumentPayload,
+  byAnchor?: Map<string, string>,
+) => {
   const ast = hasUsableAst(raw) ? raw : null;
   const editions: string[][] = [];
   const apparatus: Block[] = [];
-  const byAnchor = new Map<string, string>();
+  let hasStoredText = false;
   const chunks = chunkDocument({ ast, fallbackText }, (blocks) => {
     const project = corpusBlockTextProjection(blocks, "index");
     const edition: string[] = [];
     editions.push(edition);
     return (block) => {
       const text = project(block);
+      // Inline projection already normalizes numeric indices. Images and
+      // tables without cells can still contribute stored text.
+      if (
+        block.type === "image" ||
+        (block.type === "table" && block.rows.length === 0)
+      ) {
+        hasStoredText = true;
+      }
       edition.push(text);
-      byAnchor.set(block.anchorId, text);
+      byAnchor?.set(block.anchorId, text);
       if (
         blocks === ast?.blocks &&
         block.type === "paragraph" &&
@@ -41,7 +53,7 @@ export const caseLawIndexText = ({
   });
   if (chunks.every(({ anchorId }) => anchorId === null)) {
     editions.splice(0, editions.length, [fallbackText]);
-  } else {
+  } else if (ast?.blocks.every(isCaseNumberLine)) {
     const { visibleBlocks } = visibleDecisionParts(ast);
     if (visibleBlocks.every(isCaseNumberLine)) {
       const below = fulltextBlocksBelow(visibleBlocks, fallbackText)
@@ -58,7 +70,10 @@ export const caseLawIndexText = ({
   return {
     chunks,
     ast,
-    byAnchor,
+    indexedText: ({ text, anchorId }: CorpusChunk) =>
+      anchorId === null || hasStoredText
+        ? caseLawIndexedPassageText(text)
+        : text,
     publisherAst: ast && { ...ast, blocks: apparatus },
     editionTexts: () => editions.map((texts) => texts.join("\n\n")),
   };
