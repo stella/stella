@@ -1,7 +1,15 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { and, eq, getTableName, type SQL, sql, type Table } from "drizzle-orm";
-import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
+import {
+  and,
+  eq,
+  getColumnTable,
+  getTableName,
+  type SQL,
+  sql,
+  type Table,
+} from "drizzle-orm";
+import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
@@ -15,22 +23,32 @@ import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCitationArrivals,
+  caseLawCitationDoctrineReviews,
+  caseLawCitationReviews,
   caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawCorpusTombstones,
   caseLawCorpusUploadIntents,
   caseLawDecisionAliases,
+  caseLawDecisionAnchorRedirects,
   caseLawDecisionFallbackIdentities,
+  caseLawDecisionJudges,
+  caseLawDecisionMassime,
+  caseLawDecisionReviews,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
   caseLawIndexJobs,
   caseLawMatterLinks,
+  caseLawProvisionCitations,
   caseLawRawSweeps,
   caseLawRemovalReconciliationItems,
   caseLawRemovedDecisions,
+  caseLawSearchDocumentPreviewPassages,
+  caseLawSearchDocuments,
   caseLawSources,
+  caseLawStatuteCitationMemberships,
   caseLawWithdrawalHolds,
   caseLawWithdrawalStatus,
   corpusIndexGenerations,
@@ -71,6 +89,7 @@ import {
   WITHDRAWAL_HOLD_STATE,
 } from "@/api/lib/legal-search/withdrawal-hold-state";
 import { getPgErrorCode } from "@/api/lib/pg-error";
+import { isRecord } from "@/api/lib/type-guards";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -82,10 +101,7 @@ import { createTestCaseLawReader } from "@/api/tests/helpers/withdrawn-copy-read
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import {
-  CASE_LAW_REMOVAL_STORES,
-  clearMarkedDecisionTx,
-} from "./removal-stores";
+import { clearMarkedDecisionTx } from "./removal-stores";
 import {
   DOCUMENT_REMOVAL,
   withdrawCaseLawDecisionDocument,
@@ -362,13 +378,11 @@ test("legacy metadata fingerprints include the last judge and converge", async (
     ORDER BY series.n DESC;
   `);
   for (const expected of [1, 0]) {
-    await db.transaction(async (tx) => {
+    await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
       const rows = await tx.select().from(caseLawDecisions).for("update");
       expect(rows).toHaveLength(2);
       for (const row of rows) {
-        expect(
-          await preserveRemovalFingerprintTx(testTransaction(tx), row),
-        ).toBe(expected);
+        expect(await preserveRemovalFingerprintTx(tx, row)).toBe(expected);
       }
     });
   }
@@ -1205,12 +1219,23 @@ test("a refused removal records nothing", async () => {
   expect(await db.select().from(caseLawRemovedDecisions)).toEqual([]);
 });
 
-const copyStores = Object.entries(CASE_LAW_REMOVAL_STORES).flatMap(
-  ([name, store]) =>
-    store.type === "copies"
-      ? [{ name, owner: store.owner, table: store.table }]
-      : [],
-);
+// Fixtures describe row shape and insert order, independent of cleanup policy.
+const copyStores = [
+  caseLawDecisionAnchorRedirects.decisionId,
+  caseLawDecisionJudges.decisionId,
+  caseLawDecisionMassime.decisionId,
+  caseLawStatuteCitationMemberships.decisionId,
+  caseLawProvisionCitations.decisionId,
+  caseLawSearchDocumentPreviewPassages.decisionId,
+  caseLawSearchDocuments.decisionId,
+  caseLawCitationReviews.citingDecisionId,
+  caseLawCitationDoctrineReviews.citingDecisionId,
+  caseLawCitations.citingDecisionId,
+  caseLawDecisionReviews.reviewingDecisionId,
+].map((owner) => {
+  const table = getColumnTable<PgTable>(owner);
+  return { owner, table, name: getTableName(table) };
+});
 const GENERATION = "0198e331-e578-7000-8000-0000000003f2";
 const STAMP = "verdikt";
 const DIGEST = "d".repeat(64);
@@ -1270,15 +1295,10 @@ const typedMarkers: Record<string, SQL> = {
   print_end: sql`9`,
 };
 
-const copyColumns = (store: (typeof copyStores)[number]) =>
-  getTableConfig(store.table).columns.filter(
-    (column) =>
-      /^(text|varchar|character varying|jsonb|tsvector|vector)/u.test(
-        column.getSQLType(),
-      ) || column.name.endsWith("_s3_key"),
-  );
-
-const plantCopies = async (id: typeof DECISION_ID) => {
+const plantCopies = async (
+  id: typeof DECISION_ID,
+  payload: PayloadColumn[],
+) => {
   const other = id === DECISION_ID ? OTHER_DECISION_ID : DECISION_ID;
   // A membership is produced by a provision. A preview needs its parent first.
   for (const store of copyStores.toReversed()) {
@@ -1304,23 +1324,9 @@ const plantCopies = async (id: typeof DECISION_ID) => {
       fields.set("resolution_rule_id", sql`NULL`);
       fields.set("resolution_attempted_at", sql`NULL`);
     }
-    for (const column of copyColumns(store)) {
-      if (fields.has(column.name)) {
-        continue;
-      }
-      const marker = `${STAMP}${column.name.slice(0, 6)}${column.name.length}`;
-      switch (column.getSQLType()) {
-        case "jsonb":
-          fields.set(
-            column.name,
-            sql`jsonb_build_object('passage', ${marker}::text)`,
-          );
-          break;
-        case "tsvector":
-          fields.set(column.name, sql`to_tsvector('simple', ${marker})`);
-          break;
-        default:
-          fields.set(column.name, sql`${marker}`);
+    for (const column of payload) {
+      if (column.relation === store.name && !fields.has(column.name)) {
+        fields.set(column.name, markerFor(column));
       }
     }
     await db.execute(sql`INSERT INTO ${store.table}
@@ -1339,9 +1345,7 @@ const plantCopies = async (id: typeof DECISION_ID) => {
   for (const { table } of copyStores.filter(
     ({ name }) => name.endsWith("_reviews") && name.includes("citation"),
   )) {
-    const doctrine =
-      table ===
-      CASE_LAW_REMOVAL_STORES.case_law_citation_doctrine_reviews.table;
+    const doctrine = table === caseLawCitationDoctrineReviews;
     await db.execute(sql`INSERT INTO ${table}
       (id, citing_decision_id, citation_key, origin, review_ref, ${sql.identifier(doctrine ? "doctrinal_treatment" : "polarity")})
       VALUES (gen_random_uuid(), ${id}, 'manual', 'human-review', 'sbirka', ${doctrine ? "not_stated" : "positive"})`);
@@ -1368,12 +1372,15 @@ const readCopies = async (id: typeof DECISION_ID) => {
 test.each(["erasure", "withdrawal", "parse"] as const)(
   "decision copies after %s follow ownership across every stored column",
   async (event) => {
-    await plantCopies(DECISION_ID);
-    await plantCopies(OTHER_DECISION_ID);
+    const payload = await decisionPayloadColumns();
+    await plantCopies(DECISION_ID, payload);
+    await plantCopies(OTHER_DECISION_ID, payload);
     const before = await readCopies(DECISION_ID);
     const neighbour = await readCopies(OTHER_DECISION_ID);
     for (const store of copyStores) {
-      for (const { name } of copyColumns(store)) {
+      for (const { name } of payload.filter(
+        (column) => column.relation === store.name,
+      )) {
         expect(
           before
             .get(store.name)
@@ -1435,6 +1442,23 @@ test.each(["erasure", "withdrawal", "parse"] as const)(
         );
       });
       expect(after.get(name), name).toEqual(keep);
+      if (event === "withdrawal") {
+        const allowed = survivorFields(withdrawalColumns, name);
+        for (const column of payload.filter(
+          (field) => field.relation === name,
+        )) {
+          if (
+            after
+              .get(name)
+              ?.some(
+                (row) =>
+                  row[column.name] !== null && row[column.name] !== undefined,
+              )
+          ) {
+            expect(allowed, name).toContain(column.name);
+          }
+        }
+      }
     }
     expect(await readCopies(OTHER_DECISION_ID)).toEqual(neighbour);
     const [row] = await db
@@ -1540,6 +1564,10 @@ test("preview pages drain before the parent and each statement stays bounded", a
     CREATE TEMP TABLE removed_pages (size int);
     CREATE FUNCTION pg_temp.count_page() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
+      IF EXISTS (SELECT FROM removed) AND NOT EXISTS (
+        SELECT FROM pg_locks WHERE pid = pg_backend_pid() AND granted
+          AND relation = 'case_law_search_documents'::regclass AND mode = 'RowShareLock'
+      ) THEN RAISE EXCEPTION 'Parent lock missing before preview drain'; END IF;
       INSERT INTO removed_pages SELECT count(*) FROM removed;
       RETURN NULL;
     END $$;
@@ -1577,6 +1605,7 @@ test("preview pages drain before the parent and each statement stays bounded", a
 });
 
 const identityFields = new Set([
+  // Public citation, court and language identify the decision without its text.
   "case_number",
   "case_number_type",
   "citation_key",
@@ -1587,24 +1616,29 @@ const identityFields = new Set([
   "country",
   "language",
   "language_group_key",
-  "source_document_id",
   "sheet_number",
+  // Keep the publisher and fallback claims so a repeated crawl stays settled.
+  "source_document_id",
   "fallback_identity_key",
   "fallback_cohort_key",
   "fallback_publication_hash",
   "fallback_content_hash",
   "fallback_document_hash",
+  // The ingestion coordinator compares input generations without fetching content.
   "source_hash",
   "source_observation_hash",
   "parsed_input_state",
+  // The publication policy and mirror state guard later writes.
   "source_redistribution",
   "corpus_mirror_status",
+  // Alternate reporter and registry citation keys.
   "nss_reporter_number",
   "nss_reporter_year",
   "nss_reporter_issue",
   "nss_registry_case_number",
 ]);
 const withdrawalProvenance = new Set([
+  // Withdrawal leaves the bibliographic entry discoverable.
   "decision_type",
   "slug",
   "source_url",
@@ -1612,10 +1646,12 @@ const withdrawalProvenance = new Set([
   "nss_keyword_search_code",
   "nss_registry_status",
   "nss_registry_referral_date",
+  // A later lawful reread needs its publisher input.
   "source_raw",
   "source_raw_s3_key",
   "source_raw_content_type",
   "source_raw_part_presence",
+  // Version cursors for the next derivation and index refresh.
   "shared_text_rule_versions",
   "indexed_hash",
   "indexed_generation",
@@ -1632,26 +1668,32 @@ test.each(["erasure", "withdrawal"] as const)(
       normalized_s3_key: sql`${`pack:${pack}@16+16#${DIGEST}`}`,
       ast_s3_key: sql`${`pack:${pack}@32+16#${DIGEST}`}`,
       source_raw_s3_key: sql`${raw}`,
+      fallback_identity_key: sql`${REMOVED_FALLBACK_KEY}`,
+      fallback_content_hash: sql`${DIGEST}`,
+      fallback_publication_hash: sql`${DIGEST}`,
+      fallback_document_hash: sql`${DIGEST}`,
+      source_hash: sql`${DIGEST}`,
+      source_observation_hash: sql`${DIGEST}`,
+      sheet_number: sql`'91'`,
+      parsed_input_state: sql`'unparsed'`,
       content_hash: sql`${DIGEST}`,
       indexed_hash: sql`${DIGEST}`,
       extraction_warnings: sql`jsonb_build_array(${STAMP}::text)`,
     };
-    for (const column of getTableConfig(caseLawDecisions).columns) {
+    for (const column of await decisionPayloadColumns()) {
       if (
-        !/^(text|varchar|character varying|jsonb|tsvector|vector)/u.test(
-          column.getSQLType(),
-        ) ||
-        identityFields.has(column.name) ||
-        column.name.startsWith("parsed_source_")
+        column.relation !== "case_law_decisions" ||
+        column.name === "parsed_source_hash" ||
+        column.name === "parsed_source_raw_s3_key"
       ) {
         continue;
       }
+      const marker = special[column.name] ?? markerFor(column);
       assignments.set(
         column.name,
-        special[column.name] ??
-          (column.getSQLType() === "jsonb"
-            ? sql`jsonb_build_object('passage', ${STAMP}::text)`
-            : sql`${STAMP}`),
+        identityFields.has(column.name)
+          ? sql`coalesce(${sql.identifier(column.name)},${marker})`
+          : marker,
       );
     }
     await db.execute(sql`UPDATE case_law_decisions SET ${sql.join(
@@ -1674,6 +1716,7 @@ test.each(["erasure", "withdrawal"] as const)(
       ).rows.at(0);
     const before = await read();
     for (const name of assignments.keys()) {
+      expect(before?.[name], name).toBeDefined();
       expect(before?.[name], name).not.toBeNull();
     }
     if (event === "erasure") {
@@ -1692,7 +1735,12 @@ test.each(["erasure", "withdrawal"] as const)(
     }
     const after = await read();
     for (const name of assignments.keys()) {
-      if (event === "withdrawal" && withdrawalProvenance.has(name)) {
+      if (identityFields.has(name)) {
+        // Derived from the current input and parse, including invalidation.
+        if (name !== "parsed_input_state") {
+          expect(after?.[name], name).toEqual(before?.[name]);
+        }
+      } else if (event === "withdrawal" && withdrawalProvenance.has(name)) {
         expect(after?.[name], name).toEqual(before?.[name]);
       } else if (name === "metadata") {
         expect(after?.[name]).toEqual({});
@@ -1702,5 +1750,671 @@ test.each(["erasure", "withdrawal"] as const)(
         );
       }
     }
+  },
+);
+
+type PayloadColumn = {
+  relation: string;
+  owner: string;
+  name: string;
+  kind: string;
+};
+
+const decisionPayloadColumns = async () =>
+  (
+    await client.query<PayloadColumn>(`
+  SELECT c.relname AS relation, owner.attname AS owner,
+         a.attname AS name, format_type(a.atttypid, a.atttypmod) AS kind
+  FROM pg_class c
+  JOIN LATERAL (
+    SELECT r.attname FROM pg_attribute r
+    WHERE r.attrelid = c.oid AND r.attnum > 0 AND NOT r.attisdropped AND (
+      r.attname ~ 'decision_ids?$' OR
+      (c.relname = 'case_law_decisions' AND r.attname = 'id') OR
+      EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f'
+        AND k.confrelid = 'case_law_decisions'::regclass AND r.attnum = ANY(k.conkey))
+    )
+    ORDER BY r.attnum LIMIT 1
+  ) owner ON true
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p')
+    AND (format_type(a.atttypid, a.atttypmod) ~ '^(text|character varying|jsonb|tsvector|vector)'
+      OR a.attname ~ '(address|_s3_key)$')
+  ORDER BY c.relname = 'case_law_decision_alias_moved_identities', c.relname, a.attnum
+`)
+  ).rows;
+
+// The same reason applies to each named field. A new column never inherits it.
+const retainedColumns: Record<string, readonly [string, string]> = {
+  case_law_analysis_failures: [
+    "key_tag input_fingerprint code key_source provider provider_diagnostic",
+    "Reader-owned run diagnostic and retry key.",
+  ],
+  case_law_calendar_projections: [
+    "country court",
+    "Calendar bucket for the publication transition.",
+  ],
+  case_law_citation_arrivals: [
+    "identifier_type match_key jurisdiction",
+    "Identifier queue for incoming references.",
+  ],
+  case_law_citation_authority_sweep: ["scope", "Global sweep cursor."],
+  case_law_citation_host_reopens: [
+    "reason last_failure",
+    "Resumption state for incoming references.",
+  ],
+  case_law_citation_resolution_census_runs: [
+    "status cursor_key",
+    "Census walk position.",
+  ],
+  case_law_citation_resolution_progress: ["scope", "Resolution walk position."],
+  case_law_corpus_tombstones: [
+    "location pack_key reason",
+    "Deny access until the pack is rewritten.",
+  ],
+  case_law_corpus_upload_intents: [
+    "text_s3_key normalized_s3_key ast_s3_key pack_key reserved_for status",
+    "Cleanup worker must identify in-flight uploads.",
+  ],
+  case_law_decision_alias_moved_identities: [
+    "source_document_id",
+    "Reversible alias identity.",
+  ],
+  case_law_decision_aliases: ["pair_kind", "Alias resolution must survive."],
+  case_law_decision_citation_stats: [
+    "direction related_country polarity",
+    "Aggregate buckets for incoming links.",
+  ],
+  case_law_decision_citation_stats_state: [
+    "status",
+    "Rebuild status for incoming links.",
+  ],
+  case_law_decision_fallback_identities: [
+    "identity_key",
+    "Prevent a second import under the same fallback key.",
+  ],
+  case_law_decision_identifier_backfills: [
+    "version phase",
+    "Identifier walk position.",
+  ],
+  case_law_decision_identifiers: [
+    "type value normalized_value independent_claims",
+    "Publisher identifiers still resolve to the marked decision.",
+  ],
+  case_law_decision_source_identities: [
+    "source_document_id",
+    "The publisher id prevents republication.",
+  ],
+  case_law_dropped_copies: [
+    "source_document_id kind address",
+    "Locate the outstanding object deletion.",
+  ],
+  case_law_held_decision_attachments: [
+    "source_document_id match_basis declared_identifiers source_url source_hash",
+    "Separate publisher identity stays parked.",
+  ],
+  case_law_index_jobs: [
+    "generation operation status erasure_reason content_hash error_message detail",
+    "Append-only index audit.",
+  ],
+  case_law_isir_attachment_raw: [
+    "raw_key source_document_id file_mark court_code",
+    "Sweep the separate attachment once unreferenced.",
+  ],
+  case_law_matter_links: ["note linked_by", "Matter-owned note and author."],
+  case_law_population_projections: [
+    "country buckets court publication",
+    "Population count checkpoint.",
+  ],
+  case_law_provision_extractions: [
+    "jurisdiction lane enqueue_reason work_status last_failure_kind last_failure_message outcome terminal_reason published_jurisdiction payload_class rows_digest unresolved_counts",
+    "Extraction state, retry diagnostics and counters.",
+  ],
+  case_law_provision_repair_cursors: ["name", "Provision repair cursor."],
+  case_law_provision_scope_transitions: [
+    "country language action",
+    "Scope transition cursor.",
+  ],
+  case_law_removal_reconciliation_items: [
+    "kind payload last_error",
+    "Resume interrupted removals.",
+  ],
+  case_law_replay_batches: [
+    "id source_raw_s3_key status outcome gate_verdict attempt_state failure_code failure_message_class",
+    "Budget reservation and exact input generation for replay.",
+  ],
+  case_law_replay_blocked: [
+    "source_raw_s3_key outcome reason detail",
+    "Terminal receipt only applies to that raw generation.",
+  ],
+  case_law_reread_items: [
+    "state refusal_reason prior_clear_reason",
+    "Sealed run accounting after the snapshot is gone.",
+  ],
+  case_law_research_answers: [
+    "organization_id state answer run failure_reason",
+    "Tenant-owned research.",
+  ],
+  case_law_saved_states: [
+    "save_key",
+    "Locate the outstanding saved-state cleanup.",
+  ],
+  case_law_search_backfill_failures: [
+    "last_error_class status",
+    "Search retry bookkeeping.",
+  ],
+  case_law_statute_citation_count_state: [
+    "key status",
+    "Statute count walk position.",
+  ],
+  case_law_withdrawal_holds: [
+    "owner_kind state cannot_rebuild_reason last_error",
+    "Rebuild obligations for other judgments.",
+  ],
+  chat_threads: [
+    "user_id organization_id active_skill title generation_provenance title_source rollback_token chat_model chat_reasoning_effort chat_run_target chat_local_run_target chat_cloud_approvals recap_text",
+    "Tenant-owned conversation.",
+  ],
+  corpus_change_log: ["family op", "Index consumer checkpoint."],
+  document_citations: [
+    "entity_feature_gate organization_id raw_text jurisdiction kind decision_identifier provision_reference eli anchor resolution",
+    "References belong to the matter document.",
+  ],
+  eu_completion_receipts: [
+    "id mode status target claimed_source_hash completion_source_hash claimed_fingerprint payload payload_hash provenance detail attempt_state written_source_hash",
+    "Publisher completion has its own receipt lifecycle.",
+  ],
+  legal_reader_answers: [
+    "organization_id user_id kind visibility paragraph_id quote continuation_spans",
+    "Tenant-owned reader answer.",
+  ],
+  library_citation_occurrences: [
+    "organization_id block_anchor_id note_id raw_text relation evidence resolution_status target_kind target_jurisdiction target_eli target_provision_anchor target_reference_label act_context_basis temporal_basis origin resolution_reason stated_address",
+    "References belong to the library edition.",
+  ],
+};
+const withdrawalColumns: typeof retainedColumns = {
+  case_law_decision_judges: [
+    "name_as_printed name_key role",
+    "Judicial attribution stays with the published record.",
+  ],
+  case_law_citation_reviews: [
+    "citation_key polarity review_ref origin",
+    "An unquoted human assessment stays with its citation.",
+  ],
+  case_law_citation_doctrine_reviews: [
+    "citation_key doctrinal_treatment review_ref origin",
+    "An unquoted human assessment stays with its citation.",
+  ],
+  case_law_decision_source_identities: [
+    "source_raw_s3_key source_raw_content_type source_url",
+    "Publisher input is available to rebuild after withdrawal.",
+  ],
+  case_law_decision_supplements: [
+    "source_document_id kind case_number court language judgment_decision_types fulltext document_ast source_hash source_url document_url metadata source_raw_s3_key source_raw_content_type merged_source_hash",
+    "Separately sourced supplement remains eligible for a later merge.",
+  ],
+  case_law_held_decision_attachments: [
+    "metadata match_evidence document_part document_body_s3_key document_body_sha256 source_raw_s3_key source_raw_content_type",
+    "Independent publisher attachment available for a later return.",
+  ],
+};
+
+const packKey = "legal-corpus/packs/jurisdiction=CZE/verdikt.stlpack";
+const packLocation = `pack:${packKey}@0+16#${DIGEST}`;
+const digestBytes = sql`decode(${DIGEST}, 'hex')`;
+const fixtureFields: Record<string, Record<string, SQL>> = {
+  case_law_analysis_failures: {
+    code: sql`'failed'`,
+    key_source: sql`'organization'`,
+    recorded_at: sql`now()`,
+  },
+  case_law_calendar_projections: {
+    source_id: sql`${SOURCE_ID}`,
+    country: sql`'CZE'`,
+  },
+  case_law_citation_arrivals: {
+    jurisdiction: sql`'CZE'`,
+    identifier_type: sql`'case-number'`,
+  },
+  case_law_citation_authority_sweep: { scope: sql`'global'` },
+  case_law_citation_host_reopens: {
+    reason: sql`'identifier-withdrawn'`,
+    last_failure: sql`'unexpected'`,
+    cursor_citation_id: sql`gen_random_uuid()`,
+  },
+  case_law_citation_resolution_census_runs: {
+    id: sql`gen_random_uuid()`,
+    status: sql`'scanning-baseline'`,
+    cursor_citation_id: sql`gen_random_uuid()`,
+  },
+  case_law_citation_resolution_progress: {
+    scope: sql`'global'`,
+    cursor_citation_id: sql`gen_random_uuid()`,
+  },
+  case_law_corpus_pack_refs: {
+    kind: sql`'text'`,
+    pack_key: sql`${packKey}`,
+    location: sql`${packLocation}`,
+  },
+  case_law_corpus_tombstones: { reason: sql`'redaction'` },
+  case_law_corpus_upload_intents: {
+    id: sql`gen_random_uuid()`,
+    status: sql`'cleanup'`,
+    lease_expires_at: sql`now()`,
+    next_cleanup_at: sql`now()`,
+  },
+  case_law_decision_alias_moved_identities: { source_id: sql`${SOURCE_ID}` },
+  case_law_decision_aliases: {
+    canonical_decision_id: sql`${DECISION_ID}`,
+    pair_kind: sql`'republished'`,
+  },
+  case_law_decision_citation_stats: {
+    direction: sql`'incoming'`,
+    related_country: sql`'CZE'`,
+    related_source_id: sql`${SOURCE_ID}`,
+    related_year: sql`2009`,
+    polarity: sql`'positive'`,
+    count: sql`1`,
+  },
+  case_law_decision_citation_stats_state: { status: sql`'pending'` },
+  case_law_decision_identifier_backfills: { phase: sql`'citations'` },
+  case_law_decision_identifiers: {
+    type: sql`'case-number'`,
+    independent_claims: sql`DEFAULT`,
+  },
+  case_law_decision_supplements: {
+    source_id: sql`${SOURCE_ID}`,
+    source_document_id: sql`'supplement'`,
+    kind: sql`'reasons'`,
+    language: sql`'cs'`,
+    observed_at: sql`now()`,
+  },
+  case_law_dropped_copies: { source_id: sql`${SOURCE_ID}`, kind: sql`'text'` },
+  case_law_held_decision_attachments: {
+    source_id: sql`${SOURCE_ID}`,
+    match_basis: sql`'court-docket-date'`,
+    match_evidence: sql`'{"status":"matched"}'::jsonb`,
+    declared_identifiers: sql`'[]'::jsonb`,
+    observed_at: sql`now()`,
+    observation_order: sql`1`,
+  },
+  case_law_index_jobs: {
+    id: sql`gen_random_uuid()`,
+    operation: sql`'redact'`,
+    status: sql`'failed'`,
+    erasure_reason: sql`'takedown'`,
+  },
+  case_law_isir_attachment_raw: {
+    source_id: sql`${SOURCE_ID}`,
+    raw_key: sql`${`case-law/raw/${SOURCE_ID}/documents/${DECISION_ID}/payloads/${DIGEST}`}`,
+    settle_after: sql`now()`,
+  },
+  case_law_matter_links: {
+    id: sql`${LINK_ID}`,
+    workspace_id: sql`${MATTER_ID}`,
+    linked_by: sql`${LAWYER_ID}`,
+  },
+  case_law_population_projections: {
+    source_id: sql`${SOURCE_ID}`,
+    country: sql`'CZE'`,
+    buckets: sql`'[]'::jsonb`,
+    publication: sql`'published'`,
+    created_at: sql`now()`,
+    updated_at: sql`now()`,
+  },
+  case_law_provision_extractions: {
+    jurisdiction: sql`'CZE'`,
+    desired_input_digest: digestBytes,
+    lane: sql`'fresh'`,
+    enqueue_reason: sql`'input'`,
+    work_status: sql`'eligible'`,
+    generation: sql`1`,
+    published_at: sql`now()`,
+    outcome: sql`'extracted_zero'`,
+    terminal_reason: sql`NULL`,
+    published_input_digest: digestBytes,
+    published_jurisdiction: sql`'CZE'`,
+    published_revision: sql`91`,
+    published_projection_digest: digestBytes,
+    payload_class: sql`'usable'`,
+    payload_class_input_digest: digestBytes,
+    row_count: sql`0`,
+    rows_digest: sql`${DIGEST}`,
+  },
+  case_law_provision_repair_cursors: { name: sql`'state-seed'` },
+  case_law_provision_scope_transitions: {
+    country: sql`'CZE'`,
+    language: sql`'cs'`,
+    generation: sql`1`,
+    action: sql`'activate'`,
+  },
+  case_law_removal_reconciliation_items: {
+    id: sql`gen_random_uuid()`,
+    source_id: sql`${SOURCE_ID}`,
+    kind: sql`'removal-pending'`,
+    next_attempt_at: sql`now()`,
+    last_attempt_at: sql`now()`,
+  },
+  case_law_replay_batches: {
+    source_id: sql`${SOURCE_ID}`,
+    last_decision_id: sql`${DECISION_ID}`,
+    parser_version_to: sql`2`,
+    budget_day: sql`CURRENT_DATE`,
+    status: sql`'failed'`,
+    attempted: sql`1`,
+    attempt_state: sql`'idle'`,
+    failure_code: sql`'stored-raw-read'`,
+    failure_message_class: sql`'read'`,
+  },
+  case_law_replay_blocked: {
+    source_id: sql`${SOURCE_ID}`,
+    parser_version_to: sql`2`,
+    outcome: sql`'rejected'`,
+    reason: sql`'missing-payload'`,
+  },
+  case_law_reread_items: {
+    run_id: sql`${GENERATION}`,
+    seq: sql`1`,
+    state: sql`'done'`,
+    completed_at: sql`now()`,
+    prior_state: sql`'{"textS3Key":"text","normalizedS3Key":"sections","astS3Key":"ast"}'::jsonb`,
+    prior_text_s3_key: sql`'text'`,
+    prior_normalized_s3_key: sql`'sections'`,
+    prior_ast_s3_key: sql`'ast'`,
+    prior_expires_at: sql`now()`,
+    prior_clear_reason: sql`NULL`,
+    refusal_reason: sql`NULL`,
+  },
+  case_law_research_answers: {
+    column_id: sql`${GENERATION}`,
+    organization_id: sql`${ORGANIZATION_ID}`,
+    state: sql`'answered'`,
+    answer: sql`'{"type":"text","version":1,"value":"verdikt"}'::jsonb`,
+  },
+  case_law_search_backfill_failures: {
+    source_updated_at: sql`now()`,
+    attempt_count: sql`1`,
+    last_failed_at: sql`now()`,
+    status: sql`'parked'`,
+  },
+  case_law_statute_citation_count_state: {
+    key: sql`'global'`,
+    status: sql`'building'`,
+  },
+  case_law_withdrawal_holds: {
+    id: sql`gen_random_uuid()`,
+    source_id: sql`${SOURCE_ID}`,
+    since: sql`now()`,
+    owner_decision_id: sql`${OTHER_DECISION_ID}`,
+    owner_kind: sql`'erasure'`,
+    state: sql`'cannot-rebuild'`,
+    cannot_rebuild_reason: sql`'no-stored-payload'`,
+    next_attempt_at: sql`now()`,
+  },
+  chat_threads: {
+    id: sql`gen_random_uuid()`,
+    user_id: sql`${LAWYER_ID}`,
+    organization_id: sql`${ORGANIZATION_ID}`,
+    generation_provenance: sql`'{"version":1,"slots":{}}'::jsonb`,
+    chat_cloud_approvals: sql`'ask'`,
+    chat_reasoning_effort: sql`'low'`,
+  },
+  corpus_change_log: {
+    family: sql`'case_law'`,
+    op: sql`'upsert'`,
+    epoch: sql`1`,
+  },
+  document_citations: {
+    entity_feature_gate: sql`'open'`,
+    organization_id: sql`${ORGANIZATION_ID}`,
+    workspace_id: sql`${MATTER_ID}`,
+    entity_id: sql`${GENERATION}`,
+    entity_version_id: sql`${GENERATION}`,
+    extracted_at: sql`now()`,
+    ordinal: sql`1`,
+    start_offset: sql`0`,
+    end_offset: sql`1`,
+    kind: sql`'decision'`,
+    provision_reference: sql`NULL`,
+    eli: sql`NULL`,
+    anchor: sql`NULL`,
+    resolution: sql`'resolved'`,
+  },
+  library_citation_occurrences: {
+    id: sql`gen_random_uuid()`,
+    organization_id: sql`${ORGANIZATION_ID}`,
+    edition_id: sql`${GENERATION}`,
+    revision_id: sql`${GENERATION}`,
+    section_id: sql`${GENERATION}`,
+    start_offset: sql`0`,
+    end_offset: sql`1`,
+    relation: sql`'cites'`,
+    evidence: sql`'prose'`,
+    resolution_status: sql`'resolved'`,
+    target_kind: sql`'case_law_decision'`,
+    act_context_basis: sql`'explicit'`,
+    temporal_basis: sql`'unknown'`,
+    origin: sql`'stated'`,
+    resolution_reason: sql`'not_checked'`,
+  },
+  eu_completion_receipts: {
+    source_id: sql`${SOURCE_ID}`,
+    mode: sql`'apply'`,
+    parser_version: sql`1`,
+    status: sql`'fetched'`,
+    target: sql`'full'`,
+    attempt_state: sql`'idle'`,
+  },
+  legal_reader_answers: {
+    id: sql`gen_random_uuid()`,
+    organization_id: sql`${ORGANIZATION_ID}`,
+    user_id: sql`${LAWYER_ID}`,
+    kind: sql`'ask'`,
+    visibility: sql`'private'`,
+    start_offset: sql`0`,
+    end_offset: sql`1`,
+  },
+};
+
+const plantDependencies = async (tx: Transaction) => {
+  await tx.execute(sql`UPDATE case_law_decisions SET text_s3_key = ${packLocation}
+    WHERE id = ${DECISION_ID}`);
+  await tx.execute(sql`INSERT INTO case_law_provision_extraction_scopes(country,language,status,generation)
+    VALUES ('CZE','cs','active',1) ON CONFLICT DO NOTHING`);
+  await tx.execute(sql`INSERT INTO case_law_provision_extraction_revisions_registry
+    (revision,jurisdiction,engine_input_digest,profile_digest,projection_revision) VALUES (91,'CZE',${DIGEST},${DIGEST},1)`);
+  await tx.execute(sql`INSERT INTO case_law_reread_runs(id,source_id,listed_count)
+    VALUES (${GENERATION},${SOURCE_ID},1),(${OTHER_DECISION_ID},${SOURCE_ID},1),(${DECISION_ID},${SOURCE_ID},1)`);
+  await tx.execute(sql`INSERT INTO case_law_research_columns(id,organization_id,position,question,content,tool)
+    VALUES (${GENERATION},${ORGANIZATION_ID},1,'Lhůta','{"version":1,"type":"text"}','{}')`);
+  await tx.execute(
+    sql`INSERT INTO entities(id,workspace_id,name) VALUES (${GENERATION},${MATTER_ID},'Doplnění')`,
+  );
+  await tx.execute(
+    sql`INSERT INTO entity_versions(id,workspace_id,entity_id) VALUES (${GENERATION},${MATTER_ID},${GENERATION})`,
+  );
+  await tx.execute(sql`INSERT INTO library_works(id,organization_id,title,created_by)
+    VALUES (${GENERATION},${ORGANIZATION_ID},'Správní řízení',${LAWYER_ID})`);
+  await tx.execute(sql`INSERT INTO library_editions
+    (id,organization_id,work_id,source_object_key,source_sha256_hex,source_mime,source_filename,source_byte_size,created_by)
+    VALUES (${GENERATION},${ORGANIZATION_ID},${GENERATION},${`${ORGANIZATION_ID}/sbirka.pdf`},${DIGEST},'application/pdf','sbirka.pdf',32,${LAWYER_ID})`);
+  await tx.execute(sql`INSERT INTO library_revisions(id,organization_id,edition_id,revision_number)
+    VALUES (${GENERATION},${ORGANIZATION_ID},${GENERATION},1)`);
+  await tx.execute(sql`INSERT INTO library_sections(id,organization_id,edition_id,revision_id,section_index,slug,title,blocks,plain_text)
+    VALUES (${GENERATION},${ORGANIZATION_ID},${GENERATION},${GENERATION},1,'lhuta','Lhůta','[]',${STAMP})`);
+  await tx.execute(
+    sql`UPDATE case_law_statute_citation_count_state SET cursor_decision_id = ${DECISION_ID} WHERE key = 'global'`,
+  );
+  // The CHECKs deliberately make these shapes mutually exclusive.
+  await tx.execute(sql`INSERT INTO case_law_reread_items (run_id,seq,decision_id)
+    VALUES (${OTHER_DECISION_ID},1,${DECISION_ID}),(${DECISION_ID},1,${DECISION_ID}),(${GENERATION},1,${DECISION_ID})`);
+  await tx.execute(sql`UPDATE case_law_reread_items SET state='refused', completed_at=now(),refusal_reason='missing'
+    WHERE run_id=${OTHER_DECISION_ID}`);
+  await tx.execute(sql`UPDATE case_law_reread_items SET state='done', completed_at=now(),prior_cleared_at=now(),prior_clear_reason='expired'
+    WHERE run_id=${DECISION_ID}`);
+  await tx.execute(sql`INSERT INTO document_citations
+    (entity_feature_gate,organization_id,workspace_id,entity_id,entity_version_id,extracted_at,ordinal,start_offset,end_offset,raw_text,kind,provision_reference,eli,anchor,resolution)
+    VALUES ('open',${ORGANIZATION_ID},${MATTER_ID},${GENERATION},${GENERATION},now(),2,1,2,${STAMP},'provision','{}','89/2012','s91','unresolved')`);
+  await tx.execute(sql`INSERT INTO case_law_provision_extractions
+    (decision_id,jurisdiction,desired_input_digest,lane,generation,outcome,terminal_reason,published_input_digest,published_at)
+    VALUES (${OTHER_DECISION_ID},'CZE',${digestBytes},'fresh',1,'terminal','withheld',${digestBytes},now())`);
+};
+
+const markerFor = ({ name, kind }: PayloadColumn) => {
+  const marker = `${STAMP}${name.slice(0, 6)}${name.length}`;
+  if (kind.endsWith("[]")) {
+    return sql`ARRAY[${marker}::text]`;
+  }
+  if (kind === "jsonb") {
+    return sql`jsonb_build_object('passage', ${marker}::text)`;
+  }
+  if (kind === "tsvector") {
+    return sql`to_tsvector('simple', ${marker})`;
+  }
+  const size = Number(/\d+/u.exec(kind)?.at(0) ?? marker.length);
+  if (kind.startsWith("vector")) {
+    return sql`array_fill(1::real, ARRAY[${size}::int])::vector`;
+  }
+  return sql`${marker.slice(0, size)}`;
+};
+
+const survivorFields = (policy: typeof retainedColumns, relation: string) => {
+  const entry = policy[relation];
+  if (!entry) {
+    return [];
+  }
+  expect(entry[1].trim().length, relation).toBeGreaterThan(0);
+  return entry[0].split(" ");
+};
+
+const plantLedger = async (tx: Transaction, columns: PayloadColumn[]) => {
+  const { relation, owner } = columns.at(0) ?? panic("Empty field group");
+  const table = sql.identifier(relation);
+  const target =
+    owner === "retired_decision_id" ? OTHER_DECISION_ID : DECISION_ID;
+  const fields = new Map(
+    columns.map((column) => [column.name, markerFor(column)]),
+  );
+  fields.set(owner, sql`${target}`);
+  for (const [name, value] of Object.entries(fixtureFields[relation] ?? {})) {
+    fields.set(name, value);
+  }
+  if (relation === "case_law_reread_items") {
+    const assignments = [...fields].map(
+      ([key, value]) => sql`${sql.identifier(key)} = ${value}`,
+    );
+    await tx.execute(
+      sql`UPDATE case_law_reread_items SET ${sql.join(assignments, sql`, `)} WHERE run_id=${GENERATION}`,
+    );
+  } else if (
+    relation === "case_law_decision_source_identities" ||
+    relation === "case_law_decision_fallback_identities"
+  ) {
+    const assignments = columns.map(
+      (column) =>
+        sql`${sql.identifier(column.name)} = coalesce(${sql.identifier(column.name)},${markerFor(column)})`,
+    );
+    await tx.execute(
+      sql`UPDATE ${table} SET ${sql.join(assignments, sql`, `)} WHERE decision_id = ${target}`,
+    );
+  } else {
+    await tx.execute(sql`INSERT INTO ${table}
+      (${sql.join(
+        [...fields.keys()].map((name) => sql.identifier(name)),
+        sql`, `,
+      )})
+      VALUES (${sql.join([...fields.values()], sql`, `)}) ON CONFLICT DO NOTHING`);
+  }
+  let scope = sql`${sql.identifier(owner)} = ${target}`;
+  if (
+    relation === "case_law_decision_supplements" ||
+    relation === "case_law_held_decision_attachments"
+  ) {
+    // A detached publisher record must still be inspected by its own key.
+    const document =
+      fields.get("source_document_id") ??
+      panic("Missing publisher fixture key");
+    scope = sql`source_id = ${SOURCE_ID} AND source_document_id = ${document}`;
+  } else if (relation === "document_citations") {
+    scope = sql`entity_version_id = ${GENERATION}`;
+  } else if (relation === "case_law_provision_extractions") {
+    scope = sql`decision_id IN (${DECISION_ID},${OTHER_DECISION_ID})`;
+  }
+  return async () => {
+    const rows = executedRows(
+      await tx.execute(sql`SELECT * FROM ${table} WHERE ${scope}`),
+    );
+    return columns
+      .filter(({ name }) =>
+        rows.some(
+          (row) =>
+            isRecord(row) && row[name] !== null && row[name] !== undefined,
+        ),
+      )
+      .map(({ name }) => name);
+  };
+};
+
+test.each(["erasure", "withdrawal"] as const)(
+  "retained columns after %s have individual reasons",
+  async (event) => {
+    const columns = (await decisionPayloadColumns()).filter(
+      ({ relation }) =>
+        relation !== "case_law_decisions" &&
+        !copyStores.some((store) => store.name === relation),
+    );
+    const groups = Map.groupBy(columns, ({ relation }) => relation);
+    // A savepoint isolates the global cursors and tenant data from other runs.
+    await db.transaction(async (driver) => {
+      const tx = testTransaction(driver);
+      await tx.execute(sql`SAVEPOINT retained_fixture`);
+      await plantDependencies(tx);
+      const reads = new Map<string, () => Promise<string[]>>();
+      for (const [relation, group] of groups) {
+        const read = await plantLedger(tx, group);
+        expect(await read(), relation).toEqual(group.map(({ name }) => name));
+        reads.set(relation, read);
+      }
+      const scoped = transactionScopedDb(driver);
+      if (event === "erasure") {
+        expect(
+          (
+            await redactCaseLawDecision({
+              reason: "import_rollback",
+              decisionId: DECISION_ID,
+              scopedDb: scoped,
+            })
+          ).unwrap().type,
+        ).toBe("redacted");
+      } else {
+        expect(
+          (
+            await withdrawCaseLawDecisionDocument({
+              scopedDb: scoped,
+              decisionId: DECISION_ID,
+              reason: "Doplnění důvodů",
+              removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+            })
+          ).unwrap().type,
+        ).toBe("withdrawn");
+      }
+      const unexpected: string[] = [];
+      for (const [relation, read] of reads) {
+        const allowed = new Set([
+          ...survivorFields(retainedColumns, relation),
+          ...(event === "withdrawal"
+            ? survivorFields(withdrawalColumns, relation)
+            : []),
+        ]);
+        for (const name of await read()) {
+          if (!allowed.has(name)) {
+            unexpected.push(`${relation}.${name}`);
+          }
+        }
+      }
+      expect(unexpected).toEqual([]);
+      await tx.execute(sql`ROLLBACK TO retained_fixture`);
+    });
   },
 );

@@ -370,12 +370,14 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
   {
     table: "case_law_replay_blocked",
     type: "kept",
-    reason: "Joined to the row by id; a missing row matches nothing.",
+    reason:
+      "The raw key suppresses retries of that exact generation. Replay reads only the shown decision's current key.",
   },
   {
     table: "case_law_replay_batches",
     type: "kept",
-    reason: "Walk bounds, not references.",
+    reason:
+      "The raw key binds the reservation to its input. Replay requires a shown decision with the same current key.",
   },
   {
     table: "eu_completion_receipts",

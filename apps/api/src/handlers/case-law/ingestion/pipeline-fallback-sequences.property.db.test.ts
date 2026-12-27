@@ -4,8 +4,14 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
-import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  EMPTY_AST,
+  type IngestionResult,
+  type RawIngestionResult,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -16,18 +22,30 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import {
+  PROCESS_DECISION_KEPT,
+  PROCESS_DECISION_STATUS,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { preserveRemovalFingerprintTx } from "@/api/lib/case-law/decision-storage-identity";
 import {
   absentDecisionTextFields,
+  presentTextField,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decision-identity";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const OBSERVATIONS = ["textless", "weak-full", "ecli", "sheet"] as const;
@@ -443,4 +461,235 @@ test(
     }
   },
   propertyTestTimeout(120_000),
+);
+
+const removalDatabase = async () => {
+  const client = await createTestPglite();
+  const db = drizzle({
+    client,
+    relations: { ...relations, ...authRelationsPart },
+  });
+  const scopedDb = transactionScopedDb(db);
+  const source = async () => {
+    const sourceId = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: `publication-${sourceId}`,
+      name: "Rozhodnutí okresního soudu",
+    });
+    let order = 0n;
+    const crawl = async (input: IngestionResult) =>
+      (
+        await processDecision({
+          input,
+          sourceId,
+          scopedDb,
+          corpus: {
+            mode: "off",
+            transfer: {
+              layout: "packs",
+              writeObjects: refuseObjectWrites,
+              putPacks: () =>
+                panic("Inline publications require no object transfer"),
+            },
+          },
+          observationOrder: ++order,
+          observedAt: new Date("2026-10-29T08:00:00Z"),
+        })
+      ).unwrap();
+    const rows = async () =>
+      await db
+        .select()
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId));
+    return { sourceId, crawl, rows };
+  };
+  return { client, db, source, scopedDb };
+};
+
+type PublicationFields = Extract<
+  DecisionStorageIdentity,
+  { type: "content" }
+>["publicationFields"];
+type EvidenceKey =
+  | Exclude<keyof PublicationFields, "evidence">
+  | keyof PublicationFields["evidence"]
+  | "textFields";
+const optionalEvidence = {
+  identifiers: [
+    { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "104 C 16/2024" },
+  ],
+  decisionDate: "2025-03-19",
+  decisionType: "Usnesení",
+  sheetNumber: "28",
+  ecli: "ECLI:CZ:OSCR:2025:104.C.16.2024.1",
+  judges: [
+    {
+      role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
+      nameAsPrinted: "Senát B",
+    },
+  ],
+  documentUrl: "https://rozhodnuti.justice.cz/104/16.pdf",
+  sourceUrl: "https://rozhodnuti.justice.cz/104/16",
+  metadata: { heading: "O nákladech řízení" },
+  textFields: {
+    ...observation("textless").textFields,
+    summary: presentTextField("Návrh se zamítá."),
+  },
+} satisfies Required<Pick<RawIngestionResult, EvidenceKey>>;
+const evidenceKeys = Object.keys(optionalEvidence);
+const evidenceCases = [
+  [],
+  evidenceKeys,
+  ...evidenceKeys.flatMap((field) => [
+    [field],
+    evidenceKeys.filter((other) => other !== field),
+  ]),
+];
+
+// timeout: each field combination runs the crawl and reconstruction in separate transactions.
+test("removal reconstructs crawl fingerprints with each optional publication field present and absent", async () => {
+  const { client, source, scopedDb } = await removalDatabase();
+  try {
+    for (const kind of ["weak-full", "textless"] as const) {
+      for (const fields of evidenceCases) {
+        const input = plainTextIngestionResult({
+          ...observation(kind),
+          ...Object.fromEntries(
+            Object.entries(optionalEvidence).filter(([key]) =>
+              fields.includes(key),
+            ),
+          ),
+        });
+        // db-await-in-loop: each combination starts from an independent publisher.
+        const { crawl, rows } = await source();
+        // db-await-in-loop: the crawl commits before reconstruction.
+        expect((await crawl(input)).status).toBe(
+          PROCESS_DECISION_STATUS.COMPLETE,
+        );
+        // db-await-in-loop: the persisted crawl claim is the compatibility oracle.
+        const [stored] = await rows();
+        if (!stored) {
+          panic("Missing crawled publication");
+        }
+        const {
+          fallbackContentHash,
+          fallbackDocumentHash,
+          fallbackPublicationHash,
+        } = stored;
+        expect(fallbackPublicationHash).not.toBeNull();
+        // db-await-in-loop: simulate the row before fallback claims were recorded.
+        await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
+          const [legacy] = await tx
+            .update(caseLawDecisions)
+            .set({
+              fallbackContentHash: null,
+              fallbackDocumentHash: null,
+              fallbackPublicationHash: null,
+            })
+            .where(eq(caseLawDecisions.id, stored.id))
+            .returning();
+          if (!legacy) {
+            panic("Missing legacy publication");
+          }
+          await preserveRemovalFingerprintTx(tx, legacy);
+        });
+        // db-await-in-loop: compare the independently committed removal claim.
+        expect(
+          (await rows()).at(0),
+          `${kind} ${fields.join(",")}`,
+        ).toMatchObject({
+          fallbackContentHash,
+          fallbackDocumentHash,
+          fallbackPublicationHash,
+        });
+      }
+    }
+  } finally {
+    await client.close();
+  }
+}, 30_000);
+
+test.each(["distinct", "claimed", "claimed before indexing"] as const)(
+  "removal of a weak publication keeps its %s sibling independent on recrawl",
+  async (sibling) => {
+    const { client, db, source, scopedDb } = await removalDatabase();
+    const objects = startFakeS3();
+    try {
+      const { crawl, rows, sourceId } = await source();
+      const input = observation("weak-full");
+      expect((await crawl(input)).inserted).toBe(true);
+      const [original] = await rows();
+      if (!original) {
+        panic("Missing original publication");
+      }
+      const decisionId =
+        sibling === "distinct"
+          ? original.id
+          : createSafeId<"caseLawDecision">();
+      if (sibling === "claimed before indexing") {
+        await db.execute(
+          sql`DROP INDEX case_law_decisions_source_fallback_content_idx`,
+        );
+      }
+      if (sibling !== "distinct") {
+        await db.insert(caseLawDecisions).values({
+          ...input,
+          court: original.court,
+          courtId: original.courtId,
+          sourceId,
+          id: decisionId,
+        });
+      }
+      (
+        await redactCaseLawDecision({
+          decisionId,
+          scopedDb,
+          reason: "import_rollback",
+        })
+      ).unwrap();
+      const removed = (await rows()).find(({ id }) => id === decisionId);
+      expect(removed).toMatchObject({
+        fulltext: null,
+        fallbackContentHash:
+          sibling === "distinct" ? original.fallbackContentHash : null,
+        fallbackDocumentHash: original.fallbackDocumentHash,
+      });
+      expect(removed?.redactedAt).toBeInstanceOf(Date);
+      if (sibling === "distinct") {
+        const other = plainTextIngestionResult({
+          ...input,
+          fulltext: "Usnesení o nákladech řízení.",
+          rawHash: "náklady",
+        });
+        expect(await crawl(other)).toMatchObject({
+          status: PROCESS_DECISION_STATUS.COMPLETE,
+          inserted: true,
+        });
+        expect(await crawl(input)).toMatchObject({
+          status: PROCESS_DECISION_STATUS.COMPLETE,
+          kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
+        });
+        expect(
+          (await rows()).find(({ id }) => id !== decisionId)?.fulltext,
+        ).toBe(other.fulltext);
+      } else {
+        expect(await crawl(input)).toMatchObject({
+          status: PROCESS_DECISION_STATUS.COMPLETE,
+          inserted: false,
+          kept: PROCESS_DECISION_KEPT.OBSERVATION,
+        });
+        expect(
+          (await rows()).find(({ id }) => id === original.id)
+            ?.fallbackContentHash,
+        ).toBe(original.fallbackContentHash);
+      }
+      const after = await rows();
+      expect(after).toHaveLength(2);
+      expect(after.find(({ id }) => id === decisionId)).toEqual(removed);
+    } finally {
+      objects.stop();
+      await client.close();
+    }
+  },
 );

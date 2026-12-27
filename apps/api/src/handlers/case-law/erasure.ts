@@ -593,7 +593,7 @@ const fenceErasedPayloadsTx = async (
   return { supplementRawKeys, supplements: erased };
 };
 
-const lockRedactionProjectionSubjectsTx = async (
+export const lockRemovalProjectionSubjectsTx = async (
   tx: ExclusiveCitationGraphTransaction<Transaction>,
   decisionIds: readonly SafeId<"caseLawDecision">[],
   lockSource: typeof lockActiveCorpusProjectionSourceTx,
@@ -683,7 +683,7 @@ const fenceRedactionTx = async (
   // Projection fences before decision rows, the order projection writers
   // take them; and every lock before any row changes, because a failure
   // returned from this callback commits and must find nothing mutated.
-  const lockedResult = await lockRedactionProjectionSubjectsTx(
+  const lockedResult = await lockRemovalProjectionSubjectsTx(
     tx,
     decisionIds,
     lockSource,

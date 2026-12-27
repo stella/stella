@@ -51,7 +51,10 @@ import {
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
 import { CITATION_DECISION_TYPE_HINT } from "@/api/lib/case-law/citation-decision-type-hint";
 import type { CitationDecisionTypeHint } from "@/api/lib/case-law/citation-decision-type-hint";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  runCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_IDENTIFIER_MATCH_KEY_FUNCTION,
@@ -1057,13 +1060,19 @@ const removalWrite = async (
   decisionId: SafeId<"caseLawDecision">,
   remove: (tx: CaseLawRemovalTransaction) => Promise<void>,
 ) =>
-  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
-    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [decisionId] });
-    return await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
-      await remove(rowTx);
-      return { value: null, written: writtenDecisions([{ id: decisionId }]) };
-    });
-  });
+  await runExclusiveCitationGraphTransaction(
+    transactionScopedDb(db),
+    async (tx) => {
+      await lockCaseLawDecisionRowsForRemoval({
+        tx,
+        decisionIds: [decisionId],
+      });
+      return await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
+        await remove(rowTx);
+        return { value: null, written: writtenDecisions([{ id: decisionId }]) };
+      });
+    },
+  );
 
 type DrainTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

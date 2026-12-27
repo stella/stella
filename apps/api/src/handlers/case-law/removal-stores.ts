@@ -29,8 +29,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { invalidateRemovedCitationAuthorityTx } from "@/api/lib/case-law/citation-authority";
-import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
 import {
   recordCitationReopenRun,
@@ -42,8 +41,13 @@ import {
 } from "@/api/lib/case-law/decision-absorption";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { preserveRemovalFingerprintTx } from "@/api/lib/case-law/decision-storage-identity";
+import {
+  decisionWorkIdArraySql,
+  workAnchoredCitationsSql,
+} from "@/api/lib/case-law/decision-work";
 import { CITATION_REVIEW_ORIGIN } from "@/api/lib/case-law/polarity/consts";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { lockCaseLawSearchDocument } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { czIsirProceedingFromMetadata } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import {
@@ -59,7 +63,7 @@ import { getCaseLawIngestionMetadata } from "./metadata";
  * which reopens what they made ambiguous or answered.
  */
 export type CaseLawRemovalTransaction = DecisionResolutionWriteTransaction<
-  CitationGraphTransaction<Transaction>
+  ExclusiveCitationGraphTransaction<Transaction>
 >;
 
 const generated = sql`origin <> ${CITATION_REVIEW_ORIGIN.HUMAN_REVIEW}`;
@@ -81,7 +85,7 @@ const copies = (
     withdrawal,
   }) as const;
 
-const PAGE = 1000;
+export const REMOVAL_PAGE = 1000;
 
 /** The erasure owner executes every removable entry under its decision fence. */
 
@@ -122,7 +126,32 @@ export const CASE_LAW_REMOVAL_STORES = {
   ),
   citation_authority: {
     type: "remove",
-    erase: invalidateRemovedCitationAuthorityTx,
+    erase: async (tx: Transaction, decisionId: SafeId<"caseLawDecision">) => {
+      // Counts belong to every version of the citing and cited works. Resolve
+      // them before the removal drops the outgoing edges.
+      const touched = sql`SELECT unnest(${decisionWorkIdArraySql(sql`touched.id`)})
+        FROM (
+          SELECT ${decisionId}::uuid AS id
+          UNION
+          SELECT anchored.cited_decision_id
+            FROM ${workAnchoredCitationsSql({
+              direction: "outgoing",
+              workIds: decisionWorkIdArraySql(sql`${decisionId}::uuid`),
+            })}
+           WHERE anchored.cited_decision_id IS NOT NULL
+        ) touched`;
+      const reset = replayWrite(caseLawDecisions, {
+        citationAuthority: 0,
+        citationCount: 0,
+      });
+      // audit: skip — derived ranking invalidation belongs to the canonical removal audit.
+      await tx
+        .update(caseLawDecisions)
+        .set(reset.set)
+        .where(
+          and(reset.setWhere, sql`${caseLawDecisions.id} IN (${touched})`),
+        );
+    },
   },
   // An erased decision's identifiers answer no citation, so the arrivals
   // queued under it are withdrawn with them rather than drained; the removal
@@ -131,7 +160,7 @@ export const CASE_LAW_REMOVAL_STORES = {
   case_law_citation_arrivals: {
     type: "remove",
     erase: async (
-      tx: CitationGraphTransaction<Transaction>,
+      tx: ExclusiveCitationGraphTransaction<Transaction>,
       id: SafeId<"caseLawDecision">,
     ) =>
       // audit: skip — derived rows belong to the canonical redaction audit.
@@ -416,6 +445,7 @@ export const removeCaseLawDerivedRowsTx = async (
   decisionId: SafeId<"caseLawDecision">,
   event: Removal | "removal" = "removal",
 ) => {
+  await lockCaseLawSearchDocument(tx, decisionId);
   let total = 0;
   for (const store of Object.values(CASE_LAW_REMOVAL_STORES)) {
     if (event === "removal" && "erase" in store) {
@@ -437,12 +467,12 @@ export const removeCaseLawDerivedRowsTx = async (
         DELETE FROM ${store.table} WHERE ctid IN (
           SELECT ctid FROM ${store.table}
           WHERE ${owner} = ${decisionId} AND ${predicate}
-          LIMIT ${PAGE}
+          LIMIT ${REMOVAL_PAGE}
         ) RETURNING 1
       `),
       );
       total += rows.length;
-      if (rows.length < PAGE) {
+      if (rows.length < REMOVAL_PAGE) {
         break;
       }
     }

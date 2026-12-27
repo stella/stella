@@ -41,8 +41,11 @@ import { createSha256 } from "@stll/sha256/node";
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCorpusPackRefs,
+  caseLawCorpusTombstones,
+  caseLawCorpusUploadIntents,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -50,6 +53,7 @@ import {
   caseLawIndexJobs,
   caseLawRawSweeps,
   caseLawSources,
+  corpusAddressHolds,
   relations,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
@@ -67,6 +71,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
+import { analysisSentinel } from "@/api/lib/case-law/stored-analysis";
 import {
   censusCaseLawRawObjectsPage,
   RAW_CENSUS_MODE,
@@ -90,6 +95,7 @@ import {
 } from "@/api/lib/legal-search/collection-document-part";
 import { lockActiveCorpusProjectionSourceTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
   RAW_SOURCE_FAMILY,
@@ -103,10 +109,16 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import {
+  interruptedScopedDb,
   testTransaction,
   transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "./withdraw-document";
 
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
   drizzle({ client, relations: { ...relations, ...authRelationsPart } });
@@ -533,39 +545,169 @@ test("erasing an unknown decision remains missing", async () => {
   });
 });
 
-test("erasing a canonical decision skips an alias whose retired row is gone", async () => {
-  const { canonicalId, canonicalSource, retiredId } = await seedLinkedPair();
-  const goneId = createSafeId<"caseLawDecision">();
-  await db.insert(caseLawDecisions).values({
-    id: goneId,
-    sourceId: canonicalSource,
-    country: "POL",
-    court: "Trybunał Konstytucyjny",
-    language: "pl",
-    caseNumber: "K 2/26",
-  });
-  await db.insert(caseLawDecisionAliases).values({
-    retiredDecisionId: goneId,
-    canonicalDecisionId: canonicalId,
-    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
-  });
-  await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, goneId));
+const withdrawGroup = async (
+  decisionId: SafeId<"caseLawDecision">,
+  run = scopedDb,
+) =>
+  (
+    await withdrawCaseLawDecisionDocument({
+      decisionId,
+      scopedDb: run,
+      removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+      reason: "Supplement withdrawn",
+      sendDeletes: async () => await Promise.resolve([]),
+    })
+  ).unwrap();
 
-  await redact(canonicalId);
+test.each(["withdrawal", "erasure"] as const)(
+  "%s skips a missing retired row on both runs",
+  async (event) => {
+    const { canonicalId, canonicalSource, retiredId } = await seedLinkedPair();
+    const goneId = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      id: goneId,
+      sourceId: canonicalSource,
+      country: "POL",
+      court: "Trybunał Konstytucyjny",
+      language: "pl",
+      caseNumber: "K 2/26",
+    });
+    await db.insert(caseLawDecisionAliases).values({
+      retiredDecisionId: goneId,
+      canonicalDecisionId: canonicalId,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, goneId));
 
+    for (const attempt of [1, 2]) {
+      const outcome =
+        event === "withdrawal"
+          ? await withdrawGroup(canonicalId)
+          : await redact(canonicalId);
+      expect(outcome.type, String(attempt)).toBe(
+        event === "withdrawal" ? "withdrawn" : "redacted",
+      );
+      expect(
+        await db
+          .select({
+            id: caseLawDecisions.id,
+            fulltext: caseLawDecisions.fulltext,
+          })
+          .from(caseLawDecisions)
+          .where(sql`${caseLawDecisions.id} IN (${canonicalId}, ${retiredId})`),
+      ).toEqual(
+        expect.arrayContaining([
+          { id: canonicalId, fulltext: null },
+          { id: retiredId, fulltext: null },
+        ]),
+      );
+    }
+  },
+);
+
+test("withdrawal retries when a retired address moves after the mark", async () => {
+  const { canonicalId, retiredId } = await seedLinkedPair();
+  const { textKey } = corpusKeys({
+    documentId: retiredId,
+    jurisdiction: "POL",
+    contentHash: sha256("replacement"),
+  });
+  const interrupted = interruptedScopedDb(scopedDb, {
+    nth: 2,
+    between: async () => {
+      await db
+        .update(caseLawDecisions)
+        .set({ textS3Key: textKey })
+        .where(eq(caseLawDecisions.id, retiredId));
+    },
+  });
+  expect((await withdrawGroup(canonicalId, interrupted)).type).toBe(
+    "superseded",
+  );
   expect(
     await db
-      .select({ id: caseLawDecisions.id, fulltext: caseLawDecisions.fulltext })
+      .select()
       .from(caseLawDecisions)
-      .where(sql`${caseLawDecisions.id} IN (${canonicalId}, ${retiredId})`),
-  ).toEqual(
-    expect.arrayContaining([
-      { id: canonicalId, fulltext: null },
-      { id: retiredId, fulltext: null },
-    ]),
-  );
+      .where(eq(caseLawDecisions.id, retiredId)),
+  ).toMatchObject([{ textS3Key: textKey }]);
+  expect((await withdrawGroup(canonicalId)).type).toBe("withdrawn");
+  expect(
+    await db
+      .select()
+      .from(corpusAddressHolds)
+      .where(eq(corpusAddressHolds.address, textKey)),
+  ).toHaveLength(1);
 });
 
+test("withdrawal empties retired payloads and fences their objects", async () => {
+  const { canonicalId, retiredId } = await seedLinkedPair();
+  const { textKey, sectionsKey, astKey } = corpusKeys({
+    documentId: retiredId,
+    jurisdiction: "POL",
+    contentHash: sha256("retired"),
+  });
+  const packed = formatCorpusLocation({
+    type: "packed",
+    packKey: "case-law/packs/retired.stlpack",
+    offset: 0,
+    length: 10,
+    sha256: sha256("packed"),
+  });
+  await db
+    .update(caseLawDecisions)
+    .set({
+      textS3Key: textKey,
+      normalizedS3Key: sectionsKey,
+      astS3Key: packed,
+      documentAst: EMPTY_AST,
+      sections: [{ index: 0, type: "ruling", text: "Orzeczenie", title: null }],
+      analysis: analysisSentinel(sha256("analysis"), new Date("2026-09-01")),
+    })
+    .where(eq(caseLawDecisions.id, retiredId));
+  await db.insert(caseLawCorpusUploadIntents).values({
+    decisionId: retiredId,
+    textS3Key: textKey,
+    normalizedS3Key: sectionsKey,
+    astS3Key: astKey,
+    leaseExpiresAt: new Date("2031-01-01"),
+  });
+  for (const attempt of [1, 2]) {
+    expect((await withdrawGroup(canonicalId)).type, String(attempt)).toBe(
+      "withdrawn",
+    );
+    expect(
+      await db
+        .select()
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, retiredId)),
+    ).toMatchObject([
+      {
+        fulltext: null,
+        sections: null,
+        documentAst: null,
+        analysis: null,
+        textS3Key: null,
+        normalizedS3Key: null,
+        astS3Key: null,
+      },
+    ]);
+    expect(
+      await db
+        .select()
+        .from(caseLawCorpusUploadIntents)
+        .where(eq(caseLawCorpusUploadIntents.decisionId, retiredId)),
+    ).toMatchObject([{ status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP }]);
+    expect(
+      await db
+        .select()
+        .from(caseLawCorpusTombstones)
+        .where(eq(caseLawCorpusTombstones.decisionId, retiredId)),
+    ).toMatchObject([{ location: packed }]);
+    expect(
+      (await db.select().from(corpusAddressHolds)).map((row) => row.address),
+    ).toEqual(expect.arrayContaining([textKey, sectionsKey]));
+  }
+});
 test("a linked decision whose projection lock fails leaves every decision unredacted", async () => {
   const { canonicalId, retiredId } = await seedLinkedPair();
   const lockFailure = new Error("projection source lock failed");

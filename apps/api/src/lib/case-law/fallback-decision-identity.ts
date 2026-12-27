@@ -9,7 +9,10 @@ import {
   DECISION_IDENTIFIER_TYPES,
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
-import { EMPTY_AST } from "@stll/legal-ast/document-types";
+import {
+  EMPTY_AST,
+  persistedDecisionSectionsSchema,
+} from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { listingCourtIdentity } from "@/api/lib/case-law/decision-court-identity";
@@ -20,14 +23,20 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
-import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
+import {
+  corpusContentHash,
+  EMPTY_CORPUS_CONTENT_HASHES,
+} from "@/api/lib/legal-search/corpus-content-hash";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import {
   decisionIdentifiersFromPersistedMetadata,
   storeDecisionIdentifiersInMetadata,
 } from "@/api/lib/legal-search/decision-identifier-metadata";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
-import { PARTIAL_OBSERVATION_KEY } from "@/api/lib/legal-search/partial-observation-sql";
+import {
+  PARTIAL_OBSERVATION_FIELD,
+  PARTIAL_OBSERVATION_KEY,
+} from "@/api/lib/legal-search/partial-observation-sql";
 import { sortDeep } from "@/api/lib/sort-deep";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
@@ -291,7 +300,7 @@ const OBSERVATION_METADATA_KEYS = new Set([
 
 const publicationEvidence = (result: PublicationFieldsInput) => ({
   ecli: fallbackEcliComparisonKey(result.ecli ?? "") || undefined,
-  sheetNumber: result.sheetNumber,
+  sheetNumber: result.sheetNumber ?? undefined,
 });
 
 /** A judge the stored row can name: a stored decision never states another. */
@@ -306,12 +315,12 @@ const publicationFields = (result: PublicationFieldsInput) => {
   ).metadata;
   const identifiers = decisionIdentifiersFromPersistedMetadata(metadata);
   return {
-    decisionDate: result.decisionDate,
-    decisionType: result.decisionType,
+    decisionDate: result.decisionDate ?? undefined,
+    decisionType: result.decisionType ?? undefined,
     evidence: publicationEvidence(result),
     judges: result.judges?.filter(isStorableJudge) ?? result.judges,
-    sourceUrl: result.sourceUrl,
-    documentUrl: result.documentUrl,
+    sourceUrl: result.sourceUrl ?? undefined,
+    documentUrl: result.documentUrl ?? undefined,
     identifiers: identifiers?.map((identifier) => ({
       type: identifier.type,
       value:
@@ -543,9 +552,16 @@ type StoredInlineDocument = {
 
 /** Reconstruct proof only from the stored payload, using the corpus canonicalization and hash owner. */
 const storedInlineDocumentProof = (stored: StoredInlineDocument) => {
+  // jsonb reorders object keys. Restore the section writer's order before hashing.
+  const sections = v.safeParse(
+    persistedDecisionSectionsSchema,
+    stored.sections ?? null,
+  );
   const payload = caseLawCanonicalPayload({
     fulltext: stored.fulltext ?? undefined,
-    sections: stored.sections ?? undefined,
+    sections: sections.success
+      ? (sections.output ?? undefined)
+      : (stored.sections ?? undefined),
     documentAst: stored.documentAst ?? EMPTY_AST,
   });
   // A stored structure the corpus reader rejects without text carries no
@@ -570,21 +586,33 @@ export const removalFingerprint = (
   }
   const document =
     row.fallbackDocumentHash ??
-    row.contentHash ??
-    storedInlineDocumentProof(row);
+    (row.contentHash && !EMPTY_CORPUS_CONTENT_HASHES.includes(row.contentHash)
+      ? row.contentHash
+      : storedInlineDocumentProof(row));
   let fallbackContentHash = row.fallbackContentHash;
   if (!fallbackContentHash && identity.type !== "decision") {
-    fallbackContentHash =
-      document === null
-        ? metadataFingerprint(identity, {
-            ...row,
-            ...splitStoredDecisionTextMetadata(row.metadata ?? {}),
-          })
-        : scopedDocumentHash({
-            identity,
-            evidence: publicationEvidence(row),
-            publishedContentHash: document,
-          });
+    if (document === null) {
+      // A textless insert adds a listing marker after hashing. Only markers
+      // already on the observation carry the placeholder field.
+      const { [PARTIAL_OBSERVATION_KEY]: marker, ...rest } = row.metadata ?? {};
+      const metadata =
+        isRecord(marker) &&
+        PARTIAL_OBSERVATION_FIELD.CASE_NUMBER_IS_PLACEHOLDER in marker
+          ? row.metadata
+          : rest;
+      fallbackContentHash = metadataFingerprint(identity, {
+        ...row,
+        judges: (row.judges?.length ?? 0) > 0 ? row.judges : undefined,
+        metadata,
+        textFields: splitStoredDecisionTextMetadata(rest).textFields,
+      });
+    } else {
+      fallbackContentHash = scopedDocumentHash({
+        identity,
+        evidence: publicationEvidence(row),
+        publishedContentHash: document,
+      });
+    }
   }
   return {
     fallbackDocumentHash: document,
@@ -894,6 +922,8 @@ export const decisionStorageEnrichmentMatch = (
       : { ecli: ABSENT_FIELD, sheetNumber: ABSENT_FIELD }),
   };
   const scope = {
+    // Removed publication fields cannot establish a textless match.
+    redactedAt: ABSENT_FIELD,
     sourceDocumentId: ABSENT_FIELD,
     OR: [{ fallbackPublicationHash: storage.publicationHash }, legacy],
   };

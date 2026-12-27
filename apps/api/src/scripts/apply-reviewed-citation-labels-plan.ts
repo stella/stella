@@ -1221,8 +1221,8 @@ const writeReviews = async (
   return { accepted, refused, relabelled };
 };
 
-// Keep the normal batched write. Only a refused batch needs to isolate owners.
-// Both review domains and their citation updates roll back together.
+// A single decision can admit a human review and refuse a quote. Split only
+// after the savepoint has rolled back both domains and their citation updates.
 const writeAdmittedReviews = async (
   tx: ReviewTransaction,
   candidates: AcceptedLabel[],
@@ -1252,8 +1252,7 @@ const writeAdmittedReviews = async (
   ) {
     return abortTransaction(result.error);
   }
-  const owners = Map.groupBy(candidates, ({ label }) => label.citingDecisionId);
-  if (owners.size === 1) {
+  if (candidates.length === 1) {
     return {
       accepted: [],
       relabelled: 0,
@@ -1264,18 +1263,9 @@ const writeAdmittedReviews = async (
       })),
     };
   }
-  const groups = [...owners.values()];
-  const mid = Math.floor(groups.length / 2);
-  const left = await writeAdmittedReviews(
-    tx,
-    groups.slice(0, mid).flat(),
-    domain,
-  );
-  const right = await writeAdmittedReviews(
-    tx,
-    groups.slice(mid).flat(),
-    domain,
-  );
+  const mid = Math.floor(candidates.length / 2);
+  const left = await writeAdmittedReviews(tx, candidates.slice(0, mid), domain);
+  const right = await writeAdmittedReviews(tx, candidates.slice(mid), domain);
   return {
     accepted: [...left.accepted, ...right.accepted],
     refused: [...left.refused, ...right.refused],

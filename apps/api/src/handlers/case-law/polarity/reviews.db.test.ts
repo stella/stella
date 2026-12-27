@@ -528,11 +528,11 @@ describe("independent doctrinal reviews", () => {
     },
   );
 
-  test("a refused review leaves its neighbour and file positions intact", async () => {
+  test("a refused quote preserves human labels on the same decision and its neighbour", async () => {
     const ingestOne = async (n: number) =>
       await ingestRuleLabelled({
         caseNumber: `30 Cdo ${n}/2026`,
-        cited: "sp. zn. 29 Cdo 9821/2015",
+        cited: `sp. zn. 29 Cdo ${n}/2015`,
         rawHash: `admission-${n}`,
       });
     const first = await ingestOne(9511);
@@ -541,31 +541,55 @@ describe("independent doctrinal reviews", () => {
     await client.exec(`
       CREATE FUNCTION pg_temp.refuse_review() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN RAISE EXCEPTION 'Review unavailable' USING ERRCODE = 'CL001'; END $$;
-      CREATE TRIGGER refuse_review AFTER INSERT ON case_law_citation_reviews
-        FOR EACH ROW WHEN (NEW.citing_decision_id = '${first.citingDecisionId}')
+      CREATE TRIGGER refuse_review AFTER INSERT ON case_law_citation_doctrine_reviews
+        FOR EACH ROW WHEN (NEW.evidence_quote IS NOT NULL)
         EXECUTE FUNCTION pg_temp.refuse_review();
     `);
     try {
-      const result = await applyLabels(
-        [first, second].map((row) => labelFor(row, POLARITY.POSITIVE)),
-      );
+      const result = (
+        await applyReviewedCitationLabels({
+          transact: reviewedTransact,
+          resultsPath: resultsPath(),
+          domain: DOCTRINE_LABEL_DOMAIN,
+          input: [
+            labelFor(first, POLARITY.POSITIVE),
+            {
+              kind: "doctrine",
+              citationId: first.id,
+              doctrinalTreatment: "distinguishes",
+              evidenceQuote: "odchyluje",
+              passage: departureFrom("sp. zn. 29 Cdo 9511/2015"),
+              reviewRef: "doctrine-departure",
+              origin: CITATION_REVIEW_ORIGIN.HUMAN_REVIEW,
+            },
+            labelFor(second, POLARITY.POSITIVE),
+          ],
+        })
+      ).unwrap();
       expect(result.rows.map((row) => row.outcome)).toEqual([
+        "applied",
         "stale",
         "applied",
       ]);
       for (const row of [first, second]) {
-        expect(
-          await db
-            .select()
-            .from(caseLawCitationReviews)
-            .where(
-              eq(caseLawCitationReviews.citingDecisionId, row.citingDecisionId),
-            ),
-        ).toHaveLength(row === first ? 0 : 1);
+        expect(await readReviews(row.citingDecisionId)).toMatchObject([
+          { polarity: POLARITY.POSITIVE },
+        ]);
       }
+      expect(
+        await db
+          .select()
+          .from(caseLawCitationDoctrineReviews)
+          .where(
+            eq(
+              caseLawCitationDoctrineReviews.citingDecisionId,
+              first.citingDecisionId,
+            ),
+          ),
+      ).toHaveLength(0);
     } finally {
       await client.exec(
-        "DROP TRIGGER refuse_review ON case_law_citation_reviews",
+        "DROP TRIGGER refuse_review ON case_law_citation_doctrine_reviews",
       );
     }
   });

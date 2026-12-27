@@ -4225,6 +4225,17 @@ const decisionsHeldWithNeighbours = new WeakMap<
   Set<SafeId<"caseLawDecision">>
 >();
 
+/** Match the search builder's parent upsert or delete before draining preview pages. */
+export const lockCaseLawSearchDocument = async (
+  tx: ExecuteTransaction,
+  decisionId: SafeId<"caseLawDecision">,
+) => {
+  await tx.execute(sql`
+    SELECT decision_id FROM case_law_search_documents
+    WHERE decision_id = ${decisionId} FOR UPDATE
+  `);
+};
+
 /** Whether `lockCaseLawDecisionRowsForRemoval` took this decision on `tx`. */
 export const holdsDecisionNeighbourRows = (
   tx: object,
