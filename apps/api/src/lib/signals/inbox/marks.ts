@@ -173,7 +173,7 @@ const upsertMark = async (
 };
 
 /** The reader's own mark on the item. */
-export const readersMark = (reader: InboxReader, item: InboxItemRef) =>
+const readersMark = (reader: InboxReader, item: InboxItemRef) =>
   and(
     eq(inboxItemMarks.organizationId, reader.organizationId),
     eq(inboxItemMarks.userId, reader.userId),
