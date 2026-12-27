@@ -1,4 +1,4 @@
-import { inArray, like, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/node";
 
@@ -6,7 +6,6 @@ import { organization, user } from "@/api/db/auth-schema";
 import { accountDeletionRemainders, aiMemories } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { escapeLike } from "@/api/lib/escape-like";
 import { finishAccountDeletions } from "@/api/lib/scheduler/tasks/account-deletion-finish";
 import type {
   GatedTestClientScope,
@@ -76,25 +75,15 @@ const insertRemainders = async (
   }
 };
 
-const seedRemainders = async (db: GatedTestDb, history: number) => {
-  const accounts = db
-    .select({ id: user.id })
-    .from(user)
-    .where(like(user.id, `${escapeLike(ACCOUNT_PREFIX)}%`));
-  await db.delete(aiMemories).where(inArray(aiMemories.userId, accounts));
-  await db
-    .delete(accountDeletionRemainders)
-    .where(inArray(accountDeletionRemainders.userId, accounts));
-  await db.delete(user).where(like(user.id, `${escapeLike(ACCOUNT_PREFIX)}%`));
-  await insertRemainders(db, {
-    checkedAt: new Date(NOW.getTime() - 2 * 60 * 60 * 1000),
-    from: 0,
-    to: DUE_ACCOUNTS,
-  });
+/** Work lists of accounts `from` to `to` that a run a minute ago checked. */
+const seedCheckedRemainders = async (
+  db: GatedTestDb,
+  { from, to }: { from: number; to: number },
+) => {
   await insertRemainders(db, {
     checkedAt: new Date(NOW.getTime() - 60 * 1000),
-    from: DUE_ACCOUNTS,
-    to: DUE_ACCOUNTS + history,
+    from: DUE_ACCOUNTS + from,
+    to: DUE_ACCOUNTS + to,
   });
   await db.execute(sql`ANALYZE account_deletion_remainders`);
   // The bulk insert leaves its entries in the source index's pending list,
@@ -105,6 +94,7 @@ const seedRemainders = async (db: GatedTestDb, history: number) => {
 /**
  * The sweep's full batch (20 deleted accounts, each with one record no hold
  * retains), measured with 1,000 and 10,000 accounts checked more recently.
+ * Its accounts stay in the database, so it is measured after every other job.
  */
 export const measureAccountDeletionFinishHistory = async (
   openClient: GatedTestClientScope["openClient"],
@@ -119,10 +109,17 @@ export const measureAccountDeletionFinishHistory = async (
       slug: "account-deletion-measurement",
     })
     .onConflictDoNothing();
+  await insertRemainders(db, {
+    checkedAt: new Date(NOW.getTime() - 2 * 60 * 60 * 1000),
+    from: 0,
+    to: DUE_ACCOUNTS,
+  });
   const measurements = [];
+  let seeded = 0;
   for (const history of [1000, 10_000]) {
-    // db-await-in-loop: each history size is seeded on its own before its run is measured.
-    await seedRemainders(db, history);
+    // db-await-in-loop: the larger history adds to the smaller one, whose run was rolled back.
+    await seedCheckedRemainders(db, { from: seeded, to: history });
+    seeded = history;
     // db-await-in-loop: one measured sweep per independently seeded history size.
     measurements.push({
       history,

@@ -7,4 +7,5 @@ export default {
   task: FINISH_ACCOUNT_DELETIONS_TASK,
   scenarios: [],
   measure: measureAccountDeletionFinishHistory,
+  position: "last",
 } as const satisfies ScheduledJobMeasurement;

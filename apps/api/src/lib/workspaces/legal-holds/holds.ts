@@ -1076,10 +1076,23 @@ export const organizationsWithAccountContent = async (
  */
 const HOLD_RELEASE_GRACE_HOURS = 24;
 
+const releasedWithinGraceOf = (organizationId: SafeId<"organization">) =>
+  and(
+    eq(legalHolds.organizationId, organizationId),
+    sql`${legalHolds.releasedAt} > now() - make_interval(hours => ${HOLD_RELEASE_GRACE_HOURS}::int)`,
+  );
+
 /**
- * Whether a hold of the organization was released within the grace period.
- * The caller has the organization's hold fence, so no release is under way.
+ * Whether a hold of the organization was released within the grace period, as
+ * a condition. The caller has the organization's hold fence, so no release is
+ * under way.
  */
+export const holdReleasedWithinGrace = (
+  organizationId: SafeId<"organization">,
+): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${releasedWithinGraceOf(organizationId)})`;
+
+/** `holdReleasedWithinGrace`, read by itself. */
 export const releasedHoldWithinGrace = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
@@ -1087,12 +1100,7 @@ export const releasedHoldWithinGrace = async (
   const released = await tx
     .select({ id: legalHolds.id })
     .from(legalHolds)
-    .where(
-      and(
-        eq(legalHolds.organizationId, organizationId),
-        sql`${legalHolds.releasedAt} > now() - make_interval(hours => ${HOLD_RELEASE_GRACE_HOURS}::int)`,
-      ),
-    )
+    .where(releasedWithinGraceOf(organizationId))
     .limit(1);
   return released.length > 0;
 };
