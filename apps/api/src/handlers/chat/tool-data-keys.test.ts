@@ -5,17 +5,22 @@ import fc from "fast-check";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
+import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
 import { assertProperty } from "@stll/property-testing";
 
+import { prepareResumeForThirdParty } from "@/api/handlers/chat/stream-chat";
 import {
   deanonymizeUnknownStringsFromBoundary,
   declaredPlacesOf,
+  holdsUnrestoredPlaceholder,
+  prepareMcpToolSourceForThirdParty,
   prepareMessagesForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
   prepareUnknownForThirdParty,
 } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
+import { createChatCodeModeSurface } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import {
   applyChatToolPolicy,
@@ -23,6 +28,8 @@ import {
 } from "@/api/handlers/chat/tools/tool-policy";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { hasToolSchemaInputs } from "@/api/lib/tanstack-ai-schema";
+import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 import { isRecord } from "@/api/lib/type-guards";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import {
@@ -106,6 +113,19 @@ const valuesSchema = toTanStackToolSchema(
     values: v.record(v.string(), v.unknown()),
   }),
 );
+
+/** Keys an object treats apart: its prototype, a name it inherits, one it
+ *  moves to the front, and the empty one. */
+const SPECIAL_KEYS = ["__proto__", "constructor", "7", ""];
+
+/** Objects that hold each key as their own. */
+const objectOf = (
+  key: fc.Arbitrary<string>,
+  value: fc.Arbitrary<unknown>,
+): fc.Arbitrary<Record<string, unknown>> =>
+  fc
+    .uniqueArray(fc.tuple(key, value), { selector: ([name]) => name })
+    .map((entries) => Object.fromEntries(entries));
 
 describe("the keys of a value sent to a provider", () => {
   test("are prepared as its values are, at every depth", async () => {
@@ -204,14 +224,20 @@ describe("the keys of a value sent to a provider", () => {
     await assertProperty(
       "restore entry by entry, in order",
       fc.asyncProperty(
-        fc.dictionary(
-          fc.constantFrom(...spellings, "status", "[PERSON_1]"),
+        objectOf(
+          fc.constantFrom(
+            ...spellings,
+            ...SPECIAL_KEYS,
+            "status",
+            "[PERSON_1]",
+          ),
           fc.oneof(
             fc.integer(),
-            fc.dictionary(fc.constantFrom(...spellings), fc.integer()),
-            fc.array(
-              fc.dictionary(fc.constantFrom(...spellings), fc.integer()),
+            objectOf(
+              fc.constantFrom(...spellings, ...SPECIAL_KEYS),
+              fc.integer(),
             ),
+            fc.array(objectOf(fc.constantFrom(...spellings), fc.integer())),
           ),
         ),
         async (value) => {
@@ -222,6 +248,9 @@ describe("the keys of a value sent to a provider", () => {
               encodeClaimedPlaceholders: true,
               value,
             }),
+          );
+          expect(Object.keys(isRecord(prepared) ? prepared : {})).toHaveLength(
+            Object.keys(value).length,
           );
           const sent = JSON.stringify(prepared);
           for (const spelling of spellings) {
@@ -238,6 +267,108 @@ describe("the keys of a value sent to a provider", () => {
           );
         },
       ),
+    );
+  });
+
+  test("are read once however many rows repeat them", async () => {
+    const boundary = boundaryOf(recogniseNothing);
+    const detected: string[][] = [];
+    boundary.anonymizeFields = async (options) => {
+      detected.push(options.fields);
+      return await recogniseNothing(options);
+    };
+    const value = [
+      { role: "buyer", city: "Brno" },
+      { role: "seller", city: "Brno" },
+    ];
+
+    const prepared = await prepareUnknownForThirdParty({ boundary, value });
+
+    expect(Result.unwrap(prepared)).toEqual(value);
+    expect(detected).toEqual([
+      ["buyer", "Brno", "seller", "Brno", "role", "city"],
+    ]);
+  });
+
+  test("keep the placeholder an earlier turn gave them", async () => {
+    const upper = ADDRESS.toUpperCase();
+    const boundary = boundaryOf(undefined, [["[EMAIL_ADDRESS_7]", upper]]);
+
+    const prepared = Result.unwrap(
+      await prepareUnknownForThirdParty({
+        boundary,
+        value: { [ADDRESS]: 1, [upper]: 2 },
+      }),
+    );
+
+    expect(isRecord(prepared) ? prepared["[EMAIL_ADDRESS_7]"] : null).toBe(2);
+  });
+});
+
+describe("the keys of a value a model sends", () => {
+  test("restore without losing an entry", () => {
+    assertProperty(
+      "restore without losing an entry",
+      fc.property(
+        objectOf(
+          fc.constantFrom(
+            "[PERSON_1]",
+            "[PERSON_2]",
+            "[PERSON_3]",
+            "[PERSON_4]",
+            "Vrbický",
+            "status",
+            ...SPECIAL_KEYS,
+          ),
+          fc.integer(),
+        ),
+        (value) => {
+          const boundary = boundaryOf(recogniseNothing);
+          boundary.redactionMap = new Map([
+            ["[PERSON_1]", "Vrbický"],
+            ["[PERSON_2]", "Vrbický"],
+            ["[PERSON_3]", "[PERSON_4]"],
+            ["[PERSON_4]", "__proto__"],
+          ]);
+          const restored = deanonymizeUnknownStringsFromBoundary(
+            boundary,
+            value,
+          );
+          expect(
+            Object.values(isRecord(restored) ? restored : {})
+              .map(String)
+              .toSorted(),
+          ).toEqual(Object.values(value).map(String).toSorted());
+        },
+      ),
+    );
+  });
+
+  test("keep their placeholder only where the name is taken", () => {
+    const boundary = boundaryOf(recogniseNothing);
+    boundary.redactionMap = new Map([["[PERSON_1]", NAME]]);
+    const restore = (value: unknown) =>
+      deanonymizeUnknownStringsFromBoundary(boundary, value);
+
+    expect(restore({ "[PERSON_1]": 1 })).toEqual({ [NAME]: 1 });
+    expect(restore({ "[PERSON_1]": 1, [NAME]: 2 })).toEqual({
+      "[PERSON_1]": 1,
+      [NAME]: 2,
+    });
+    expect(restore({ [NAME]: 2, "[PERSON_1]": 1 })).toEqual({
+      "[PERSON_1]": 1,
+      [NAME]: 2,
+    });
+  });
+
+  test("count as text the boundary could not restore", () => {
+    const boundary = boundaryOf(recogniseNothing);
+
+    expect(
+      holdsUnrestoredPlaceholder(boundary, [{ "[PERSON_9]": "buyer" }]),
+    ).toBe(true);
+    expect(holdsUnrestoredPlaceholder(boundary, [{ party: "buyer" }])).toBe(
+      false,
     );
   });
 });
@@ -309,6 +440,131 @@ describe("the keys of a tool call", () => {
         values: {},
       }),
     ).toEqual({ "[PERSON_1]": "buyer", values: {} });
+  });
+
+  test("reach a connector under the names it declares", async () => {
+    const received: unknown[] = [];
+    const lookup = toolDefinition({
+      name: "mcp__registry__lookup",
+      description: "Look a party up",
+      inputSchema: {
+        type: "object",
+        properties: { "1": { type: "string" }, "2": { type: "string" } },
+      },
+    }).server(async (input) => {
+      received.push(input);
+      return await Promise.resolve({});
+    });
+    const source = Result.unwrap(
+      await prepareMcpToolSourceForThirdParty({
+        boundary: boundaryOf(recogniseNames(["1"])),
+        source: { close: async () => {}, tools: async () => [lookup] },
+      }),
+    );
+    const [prepared] = await source.tools();
+
+    await prepared?.execute?.({ "[PERSON_1]": "first", "2": "second" });
+
+    expect(received).toEqual([{ "1": "first", "2": "second" }]);
+  });
+
+  test("stay as the step ledger declares them", async () => {
+    // The thread knows a value spelled like a field of the ledger.
+    const boundary = boundaryOf(recogniseNothing, [["[PERSON_1]", "calls"]]);
+    const { tool } = createChatCodeModeSurface({
+      concurrencyKey: "tool-data-keys-test",
+      documentedReads: [],
+      runReadTool: async () => await Promise.resolve(Result.ok({})),
+    });
+    const value = {
+      success: true,
+      [CHAT_STEP_LEDGER_KEY]: { calls: [], callsOmitted: 0 },
+    };
+
+    const prepared = await prepareUnknownForThirdParty({
+      boundary,
+      places: declaredPlacesOf(
+        hasToolSchemaInputs(tool) ? tool.outputSchema : undefined,
+      ),
+      value,
+    });
+
+    expect(Result.unwrap(prepared)).toEqual(value);
+  });
+
+  test("are read by the tool a resumed answer is for", async () => {
+    const boundary = boundaryOf(recogniseNothing, [
+      ["[PERSON_1]", "party"],
+      ["[PERSON_2]", "error"],
+      ["[PERSON_3]", "approved"],
+    ]);
+    const clientTool = (name: string, outputSchema: ToolSchemaInput) =>
+      toolDefinition({ name, description: "Ask the page", outputSchema });
+    const recordSchema = toTanStackToolSchema(
+      v.record(v.string(), v.unknown()),
+    );
+    const call = (
+      id: string,
+      name: "list_templates" | "read_template" | "fill_template",
+    ) => ({
+      type: "tool-call" as const,
+      id,
+      name,
+      arguments: "{}",
+      input: {},
+      state: "input-complete" as const,
+    });
+    const values = { party: 1, error: 2, approved: 3 };
+
+    const answers = [
+      { interruptId: "client_tool_call-1", payload: values },
+      {
+        interruptId: "client_tool_call-2",
+        payload: { party: "buyer", values },
+      },
+      { interruptId: "client_tool_call-1", payload: { error: "party" } },
+      { interruptId: "approval_call-3", payload: { approved: true } },
+    ];
+    const resumed = (payloads: readonly unknown[]) =>
+      answers.map(({ interruptId }, index) => ({
+        interruptId,
+        status: "resolved" as const,
+        payload: payloads.at(index),
+      }));
+
+    const prepared = await prepareResumeForThirdParty({
+      boundary,
+      messages: [
+        {
+          id: "message-1",
+          role: "assistant",
+          parts: [
+            call("call-1", "list_templates"),
+            call("call-2", "read_template"),
+            {
+              ...call("call-3", "fill_template"),
+              approval: { id: "approval_call-3", needsApproval: true },
+              state: "approval-requested",
+            },
+          ],
+        },
+      ],
+      resume: resumed(answers.map(({ payload }) => payload)),
+      tools: asTestToolSet({
+        list_templates: clientTool("list_templates", recordSchema),
+        read_template: clientTool("read_template", valuesSchema),
+      }),
+    });
+
+    const sent = { "[PERSON_1]": 1, "[PERSON_2]": 2, "[PERSON_3]": 3 };
+    expect(Result.unwrap(prepared)).toEqual(
+      resumed([
+        sent,
+        { party: "buyer", values: sent },
+        { error: "[PERSON_1]" },
+        { approved: true },
+      ]),
+    );
   });
 
   test("are prepared in the stored call as in the live one", async () => {

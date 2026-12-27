@@ -374,14 +374,14 @@ describe("chat third-party anonymization boundary", () => {
       documentId: "doc_123",
     });
     expect(anonymizeIds.mock.calls.at(0)?.[0].fields).toEqual([
-      "organizationId",
       organizationId,
-      "legacyId",
       organizationId.toUpperCase(),
-      "id",
       `ref_${organizationId}`,
-      "scopeId",
       `scope:${scopeId}`,
+      "organizationId",
+      "legacyId",
+      "id",
+      "scopeId",
       "documentId",
     ]);
     expect(anonymizeIds.mock.calls.at(0)?.[0].forcedSensitiveValues).toContain(
@@ -389,55 +389,55 @@ describe("chat third-party anonymization boundary", () => {
     );
   });
 
-  test("forces boundary IDs through structured object keys", async () => {
-    const organizationId = "11111111-1111-4111-8111-111111111111";
-    const anonymizeIds = mock(async ({ fields }: { fields: string[] }) =>
-      Result.ok({
-        entityCount: fields.length,
-        fields: fields.map((field) =>
-          field.includes(organizationId) ? "[MISC_2]" : field,
+  test.each([
+    // The detector's own number stands in the literal key.
+    { placeholder: "[MISC_1]", literal: "[MISC_3]" },
+    { placeholder: "[MISC_2]", literal: "[MISC_1]" },
+  ])(
+    "forces boundary IDs through structured object keys, beside a literal key, as $placeholder",
+    async ({ literal, placeholder }) => {
+      const organizationId = "11111111-1111-4111-8111-111111111111";
+      const anonymizeIds = mock(async ({ fields }: { fields: string[] }) =>
+        Result.ok({
+          entityCount: 1,
+          fields: fields.map((field) =>
+            field.includes(organizationId) ? placeholder : field,
+          ),
+          redactionMap: new Map([[placeholder, fields.at(0) ?? ""]]),
+        }),
+      );
+      const { scopedDb } = createScopedDbMock({});
+      const boundary = createChatThirdPartyBoundary({
+        anonymizeFields: anonymizeIds,
+        anonymizationScopeId: "workspace-A",
+        organizationId: toSafeId<"organization">(organizationId),
+        scopedDb,
+        sendMode: CHAT_SEND_MODE.anonymized,
+        threadRestorations: [],
+      });
+      const value = { [`tenant:${organizationId}`]: 7, "[MISC_1]": 8 };
+
+      const prepared = (
+        await prepareUnknownForThirdParty({ boundary, value })
+      ).unwrap();
+
+      expect(prepared).toEqual({ "[MISC_2]": 7, [literal]: 8 });
+      expect(deanonymizeUnknownStringsFromBoundary(boundary, prepared)).toEqual(
+        value,
+      );
+      expect(
+        deanonymizeUnknownStringsFromBoundary(
+          boundary,
+          { MISC_2: 7, [literal]: 8 },
+          "lenient",
         ),
-        redactionMap: new Map([["[MISC_2]", fields.at(0) ?? ""]]),
-      }),
-    );
-    const { scopedDb } = createScopedDbMock({});
-    const boundary = createChatThirdPartyBoundary({
-      anonymizeFields: anonymizeIds,
-      anonymizationScopeId: "workspace-A",
-      organizationId: toSafeId<"organization">(organizationId),
-      scopedDb,
-      sendMode: CHAT_SEND_MODE.anonymized,
-      threadRestorations: [],
-    });
-
-    const prepared = await prepareUnknownForThirdParty({
-      boundary,
-      value: {
-        [`tenant:${organizationId}`]: 7,
-        "[MISC_1]": 8,
-      },
-    });
-
-    expect(Result.isOk(prepared)).toBe(true);
-    if (Result.isError(prepared)) {
-      throw prepared.error;
-    }
-    expect(prepared.value).toEqual({ "[MISC_2]": 7, "[MISC_1]": 8 });
-    expect(
-      deanonymizeUnknownStringsFromBoundary(boundary, prepared.value),
-    ).toEqual({ [`tenant:${organizationId}`]: 7, "[MISC_1]": 8 });
-    expect(
-      deanonymizeUnknownStringsFromBoundary(
-        boundary,
-        { MISC_2: 7, "[MISC_1]": 8 },
-        "lenient",
-      ),
-    ).toEqual({ [`tenant:${organizationId}`]: 7, "[MISC_1]": 8 });
-    expect(anonymizeIds.mock.calls.at(0)?.[0].fields).toEqual([
-      `tenant:${organizationId}`,
-      "[MISC_1]",
-    ]);
-  });
+      ).toEqual(value);
+      expect(anonymizeIds.mock.calls.at(0)?.[0].fields).toEqual([
+        `tenant:${organizationId}`,
+        "[MISC_1]",
+      ]);
+    },
+  );
 
   test("omits UI-only rich output before every provider boundary", async () => {
     const preparedBoundaries = await Promise.all(
@@ -1218,8 +1218,8 @@ describe("chat third-party anonymization boundary", () => {
       `https://example.test/${organizationId}/audio.mp3`,
       `https://example.test/${organizationId}/video.mp4`,
       `https://example.test/${organizationId}/document.pdf`,
-      "traceId",
       `ref_${organizationId}`,
+      "traceId",
     ]);
   });
 

@@ -123,6 +123,7 @@ import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 import { isRecord } from "@/api/lib/type-guards";
 
 export {
@@ -1285,7 +1286,7 @@ const awaitedInterruptsOf = ({
     }
     awaitedInterrupts.push({
       interaction: awaited,
-      interruptId: `client_tool_${call.id}`,
+      interruptId: clientToolInterruptId(call.id),
     });
   }
   return { awaitedInterrupts, harnessQuestions };
@@ -1506,14 +1507,46 @@ const awaitedCallsReachable = ({
     (nestedAwaited.length === 0 &&
       awaitedInteractions.every(({ type }) => type !== "harness-question")));
 
+/** The id the SDK gives the interrupt a client tool's call waits on. */
+export const clientToolInterruptId = (callId: string): string =>
+  `client_tool_${callId}`;
+
 const approvalResumePayloadSchema = v.strictObject({ approved: v.boolean() });
 const clientToolErrorPayloadSchema = v.strictObject({
   error: v.pipe(v.string(), v.minLength(1)),
 });
-/** The answers to an interrupt that are not a tool's own output. */
-export const interruptAnswerSchema = toTanStackToolSchema(
-  v.union([approvalResumePayloadSchema, clientToolErrorPayloadSchema]),
+
+const approvalAnswerSchema = toTanStackToolSchema(approvalResumePayloadSchema);
+const clientToolErrorSchema = toTanStackToolSchema(
+  clientToolErrorPayloadSchema,
 );
+
+/**
+ * The schema the answer `item` brings is read by, or `undefined` when none
+ * is: a decision for an approval; for a client tool's call the reason it
+ * failed, or the output of `tools`' tool of that name.
+ */
+export const interruptAnswerSchemaOf = ({
+  calls,
+  item: { interruptId, payload },
+  outputSchemaOf,
+}: {
+  calls: readonly ChatToolCallPart[];
+  item: { interruptId: string; payload?: unknown };
+  outputSchemaOf: (toolName: string) => ToolSchemaInput | undefined;
+}): ToolSchemaInput | undefined => {
+  for (const call of calls) {
+    if ("approval" in call && call.approval.id === interruptId) {
+      return approvalAnswerSchema;
+    }
+    if (clientToolInterruptId(call.id) === interruptId) {
+      return v.is(clientToolErrorPayloadSchema, payload)
+        ? clientToolErrorSchema
+        : outputSchemaOf(call.name);
+    }
+  }
+  return undefined;
+};
 
 /**
  * The calls a suspended sub-agent awaits, each moved by its answer. The page
@@ -1582,7 +1615,7 @@ const nestedAnsweredCall = ({
         return "approval" in call ? call.approval.id : null;
       case "ask-user":
       case "client-tool":
-        return `client_tool_${call.id}`;
+        return clientToolInterruptId(call.id);
       // A harness question never sits inside a sub-agent run.
       case "harness-question":
         return null;

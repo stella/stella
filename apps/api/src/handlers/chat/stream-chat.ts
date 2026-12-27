@@ -24,7 +24,6 @@ import {
   resolveStellaSandboxRun,
   type StellaSandboxRunInput,
 } from "@stll/agent-engine";
-import type { SchemaPlace } from "@stll/agent-input";
 import type { ModelTask, ReasoningEffort } from "@stll/ai-catalog";
 import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
 import {
@@ -126,7 +125,7 @@ import type {
 import {
   CHAT_RUN_MODE,
   type ChatRunMode,
-  interruptAnswerSchema,
+  interruptAnswerSchemaOf,
 } from "@/api/handlers/chat/chat-schema";
 import { createChatToolCallMetrics } from "@/api/handlers/chat/chat-tool-call-metrics";
 import {
@@ -239,10 +238,11 @@ import {
   boundaryRestorationOf,
   deanonymizeUnknownStringsFromBoundary,
   declaredPlacesOf,
+  declaredSchemasOf,
   prepareMcpToolSourceForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
-  prepareUnknownForThirdParty,
+  prepareValuesForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
@@ -595,24 +595,15 @@ export class ChatTurnFailureResponse extends Response {
   }
 }
 
-const itemPlacesOfAnswers = (tools: ChatToolMap): SchemaPlace[] =>
-  [
-    interruptAnswerSchema,
-    ...Object.values(tools).flatMap((tool) =>
-      tool !== undefined && tool.execute === undefined
-        ? [tool.outputSchema]
-        : [],
-    ),
-  ]
-    .flatMap(declaredPlacesOf)
-    .map(({ root, schema }) => ({ root, schema: { items: schema } }));
-
 export const prepareResumeForThirdParty = async ({
   boundary,
+  messages,
   resume,
   tools,
 }: {
   boundary: ChatThirdPartyBoundary;
+  /** The history that holds the calls `resume` answers. */
+  messages: readonly ChatMessage[];
   resume: RunAgentResumeItem[] | undefined;
   tools: ChatToolMap;
 }): Promise<
@@ -622,32 +613,30 @@ export const prepareResumeForThirdParty = async ({
     return Result.ok(resume);
   }
 
-  const resumePayloads: unknown[] = resume.map((item) => {
-    const payload: unknown = item.payload;
-    return payload;
-  });
-  const payloads = await prepareUnknownForThirdParty({
+  const calls = messages.flatMap(({ parts }) => answerableToolCalls(parts));
+  const payloads = await prepareValuesForThirdParty({
     boundary,
-    // An answer is a decision, an error, or the output of a tool the member's
-    // side runs; the run reads it by the field names those declare.
-    places: itemPlacesOfAnswers(tools),
-    value: resumePayloads,
-  });
-  if (Result.isError(payloads)) {
-    return Result.err(payloads.error);
-  }
-  const preparedPayloads: unknown = payloads.value;
-  if (!Array.isArray(preparedPayloads)) {
-    return panic("Resume payload preparation changed the batch shape");
-  }
-  return Result.ok(
-    resume.map((item, index) => {
-      if (item.payload === undefined) {
-        return item;
-      }
-      const payload: unknown = preparedPayloads.at(index);
-      return { ...item, payload };
+    values: resume.map((item) => {
+      const value: unknown = item.payload;
+      return {
+        places: declaredPlacesOf(
+          interruptAnswerSchemaOf({
+            calls,
+            item,
+            outputSchemaOf: (name) =>
+              declaredSchemasOf(tools[name]).outputSchema,
+          }),
+        ),
+        value,
+      };
     }),
+  });
+  return payloads.map((prepared) =>
+    resume.map((item, index) =>
+      item.payload === undefined
+        ? item
+        : { ...item, payload: prepared.at(index) },
+    ),
   );
 };
 
@@ -1132,6 +1121,7 @@ export const streamChat = async ({
   const preparedMessageList = turnHistory.value.forProvider;
   const preparedResumeResult = await prepareResumeForThirdParty({
     boundary: thirdPartyBoundary,
+    messages,
     resume,
     tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
   });
