@@ -746,13 +746,15 @@ if (!databaseUrl || !runPostgresTests) {
       expect(retry.at(0)).toMatchObject({
         kind: REMOVAL_RETRY_KIND.UNPROBEABLE,
         attempts: 1,
-        nextAttemptAt: new Date(FIXED_NOW.getTime() + 60_000),
         payload: {
           type: "unprobeable",
           decisionId: missingId,
           reason: "missing-source-document-id",
         },
       });
+      expect(retry.at(0)?.nextAttemptAt).toEqual(
+        new Date(FIXED_NOW.getTime() + 60_000),
+      );
 
       const retried = await reconcile({
         sourceId,
@@ -1314,11 +1316,13 @@ if (!databaseUrl || !runPostgresTests) {
         nextRetryAt: dueAt,
       });
       const resumed = await reconcile({ sourceId, now: dueAt, probe });
-      expect(resumed.unwrap()).toMatchObject({
-        checked: 0,
-        retried: 1,
-        nextRetryAt: new Date(dueAt.getTime() + 5 * 60_000),
-      });
+      expect(resumed.unwrap()).toEqual(
+        expect.objectContaining({
+          checked: 0,
+          retried: 1,
+          nextRetryAt: new Date(dueAt.getTime() + 5 * 60_000),
+        }),
+      );
       const items = await db
         .select({ attempts: caseLawRemovalReconciliationItems.attempts })
         .from(caseLawRemovalReconciliationItems)

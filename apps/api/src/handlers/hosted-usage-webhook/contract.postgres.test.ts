@@ -312,11 +312,13 @@ describe.skipIf(!runPostgresTests)("provider contract on Postgres", () => {
         }
         const paused = await readState(tx, fixture.organizationId);
         expect(paused.entitlements).toHaveLength(1);
-        expect(paused.entitlements.at(0)).toMatchObject({
-          hostedEntitlementExternalId: replacement.id,
-          hostedEntitlementCreatedAt: new Date(replacement.created_at),
-          status: "paused",
-        });
+        expect(paused.entitlements.at(0)).toEqual(
+          expect.objectContaining({
+            hostedEntitlementExternalId: replacement.id,
+            hostedEntitlementCreatedAt: new Date(replacement.created_at),
+            status: "paused",
+          }),
+        );
         expect(
           await tx
             .select()
@@ -390,11 +392,13 @@ describe.skipIf(!runPostgresTests)("provider contract on Postgres", () => {
         const eventId = await deliver({ tx, type, data });
         const first = await readState(tx, fixture.organizationId);
         expect(first.entitlements).toHaveLength(1);
-        expect(first.entitlements.at(0)).toMatchObject({
-          status: expected,
-          currentPeriodStart: new Date(START),
-          currentPeriodEnd: new Date(END),
-        });
+        expect(first.entitlements.at(0)).toEqual(
+          expect.objectContaining({
+            status: expected,
+            currentPeriodStart: new Date(START),
+            currentPeriodEnd: new Date(END),
+          }),
+        );
         expect(
           first.entitlements.some((entitlement) =>
             isEntitlementConsumableAt(
