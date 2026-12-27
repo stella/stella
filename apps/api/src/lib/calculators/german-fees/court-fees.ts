@@ -12,7 +12,7 @@ import type {
 import { createCitations } from "@/api/lib/calculators/german-fees/provisions";
 import {
   type GermanFeeRefusal,
-  invalidInput,
+  invalidFeeInput,
   MAX_VALUE,
   notCovered,
   valueAndDateIssues,
@@ -42,7 +42,7 @@ const COURT_FEES = {
   "1223": { stage: "appeal", rate: 30n },
 } as const satisfies Record<string, { stage: CourtFeeStage; rate: bigint }>;
 
-export type CourtFeeNumber = keyof typeof COURT_FEES;
+type CourtFeeNumber = keyof typeof COURT_FEES;
 
 export type CourtFeesRequest = {
   fees: readonly {
@@ -120,7 +120,7 @@ const readFees = (
   }
   const [first, ...rest] = issues;
   if (first !== undefined) {
-    return invalidInput([first, ...rest]);
+    return invalidFeeInput([first, ...rest]);
   }
   const fees: ReadCourtFee[] = [];
   for (const { number, value, startedOn } of request.fees) {

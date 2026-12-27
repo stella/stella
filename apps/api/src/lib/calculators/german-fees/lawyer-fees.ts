@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import {
   divideHalfUp,
   formatMinorUnits,
@@ -12,7 +14,7 @@ import type {
 import { createCitations } from "@/api/lib/calculators/german-fees/provisions";
 import {
   type GermanFeeRefusal,
-  invalidInput,
+  invalidFeeInput,
   MAX_VALUE,
   notCovered,
   valueAndDateIssues,
@@ -34,14 +36,14 @@ import {
  * half up to the cent (§ 2 Abs. 2 RVG).
  */
 
-export const LAWYER_FEE_STAGES = [
+const LAWYER_FEE_STAGES = [
   "pre-litigation",
   "payment-order",
   "first-instance",
   "appeal",
   "enforcement",
 ] as const;
-export type LawyerFeeStage = (typeof LAWYER_FEE_STAGES)[number];
+type LawyerFeeStage = (typeof LAWYER_FEE_STAGES)[number];
 
 type FeeRule = {
   stage: readonly LawyerFeeStage[];
@@ -82,7 +84,7 @@ const FEE_RULES = {
   "3310": { stage: ["enforcement"], kind: "hearing", rate: 300 },
 } as const satisfies Record<string, FeeRule>;
 
-export type LawyerFeeNumber = keyof typeof FEE_RULES;
+type LawyerFeeNumber = keyof typeof FEE_RULES;
 
 export type LawyerFeeStageInput = {
   stage: LawyerFeeStage;
@@ -179,10 +181,10 @@ const parseRate = (text: string): number | null => {
   const groups = /^(?<whole>\d)(?:\.(?<fraction>\d{1,2}))?$/u.exec(
     text,
   )?.groups;
+  const thousandths = `${groups?.["whole"] ?? ""}${(groups?.["fraction"] ?? "").padEnd(3, "0")}`;
   return groups === undefined
     ? null
-    : Number(groups["whole"]) * 1000 +
-        Number((groups["fraction"] ?? "").padEnd(3, "0"));
+    : parseIntegerToken(thousandths, { sign: "unsigned" }).unwrapOr(null);
 };
 
 const formatRate = (rate: number): string => {
@@ -457,7 +459,7 @@ const readStages = (
   }
   const [first, ...rest] = issues;
   if (first !== undefined) {
-    return invalidInput([first, ...rest]);
+    return invalidFeeInput([first, ...rest]);
   }
   if (refusal !== null) {
     return Result.err(refusal);

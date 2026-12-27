@@ -10,7 +10,7 @@ const ACTS = {
   UStG: { collection: "BGBl. I", year: "2005", number: "386" },
 } as const;
 
-export type ProvisionReference = {
+type ProvisionReference = {
   act: keyof typeof ACTS;
   /** `§ 13 Abs. 1`, or an entry of the act's fee list: `Nr. 3100 VV`. */
   section: string;

@@ -22,7 +22,7 @@ export type GermanFeeRefusal =
       hint: string;
     };
 
-export const invalidInput = (
+export const invalidFeeInput = (
   issues: readonly [CalculatorIssue, ...CalculatorIssue[]],
 ): Result<never, GermanFeeRefusal> =>
   Result.err({
