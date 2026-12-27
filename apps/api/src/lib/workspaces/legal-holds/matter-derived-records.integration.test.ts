@@ -548,6 +548,49 @@ test("a matter deleted with records two holds retain is finished by the last rel
   expect(await isRemainder(deletedMatterId)).toBe(false);
 });
 
+/** Set how long ago the hold was released, on the database's own clock. */
+const releaseHoldBefore = async (id: SafeId<"legalHold">, hours: number) => {
+  await releaseHold(id);
+  await testDb
+    .update(legalHolds)
+    .set({
+      placedAt: sql`now() - interval '30 days'`,
+      releasedAt: sql`now() - make_interval(mins => ${Math.round(hours * 60)}::int)`,
+    })
+    .where(eq(legalHolds.id, id));
+};
+
+test("what a released hold kept of a deleted matter stays for a day, for a hold placed again", async () => {
+  const deletedMatterId = await seedMatter();
+  const heldMatterId = await seedMatter();
+  const holdId = await placeHold(heldMatterId);
+  const memoryId = await seedMemory({
+    inMatter: heldMatterId,
+    drawsOn: deletedMatterId,
+  });
+  await expectDeleted(deletedMatterId);
+  const sweep = async () => {
+    await runTask(finishMatterDeletions);
+    return {
+      memory: await exists(RECORD_KINDS.aiMemories, memoryId),
+      remainder: await isRemainder(deletedMatterId),
+    };
+  };
+  const kept = { memory: true, remainder: true };
+
+  await releaseHoldBefore(holdId, 23.9);
+  expect(await sweep()).toEqual(kept);
+
+  const againId = await placeHold(heldMatterId);
+  await releaseHoldBefore(holdId, 24.1);
+  expect(await sweep()).toEqual(kept);
+
+  await releaseHoldBefore(againId, 23.9);
+  expect(await sweep()).toEqual(kept);
+  await releaseHoldBefore(againId, 24.1);
+  expect(await sweep()).toEqual({ memory: false, remainder: false });
+});
+
 const REFUSED_SINCE = new Date("2020-01-01T00:00:00.000Z");
 
 /** Run while the matters deleted at {@link REFUSED_SINCE} refuse the writes. */

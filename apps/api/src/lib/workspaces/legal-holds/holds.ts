@@ -1016,6 +1016,33 @@ const holdsAccountContent = ({
 };
 
 /**
+ * How long what a released hold kept outlasts it, so that a hold released by
+ * mistake can be placed again before anything is gone.
+ */
+const HOLD_RELEASE_GRACE_HOURS = 24;
+
+/**
+ * Whether a hold of the organization was released within the grace period.
+ * The caller has the organization's hold fence, so no release is under way.
+ */
+export const releasedHoldWithinGrace = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+): Promise<boolean> => {
+  const released = await tx
+    .select({ id: legalHolds.id })
+    .from(legalHolds)
+    .where(
+      and(
+        eq(legalHolds.organizationId, organizationId),
+        sql`${legalHolds.releasedAt} > now() - make_interval(hours => ${HOLD_RELEASE_GRACE_HOURS}::int)`,
+      ),
+    )
+    .limit(1);
+  return released.length > 0;
+};
+
+/**
  * Open an account's erasure: take the exclusive hold fence of every
  * organization that can hold content of it. Each step then reads the holds in
  * the statement that deletes, and `retainedMatterIdsForAccount` closes it.
