@@ -131,8 +131,10 @@ state.beforeAll(async () => {
   });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   state.setConfig("FEATURE_AI_MEMORY", true);
+  // A run takes every listed matter: each test starts from an empty list.
+  await testDb.delete(matterDeletionRemainders);
 });
 
 afterAll(async () => {

@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import {
   afterAll,
-  afterEach,
   beforeAll,
   beforeEach,
   expect,
@@ -265,6 +264,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // A run takes every listed account: each test starts from an empty list.
+  await database.delete(accountDeletionRemainders);
   ids = createTestIds();
   await setupRlsTestData(database, ids);
   // One file has one chat of a person's; the tests write that one themselves.
@@ -272,12 +273,6 @@ beforeEach(async () => {
     .delete(fileChatThreads)
     .where(eq(fileChatThreads.id, ids.fileChatThreadA1));
   holds = { a: await placeHold("a"), b: await placeHold("b") };
-});
-
-afterEach(async () => {
-  await database
-    .delete(accountDeletionRemainders)
-    .where(eq(accountDeletionRemainders.userId, ids.userA1));
 });
 
 test("content of every kind stays while a hold retains it, and goes after the release, in that organization only", async () => {
