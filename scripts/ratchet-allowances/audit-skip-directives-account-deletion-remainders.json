@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 4,
+  "reason": "The work list of deleted accounts with retained content has three writes that change no content: listing the account, which its deletion request in the same transaction records, marking when it was last checked, and removing the entry. The fourth is the user file step, which the account deletion request records and which no longer shares its directive with the account export step."
+}

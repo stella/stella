@@ -143,7 +143,10 @@ describe("account deletion assistant memory", () => {
           organizationIds: [ids.orgA],
           userId: ids.userA1,
         });
-        await deletePersonalAiMemories(testTransaction(tx), ids.userA1);
+        await deletePersonalAiMemories({
+          tx: testTransaction(tx),
+          currentUserId: ids.userA1,
+        });
 
         const remaining = await selectSeeded();
         expect(remaining).toHaveLength(3);

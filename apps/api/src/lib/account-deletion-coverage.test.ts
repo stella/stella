@@ -73,6 +73,12 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     note: "Append-only account lifecycle events retain the soft-deleted account identifier for historical attribution; no exported content is recorded.",
   },
   {
+    table: "account_deletion_remainders",
+    column: "user_id",
+    onDelete: "restrict",
+    note: "Written by the account's own deletion for content a legal hold retains; legalHolds.finishAccountDeletions deletes it with the last of that content.",
+  },
+  {
     table: "account_deletion_requests",
     column: "user_id",
     onDelete: "restrict",
@@ -660,8 +666,22 @@ describe("account deletion FK coverage", () => {
       callerStart,
       callerEnd === -1 ? undefined : callerEnd,
     );
+    // These run steps of their own, which the later sweep runs as well.
+    const compoundBodies = [
+      "deleteHoldGovernedContent",
+      "resetFolioCollabUserState",
+    ].map((name) => {
+      expect(callerBody).toContain(`await ${name}(`);
+      const start = stepsSource.indexOf(`export const ${name}`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      return stepsSource.slice(start, stepsSource.indexOf("\n};", start));
+    });
     const awaitedNames = new Set(
-      [...callerBody.matchAll(/\bawait (\w+)\(/gu)].map((match) => match[1]),
+      [
+        ...[callerBody, ...compoundBodies]
+          .join("\n")
+          .matchAll(/\bawait (\w+)\(/gu),
+      ].map((match) => match[1]),
     );
 
     const stepNames = [

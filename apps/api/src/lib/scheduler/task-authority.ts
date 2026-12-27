@@ -313,6 +313,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "statute-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",
   ),
+  "legalHolds.finishAccountDeletions": platform(
+    "account-deletion-finish.ts",
+    "Deletes the content of already deleted accounts once no legal hold retains it; reads ids and object keys only.",
+  ),
   "legalHolds.finishMatterDeletions": platform(
     "matter-deletion-finish.ts",
     "Deletes the records of already deleted matters once no legal hold retains them; reads ids only.",

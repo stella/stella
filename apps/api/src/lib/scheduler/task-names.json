@@ -63,6 +63,7 @@
     "flows.reconcileSchedules",
     "inboundMail.receive",
     "infosoud.syncTrackedCases",
+    "legalHolds.finishAccountDeletions",
     "legalHolds.finishMatterDeletions",
     "legislation.backfillExpressionIds",
     "legislation.refreshFacetCounts",

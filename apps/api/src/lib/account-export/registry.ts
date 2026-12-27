@@ -31,6 +31,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
+  account_deletion_remainders: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
+  },
   account_deletion_requests: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,

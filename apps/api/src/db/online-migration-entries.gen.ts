@@ -208,13 +208,17 @@ export { default as indexes_corpus_projection_unserved_gauge } from "./online-mi
 export { default as indexes_corpus_projection_withdrawn_census } from "./online-migration-entries/indexes-corpus-projection-withdrawn-census";
 export { default as indexes_correspondence_attachments_ws_entity_idx } from "./online-migration-entries/indexes-correspondence-attachments-ws-entity-idx";
 export { default as indexes_correspondence_ws_source_entity_uidx } from "./online-migration-entries/indexes-correspondence-ws-source-entity-uidx";
+export { default as indexes_desktop_edit_handoffs_created_by_idx } from "./online-migration-entries/indexes-desktop-edit-handoffs-created-by-idx";
+export { default as indexes_desktop_edit_sessions_created_by_idx } from "./online-migration-entries/indexes-desktop-edit-sessions-created-by-idx";
 export { default as indexes_document_open_outstanding_indexes } from "./online-migration-entries/indexes-document-open-outstanding-indexes";
 export { default as indexes_docx_suggestion_drafts } from "./online-migration-entries/indexes-docx-suggestion-drafts";
 export { default as indexes_entity_versions_entity_number_uidx } from "./online-migration-entries/indexes-entity-versions-entity-number-uidx";
 export { default as indexes_entity_versions_id_entity_ws_uidx } from "./online-migration-entries/indexes-entity-versions-id-entity-ws-uidx";
 export { default as indexes_fallback_decision_indexes } from "./online-migration-entries/indexes-fallback-decision-indexes";
 export { default as indexes_fields_workspace_file_sha256_idx } from "./online-migration-entries/indexes-fields-workspace-file-sha256-idx";
+export { default as indexes_file_chat_threads_user_idx } from "./online-migration-entries/indexes-file-chat-threads-user-idx";
 export { default as indexes_file_comparison_uploads_org_user_idx } from "./online-migration-entries/indexes-file-comparison-uploads-org-user-idx";
+export { default as indexes_folio_collab_rooms_seed_claimed_by_idx } from "./online-migration-entries/indexes-folio-collab-rooms-seed-claimed-by-idx";
 export { default as indexes_folio_collab_rooms_workspace_source_version_idx } from "./online-migration-entries/indexes-folio-collab-rooms-workspace-source-version-idx";
 export { default as indexes_import_provenance_unique_indexes } from "./online-migration-entries/indexes-import-provenance-unique-indexes";
 export { default as indexes_invoice_amount_credits } from "./online-migration-entries/indexes-invoice-amount-credits";
@@ -226,6 +230,7 @@ export { default as indexes_invoices_id_workspace_unique } from "./online-migrat
 export { default as indexes_invoices_org_client_created_idx } from "./online-migration-entries/indexes-invoices-org-client-created-idx";
 export { default as indexes_invoices_original_credit_idx } from "./online-migration-entries/indexes-invoices-original-credit-idx";
 export { default as indexes_invoices_ws_original_idx } from "./online-migration-entries/indexes-invoices-ws-original-idx";
+export { default as indexes_legal_holds_released_org_idx } from "./online-migration-entries/indexes-legal-holds-released-org-idx";
 export { default as indexes_legal_list_claims_asserted_on_pending_idx } from "./online-migration-entries/indexes-legal-list-claims-asserted-on-pending-idx";
 export { default as indexes_legal_list_generation_runs_stella_active_idx } from "./online-migration-entries/indexes-legal-list-generation-runs-stella-active-idx";
 export { default as indexes_legal_list_verification_runs_list_document_idx } from "./online-migration-entries/indexes-legal-list-verification-runs-list-document-idx";
@@ -249,6 +254,8 @@ export { default as indexes_number_series_allocations_invoice_idx } from "./onli
 export { default as indexes_organization_file_objects_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-active-reconcile-idx";
 export { default as indexes_organization_file_objects_org_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-org-active-reconcile-idx";
 export { default as indexes_organization_settings_memory_extraction_queue_idx } from "./online-migration-entries/indexes-organization-settings-memory-extraction-queue-idx";
+export { default as indexes_pdf_signing_sessions_created_by_idx } from "./online-migration-entries/indexes-pdf-signing-sessions-created-by-idx";
+export { default as indexes_pending_uploads_user_idx } from "./online-migration-entries/indexes-pending-uploads-user-idx";
 export { default as indexes_playbook_definitions_org_starter_id_uidx } from "./online-migration-entries/indexes-playbook-definitions-org-starter-id-uidx";
 export { default as indexes_rate_card_owner_indexes } from "./online-migration-entries/indexes-rate-card-owner-indexes";
 export { default as indexes_rate_entries_table_role_from_idx } from "./online-migration-entries/indexes-rate-entries-table-role-from-idx";

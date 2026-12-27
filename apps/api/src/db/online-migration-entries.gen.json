@@ -1922,6 +1922,32 @@
     ]
   },
   {
+    "id": "indexes-desktop-edit-handoffs-created-by-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "desktop_edit_handoffs_created_by_idx",
+        "tableName": "desktop_edit_handoffs",
+        "isUnique": false,
+        "definitionBody": "ON public.desktop_edit_handoffs USING btree (created_by)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-desktop-edit-sessions-created-by-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "desktop_edit_sessions_created_by_idx",
+        "tableName": "desktop_edit_sessions",
+        "isUnique": false,
+        "definitionBody": "ON public.desktop_edit_sessions USING btree (created_by)"
+      }
+    ]
+  },
+  {
     "id": "indexes-document-open-outstanding-indexes",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2030,6 +2056,19 @@
     ]
   },
   {
+    "id": "indexes-file-chat-threads-user-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "file_chat_threads_user_idx",
+        "tableName": "file_chat_threads",
+        "isUnique": false,
+        "definitionBody": "ON public.file_chat_threads USING btree (user_id)"
+      }
+    ]
+  },
+  {
     "id": "indexes-file-comparison-uploads-org-user-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2039,6 +2078,19 @@
         "tableName": "file_comparison_uploads",
         "isUnique": false,
         "definitionBody": "ON public.file_comparison_uploads USING btree (organization_id, user_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-folio-collab-rooms-seed-claimed-by-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "folio_collab_rooms_seed_claimed_by_idx",
+        "tableName": "folio_collab_rooms",
+        "isUnique": false,
+        "definitionBody": "ON public.folio_collab_rooms USING btree (seed_claimed_by) WHERE (seed_claimed_by IS NOT NULL)"
       }
     ]
   },
@@ -2212,6 +2264,19 @@
         "tableName": "invoices",
         "isUnique": false,
         "definitionBody": "ON public.invoices USING btree (workspace_id, original_invoice_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-holds-released-org-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_holds_released_org_idx",
+        "tableName": "legal_holds",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_holds USING btree (organization_id, released_at) WHERE (released_at IS NOT NULL)"
       }
     ]
   },
@@ -2589,6 +2654,32 @@
         "tableName": "organization_settings",
         "isUnique": false,
         "definitionBody": "ON public.organization_settings USING btree (memory_extraction_scheduled_at, organization_id) WHERE ((memory_extraction_enabled = true) AND (memory_extraction_scheduled_at IS NOT NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-pdf-signing-sessions-created-by-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "pdf_signing_sessions_created_by_idx",
+        "tableName": "pdf_signing_sessions",
+        "isUnique": false,
+        "definitionBody": "ON public.pdf_signing_sessions USING btree (created_by)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-pending-uploads-user-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "pending_uploads_user_idx",
+        "tableName": "pending_uploads",
+        "isUnique": false,
+        "definitionBody": "ON public.pending_uploads USING btree (user_id)"
       }
     ]
   },

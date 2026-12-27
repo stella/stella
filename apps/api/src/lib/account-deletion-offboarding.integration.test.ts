@@ -11,8 +11,6 @@ import {
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import { PgAsyncTransaction } from "drizzle-orm/pg-core";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@stll/api-contract/billing";
@@ -39,7 +37,6 @@ import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-messag
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
-import { executedRows } from "@/api/lib/db/executed-rows";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import { cents } from "@/api/lib/money";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
@@ -50,8 +47,8 @@ import {
 import {
   connectOwner,
   disconnectOwner,
+  ownerDatabaseOf,
 } from "@/api/tests/helpers/owner-connection";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
@@ -75,32 +72,9 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-/** The test database, answering `execute` with its rows as production does. */
-const ownerDatabase = () =>
-  new Proxy(db, {
-    get: (target, property): unknown => {
-      if (property !== "transaction") {
-        const value: unknown = Reflect.get(target, property, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      }
-      return async (run: (tx: object) => Promise<unknown>) =>
-        await target.transaction(
-          async (tx) =>
-            await run(
-              Object.assign(tx, {
-                execute: async (query: SQL) =>
-                  executedRows(
-                    await PgAsyncTransaction.prototype.execute.call(tx, query),
-                  ),
-              }),
-            ),
-        );
-    },
-  });
-
 beforeEach(() => {
   setSystemTime(NOW);
-  connectOwner(asTestRaw(ownerDatabase()));
+  connectOwner(ownerDatabaseOf(db));
 });
 
 afterEach(() => {

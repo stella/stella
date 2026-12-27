@@ -1020,6 +1020,14 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                 )) {
                   note(problem);
                 }
+                if (
+                  measurement.wholeTableReads === "refused" &&
+                  run.wholeTableReads.length > 0
+                ) {
+                  note(
+                    `${jobId} reads whole tables: ${run.wholeTableReads.join(", ")}`,
+                  );
+                }
               }
               if (runs.length === 0) {
                 panic(`${jobId} measured no run`);

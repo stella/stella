@@ -32,6 +32,7 @@ import type { RegisteredSchedulerTaskName } from "@/api/lib/scheduler/registry";
 import { RETIRED_SCHEDULER_TASK_NAMES } from "@/api/lib/scheduler/retired-tasks";
 import type { RetiredSchedulerTaskName } from "@/api/lib/scheduler/retired-tasks";
 import { computeNextRunAt, sameSchedule } from "@/api/lib/scheduler/schedule";
+import { FINISH_ACCOUNT_DELETIONS_TASK } from "@/api/lib/scheduler/tasks/account-deletion-finish";
 import { SWEEP_ACTION_COSTS_TASK } from "@/api/lib/scheduler/tasks/action-cost-retention";
 import { BACKFILL_AGENT_CLIENT_STORAGE_TASK } from "@/api/lib/scheduler/tasks/agent-client-storage-backfill";
 import { CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK } from "@/api/lib/scheduler/tasks/agent-skill-original-cleanup";
@@ -1011,6 +1012,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
     task: FINISH_MATTER_DELETIONS_TASK,
     reads: { budget: "scheduled.legalHolds.finishMatterDeletions" },
+  },
+  {
+    description:
+      "Delete the content of deleted accounts that no legal hold retains any more",
+    id: "legalHolds.finishAccountDeletions.hourly",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    task: FINISH_ACCOUNT_DELETIONS_TASK,
+    reads: { budget: "scheduled.legalHolds.finishAccountDeletions" },
   },
   {
     description:

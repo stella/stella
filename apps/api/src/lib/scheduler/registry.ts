@@ -3,6 +3,10 @@ import { Temporal } from "@stll/time";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { createBullMqDispatchTask } from "@/api/lib/scheduler/bullmq";
 import {
+  FINISH_ACCOUNT_DELETIONS_TASK,
+  finishAccountDeletions,
+} from "@/api/lib/scheduler/tasks/account-deletion-finish";
+import {
   SWEEP_ACTION_COSTS_TASK,
   sweepActionCostRecords,
 } from "@/api/lib/scheduler/tasks/action-cost-retention";
@@ -381,6 +385,7 @@ const SCHEDULER_TASKS = {
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
   [FINISH_MATTER_DELETIONS_TASK]: finishMatterDeletions,
+  [FINISH_ACCOUNT_DELETIONS_TASK]: finishAccountDeletions,
   [RECONCILE_ABSORPTION_HOLDS_TASK]: reconcileAbsorptionHoldsTask,
   [AUDIT_SCHEDULER_PAUSES_TASK]: auditSchedulerPauses,
   [REDACT_HOSTED_USAGE_WEBHOOK_EVENTS_TASK]: redactHostedUsageWebhookEvents,

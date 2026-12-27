@@ -6,6 +6,7 @@
 export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "account",
   "account_deletion_effect_chunks",
+  "account_deletion_remainders",
   "account_deletion_requests",
   "agent_assertion_replay",
   "agent_delegation",
