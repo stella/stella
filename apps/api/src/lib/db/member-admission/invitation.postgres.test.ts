@@ -7,10 +7,18 @@ import { createTestClock } from "@stll/test-kit";
 
 import { invitation, member, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
+import { searchHistoryEntries, searchHistoryOwners } from "@/api/db/schema";
 import { env } from "@/api/env";
+import {
+  assertUserIsNotSoleOrgOwner,
+  deleteSearchHistory,
+  revokeAuthCredentialsAndInvitations,
+} from "@/api/lib/account-deletion-steps";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockAccountRow } from "@/api/lib/db/account-row";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   admitMember,
@@ -100,6 +108,24 @@ const invitePerson = async ({ owner, organizationId }: Firm) => {
 };
 
 type Invited = Awaited<ReturnType<typeof invitePerson>>;
+
+/** A signed-in person who belongs to the firm already. */
+const addColleague = async (
+  { organizationId }: Firm,
+  role: "owner" | "admin",
+) => {
+  const colleague = await signInHuman(
+    `colleague-${Bun.randomUUIDv7()}@stella.dev`,
+  );
+  await rootDb.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId,
+    userId: colleague.userId,
+    role,
+    createdAt: new Date(clock.now()),
+  });
+  return colleague;
+};
 
 const tracked = (request: () => Promise<number>) => {
   const settled = { done: false };
@@ -345,6 +371,121 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
         );
       },
     );
+
+    test("an invitation accepted while its sender's account is deleted is gone, and the deletion completes", async () => {
+      const firm = await createFirm();
+      const sender = await addColleague(firm, "admin");
+      const invited = await invitePerson({ ...firm, owner: sender });
+      await rootDb.insert(searchHistoryOwners).values({
+        organizationId: firm.organizationId,
+        userId: sender.userId,
+      });
+      await rootDb.insert(searchHistoryEntries).values({
+        id: createSafeId<"searchHistoryEntry">(),
+        organizationId: firm.organizationId,
+        userId: sender.userId,
+        kind: "search",
+        lookupKey: Bun.randomUUIDv7(),
+        ciphertext: Buffer.from("history"),
+        iv: Buffer.alloc(12),
+      });
+
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const observer = openClient().db;
+        const held = Promise.withResolvers<number>();
+        const proceed = Promise.withResolvers<undefined>();
+        // The deletion's own steps, in its order.
+        const deletion = rootDb.transaction(async (tx) => {
+          const [row] = await tx.execute<{ pid: number }>(
+            sql`SELECT pg_backend_pid() AS pid`,
+          );
+          await lockAccountRow(tx, sender.userId);
+          await revokeAuthCredentialsAndInvitations({
+            tx,
+            currentUserId: sender.userId,
+            email: sender.email,
+          });
+          held.resolve(row?.pid ?? panic("Postgres names no backend"));
+          await proceed.promise;
+          await deleteSearchHistory(tx, sender.userId);
+          return "deleted";
+        });
+        const pid = await held.promise;
+        const accepted = accept(invited);
+        await waitsOrSettles(observer, pid, accepted.settled);
+        proceed.resolve(undefined);
+
+        expect(await Promise.allSettled([deletion, accepted.status])).toEqual([
+          { status: "fulfilled", value: "deleted" },
+          { status: "fulfilled", value: 400 },
+        ]);
+      });
+      expect(await membershipsOf(firm, invited.person.userId)).toBe(0);
+    });
+
+    test("an owner's role change waits for the deletion of their account", async () => {
+      const firm = await createFirm();
+      const leaving = await addColleague(firm, "owner");
+      const [membership] = await rootDb
+        .select({ id: member.id })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, firm.organizationId),
+            eq(member.userId, leaving.userId),
+          ),
+        );
+
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const observer = openClient().db;
+        const held = Promise.withResolvers<number>();
+        const proceed = Promise.withResolvers<undefined>();
+        // Keeps the deletion between the membership and its organization.
+        const holder = openClient().db.transaction(async (tx) => {
+          const [row] = await tx.execute<{ pid: number }>(
+            sql`SELECT pg_backend_pid() AS pid FROM member WHERE id = ${membership?.id} FOR UPDATE`,
+          );
+          held.resolve(row?.pid ?? panic("Postgres names no backend"));
+          await proceed.promise;
+        });
+        const holderPid = await held.promise;
+        const settled = { done: false };
+        const deletion = rootDb
+          .transaction(async (tx) => {
+            await lockAccountRow(tx, leaving.userId);
+            await assertUserIsNotSoleOrgOwner(tx, leaving.userId);
+            return "checked";
+          })
+          .finally(() => {
+            settled.done = true;
+          });
+        const waiting = await waitsOrSettles(observer, holderPid, settled);
+        const changed = tracked(async () => {
+          const response = await post(
+            firm.owner,
+            "organization/update-member-role",
+            {
+              organizationId: firm.organizationId,
+              memberId: membership?.id,
+              role: "admin",
+            },
+          );
+          return response.status;
+        });
+        await waitsOrSettles(
+          observer,
+          waiting.pid ?? panic("The deletion did not wait"),
+          changed.settled,
+        );
+        proceed.resolve(undefined);
+        await holder;
+
+        expect(await Promise.allSettled([deletion, changed.status])).toEqual([
+          { status: "fulfilled", value: "checked" },
+          { status: "fulfilled", value: 200 },
+        ]);
+      });
+    });
 
     test("two people accepting the last place leave the organization at its limit", async () => {
       const firm = await createFirm();

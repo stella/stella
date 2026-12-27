@@ -83,7 +83,7 @@ export const holdAcceptance = async ({
     admission: await lockAdmission(requireAuthAdapterTransaction(), {
       organizationId,
       userId,
-      heldBy: { type: "account" },
+      heldBy: { type: "invited_account" },
     }),
   };
 };
@@ -262,6 +262,14 @@ const changeMemberRole = async <Value>({
   }
   const organizationId = brandPersistedOrganizationId(stored.organizationId);
   const userId = brandPersistedUserId(stored.userId);
+  // The person first, as every admission: the deletion of their account holds
+  // it before it takes their membership and the organizations they own.
+  await withAggregateLock({
+    tx,
+    aggregate: "account",
+    id: userId,
+    mode: "share",
+  });
   await holdOrganization(organizationId);
   await lockMatterCreationMembers({ tx, organizationId, userIds: [userId] });
   // Read under the row's lock: of two changes at once, each names the role it

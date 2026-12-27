@@ -2634,7 +2634,7 @@ export const createAuth = (
           organizationId: org.id,
           userId: user.id,
         });
-        // Last, because the reads above use connections of their own.
+        // Last: the person and the organization stay held from here on.
         await holdAcceptance({
           invitationId: invitation.id,
           role: isMemberRole(invitation.role)

@@ -60,6 +60,13 @@ type LockAdmissionOptions = {
    */
   heldBy:
     | { type: "account" }
+    /**
+     * The account's own row too. Accepting then waits for the invitation, which
+     * the deletion of its sender's account can hold while it writes rows that
+     * refer to the organization, so the organization is held in the mode that
+     * lets such rows be written. Admissions still exclude each other.
+     */
+    | { type: "invited_account" }
     | { type: "directory_subject"; holdOrganization: () => Promise<unknown> };
 };
 
@@ -74,7 +81,7 @@ export const lockAdmission = async (
   tx: AdmissionTx,
   { organizationId, userId, heldBy }: LockAdmissionOptions,
 ): Promise<LockedAdmission> => {
-  if (heldBy.type === "account") {
+  if (heldBy.type !== "directory_subject") {
     await withAggregateLock({
       tx,
       aggregate: "account",
@@ -95,15 +102,15 @@ export const lockAdmission = async (
         .where(eq(user.id, userId))
         .limit(1)
     ).at(0);
-  if (heldBy.type === "account") {
+  if (heldBy.type === "directory_subject") {
+    await heldBy.holdOrganization();
+  } else {
     await withAggregateLock({
       tx,
       aggregate: "organization",
       id: organizationId,
-      mode: "update",
+      mode: heldBy.type === "invited_account" ? "no key update" : "update",
     });
-  } else {
-    await heldBy.holdOrganization();
   }
   return {
     [LOCKED]: true,
