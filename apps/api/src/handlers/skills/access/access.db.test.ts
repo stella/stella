@@ -64,7 +64,9 @@ import {
   type TestDatabase,
 } from "@/api/tests/security/test-utils";
 
+import previewShare from "../preview-share";
 import reviewProposal from "../proposals/review";
+import shareSkill from "../share";
 import listAccess from "./list";
 import removeAccess from "./remove";
 import setAccess from "./update";
@@ -902,4 +904,144 @@ test("each change is recorded once with the tier before and after", async () => 
       resourceId: organizationId,
     },
   ]);
+});
+
+const preview = async (actor: Actor, id: SkillId) =>
+  await previewShare.handler(
+    createTestHandlerContext<Parameters<typeof previewShare.handler>[0]>({
+      ...context(actor),
+      params: { skillId: id },
+    }),
+  );
+const share = async (actor: Actor, id: SkillId, body: unknown) =>
+  await shareSkill.handler(
+    createTestHandlerContext<Parameters<typeof shareSkill.handler>[0]>({
+      ...context(actor),
+      params: { skillId: id },
+      body: v.parse(shareSkill.config.body, body),
+    }),
+  );
+const review = async (id: SkillId) => {
+  const response = await preview(owner, id);
+  if (!("reviewId" in response)) {
+    throw new TypeError("Expected the current publication");
+  }
+  return response;
+};
+
+test("a manager shares one published skill with the named group, retaining administration", async () => {
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+  });
+  const { reviewId } = await review(id);
+  const choice = {
+    reviewId,
+    acknowledged: [],
+    changes: [{ ...committee, tier: "view", previous: null }],
+  };
+  expect(handlerFailure(await share(owner, id, choice))).toBeNull();
+  const after = await list(owner, { skillId: id });
+  expect(after).toMatchObject({
+    grants: expect.arrayContaining([
+      expect.objectContaining({ ...committee, tier: "view" }),
+      expect.objectContaining({ granteeUserId: owner.userId, tier: "admin" }),
+    ]),
+  });
+  expect(
+    await db.$count(agentSkillGrants, eq(agentSkillGrants.skillId, id)),
+  ).toBe(2);
+  expect(
+    await reviewerDb()(
+      async (tx) => await tx.$count(agentSkills, eq(agentSkills.id, id)),
+    ),
+  ).toBe(1);
+  expect(handlerFailure(await share(owner, id, choice))?.code).toBe(409);
+  expect(
+    await db.$count(agentSkillGrants, eq(agentSkillGrants.skillId, id)),
+  ).toBe(2);
+});
+
+test("sharing a private skill requires organization management and the author's own publication", async () => {
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: reviewer.userId,
+  });
+  for (const actor of [reviewer, owner]) {
+    expect(handlerFailure(await preview(actor, id))?.code).toBe(404);
+  }
+  const unpublished = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+    publication: "unpublished",
+  });
+  expect(handlerFailure(await preview(owner, unpublished))).not.toBeNull();
+});
+
+test("the entire publication and its grants roll back when a recipient has left", async () => {
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+  });
+  const { reviewId } = await review(id);
+  const response = await share(owner, id, {
+    reviewId,
+    acknowledged: [],
+    changes: [
+      { ...committee, tier: "edit", previous: null },
+      { ...person, granteeUserId: ids.userB1, tier: "view", previous: null },
+    ],
+  });
+  expect(handlerFailure(response)?.code).toBe(404);
+  expect(
+    await db.$count(agentSkillGrants, eq(agentSkillGrants.skillId, id)),
+  ).toBe(0);
+  expect(
+    await db.$count(
+      agentSkills,
+      and(eq(agentSkills.id, id), eq(agentSkills.scope, "private")),
+    ),
+  ).toBe(1);
+});
+
+test("a changed file requires another review even when the name stays the same", async () => {
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+  });
+  const path = "references/terms.md";
+  await db.insert(agentSkillResources).values({
+    organizationId,
+    skillId: id,
+    path,
+    content: "<!-- note -->",
+    sizeBytes: 13,
+  });
+  const first = await review(id);
+  expect(first.files).toMatchObject([{ path, status: "unchecked" }]);
+  const choice = {
+    reviewId: first.reviewId,
+    acknowledged: [],
+    changes: [{ ...person, tier: "view", previous: null }],
+  };
+  expect(handlerFailure(await share(owner, id, choice))?.code).toBe(409);
+  await db
+    .update(agentSkillResources)
+    .set({ content: "<!-- memo -->" })
+    .where(eq(agentSkillResources.skillId, id));
+  expect(
+    handlerFailure(await share(owner, id, { ...choice, acknowledged: [path] }))
+      ?.code,
+  ).toBe(409);
+  const next = await review(id);
+  expect(next.reviewId).not.toBe(first.reviewId);
+  expect(
+    handlerFailure(
+      await share(owner, id, {
+        ...choice,
+        reviewId: next.reviewId,
+        acknowledged: [path],
+      }),
+    ),
+  ).toBeNull();
 });

@@ -19,7 +19,7 @@ const matchesGrantee = ({
   granteeType,
   granteeGroupId,
   granteeUserId,
-}: GrantTarget) =>
+}: Omit<GrantTarget, "skillId">) =>
   (granteeType === "group") === (granteeGroupId !== null) &&
   (granteeType === "user") === (granteeUserId !== null);
 const granteeHint =
@@ -32,4 +32,13 @@ export const removeAccessBody = v.pipe(
 export const setAccessBody = v.pipe(
   v.strictObject({ ...grantTarget.entries, tier: v.picklist(SKILL_TIERS) }),
   v.check((grant) => matchesGrantee(grant), granteeHint),
+);
+
+export const shareRecipient = v.pipe(
+  v.strictObject({
+    ...v.omit(grantTarget, ["skillId"]).entries,
+    tier: v.nullable(v.picklist(SKILL_TIERS)),
+    previous: v.nullable(v.picklist(SKILL_TIERS)),
+  }),
+  v.check(matchesGrantee, granteeHint),
 );

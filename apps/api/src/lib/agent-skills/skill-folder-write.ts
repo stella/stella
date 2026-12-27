@@ -979,3 +979,28 @@ export const writeCitationReview = async (
     },
   });
 };
+
+/** The caller holds the folder and capacity locks. The trigger's initial
+ * grants and the person's selections become visible at the same commit. */
+export const sharePublishedSkill = async (
+  tx: Transaction,
+  skill: SkillRow,
+  recordAuditEvent: AuditRecorder,
+) => {
+  await tx
+    .update(agentSkills)
+    .set({ scope: "team", updatedBy: skill.userId })
+    .where(
+      and(
+        eq(agentSkills.organizationId, skill.organizationId),
+        eq(agentSkills.id, skill.id),
+        eq(agentSkills.scope, "private"),
+      ),
+    );
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    resourceId: skill.id,
+    changes: { scope: { old: "private", new: "team" } },
+  });
+};

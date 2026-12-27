@@ -13,6 +13,7 @@ import {
   organizationGroupMembers,
   organizationGroups,
 } from "@/api/db/schema";
+import { shareRefusal } from "@/api/lib/agent-skills/share-files";
 import {
   callerSkillTier,
   managesTeamSkills,
@@ -117,6 +118,7 @@ const loadGroup = async (
   ).at(0);
 
 type ListSkillAccessOptions = {
+  sharing?: boolean | undefined;
   cursor?: string | undefined;
   skillId?: SafeId<"agentSkill"> | undefined;
   groupId?: SafeId<"organizationGroup"> | undefined;
@@ -126,7 +128,7 @@ type ListSkillAccessOptions = {
 const listedScope = async (
   tx: Transaction,
   caller: Caller,
-  { skillId, groupId }: ListSkillAccessOptions,
+  { skillId, groupId, sharing }: ListSkillAccessOptions,
 ) => {
   if (skillId !== undefined) {
     const rows = await tx
@@ -139,7 +141,15 @@ const listedScope = async (
         ),
       )
       .limit(1);
-    return requireTeamSkill(rows.at(0)).map((skill) => ({
+    const selected = rows.at(0);
+    if (
+      sharing &&
+      selected?.scope === "private" &&
+      managesTeamSkills(caller.memberRole, "share")
+    ) {
+      return Result.ok({ canAdmin: true, filter: isNull(grants.skillId) });
+    }
+    return requireTeamSkill(selected).map((skill) => ({
       canAdmin: mayWriteSkill({
         memberRole: caller.memberRole,
         skill,
@@ -590,7 +600,7 @@ export const changeSkillAccess = async (
   caller: GrantWriter,
   { tier, ...target }: SkillAccessChange,
 ): Promise<Result<void, HandlerError>> => {
-  const { memberRole, organizationId, recordAuditEvent, userId } = caller;
+  const { memberRole, organizationId } = caller;
   const { skillId } = target;
   if (tier === null && target.granteeType === "organization") {
     // Choosing a guideline holds the same lock and checks who has its skill.
@@ -631,6 +641,19 @@ export const changeSkillAccess = async (
       return Result.err(still.error);
     }
   }
+  return await changeLockedGrant(tx, caller, target, { tier });
+};
+
+const changeLockedGrant = async (
+  tx: Transaction,
+  caller: GrantWriter,
+  target: Target,
+  {
+    tier,
+    previous,
+  }: { tier: Grant["tier"] | null; previous?: Grant["tier"] | null },
+): Promise<Result<void, HandlerError>> => {
+  const { organizationId, recordAuditEvent, userId } = caller;
   const loaded = await loadHeldTier(tx, organizationId, target);
   if (Result.isError(loaded)) {
     return Result.err(loaded.error);
@@ -638,6 +661,9 @@ export const changeSkillAccess = async (
   const held = loaded.value;
   if (held === tier) {
     return Result.ok(undefined);
+  }
+  if (previous !== undefined && held !== previous) {
+    return Result.err(shareRefusal());
   }
   const kept = await refuseLosingLastAdmin(tx, {
     caller,
@@ -673,5 +699,87 @@ export const changeSkillAccess = async (
     tx,
     changeAudit(organizationId, { target, held, next: tier }),
   );
+  return Result.ok(undefined);
+};
+
+type RecipientChange = Omit<SkillAccessChange, "skillId"> & {
+  previous: Grant["tier"] | null;
+};
+
+/** Apply one screen under the same lock as its publication. The hosting
+ * resultTx rolls back grants, publication and audit together on a refusal. */
+export const applySkillAccessChanges = async (
+  tx: Transaction,
+  caller: GrantWriter,
+  {
+    skillId,
+    first,
+    changes,
+  }: {
+    skillId: SafeId<"agentSkill">;
+    first: boolean;
+    changes: readonly RecipientChange[];
+  },
+): Promise<Result<void, HandlerError>> => {
+  const targets = new Set<string>();
+  const edits: RecipientChange[] = [];
+  for (const change of changes) {
+    const key = JSON.stringify([
+      change.granteeType,
+      change.granteeGroupId,
+      change.granteeUserId,
+    ]);
+    if (
+      targets.has(key) ||
+      (first &&
+        (change.granteeUserId === caller.userId || change.previous !== null))
+    ) {
+      return Result.err(shareRefusal());
+    }
+    targets.add(key);
+    edits.push(
+      first && change.granteeType === "organization"
+        ? { ...change, previous: "view" }
+        : change,
+    );
+  }
+  if (first) {
+    edits.push({
+      granteeType: "user",
+      granteeUserId: caller.userId,
+      granteeGroupId: null,
+      previous: null,
+      tier: "admin",
+    });
+    if (!edits.some((change) => change.granteeType === "organization")) {
+      edits.push({
+        granteeType: "organization",
+        granteeUserId: null,
+        granteeGroupId: null,
+        previous: "view",
+        tier: null,
+      });
+    }
+  }
+  // Give the next administrator access before handing the previous one off.
+  const rank = (change: RecipientChange) => {
+    if (change.tier === "admin") {
+      return 0;
+    }
+    return change.previous === "admin" ? 2 : 1;
+  };
+  for (const { tier, previous, ...recipient } of edits.toSorted(
+    (a, b) => rank(a) - rank(b),
+  )) {
+    const changed = await changeLockedGrant(
+      tx,
+      caller,
+      { skillId, ...recipient },
+      { tier, previous },
+    );
+    if (changed.isErr()) {
+      return changed;
+    }
+  }
   return Result.ok(undefined);
 };
