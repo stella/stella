@@ -8,8 +8,8 @@ import {
   MCP_ADVANCED_RESOURCE_SCOPES,
   MCP_OAUTH_PROTOCOL_SCOPES,
 } from "@stll/api-contract";
-import { keptOAuthScopes } from "@stll/api-contract/oauth-consent-scopes";
-import type { SwitchableOAuthScopeGroup } from "@stll/api-contract/oauth-consent-scopes";
+import { oauthScopeSwitches } from "@stll/api-contract/oauth-consent-scopes";
+import type { OAuthScopeSwitchId } from "@stll/api-contract/oauth-consent-scopes";
 
 import { ConsentPermissions } from "@/components/oauth-consent/consent-permissions";
 import { FormattingProvider } from "@/i18n/formatting-context";
@@ -25,14 +25,14 @@ const LANGUAGES = { ar, en } as const;
 const render = (
   scopes: readonly string[],
   {
+    heldScopes = [],
     locale = "en",
-    startOff = false,
     switchedOff = [],
     verified = true,
   }: {
+    heldScopes?: string[];
     locale?: keyof typeof LANGUAGES;
-    startOff?: boolean;
-    switchedOff?: SwitchableOAuthScopeGroup[];
+    switchedOff?: OAuthScopeSwitchId[];
     verified?: boolean;
   } = {},
 ) =>
@@ -43,9 +43,9 @@ const render = (
           scopes={scopes}
           switches={{
             disabled: false,
+            isOn: (item) => item.startsOn && !switchedOff.includes(item.id),
+            items: oauthScopeSwitches({ heldScopes, scopes, verified }),
             onSwitch: () => undefined,
-            startOff,
-            switchedOff: new Set(switchedOff),
             verified,
           }}
         />
@@ -139,13 +139,6 @@ describe("consent permissions", () => {
     (rest) => {
       const scopes = [rest, "stella:matters_write"];
       expect(count(render(scopes), "switch")).toBe(0);
-      expect(
-        keptOAuthScopes({
-          scopes,
-          switchedOff: new Set(["change"]),
-          verified: true,
-        }),
-      ).toEqual(scopes);
     },
   );
 
@@ -181,13 +174,40 @@ describe("consent permissions", () => {
   test("the page says why switches start off, and only then", () => {
     const scopes = ["stella:read", "stella:matters_write"];
     const why = en.consent.switchesStartOff;
-    expect(render(scopes, { startOff: true, verified: false })).toContain(why);
+    expect(render(scopes, { verified: false })).toContain(why);
     // For a verified app the reason is what it was given before.
-    const verified = render(scopes, { startOff: true });
+    const verified = render(scopes, { heldScopes: ["stella:read"] });
     expect(verified).toContain(en.consent.switchesAsGranted);
     expect(verified).not.toContain(why);
-    expect(render(scopes, { verified: false })).not.toContain(why);
+    expect(
+      render(scopes, { heldScopes: scopes, verified: false }),
+    ).not.toContain(why);
     expect(render(scopes)).not.toContain(why);
+  });
+
+  test("what an app has and what is new there are rows of their own", () => {
+    const markup = render(
+      ["stella:read", "stella:matters_write", "stella:documents_write"],
+      { heldScopes: ["stella:read", "stella:matters_write"], verified: false },
+    );
+    const rows = rowsOf(markup);
+    expect(count(rows, "permission-row")).toBe(3);
+    const switches = [...rows.matchAll(/<[^>]*role="switch"[^>]*>/gu)].map(
+      ([tag]) => tag,
+    );
+    expect(switches.map((tag) => tag.includes('aria-checked="true"'))).toEqual([
+      true,
+      false,
+    ]);
+    // Each says by itself what it is for.
+    expect(
+      new Set(switches.map((tag) => /aria-label="([^"]*)"/u.exec(tag)?.[1]))
+        .size,
+    ).toBe(2);
+    expect(rows).toContain("Matters and tasks</span>");
+    expect(rows).toContain("Documents</span>");
+    expect(markup).toContain(en.consent.switchesAsGranted);
+    expect(markup).not.toContain(en.consent.scopeDocumentsWrite);
   });
 
   test("an unknown permission is shown as it was asked for", () => {

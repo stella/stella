@@ -10,11 +10,10 @@ import * as v from "valibot";
 import {
   isVerifiedOAuthConsentClient,
   keptOAuthScopes,
+  oauthScopeSwitches,
   reachesStella,
-  startingSwitchedOffGroups,
-  SWITCHABLE_OAUTH_SCOPE_GROUPS,
 } from "@stll/api-contract/oauth-consent-scopes";
-import type { SwitchableOAuthScopeGroup } from "@stll/api-contract/oauth-consent-scopes";
+import type { OAuthScopeSwitchId } from "@stll/api-contract/oauth-consent-scopes";
 import { Button } from "@stll/ui/button";
 
 import {
@@ -160,7 +159,7 @@ const useConsentSwitches = ({
   scopes: readonly string[];
 }) => {
   const [choice, setChoice] = useState<{
-    moved: ReadonlyMap<SwitchableOAuthScopeGroup, boolean>;
+    moved: ReadonlyMap<OAuthScopeSwitchId, boolean>;
     organizationId: string | null;
   }>({ moved: new Map(), organizationId });
   // A switch moved for one organization says nothing about another.
@@ -170,31 +169,28 @@ const useConsentSwitches = ({
     return { keptScopes: [...scopes], nothingOn: false, switches: null };
   }
   const verified = isVerifiedOAuthConsentClient(info.client);
-  const starting = startingSwitchedOffGroups({
+  const items = oauthScopeSwitches({
     heldScopes: info.heldScopes,
     scopes,
     verified,
   });
-  const switchedOff = new Set(
-    SWITCHABLE_OAUTH_SCOPE_GROUPS.filter(
-      (group) => !(moved.get(group) ?? !starting.has(group)),
-    ),
-  );
-  const keptScopes = keptOAuthScopes({ scopes, switchedOff, verified });
+  const isOn = (item: (typeof items)[number]) =>
+    moved.get(item.id) ?? item.startsOn;
+  const keptScopes = keptOAuthScopes(scopes, items, isOn);
   return {
     keptScopes,
     nothingOn: reachesStella(scopes) && !reachesStella(keptScopes),
     switches: {
-      onSwitch: (group: SwitchableOAuthScopeGroup, on: boolean) => {
+      isOn,
+      items,
+      onSwitch: (id: OAuthScopeSwitchId, on: boolean) => {
         setChoice((current) => ({
           moved: new Map(
             current.organizationId === organizationId ? current.moved : [],
-          ).set(group, on),
+          ).set(id, on),
           organizationId,
         }));
       },
-      startOff: starting.size > 0,
-      switchedOff,
       verified,
     },
   };

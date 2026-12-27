@@ -1,28 +1,25 @@
 import type { SchemaClient } from "@better-auth/oauth-provider";
 import type { BetterAuthPlugin, HookEndpointContext } from "better-auth";
-import {
-  APIError,
-  createAuthMiddleware,
-  getSessionFromCtx,
-} from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { panic, Result } from "better-result";
 
 import {
   isVerifiedOAuthConsentClient,
   keptOAuthScopes,
-  startingSwitchedOffGroups,
+  oauthScopeSwitches,
 } from "@stll/api-contract/oauth-consent-scopes";
 
-import { narrowedOAuthConsent } from "@/api/lib/auth/narrowed-oauth-consent";
 import {
   getOAuthConsentInfo,
   getVerifiedOAuthOrigins,
 } from "@/api/lib/auth/oauth-consent-info";
+import { admittedSession } from "@/api/lib/auth/stored-session-guard";
 import {
+  type HeldOAuthGrant,
   isCoveredBy,
-  readHeldOAuthScopes,
+  readHeldOAuthGrant,
   readOAuthCodeGrant,
-  replaceNarrowedOAuthGrant,
+  settleAnsweredOAuthGrant,
 } from "@/api/lib/oauth-connections";
 import {
   brandPersistedOrganizationId,
@@ -30,10 +27,15 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
-/** The request an accepting answer refers to. */
-const acceptedConsentRequest = (
-  body: unknown,
-): { clientId: string; named: boolean; scopes: string[] } | null => {
+type AcceptedConsent = {
+  clientId: string;
+  /** Null when the answer names no permissions. */
+  keptScopes: string[] | null;
+  scopes: string[];
+};
+
+/** What an accepting answer refers to and grants. */
+const acceptedConsent = (body: unknown): AcceptedConsent | null => {
   if (
     !isRecord(body) ||
     body["accept"] !== true ||
@@ -43,14 +45,21 @@ const acceptedConsentRequest = (
   }
   const query = new URLSearchParams(body["oauth_query"]);
   const clientId = query.get("client_id");
-  const scope = query.get("scope");
-  return clientId === null || scope === null
-    ? null
-    : {
-        clientId,
-        named: body["scope"] !== undefined,
-        scopes: scope.split(" ").filter(Boolean),
-      };
+  const requested = query.get("scope");
+  const kept = body["scope"];
+  // The provider refuses a scope that is no text.
+  if (
+    clientId === null ||
+    requested === null ||
+    (kept !== undefined && typeof kept !== "string")
+  ) {
+    return null;
+  }
+  return {
+    clientId,
+    keptScopes: kept?.split(" ") ?? null,
+    scopes: requested.split(" "),
+  };
 };
 
 /**
@@ -58,16 +67,16 @@ const acceptedConsentRequest = (
  *
  * Before it is stored: the provider reads an answer that names no permissions
  * as a yes to everything, so such an answer is given the ones the page starts
- * with. After it is stored: an answer that takes something away ends the wider
- * access the app had, and a failure there fails the answer, so the app never
- * gets the code while older access stays. Registered after the provider, whose own hook checks the
- * signature of the request the answer carries.
+ * with. After it is stored: what the person declined ends wherever the app
+ * had it, and a failure there fails the answer, so the app never gets the
+ * code while older access stays. Registered after the provider, whose own
+ * hook checks the signature of the request the answer carries.
  */
 export const createOAuthConsentAnswerPlugin = (
   configuredUrls: readonly string[],
 ) => {
   /** What the app held when the answer arrived; the provider overwrites it. */
-  const heldBefore = new WeakMap<Request, readonly string[]>();
+  const heldBefore = new WeakMap<Request, HeldOAuthGrant | null>();
   return {
     id: "stella-oauth-consent-answer",
     hooks: {
@@ -75,31 +84,26 @@ export const createOAuthConsentAnswerPlugin = (
         {
           matcher: (ctx: HookEndpointContext) =>
             ctx.path === "/oauth2/consent" &&
-            acceptedConsentRequest(ctx.body) !== null,
+            acceptedConsent(ctx.body) !== null,
           handler: createAuthMiddleware(async (ctx) => {
-            const request = acceptedConsentRequest(ctx.body);
-            const active = await getSessionFromCtx(ctx);
-            if (request === null || active === null) {
-              // The endpoint itself refuses an answer without a session.
-              return undefined;
+            const answer = acceptedConsent(ctx.body);
+            const active = ctx.request ? admittedSession(ctx.request) : null;
+            if (answer === null || active === null || !ctx.request) {
+              // The stored-session guard refuses any other request before.
+              return panic("An answer arrives with an admitted session");
             }
-            if (request.named && narrowedOAuthConsent(ctx.body) === null) {
-              // A yes to everything takes nothing away and needs no filling in.
-              return undefined;
-            }
-            const heldScopes = await readHeldOAuthScopes({
-              clientId: request.clientId,
+            const { clientId, scopes } = answer;
+            const held = await readHeldOAuthGrant({
+              clientId,
               session: active.session,
             });
-            if (ctx.request) {
-              heldBefore.set(ctx.request, heldScopes);
-            }
-            if (request.named) {
+            heldBefore.set(ctx.request, held);
+            if (answer.keptScopes !== null) {
               return undefined;
             }
             const client = await ctx.context.adapter.findOne<SchemaClient>({
               model: "oauthClient",
-              where: [{ field: "clientId", value: request.clientId }],
+              where: [{ field: "clientId", value: clientId }],
             });
             const verified =
               client !== null &&
@@ -109,16 +113,14 @@ export const createOAuthConsentAnswerPlugin = (
                   getVerifiedOAuthOrigins(configuredUrls),
                 ).client,
               );
-            const { scopes } = request;
-            const kept = keptOAuthScopes({
+            const kept = keptOAuthScopes(
               scopes,
-              switchedOff: startingSwitchedOffGroups({
-                heldScopes,
+              oauthScopeSwitches({
+                heldScopes: held?.scopes ?? [],
                 scopes,
                 verified,
               }),
-              verified,
-            });
+            );
             return { context: { body: { scope: kept.join(" ") } } };
           }),
         },
@@ -127,12 +129,13 @@ export const createOAuthConsentAnswerPlugin = (
         {
           matcher: (ctx: HookEndpointContext) => ctx.path === "/oauth2/consent",
           handler: createAuthMiddleware(async (ctx) => {
+            const answer = acceptedConsent(ctx.body);
             const active = ctx.context.session;
-            const narrowed = narrowedOAuthConsent(ctx.body);
             const referenceId: unknown =
               active?.session["activeOrganizationId"];
             if (
-              narrowed === null ||
+              answer === null ||
+              answer.keptScopes === null ||
               active === null ||
               typeof referenceId !== "string" ||
               referenceId === "" ||
@@ -140,13 +143,18 @@ export const createOAuthConsentAnswerPlugin = (
             ) {
               return;
             }
-            const request =
-              ctx.request ?? panic("A consent answer arrives as a request");
-            await replaceNarrowedOAuthGrant({
-              ...narrowed,
-              heldScopes: heldBefore.get(request) ?? null,
+            const held = ctx.request && heldBefore.get(ctx.request);
+            if (!ctx.request || held === undefined) {
+              return panic("An answer was stored without what came before it");
+            }
+            const kept = new Set(answer.keptScopes);
+            await settleAnsweredOAuthGrant({
+              clientId: answer.clientId,
+              declinedScopes: answer.scopes.filter((scope) => !kept.has(scope)),
+              held,
+              keptScopes: answer.keptScopes,
               referenceId: brandPersistedOrganizationId(referenceId),
-              request,
+              request: ctx.request,
               userId: brandPersistedUserId(active.user.id),
             });
           }),

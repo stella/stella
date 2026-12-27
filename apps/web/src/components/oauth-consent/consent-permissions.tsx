@@ -1,15 +1,15 @@
 import { useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
-  canSwitchOAuthScopeGroups,
   isSwitchableOAuthScopeGroup,
   keptOAuthScopes,
   type OAuthScopeGroup,
-  type SwitchableOAuthScopeGroup,
+  type OAuthScopeSwitch,
+  type OAuthScopeSwitchId,
 } from "@stll/api-contract/oauth-consent-scopes";
 import { Button } from "@stll/ui/button";
 import {
@@ -110,12 +110,13 @@ const isSensitive = (entry: OAuthScopeDisplayEntry) =>
 /** Up to this many things a change row names each; more read as everything. */
 const NAMED_CHANGES_MAX = 3;
 
-const usePermissionLines = (scopes: readonly string[]) => {
+const usePermissionLines = () => {
   const t = useTranslations();
   const permissionItems = usePermissionItems();
   return (
     group: OAuthScopeGroup,
     entries: readonly OAuthScopeDisplayEntry[],
+    { isPart, scopes }: { isPart: boolean; scopes: readonly string[] },
   ): string[] => {
     const sensitive = entries.filter(isSensitive);
     if (sensitive.length === 0) {
@@ -123,7 +124,8 @@ const usePermissionLines = (scopes: readonly string[]) => {
     }
     switch (group) {
       case "change":
-        return entries.length > NAMED_CHANGES_MAX
+        // One part of what can be changed always says which part.
+        return entries.length > NAMED_CHANGES_MAX && !isPart
           ? [t(changeLineOf(scopes))]
           : [permissionItems(entries), t(changeLineOf(scopes))];
       case "use": {
@@ -146,17 +148,18 @@ const usePermissionLines = (scopes: readonly string[]) => {
 
 export type ScopeSwitches = {
   disabled: boolean;
-  onSwitch: (group: SwitchableOAuthScopeGroup, on: boolean) => void;
-  /** Whether some start off, which the page then explains. */
-  startOff: boolean;
-  switchedOff: ReadonlySet<SwitchableOAuthScopeGroup>;
+  isOn: (item: OAuthScopeSwitch) => boolean;
+  items: readonly OAuthScopeSwitch[];
+  onSwitch: (id: OAuthScopeSwitchId, on: boolean) => void;
   verified: boolean;
 };
 
 /**
- * What the app gets, in two to four plain rows, and every permission behind
- * one press. A row has a switch only where leaving it out makes the server
- * grant less; the full list always shows what is granted as things stand.
+ * What the app gets, in a few plain rows, and every permission behind one
+ * press. A row has a switch only where leaving it out makes the server grant
+ * less; where the app already has a part of a group, that part and what is
+ * new are rows of their own. The full list shows what is granted as things
+ * stand.
  */
 export const ConsentPermissions = ({
   scopes,
@@ -167,51 +170,78 @@ export const ConsentPermissions = ({
   switches: ScopeSwitches | null;
 }) => {
   const t = useTranslations();
-  const lines = usePermissionLines(scopes);
+  const format = useFormatter();
+  const lines = usePermissionLines();
   const groups = groupOAuthScopeDisplayEntries(
     toOAuthScopeDisplayEntries(scopes),
   );
-  const controlOf = (group: OAuthScopeGroup, title: string) => {
-    if (!isSwitchableOAuthScopeGroup(group)) {
-      return undefined;
-    }
-    if (switches === null) {
-      return <SwitchFace />;
-    }
-    if (!canSwitchOAuthScopeGroups({ scopes, verified: switches.verified })) {
-      return undefined;
-    }
-    return (
-      <Switch
-        aria-label={title}
-        checked={!switches.switchedOff.has(group)}
-        disabled={switches.disabled}
-        disabledReason={t("consent.savingDecision")}
-        onCheckedChange={(on) => {
-          switches.onSwitch(group, on);
-        }}
-      />
-    );
-  };
-  const row = (group: OAuthScopeGroup) => {
-    const entries = rowEntries(groups[group]);
-    if (entries.length === 0) {
-      return null;
-    }
+  const row = ({
+    control,
+    entries,
+    group,
+    isPart = false,
+    key = group,
+    rowScopes,
+  }: {
+    control?: (title: string) => ReactNode;
+    entries: readonly OAuthScopeDisplayEntry[];
+    group: OAuthScopeGroup;
+    isPart?: boolean;
+    key?: string;
+    rowScopes: readonly string[];
+  }) => {
     const { icon, label } = PERMISSION_ROWS[group];
     const title = t(label);
+    const rowLines = lines(group, entries, { isPart, scopes: rowScopes });
     return (
       <PermissionRow
-        control={controlOf(group, title)}
+        control={control?.(isPart ? format.list([title, ...rowLines]) : title)}
         icon={icon}
-        key={group}
-        line={lines(group, entries).map((line) => (
+        key={key}
+        line={rowLines.map((line) => (
           <span className="block" key={line}>
             {line}
           </span>
         ))}
         title={title}
       />
+    );
+  };
+  const rowsOf = (group: OAuthScopeGroup) => {
+    const entries = rowEntries(groups[group]);
+    if (entries.length === 0) {
+      return null;
+    }
+    const items = switches?.items.filter((item) => item.group === group) ?? [];
+    if (switches === null || items.length === 0) {
+      return row({
+        entries,
+        group,
+        rowScopes: scopes,
+        ...(switches === null && isSwitchableOAuthScopeGroup(group)
+          ? { control: () => <SwitchFace /> }
+          : {}),
+      });
+    }
+    return items.map((item) =>
+      row({
+        control: (name) => (
+          <Switch
+            aria-label={name}
+            checked={switches.isOn(item)}
+            disabled={switches.disabled}
+            disabledReason={t("consent.savingDecision")}
+            onCheckedChange={(on) => {
+              switches.onSwitch(item.id, on);
+            }}
+          />
+        ),
+        entries: rowEntries(toOAuthScopeDisplayEntries(item.scopes)),
+        group,
+        isPart: items.length > 1,
+        key: item.id,
+        rowScopes: item.scopes,
+      }),
     );
   };
   return (
@@ -221,20 +251,21 @@ export const ConsentPermissions = ({
           scopes={
             switches === null
               ? scopes
-              : keptOAuthScopes({ ...switches, scopes })
+              : keptOAuthScopes(scopes, switches.items, switches.isOn)
           }
         />
       }
       note={
-        switches?.startOff === true
+        switches?.items.some((item) => !item.startsOn) === true
           ? t(
-              switches.verified
+              switches.verified ||
+                switches.items.some((item) => item.id !== item.group)
                 ? "consent.switchesAsGranted"
                 : "consent.switchesStartOff",
             )
           : undefined
       }
-      rows={PERMISSION_ROW_ORDER.map(row)}
+      rows={PERMISSION_ROW_ORDER.map(rowsOf)}
     />
   );
 };

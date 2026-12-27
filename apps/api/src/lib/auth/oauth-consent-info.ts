@@ -25,7 +25,7 @@ import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import { getOutlookAddinRedirectUri } from "@/api/lib/auth/outlook-addin-origin";
 import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import type { OAUTH_REGISTRATION_SCOPE_POLICY } from "@/api/lib/db/oauth-scope-policy";
-import { readHeldOAuthScopes } from "@/api/lib/oauth-connections";
+import { readHeldOAuthGrant } from "@/api/lib/oauth-connections";
 import { isLoopbackRedirectUri } from "@/api/lib/oauth-loopback-registration";
 import {
   brandPersistedOrganizationId,
@@ -546,10 +546,13 @@ export const createOAuthConsentInfoPlugin = (
               session: ctx.context.session.session,
               verifiedOrigins,
             }),
-            heldScopes: await readHeldOAuthScopes({
-              clientId: client.clientId,
-              session: ctx.context.session.session,
-            }),
+            heldScopes:
+              (
+                await readHeldOAuthGrant({
+                  clientId: client.clientId,
+                  session: ctx.context.session.session,
+                })
+              )?.scopes ?? [],
           });
         },
       ),

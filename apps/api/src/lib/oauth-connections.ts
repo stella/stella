@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, arrayContained, desc, eq, not, sql } from "drizzle-orm";
+import { and, arrayOverlaps, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -59,19 +59,21 @@ export const findOAuthGrantIdentity = async ({
     .limit(1)
     .then((rows) => rows.at(0));
 
+export type HeldOAuthGrant = { id: string; scopes: string[] };
+
 /** What the person already granted the app in the session's organization. */
-export const readHeldOAuthScopes = async ({
+export const readHeldOAuthGrant = async ({
   clientId,
   session: { activeOrganizationId, userId },
 }: {
   clientId: string;
   session: { activeOrganizationId?: string | null | undefined; userId: string };
-}): Promise<string[]> => {
+}): Promise<HeldOAuthGrant | null> => {
   if (!activeOrganizationId) {
-    return [];
+    return null;
   }
   const rows = await rootDb
-    .select({ scopes: oauthConsent.scopes })
+    .select({ id: oauthConsent.id, scopes: oauthConsent.scopes })
     .from(oauthConsent)
     .where(
       and(
@@ -81,7 +83,7 @@ export const readHeldOAuthScopes = async ({
       ),
     )
     .limit(1);
-  return rows.at(0)?.scopes ?? [];
+  return rows.at(0) ?? null;
 };
 
 /** Whether every one of the scopes is among those the person granted. */
@@ -274,10 +276,41 @@ const endOAuthGrant = async ({
     return ended;
   });
 
-type ReplaceNarrowedOAuthGrantOptions = {
+/**
+ * Whether a token of the app reaches one of the scopes. An earlier release
+ * could store an answer narrower than the tokens issued before it.
+ */
+const hasRefreshTokenReaching = async ({
+  clientId,
+  referenceId,
+  scopes,
+  userId,
+}: FindOAuthGrantIdentityOptions & { scopes: string[] }): Promise<boolean> => {
+  if (scopes.length === 0) {
+    return false;
+  }
+  const reaching = await rootDb
+    .select({ id: oauthRefreshToken.id })
+    .from(oauthRefreshToken)
+    .where(
+      and(
+        eq(oauthRefreshToken.userId, userId),
+        eq(oauthRefreshToken.clientId, clientId),
+        eq(oauthRefreshToken.referenceId, referenceId),
+        arrayOverlaps(oauthRefreshToken.scopes, scopes),
+      ),
+    )
+    .limit(1);
+  return reaching.length > 0;
+};
+
+type SettleAnsweredOAuthGrantOptions = {
   clientId: string;
-  /** What the app held before the answer; null when that is not known. */
-  heldScopes: readonly string[] | null;
+  /** What the app asked for and the person left off. */
+  declinedScopes: readonly string[];
+  /** What the app held before the answer. */
+  held: HeldOAuthGrant | null;
+  /** What the answer grants, as the provider stored it. */
   keptScopes: string[];
   referenceId: SafeId<"organization">;
   request: Request;
@@ -285,47 +318,60 @@ type ReplaceNarrowedOAuthGrantOptions = {
 };
 
 /**
- * Makes a narrowed answer the whole of what the app has. The provider keeps
- * one consent row per app and organization and leaves the tokens of an
- * earlier, wider answer alive, so the row is replaced under a new identity and
- * everything issued under the old one ends. The code just issued names no
- * grant; it becomes a token of the new one. An answer that takes nothing away
- * ends nothing: the app's other sign-ins go on.
+ * Settles what the app has after an answer. The provider keeps one consent
+ * row per app and organization, writes each answer over it and leaves the
+ * tokens of earlier ones alive.
+ *
+ * Declining something the app had makes the answer the whole of what it has:
+ * the row is replaced under a new identity and everything issued under the
+ * old one ends. The code just issued names no grant; it becomes a token of
+ * the new one. Any other answer ends nothing, so the row goes on naming what
+ * the app still has beside what it asked for this time.
  */
-export const replaceNarrowedOAuthGrant = async ({
+export const settleAnsweredOAuthGrant = async ({
   clientId,
-  heldScopes,
+  declinedScopes,
+  held,
   keptScopes,
   referenceId,
   request,
   userId,
-}: ReplaceNarrowedOAuthGrantOptions) => {
-  if (heldScopes !== null && isCoveredBy(heldScopes, keptScopes)) {
-    // The stored answer can be narrower than a token issued before it.
-    const wider = await rootDb
-      .select({ id: oauthRefreshToken.id })
-      .from(oauthRefreshToken)
-      .where(
-        and(
-          eq(oauthRefreshToken.userId, userId),
-          eq(oauthRefreshToken.clientId, clientId),
-          eq(oauthRefreshToken.referenceId, referenceId),
-          not(arrayContained(oauthRefreshToken.scopes, keptScopes)),
-        ),
-      )
-      .limit(1);
-    if (wider.length === 0) {
-      return;
+}: SettleAnsweredOAuthGrantOptions) => {
+  const declined = new Set(declinedScopes);
+  // An answer the provider did not store changes nothing, such as one it sent
+  // back to sign in again first.
+  const answered = and(
+    eq(oauthConsent.clientId, clientId),
+    eq(oauthConsent.referenceId, referenceId),
+    eq(oauthConsent.scopes, keptScopes),
+  );
+  const endsAccess =
+    held?.scopes.some((scope) => declined.has(scope)) ||
+    (await hasRefreshTokenReaching({
+      clientId,
+      referenceId,
+      scopes: [...declined],
+      userId,
+    }));
+  if (!endsAccess) {
+    if (held !== null && !isCoveredBy(held.scopes, keptScopes)) {
+      // audit: skip - restores access the app was already granted and still has
+      await rootDb
+        .update(oauthConsent)
+        .set({ scopes: [...new Set([...keptScopes, ...held.scopes])] })
+        .where(
+          and(
+            // Not one granted anew after a disconnect in between.
+            eq(oauthConsent.id, held.id),
+            eq(oauthConsent.userId, userId),
+            answered,
+          ),
+        );
     }
+    return;
   }
   await endOAuthGrant({
-    grant: and(
-      eq(oauthConsent.clientId, clientId),
-      eq(oauthConsent.referenceId, referenceId),
-      // Nothing ends for an answer the provider did not store, such as one it
-      // sent back to sign in again first.
-      eq(oauthConsent.scopes, keptScopes),
-    ),
+    grant: answered,
     recordGrantAuditEvent: async (tx) => {
       await createAuditRecorder({
         organizationId: referenceId,

@@ -115,6 +115,16 @@ const readPresentedSession = async (ctx: AuthEndpointContext) => {
     : null;
 };
 
+type PresentedSession = NonNullable<
+  Awaited<ReturnType<typeof readPresentedSession>>
+>;
+
+const admittedSessions = new WeakMap<Request, PresentedSession>();
+
+/** The session the guard admitted the request with, without reading it again. */
+export const admittedSession = (request: Request): PresentedSession | null =>
+  admittedSessions.get(request) ?? null;
+
 type RequireStoredSessionOptions = {
   ctx: AuthEndpointContext;
   /** Whether the stored session still holds; a failed read rejects. */
@@ -144,6 +154,9 @@ export const requireStoredSession = async ({
       userId: brandPersistedUserId(current.user.id),
     }))
   ) {
+    if (ctx.request) {
+      admittedSessions.set(ctx.request, current);
+    }
     return Result.ok();
   }
   return Result.err(

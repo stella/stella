@@ -9,9 +9,9 @@ import {
 } from "@stll/api-contract";
 import {
   isVerifiedOAuthConsentClient,
-  startingSwitchedOffGroups,
+  oauthScopeSwitches,
 } from "@stll/api-contract/oauth-consent-scopes";
-import type { SwitchableOAuthScopeGroup } from "@stll/api-contract/oauth-consent-scopes";
+import type { OAuthScopeSwitchId } from "@stll/api-contract/oauth-consent-scopes";
 import { Button } from "@stll/ui/button";
 
 import {
@@ -75,12 +75,22 @@ const REQUESTS = {
     },
     scopes: [...MCP_ADVANCED_RESOURCE_SCOPES, ...MCP_OAUTH_PROTOCOL_SCOPES],
   },
+  "Asks for more": {
+    info: {
+      client: { type: "unverified", name: "Example connector" },
+      redirectTargets: ["connector.example"],
+      clientIdHost: null,
+      aiClientAccess: "allowed",
+      heldScopes: ["stella:read", "stella:matters_write"],
+    },
+    scopes: ["stella:read", "stella:matters_write", "stella:documents_write"],
+  },
 } as const satisfies Record<string, Request>;
 
 const startingSwitches = ({ info, scopes }: Request) => {
   const verified = isVerifiedOAuthConsentClient(info.client);
   return {
-    switchedOff: startingSwitchedOffGroups({
+    items: oauthScopeSwitches({
       heldScopes: info.heldScopes,
       scopes,
       verified,
@@ -92,9 +102,9 @@ const startingSwitches = ({ info, scopes }: Request) => {
 export const OAuthConsentPlayground = () => {
   const t = useTranslations("consent");
   const [request, setRequest] = useState<Request>(REQUESTS.Claude);
-  const [switchedOff, setSwitchedOff] = useState<
-    ReadonlySet<SwitchableOAuthScopeGroup>
-  >(startingSwitches(request).switchedOff);
+  const [moved, setMoved] = useState<ReadonlyMap<OAuthScopeSwitchId, boolean>>(
+    new Map(),
+  );
   const { info, scopes } = request;
   const starting = startingSwitches(request);
   const identity = resolveConsentClientIdentity(info, t("defaultClientName"));
@@ -107,7 +117,7 @@ export const OAuthConsentPlayground = () => {
             variant="ghost"
             onClick={() => {
               setRequest(value);
-              setSwitchedOff(startingSwitches(value).switchedOff);
+              setMoved(new Map());
             }}
           >
             {label}
@@ -142,17 +152,12 @@ export const OAuthConsentPlayground = () => {
           <ConsentPermissions
             scopes={scopes}
             switches={{
+              ...starting,
               disabled: false,
-              onSwitch: (group, on) => {
-                setSwitchedOff((current) =>
-                  on
-                    ? new Set([...current].filter((off) => off !== group))
-                    : new Set([...current, group]),
-                );
+              isOn: (item) => moved.get(item.id) ?? item.startsOn,
+              onSwitch: (id, on) => {
+                setMoved((current) => new Map(current).set(id, on));
               },
-              startOff: starting.switchedOff.size > 0,
-              switchedOff,
-              verified: starting.verified,
             }}
           />
         </ConsentStepShell>

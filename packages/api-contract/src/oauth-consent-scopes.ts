@@ -69,77 +69,88 @@ export const reachesStella = (scopes: readonly string[]): boolean =>
   scopes.some((scope) => scope.startsWith("stella:"));
 
 type OAuthConsentRequest = {
+  /** What the person already granted the app in this organization. */
+  heldScopes: readonly string[];
   scopes: readonly string[];
   /** From the server's own record of the app, never from what it claims. */
   verified: boolean;
 };
 
-/**
- * Whether the groups can be switched. A verified app has switches only when
- * it would still reach something in stella without them: knowing who the
- * person is and staying signed in is no connection of its own. An app stella
- * has not verified always has them, so asking for changes alone is no way
- * around their starting off.
- */
-export const canSwitchOAuthScopeGroups = ({
-  scopes,
-  verified,
-}: OAuthConsentRequest): boolean =>
-  !verified ||
-  scopes.some(
-    (scope) =>
-      isGroupedScope(scope) &&
-      scope.startsWith("stella:") &&
-      switchableGroupOf(scope) === null,
-  );
+/** One switch: a group, or what is new in a group the app has a part of. */
+export type OAuthScopeSwitch = {
+  group: SwitchableOAuthScopeGroup;
+  id: SwitchableOAuthScopeGroup | `${SwitchableOAuthScopeGroup}_new`;
+  scopes: readonly string[];
+  startsOn: boolean;
+};
+
+export type OAuthScopeSwitchId = OAuthScopeSwitch["id"];
 
 /**
- * The groups that start off, so an app that asks again keeps exactly what it
- * was given. An app stella has not verified starts without each group that
- * has a permission it does not already hold. A verified app starts with
- * everything the first time, and later without each group it holds nothing
- * of: that one was left off.
+ * The switches for what an app asks for, and how each starts, so an app that
+ * asks again keeps exactly what it was given.
+ *
+ * An app stella has not verified starts with what it holds and nothing more;
+ * where it holds a part of a group, what is new there has a switch of its
+ * own. A verified app starts with everything the first time, and later
+ * without each group it holds nothing of: that one was left off.
+ *
+ * A verified app has no switches the first time it asks for nothing else in
+ * stella: knowing who the person is and staying signed in is no connection of
+ * its own.
  */
-export const startingSwitchedOffGroups = ({
+export const oauthScopeSwitches = ({
   heldScopes,
   scopes,
   verified,
-}: OAuthConsentRequest & {
-  /** What the person already granted the app in this organization. */
-  heldScopes: readonly string[];
-}): ReadonlySet<SwitchableOAuthScopeGroup> => {
+}: OAuthConsentRequest): OAuthScopeSwitch[] => {
+  const isFirst = heldScopes.length === 0;
   if (
-    (verified && heldScopes.length === 0) ||
-    !canSwitchOAuthScopeGroups({ scopes, verified })
+    verified &&
+    isFirst &&
+    !scopes.some(
+      (scope) =>
+        isGroupedScope(scope) &&
+        scope.startsWith("stella:") &&
+        switchableGroupOf(scope) === null,
+    )
   ) {
-    return new Set();
+    return [];
   }
   const held = new Set(heldScopes);
-  return new Set(
-    SWITCHABLE_OAUTH_SCOPE_GROUPS.filter((group) => {
-      const asked = scopes.filter(
-        (scope) => switchableGroupOf(scope) === group,
-      );
-      return verified
-        ? asked.length > 0 && !asked.some((scope) => held.has(scope))
-        : asked.some((scope) => !held.has(scope));
-    }),
-  );
+  return SWITCHABLE_OAUTH_SCOPE_GROUPS.flatMap((group): OAuthScopeSwitch[] => {
+    const asked = scopes.filter((scope) => switchableGroupOf(scope) === group);
+    if (asked.length === 0) {
+      return [];
+    }
+    const kept = asked.filter((scope) => held.has(scope));
+    if (verified) {
+      const startsOn = isFirst || kept.length > 0;
+      return [{ group, id: group, scopes: asked, startsOn }];
+    }
+    if (kept.length === 0 || kept.length === asked.length) {
+      return [{ group, id: group, scopes: asked, startsOn: kept.length > 0 }];
+    }
+    return [
+      { group, id: group, scopes: kept, startsOn: true },
+      {
+        group,
+        id: `${group}_new`,
+        scopes: asked.filter((scope) => !held.has(scope)),
+        startsOn: false,
+      },
+    ];
+  });
 };
 
-/** The requested scopes left once the groups switched off are taken away. */
-export const keptOAuthScopes = ({
-  scopes,
-  switchedOff,
-  verified,
-}: OAuthConsentRequest & {
-  switchedOff: ReadonlySet<SwitchableOAuthScopeGroup>;
-}): string[] => {
-  if (!canSwitchOAuthScopeGroups({ scopes, verified })) {
-    return [...scopes];
-  }
-  return scopes.filter((scope) => {
-    const group = switchableGroupOf(scope);
-    return group === null || !switchedOff.has(group);
-  });
+/** The requested scopes left once those behind a switch that is off are gone. */
+export const keptOAuthScopes = (
+  scopes: readonly string[],
+  switches: readonly OAuthScopeSwitch[],
+  isOn: (item: OAuthScopeSwitch) => boolean = (item) => item.startsOn,
+): string[] => {
+  const off = new Set(
+    switches.flatMap((item) => (isOn(item) ? [] : item.scopes)),
+  );
+  return scopes.filter((scope) => !off.has(scope));
 };

@@ -245,6 +245,84 @@ describe("consent to less than an app asks for", () => {
     expect(kept.status).toBe(200);
   });
 
+  test("asking for less in between hides no access from a narrower answer", async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient();
+    // Without staying signed in, only the signed token holds the access.
+    const read = ["stella:search", "stella:read"];
+    const wide = [...read, WRITE_SCOPE];
+    const connect = async (requested: string[], granted: string[]) => {
+      const { codeVerifier, redirect } = await authorizeOAuthClient(
+        browser,
+        client,
+        requested.join(" "),
+        "consent",
+      );
+      const response = await requestOAuthCodeExchange({
+        client,
+        codeVerifier,
+        redirect: await consentOAuthClient({
+          browser,
+          consentPage: redirect,
+          scopes: granted,
+        }),
+      });
+      return v.parse(refreshedSchema, await response.json());
+    };
+    const first = await connect(wide, wide);
+    await connect(read, read);
+    // Nothing was declined: the app keeps what it was given, and says so.
+    expect((await createMatter(first.access_token)).error).toBeUndefined();
+    expect(new Set((await consentInfo(browser, client)).heldScopes)).toEqual(
+      new Set(wide),
+    );
+
+    await connect(wide, read);
+    expect((await callCreateMatter(first.access_token)).status).toBe(401);
+    expect(new Set((await consentInfo(browser, client)).heldScopes)).toEqual(
+      new Set(read),
+    );
+  });
+
+  test("declining something new leaves what the app had", async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient();
+    const wide = await authorizeOAuthClient(
+      browser,
+      client,
+      REQUESTED_SCOPES.join(" "),
+    );
+    const before = await consentAndExchange({
+      browser,
+      client,
+      codeVerifier: wide.codeVerifier,
+      consentPage: wide.redirect,
+      scopes: REQUESTED_SCOPES,
+    });
+    const other = await authorizeOAuthClient(
+      browser,
+      client,
+      [...READ_SCOPES, "stella:templates"].join(" "),
+      "consent",
+    );
+    await consentAndExchange({
+      browser,
+      client,
+      codeVerifier: other.codeVerifier,
+      consentPage: other.redirect,
+      scopes: READ_SCOPES,
+    });
+    expect((await createMatter(before.accessToken)).error).toBeUndefined();
+    const refreshed = await refreshOAuthGrant({
+      client,
+      refreshToken: before.refreshToken,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(new Set((await consentInfo(browser, client)).heldScopes)).toEqual(
+      new Set(REQUESTED_SCOPES),
+    );
+  });
+
   test("the same answer in full leaves the app's other access alone", async () => {
     const browser = await signedInMember();
     const client = await registerOAuthClient();
@@ -610,15 +688,25 @@ describe("an unverified app that already has access", () => {
     );
   });
 
-  test("a wider request starts off again for what is new", async () => {
-    const { browser, client } = await connected();
-    const wider = await connectUnnamed({
-      browser,
-      client,
-      requested: [...REQUESTED_SCOPES, "stella:templates"],
-    });
-    expect(new Set(wider.scope.split(" "))).toEqual(new Set(REQUESTED_SCOPES));
-  });
+  test.each(["stella:templates", "stella:documents_write"])(
+    "asking for %s as well adds nothing and takes nothing away",
+    async (more) => {
+      const { browser, client, grant } = await connected();
+      const wider = await connectUnnamed({
+        browser,
+        client,
+        requested: [...REQUESTED_SCOPES, more],
+      });
+      expect(new Set(wider.scope.split(" "))).toEqual(
+        new Set(REQUESTED_SCOPES),
+      );
+      const refreshed = await refreshOAuthGrant({
+        client,
+        refreshToken: grant.refreshToken,
+      });
+      expect(refreshed.status).toBe(200);
+    },
+  );
 
   test("a refusal grants nothing and leaves what it had", async () => {
     const { browser, client, grant } = await connected();
