@@ -1,3 +1,6 @@
+import { useState } from "react";
+import type { ReactElement } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -12,7 +15,7 @@ const DECISION_HREF = "/law/cze/cases/ns/27-cdo-59-2022";
 
 GlobalRegistrator.register({ url: `http://localhost:3000${DECISION_HREF}` });
 
-const { act, cleanup, fireEvent, render } =
+const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const {
   createMemoryHistory,
@@ -31,10 +34,14 @@ const {
   inspectorRestorePendingEntry,
   inspectorStateEntry,
 } = await import("@/components/inspector/inspector-storage-keys");
+const { inspectorScopeKey } =
+  await import("@/components/inspector/inspector-broadcast");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { keepMarkdownDraft } =
   await import("@/components/inspector/markdown-drafts");
+// Loaded here, so that rendering it below only has a settled import to await.
+await import("@/components/public-member-inspector");
 const { SidebarProvider } = await import("@/components/sidebar");
 const { decisionChatKey } =
   await import("@/features/chat/legal-document-chat-key");
@@ -70,6 +77,7 @@ const MEMBER = {
   timezoneId: "UTC",
   wordEditShortcut: null,
 };
+type Member = typeof MEMBER;
 const DECISION_ID = toSafeId<"caseLawDecision">(
   "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
 );
@@ -147,21 +155,45 @@ const router = createRouter({
 });
 
 /** The public law shell's inspector, as a signed-in member gets it. */
-const renderMemberInspector = (client: QueryClient) =>
-  render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={en} timeZone="UTC">
-        <RouterContextProvider router={router}>
-          <SidebarProvider defaultOpen>
-            <AuthenticatedUserProvider user={MEMBER}>
-              {/* Keep the lazy chat/editor chunk out of this persistence test
-                  so an unawaited Suspense import cannot race with cleanup(). */}
-              <PublicLawInspector sessionInspector={<span hidden />} />
-            </AuthenticatedUserProvider>
-          </SidebarProvider>
-        </RouterContextProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
+const memberInspector = (
+  client: QueryClient,
+  {
+    member,
+    sessionInspector,
+  }: { member: Member; sessionInspector: ReactElement },
+) => (
+  <QueryClientProvider client={client}>
+    <IntlProvider locale="en" messages={en} timeZone="UTC">
+      <RouterContextProvider router={router}>
+        <SidebarProvider defaultOpen>
+          <AuthenticatedUserProvider user={member}>
+            <PublicLawInspector sessionInspector={sessionInspector} />
+          </AuthenticatedUserProvider>
+        </SidebarProvider>
+      </RouterContextProvider>
+    </IntlProvider>
+  </QueryClientProvider>
+);
+
+const renderMemberInspector = async (client: QueryClient) => {
+  const view = render(
+    memberInspector(client, {
+      member: MEMBER,
+      // Keep the lazy chat/editor chunk out of this persistence test so an
+      // unawaited Suspense import cannot race with cleanup().
+      sessionInspector: <span hidden />,
+    }),
+  );
+  await waitForRestore();
+  return view;
+};
+
+/** The dock is a chunk of its own; its member's tabs are back once it is in. */
+const waitForRestore = async () =>
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().attachedScopeKey).toBe(
+      inspectorScopeKey(inspectorScope),
+    ),
   );
 
 /**
@@ -185,7 +217,7 @@ const openDecisionPage = () => {
 };
 
 describe("a member returning to a decision on the public law surface", () => {
-  test("keeps the pane open when navigation remounts member persistence", () => {
+  test("keeps the pane open when navigation remounts member persistence", async () => {
     const client = new QueryClient();
     uninstallStorage = installUserScopedStorage(client);
     act(() => {
@@ -198,19 +230,19 @@ describe("a member returning to a decision on the public law surface", () => {
       false,
     ).unwrap();
 
-    const firstShell = renderMemberInspector(client);
+    const firstShell = await renderMemberInspector(client);
     expect(useInspectorTabsStore.getState().minimized).toBe(false);
     expect(
       readPersistedState(inspectorRestorePendingEntry, inspectorScope),
     ).not.toBe("");
     firstShell.unmount();
-    renderMemberInspector(client);
+    await renderMemberInspector(client);
 
     expect(useInspectorTabsStore.getState().minimized).toBe(false);
     expect(useInspectorTabsStore.getState().activeId).toBe(SAVED_THREAD_ID);
   });
 
-  test("continues the decision's saved chat beside the page's own tabs", () => {
+  test("continues the decision's saved chat beside the page's own tabs", async () => {
     const client = new QueryClient();
     uninstallStorage = installUserScopedStorage(client);
     act(() => {
@@ -218,7 +250,7 @@ describe("a member returning to a decision on the public law surface", () => {
     });
     persistDecisionChat();
 
-    renderMemberInspector(client);
+    await renderMemberInspector(client);
     act(openDecisionPage);
 
     const { activeId, minimized, tabs } = useInspectorTabsStore.getState();
@@ -237,6 +269,10 @@ describe("a member returning to a decision on the public law surface", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity } },
     });
+    uninstallStorage = installUserScopedStorage(client);
+    act(() => {
+      client.setQueryData(rootKeys.session, { user: { id: MEMBER.id } });
+    });
     client.setQueryData(workspacesNavigationOptions(inspectorScope).queryKey, {
       workspaces: [
         {
@@ -253,7 +289,7 @@ describe("a member returning to a decision on the public law surface", () => {
       ],
       features: { timeBilling: false },
     });
-    const view = renderMemberInspector(client);
+    const view = await renderMemberInspector(client);
     act(() => {
       const store = useInspectorTabsStore.getState();
       store.openFile({
@@ -274,5 +310,32 @@ describe("a member returning to a decision on the public law surface", () => {
       await view.findByRole("button", { name: en.common.confirm }),
     );
     expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+  });
+
+  test("gets another inspector in another organization", async () => {
+    const client = new QueryClient();
+    uninstallStorage = installUserScopedStorage(client);
+    act(() => {
+      client.setQueryData(rootKeys.session, { user: { id: MEMBER.id } });
+    });
+    let mounted = 0;
+    // Holds what the first organization left in it for as long as it lives.
+    const Held = () => {
+      const [instance] = useState(() => (mounted += 1));
+      return <output>{instance}</output>;
+    };
+    const sessionInspector = <Held />;
+    const view = render(
+      memberInspector(client, { member: MEMBER, sessionInspector }),
+    );
+    expect((await view.findByRole("status")).textContent).toBe("1");
+
+    view.rerender(
+      memberInspector(client, {
+        member: { ...MEMBER, activeOrganizationId: "organization-2" },
+        sessionInspector,
+      }),
+    );
+    expect((await view.findByRole("status")).textContent).toBe("2");
   });
 });

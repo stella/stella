@@ -144,7 +144,7 @@
     "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize a conversa.",
     "elsewhereSecret": "Esta etapa precisa de uma chave. Por segurança, chaves são adicionadas na stella no seu computador, não no app.",
     "elsewhereUnreadable": "O aplicativo não conseguiu carregar a próxima etapa. Atualize a conversa ou abra-a na web para continuar.",
-    "emptyTitle": "Ainda não há conversas",
+    "emptyDescription": "Pergunte sobre seus casos e documentos e volte a cada resposta mais tarde.",
     "failure": {
       "aiDeadlineExceeded": "A IA não respondeu a tempo. Tente novamente em instantes.",
       "aiOutputInvalid": "A resposta da IA tinha um formato inesperado. Tente novamente.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Arquivo sem nome"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "O que a nova sentença muda?",
+      "notice": "Qual é o prazo de aviso prévio do contrato de locação?",
+      "reply": "Redija uma resposta ao advogado da outra parte"
+    },
+    "example": "Exemplo"
+  },
   "header": {
     "search": "Pesquisar"
   },
@@ -1069,8 +1077,7 @@
     "create": "Criar",
     "createFailed": "Não foi possível criar o caso. Tente novamente.",
     "duplicatesFailed": "Não foi possível verificar casos com nome parecido.",
-    "emptyDescription": "Seus casos recentes aparecerão aqui.",
-    "emptyTitle": "Ainda não há casos",
+    "emptyDescription": "Tudo sobre o caso de um cliente em um só lugar: documentos, prazos, tempo e faturas.",
     "findClient": "Buscar ou adicionar um contato",
     "groupBy": "Agrupar por",
     "loadFailed": "Não foi possível carregar seus casos.",
@@ -1473,7 +1480,6 @@
     },
     "dueOn": "prazo {day}",
     "dueTitle": "Prazo",
-    "emptyDescription": "As tarefas abertas atribuídas a você aparecerão aqui.",
     "emptyFilteredDescription": "As tarefas que corresponderem a este filtro aparecerão aqui.",
     "emptyFilteredTitle": "Nenhuma tarefa",
     "emptyTitle": "Nenhuma tarefa em aberto",

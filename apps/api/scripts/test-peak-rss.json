@@ -11725,14 +11725,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/entities/get.test.ts": {
-      "peakMb": 336,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/entities/join-folio-collab-room.db.test.ts": {
       "peakMb": 995,
       "baselineMb": 204,
@@ -15341,14 +15333,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/time-entries/create.test.ts": {
-      "peakMb": 217,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/time-entries/export.integration.test.ts": {
       "peakMb": 1491,
       "baselineMb": 223,
@@ -15821,14 +15805,6 @@
         "job": "measure-3"
       }
     },
-    "src/handlers/work-obligations/update.test.ts": {
-      "peakMb": 344,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
     "src/handlers/workspaces/activity-cursor.test.ts": {
       "peakMb": 217,
       "baselineMb": 217,
@@ -15925,14 +15901,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/workspaces/create.test.ts": {
-      "peakMb": 337,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/workspaces/duplicate.db.test.ts": {
       "peakMb": 987,
       "baselineMb": 204,
@@ -16003,14 +15971,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-2"
-      }
-    },
-    "src/handlers/workspaces/read-navigation.test.ts": {
-      "peakMb": 338,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
       }
     },
     "src/handlers/workspaces/read-overview-activity-actors.logic.test.ts": {

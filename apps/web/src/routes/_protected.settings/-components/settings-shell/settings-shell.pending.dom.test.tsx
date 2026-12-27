@@ -125,7 +125,6 @@ test("what the sidebar has a row for keeps the sidebar's icon in the menu", () =
   const sidebar = getWorkspacePrimaryNavItems({
     includeInbox: true,
     includePublicLaw: true,
-    includePublicTools: true,
     includeTimesheets: true,
     publicKnowledge: false,
   });

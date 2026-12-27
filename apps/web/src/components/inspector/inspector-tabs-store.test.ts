@@ -1060,6 +1060,7 @@ describe("revive suggestion", () => {
   test("route-owned view tab: user close suggests, owner unmount close clears", () => {
     registerInspectorView<{ templateId: string }>({
       type: "test-bound-view",
+      audience: "member",
       railIcon: () => null,
       render: () => null,
       validate: (value): value is { templateId: string } =>
@@ -1096,6 +1097,7 @@ describe("revive suggestion", () => {
   test("route leave removes group assignments for closed tabs", () => {
     registerInspectorView<{ templateId: string }>({
       type: "test-grouped-bound-view",
+      audience: "member",
       railIcon: () => null,
       render: () => null,
       validate: (value): value is { templateId: string } =>

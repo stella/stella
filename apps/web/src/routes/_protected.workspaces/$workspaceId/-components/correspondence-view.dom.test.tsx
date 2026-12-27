@@ -164,6 +164,30 @@ test("a matter without messages offers its address", async () => {
   ).toBeDefined();
 });
 
+test("opened rejected deliveries stay open when the first message arrives", async () => {
+  const client = newClient();
+  const hold = (items: Listed[]) =>
+    client.setQueryData(LIST_KEY, {
+      pages: [{ items, nextCursor: null, limit: CORRESPONDENCE_PAGE_SIZE }],
+      pageParams: [undefined],
+    });
+  hold([]);
+  await show(client);
+  const rejected = () =>
+    screen.getByRole("button", { name: en.correspondence.drops.title });
+  fireEvent.click(rejected());
+  expect(rejected().getAttribute("aria-expanded")).toBe("true");
+
+  act(() => {
+    hold([message("a", "new")]);
+  });
+
+  expect(
+    await screen.findByRole("heading", { name: "1 new message" }),
+  ).toBeDefined();
+  expect(rejected().getAttribute("aria-expanded")).toBe("true");
+});
+
 test("the whole address stands behind its own button, to select", async () => {
   await showList([message("a", "handled")], null);
   expect(screen.queryByText(ADDRESS)).toBeNull();

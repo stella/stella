@@ -80,6 +80,7 @@ import {
   assertUsageAvailable,
   recordUsageEvent,
 } from "@/api/lib/usage/usage-ledger";
+import { NO_TOKENS_REPORTED } from "@/api/lib/usage/usage-model-call";
 
 // A model whose provider keeps the audio is offered to members with this
 // decision only, on every client that warns about it. The API lists and
@@ -263,11 +264,12 @@ const settleUsage = async ({
   isByok,
   usageKey,
 }: SettleOptions): Promise<Result<void, SafeDbError | HandlerError<503>>> => {
-  if (!isTranscriptionModelId(result.modelId)) {
+  const { modelId } = result;
+  if (!isTranscriptionModelId(modelId)) {
     return Result.err(managedProviderUnavailable("openrouter"));
   }
   const units = transcriptionUsageUnits({
-    modelId: result.modelId,
+    modelId,
     residency: caller.transcriptionEndpoint,
     durationMs: result.durationMs,
     isByok,
@@ -281,6 +283,13 @@ const settleUsage = async ({
       userId: caller.user.id,
       actionType: "transcription",
       modelTask: "transcription",
+      modelCall: {
+        provider: TRANSCRIPTION_MODELS[modelId].route,
+        requestedModelId: modelId,
+        answeredModelId: undefined,
+        // Transcription is measured in seconds of audio.
+        tokens: NO_TOKENS_REPORTED,
+      },
       serviceTier: "standard",
       isByok,
       ...units,

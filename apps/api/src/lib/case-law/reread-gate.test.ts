@@ -220,18 +220,18 @@ describe("positions in the stored original", () => {
               },
               judge: `${judge} v. r.`,
             },
-            newDoc: { ...changed.newDoc, metadata, judge, textFields },
+            newDoc: {
+              ...changed.newDoc,
+              metadata: { ...metadata, legalSentence: line },
+              judge,
+              textFields,
+            },
           };
           allow(moved);
-          refuse(moved, {
-            textFields: {
-              ...textFields,
-              legalSentence: presentTextField(`${line}X`),
-            },
-          });
+          refuse(moved, { metadata });
           refuse(moved, {
             metadata: {
-              ...metadata,
+              ...moved.newDoc.metadata,
               ustavniStiznost: [{ datum: { sourceValue: "X" } }],
             },
           });

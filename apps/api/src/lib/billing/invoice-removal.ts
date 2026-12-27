@@ -599,7 +599,6 @@ type CorrectInvoiceOptions = {
   invoiceId: SafeId<"invoice">;
   /** The issue date of the credit note, the caller's local today. */
   creditNoteDate: string;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -662,7 +661,6 @@ type CreateReplacementOptions = {
   invoice: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>;
   lines: readonly CorrectableLine[];
   creditNoteId: SafeId<"invoice">;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -675,7 +673,6 @@ const createReplacement = async (
     invoice,
     lines,
     creditNoteId,
-    now,
     recordAuditEvent,
   }: CreateReplacementOptions,
 ): Promise<Result<SafeId<"invoice">, HandlerError>> => {
@@ -735,12 +732,7 @@ const createReplacement = async (
   if (inserted.isErr()) {
     return Result.err(inserted.error);
   }
-  const totals = await recalculateInvoiceTotals(
-    tx,
-    scope,
-    now,
-    recordAuditEvent,
-  );
+  const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
   if (totals.isErr()) {
     return Result.err(totals.error);
   }
@@ -785,7 +777,6 @@ export const correctInvoiceAsAllowed = async (
     workspaceId,
     invoiceId,
     creditNoteDate,
-    now,
     recordAuditEvent,
   }: CorrectInvoiceOptions,
 ): Promise<Result<CorrectedInvoice, HandlerError>> => {
@@ -868,7 +859,6 @@ export const correctInvoiceAsAllowed = async (
         netAmountMinor: line.netAmount,
       })),
     }),
-    now,
     recordAuditEvent,
   });
   if (creditNote.isErr()) {
@@ -883,7 +873,6 @@ export const correctInvoiceAsAllowed = async (
         invoice,
         lines,
         creditNoteId: creditNote.value.id,
-        now,
         recordAuditEvent,
       })
     : Result.ok(kept);

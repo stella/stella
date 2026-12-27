@@ -440,7 +440,6 @@ const moveInvoiceStatus = async (
         to: INVOICE_STATUS.PAID,
         set: {
           paidAt: scope.now,
-          updatedAt: scope.now,
           sentAt:
             invoice.sentAt ??
             (invoice.status === INVOICE_STATUS.SENT ? scope.now : null),
@@ -463,7 +462,7 @@ const moveInvoiceStatus = async (
       options: {
         from: [INVOICE_STATUS.PAID],
         to: INVOICE_STATUS.SENT,
-        set: { paidAt: null, updatedAt: scope.now },
+        set: { paidAt: null },
       },
       recordTransitionAuditEvent,
     });
@@ -482,7 +481,7 @@ const moveInvoiceStatus = async (
       options: {
         from: [INVOICE_STATUS.PAID],
         to: INVOICE_STATUS.FINALIZED,
-        set: { paidAt: null, updatedAt: scope.now },
+        set: { paidAt: null },
       },
       recordTransitionAuditEvent,
     });

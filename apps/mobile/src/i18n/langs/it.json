@@ -144,7 +144,7 @@
     "elsewhereReview": "Controlla le modifiche proposte nell’editor dei documenti. Poi torna qui e aggiorna la chat.",
     "elsewhereSecret": "Questo passaggio richiede una chiave. Per sicurezza, le chiavi si aggiungono in stella sul tuo computer, non nell’app.",
     "elsewhereUnreadable": "L’app non ha potuto caricare il passaggio successivo. Aggiorna la chat o aprila sul web per continuare.",
-    "emptyTitle": "Ancora nessuna conversazione",
+    "emptyDescription": "Faccia domande sulle Sue pratiche e sui documenti e ritrovi ogni risposta più tardi.",
     "failure": {
       "aiDeadlineExceeded": "L’AI non ha risposto in tempo. Riprova tra un momento.",
       "aiOutputInvalid": "La risposta dell’AI aveva un formato imprevisto. Riprova.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "File senza nome"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Che cosa cambia la nuova sentenza?",
+      "notice": "Qual è il termine di preavviso del contratto di locazione?",
+      "reply": "Prepara una risposta all’avvocato della controparte"
+    },
+    "example": "Esempio"
+  },
   "header": {
     "search": "Cerca"
   },
@@ -1069,8 +1077,7 @@
     "create": "Crea",
     "createFailed": "Non è stato possibile creare la pratica. Riprova.",
     "duplicatesFailed": "Non è stato possibile verificare la presenza di pratiche con un nome simile.",
-    "emptyDescription": "Le tue pratiche recenti appariranno qui.",
-    "emptyTitle": "Ancora nessuna pratica",
+    "emptyDescription": "Tutto sul caso di un cliente in un unico posto: documenti, scadenze, tempo e fatture.",
     "findClient": "Trova o aggiungi un contatto",
     "groupBy": "Raggruppa per",
     "loadFailed": "Non è stato possibile caricare le tue pratiche.",
@@ -1473,7 +1480,6 @@
     },
     "dueOn": "scadenza {day}",
     "dueTitle": "Scadenza",
-    "emptyDescription": "Le attività aperte assegnate a te appariranno qui.",
     "emptyFilteredDescription": "Le attività che corrispondono a questo filtro appariranno qui.",
     "emptyFilteredTitle": "Nessuna attività",
     "emptyTitle": "Nessuna attività aperta",

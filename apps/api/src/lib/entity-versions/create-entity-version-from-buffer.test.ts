@@ -75,8 +75,11 @@ let intentStatuses: string[] = [];
 let putsAtIntentReservation: number[] = [];
 
 /** The key `createFileKey` hands the writer for this input. */
+const organizationId = toSafeId<"organization">(
+  "22222222-2222-4222-8222-222222222221",
+);
 const OBJECT_KEY = createFileKey({
-  organizationId: toSafeId<"organization">("org_1"),
+  organizationId,
   workspaceId: toSafeId<"workspace">("ws_1"),
   fileId: "file_1",
   mimeType: DOCX_MIME_TYPE,
@@ -199,7 +202,7 @@ const dependencies = {
 const baseInput = {
   authority: CALLER_AUTHORIZED,
   safeDb,
-  organizationId: toSafeId<"organization">("org_1"),
+  organizationId,
   workspaceId: toSafeId<"workspace">("ws_1"),
   entityId: toSafeId<"entity">("entity_1"),
   userId: toSafeId<"user">("user_1"),

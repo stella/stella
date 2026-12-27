@@ -743,7 +743,12 @@ const copyToWorkspaceHandler = async function* ({
           organizationId,
           tx,
           workspaceIds: [targetWorkspaceId],
-          workspaceMode: "update",
+          ...(deleteSource
+            ? {
+                sourceWorkspaceIds: [sourceWorkspaceId],
+                workspaceMode: "no key update",
+              }
+            : { workspaceMode: "update" }),
         }),
       );
       if (deleteSource) {

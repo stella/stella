@@ -3,6 +3,7 @@ import { and, eq, exists, inArray, ne, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import {
   CHAT_RUN_TARGET_KIND,
   type ChatLocalRunApprovalCeiling,
@@ -556,6 +557,14 @@ export const sharedScopeRefusalOf = async <E>(
     matters: named,
   });
 };
+
+/** The refusal for a thread that is gone, or that the caller cannot read. */
+export const chatThreadNotFoundError = () =>
+  new HandlerError({
+    status: 404,
+    code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+    message: "Chat thread not found",
+  });
 
 /**
  * The refusal a participant gets for an operation only the thread's owner may

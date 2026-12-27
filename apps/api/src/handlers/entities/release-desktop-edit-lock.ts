@@ -16,6 +16,7 @@ import { transition } from "@/api/lib/db/transitions";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import { liveOwnDesktopEditSessionTargetPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
+import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { broadcastSessionEvent } from "@/api/lib/sse";
 
 const config = {
@@ -32,7 +33,14 @@ const config = {
 
 export default createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, user, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    session: { activeOrganizationId: organizationId },
+    workspaceId,
+    body,
+    user,
+    recordAuditEvent,
+  }) {
     // Find the session ID before closing (for SSE notification)
     const releasedSessionId = yield* Result.await(
       safeDb(async (tx) => {
@@ -52,6 +60,7 @@ export default createSafeHandler(
           ]),
         );
         if (session) {
+          const closedAt = new Date();
           const closed = await transition({
             tx,
             spec: TRANSITIONS.desktopEditSessions,
@@ -59,9 +68,14 @@ export default createSafeHandler(
             options: {
               from: ["open"],
               to: "cancelled",
-              set: { closedAt: new Date() },
+              set: { closedAt },
             },
             recordTransitionAuditEvent: async (auditTx) => {
+              // Only an open session resumes from its checkpoint.
+              await scheduleDesktopEditCheckpointCleanup(auditTx, {
+                now: closedAt,
+                sessions: [{ ...session, organizationId }],
+              });
               await recordAuditEvent(auditTx, {
                 action: AUDIT_ACTION.UPDATE,
                 resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,

@@ -47,6 +47,11 @@ type AssistSectionProps = {
   turns: AssistTurn[];
 };
 
+/** What the model is asked for when the reader asks for a reply and no more.
+ *  Never shown, so it is the same in every language of the pane. */
+const REPLY_INSTRUCTION =
+  "Write a reply that answers everything the email asks.";
+
 /** What a screen reader hears when the newest request has been answered. */
 const readyMessage = (turn: AssistTurn | undefined, t: Translate): string => {
   if (turn?.state.type !== "ready") {
@@ -104,7 +109,7 @@ export const AssistSection = ({
     if (kind === "answer" && typed.length === 0) {
       return;
     }
-    const draftIntent = isReply ? t("draftReplyIntent") : t("draftEmailIntent");
+    const draftIntent = isReply ? REPLY_INSTRUCTION : t("draftEmailIntent");
     await onAsk({
       instruction: typed || (kind === "draft" ? draftIntent : ""),
       kind,

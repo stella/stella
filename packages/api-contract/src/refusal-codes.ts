@@ -87,6 +87,7 @@ import type {
   FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   OrganizationLeaveRefusalCode,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
@@ -299,6 +300,7 @@ export type DomainApiRefusalCode =
   | typeof MATTER_REFERENCE_RETIRED_CODE
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE
+  | typeof MATTER_DELETION_BUSY_CODE
   | typeof MEMBER_REMOVAL_BUSY_CODE
   | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
@@ -649,6 +651,7 @@ export type StructuralApiRefusalCode =
   | "same_version"
   | "scim_operation_failed"
   | "scim_token_limit_reached"
+  | "scim_token_not_active"
   | "scim_token_not_found"
   | "search_history_country_clear_pending"
   | "search_history_country_unclassifiable"
@@ -668,12 +671,15 @@ export type StructuralApiRefusalCode =
   | "source_changed"
   | "source_version_not_found"
   | "sso_domain_dns_failed"
+  | "sso_domain_limit_reached"
   | "sso_members_not_signed_in"
   | "sso_oidc_fetch_failed"
   | "sso_oidc_invalid_document"
   | "sso_oidc_invalid_url"
   | "sso_oidc_issuer_mismatch"
   | "sso_oidc_unsupported_issuer"
+  | "sso_provider_in_use_while_required"
+  | "sso_provider_limit_reached"
   | "sso_provider_required"
   | "sso_saml_metadata_fetch_failed"
   | "sso_saml_metadata_invalid_document"

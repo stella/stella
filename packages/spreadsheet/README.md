@@ -13,6 +13,8 @@ Write tables as XLSX workbooks and CSV files, and read CSV.
   to shorten text does so first and says so in the cell.
 - `./csv`: `escapeCSV`, which guards every cell against formula evaluation, and
   the CSV reader.
+- `./import-rows`: `alignImportRows` puts a complete validation or import receipt
+  in input order. It returns `null` for repeated, missing or unexpected positions.
 - `./xml-text`: the escaping an XML part of a document needs.
 
 A number format belongs to a cell, because one column can hold amounts in
