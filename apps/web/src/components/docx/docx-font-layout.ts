@@ -10,10 +10,12 @@ export const afterDocxFontLayout = (
 ) => {
   const doc = container.ownerDocument;
   const fonts = doc.fonts;
-  if (!docxFontsLoading(doc)) {
+  // Painting the destination itself can start a new unicode-range request.
+  if (!("fonts" in doc)) {
     return undefined;
   }
   let frame: number | undefined;
+  // A new interaction anywhere in the document supersedes this opening.
   const inputs = [
     "wheel",
     "pointerdown",
@@ -67,15 +69,13 @@ const markPosition = (root: HTMLElement) => {
  * virtualized it away, Folio can materialize its page from the block again. */
 export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
   const root = container.querySelector<HTMLElement>("[data-folio-scroll]");
-  if (!root || !docxFontsLoading(root.ownerDocument)) {
+  if (!root || !("fonts" in root.ownerDocument)) {
     return undefined;
   }
   const height = root.scrollHeight;
   let before: ReturnType<typeof markPosition>;
   const capture = () => {
-    if (root.ownerDocument.fonts.status === "loading") {
-      before = markPosition(root);
-    }
+    before = markPosition(root) ?? before;
   };
   // Folio schedules the first scroll on a frame. A nearby jump may be smooth.
   const frame = requestAnimationFrame(capture);
@@ -92,7 +92,7 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
       }
       const after = markPosition(root);
       if (!after || !before) {
-        if (height !== root.scrollHeight) {
+        if (before || height !== root.scrollHeight) {
           reveal();
         }
         return;

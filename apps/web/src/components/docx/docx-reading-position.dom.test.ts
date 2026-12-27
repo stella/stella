@@ -220,9 +220,9 @@ test("a shorter save retires the missing page for the tab and the next editor", 
   release();
 });
 
-const pendingFonts = () => {
+const pendingFonts = (initiallyLoading = true) => {
   const fonts = new EventTarget();
-  let loading = true;
+  let loading = initiallyLoading;
   Object.defineProperty(fonts, "status", {
     get: () => (loading ? "loading" : "loaded"),
   });
@@ -232,6 +232,10 @@ const pendingFonts = () => {
     value: fonts,
   });
   return {
+    start: () => {
+      loading = true;
+      fonts.dispatchEvent(new Event("loading"));
+    },
     finish: () => {
       loading = false;
       fonts.dispatchEvent(new Event("loadingdone"));
@@ -331,6 +335,32 @@ test("scrolling after a return cancels the later font adjustment", async () => {
     await nextPaint();
     expect(root.scrollTop).toBe(70);
     stop?.();
+  } finally {
+    fonts.reset();
+  }
+});
+
+test("a later font request can virtualize the mark without changing the page count", async () => {
+  const fonts = pendingFonts(false);
+  try {
+    const { container, root, show } = reader();
+    show([400, 300, 450]);
+    const mark = document.createElement("span");
+    mark.className = "folio-passage-highlight";
+    root.append(mark);
+    const place = createDocxReadingPlace(container);
+    const release = place.attach("file", undefined);
+    let reveals = 0;
+    place.navigated(() => {
+      reveals += 1;
+    });
+    await nextPaint();
+    fonts.start();
+    mark.remove();
+    fonts.finish();
+    await nextPaint();
+    expect(reveals).toBe(1);
+    release();
   } finally {
     fonts.reset();
   }
