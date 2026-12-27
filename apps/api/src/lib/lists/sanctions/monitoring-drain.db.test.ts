@@ -441,10 +441,12 @@ test(
         );
       }
       expect(await audits()).toHaveLength(0);
-      expect(await markFor(contact.id)).toMatchObject({
-        generation: queuedMark.generation,
-        scheduledAt: queuedMark.scheduledAt,
-      });
+      expect(await markFor(contact.id)).toEqual(
+        expect.objectContaining({
+          generation: queuedMark.generation,
+          scheduledAt: queuedMark.scheduledAt,
+        }),
+      );
       expect(
         await scoped(
           async (tx) =>
@@ -1739,11 +1741,13 @@ test(
         expect(afterFailure.coverage).toEqual(beforeAttempt.coverage);
         expect(afterFailure.events).toEqual(beforeAttempt.events);
         expect(afterFailure.marks).toHaveLength(beforeAttempt.marks.length);
-        expect(afterFailure.marks.at(0)).toMatchObject({
-          generation: beforeAttempt.marks.at(0)?.generation,
-          scheduledAt: beforeAttempt.marks.at(0)?.scheduledAt,
-          attemptCount: 1,
-        });
+        expect(afterFailure.marks.at(0)).toEqual(
+          expect.objectContaining({
+            generation: beforeAttempt.marks.at(0)?.generation,
+            scheduledAt: beforeAttempt.marks.at(0)?.scheduledAt,
+            attemptCount: 1,
+          }),
+        );
         expect(
           afterFailure.marks.at(0)?.nextAttemptAt.getTime(),
         ).toBeGreaterThan(attemptNow.getTime());

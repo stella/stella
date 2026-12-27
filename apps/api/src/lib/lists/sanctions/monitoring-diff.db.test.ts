@@ -2055,14 +2055,16 @@ test(
     const reviewed = (
       await tenantDb(async (tx) => await reviewSanctionsMatch(tx, options))
     ).unwrap();
-    expect(reviewed).toMatchObject({
-      disposition: "dismissed",
-      reviewedBy: reviewerId,
-      reviewedAt: now,
-      reviewReason: "Reviewed evidence",
-      reviewedContactFingerprint: initial.contactFingerprint,
-      reviewedEntryHash: initial.entryHash,
-    });
+    expect(reviewed).toEqual(
+      expect.objectContaining({
+        disposition: "dismissed",
+        reviewedBy: reviewerId,
+        reviewedAt: now,
+        reviewReason: "Reviewed evidence",
+        reviewedContactFingerprint: initial.contactFingerprint,
+        reviewedEntryHash: initial.entryHash,
+      }),
+    );
     const audit = {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.CONTACT,
