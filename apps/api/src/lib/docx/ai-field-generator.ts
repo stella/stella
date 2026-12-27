@@ -259,7 +259,7 @@ const undecidedReasonOf = ({
  */
 type FieldChatInput = {
   abortSignal: AbortSignal;
-  aiAnalytics: AiFieldAnalytics | undefined;
+  aiAnalytics: AiFieldAnalytics;
   maxOutputTokens: number;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
@@ -417,7 +417,7 @@ export const buildAiFieldGenerator = ({
   /** When present, prompts that reference a skill get load-skill tools. */
   skillContext?: SkillToolsContext | undefined;
   /** When present, model usage is metered and failures are captured. */
-  aiAnalytics?: AiFieldAnalytics | undefined;
+  aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
   operationSignal?: AbortSignal | undefined;
   /** External model-resolution boundary; supplied by focused integration tests. */
@@ -567,7 +567,7 @@ Reply with only the text for this field — no preamble, no quotes, no markdown.
       if (isOver()) {
         return FIELD_NOT_REACHED;
       }
-      aiAnalytics?.captureError(error);
+      aiAnalytics.captureError(error);
       return {
         type: "failed",
         reason: "generation-failed",
@@ -617,7 +617,7 @@ export const buildAiConditionDecider = ({
   /** When present, prompts that reference a skill get load-skill tools. */
   skillContext?: SkillToolsContext | undefined;
   /** When present, model usage is metered and failures are captured. */
-  aiAnalytics?: AiFieldAnalytics | undefined;
+  aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
   operationSignal?: AbortSignal | undefined;
   /** External model-resolution boundary; supplied by focused integration tests. */
@@ -663,9 +663,9 @@ export const buildAiConditionDecider = ({
         abortSignal: operationSignal,
         timeoutMs: AI_CONDITION_TIMEOUT_MS,
         client: decisionModel,
-        usageMetering: aiAnalytics?.usageMetering
+        usageMetering: aiAnalytics.usageMetering
           ? { ...aiAnalytics.usageMetering, callId: Bun.randomUUIDv7() }
-          : undefined,
+          : ("no_organization" as const),
       };
       const generation = {
         userId: admission.userId,
@@ -772,7 +772,7 @@ export const buildAiConditionDecider = ({
         : { decidedBy: "generative_model", value };
     } catch (error) {
       if (!isOver()) {
-        aiAnalytics?.captureError(error);
+        aiAnalytics.captureError(error);
       }
       return { decidedBy: "undecided", reason: "failed" };
     }
@@ -887,7 +887,7 @@ export const buildAiOccurrenceAdapter = ({
   /** When present, instructions that reference a skill get load-skill tools. */
   skillContext?: SkillToolsContext | undefined;
   /** When present, model usage is metered and failures are captured. */
-  aiAnalytics?: AiFieldAnalytics | undefined;
+  aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
   operationSignal?: AbortSignal | undefined;
   /** External model-resolution boundary; supplied by focused integration tests. */
@@ -994,7 +994,7 @@ export const buildAiOccurrenceAdapter = ({
         : { type: "adapted", renderings: trimmed };
     } catch (error) {
       if (!isOver()) {
-        aiAnalytics?.captureError(error);
+        aiAnalytics.captureError(error);
       }
       return { type: "failed" };
     }

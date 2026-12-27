@@ -7,6 +7,11 @@ import {
   translationLanguageInstruction,
   type TranslationLanguages,
 } from "@/api/lib/bilingual/ai";
+import {
+  type DocumentPrompt,
+  documentPrompt,
+  promptDirective,
+} from "@/api/lib/prompt-safety";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
 const TRANSLATION_TASK = "chat";
@@ -83,13 +88,14 @@ export const translateTaggedSegments = async ({
     tenantWorkspaceIds: [context.workspaceId],
     system: TRANSLATION_SYSTEM,
     systemPromptOrigin: "embeds-untrusted",
-    prompt: `${translationLanguageInstruction(languages)}
+    prompt:
+      documentPrompt`${promptDirective(translationLanguageInstruction(languages))}
 
 Preceding segments (context only, do not return):
 ${preceding.map((segment) => `${segment.id}: ${segment.taggedText}`).join("\n") || "(start of document)"}
 
 Segments to translate:
-${segments.map((segment) => `${segment.id}: ${segment.taggedText}`).join("\n")}`,
+${segments.map((segment) => `${segment.id}: ${segment.taggedText}`).join("\n")}` satisfies DocumentPrompt,
     abortSignal: context.abortSignal,
     deadlineMs: CALL_TIMEOUT_MS,
     outputSchema: translationSchema,

@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Erhält Zugriff",
-    "accessReadSearch": "Lese- und Suchzugriff",
     "approve": "Genehmigen",
     "codeLabel": "Geben Sie den von Ihrem Agenten angezeigten Code ein",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lesen und Suchen",
     "connectedDescription": "Kehren Sie zu Ihrem Agenten zurück, um fortzufahren.",
     "connectedTitle": "Ihr Agent ist verbunden",
-    "description": "Ein KI-Agent fordert in Ihrem Namen Zugriff auf Ihren stella-Arbeitsbereich an. Genehmigen Sie nur, wenn Sie dies veranlasst haben.",
+    "description": "stella kennt den Namen dieser App nicht. Genehmigen Sie nur einen Code, den Sie selbst angefordert haben.",
     "error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
     "errorExpired": "Diese Anfrage ist abgelaufen. Starten Sie die Verbindung erneut über Ihren Agenten.",
     "errorInvalid": "Dieser Code sieht nicht richtig aus. Überprüfen Sie ihn und versuchen Sie es erneut.",

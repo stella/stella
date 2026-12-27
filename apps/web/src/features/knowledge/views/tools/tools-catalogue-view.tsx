@@ -9,7 +9,7 @@ import { compareByLocale } from "@stll/collation";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { TabsFace } from "@stll/ui/control-face";
-import { CheckIcon, GlobeIcon, SearchIcon } from "@stll/ui/icons";
+import { CheckIcon, GlobeIcon, PlusIcon, SearchIcon } from "@stll/ui/icons";
 import {
   InputGroup,
   InputGroupAddon,
@@ -44,6 +44,8 @@ import {
   CollectionMenuTriggerContent,
   CollectionToolbarRow,
 } from "@/components/collection-toolbar.pending";
+import { EmptyScreen } from "@/components/empty-screen";
+import { SkillsPreview } from "@/components/empty-screen-scenes";
 import { McpIcon } from "@/components/mcp-icon";
 import {
   TOOLS_CATALOGUE_KIND_LABEL_KEYS,
@@ -111,8 +113,19 @@ type ToolsCatalogueViewProps<TTool extends KnowledgeTool> = {
   recommendedAction?: ((tools: readonly TTool[]) => ReactNode) | undefined;
   /** Replaces the empty list when the connector filter finds none at all. */
   mcpEmptyAction?: ReactNode;
+  /** Tells the organization's own skills from those that come with stella. */
+  isOwnSkill?: ((tool: TTool) => boolean) | undefined;
+  /** Starts the organization's first own skill; absent for who may not. */
+  onFirstSkill?: (() => void) | undefined;
   /** Dialogs and sheets the route owns. */
   children?: ReactNode;
+};
+
+type ToolGroup<TTool> = {
+  key: string;
+  title: string;
+  description: string | null;
+  tools: readonly TTool[];
 };
 
 /** Pre-populate from the practice countries, plus "EU" when one of them is an
@@ -286,6 +299,8 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
   addAction,
   recommendedAction,
   mcpEmptyAction,
+  isOwnSkill,
+  onFirstSkill,
   children,
 }: ToolsCatalogueViewProps<TTool>) => {
   const t = useTranslations();
@@ -336,12 +351,33 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
   })();
 
   // Recommended tools already lead the list, so they lead their group.
-  const groups = keysOf(USE_GROUPS)
-    .map((use) => ({
-      use,
-      tools: filtered.filter((entry) => toolUse(entry) === use),
-    }))
-    .filter(({ tools }) => tools.length > 0);
+  const groups: ToolGroup<TTool>[] = (
+    filter === "skill" && isOwnSkill !== undefined
+      ? [
+          {
+            key: "own",
+            title: t("knowledge.agentSkills.overview.ownSkills"),
+            description: null,
+            tools: filtered.filter((entry) => isOwnSkill(entry)),
+          },
+          {
+            key: "stella",
+            title: t("knowledge.agentSkills.overview.stellaSkills"),
+            description: null,
+            tools: filtered.filter((entry) => !isOwnSkill(entry)),
+          },
+        ]
+      : keysOf(USE_GROUPS).map((use) => ({
+          key: use,
+          title: t(USE_GROUPS[use].title),
+          description: t(USE_GROUPS[use].description),
+          tools: filtered.filter((entry) => toolUse(entry) === use),
+        }))
+  ).filter(({ tools }) => tools.length > 0);
+  const hasNoOwnSkill =
+    filter === "skill" &&
+    isOwnSkill !== undefined &&
+    !entries.some((entry) => isOwnSkill(entry));
   const hasMcpEntries = entries.some((entry) => entry.kind === "mcp");
   // On a truly empty MCP catalogue, replace the generic "no entries" + reset
   // line with a prominent add-MCP call to action, when the route offers one.
@@ -484,14 +520,36 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
               {mcpEmptyAction}
             </div>
           )}
-          {groups.map(({ use, tools }) => (
-            <ListGroup key={use}>
+          {hasNoOwnSkill && query.trim() === "" && onFirstSkill && (
+            <CollectionEmpty
+              elsewhere={null}
+              // The organization has no own skill whatever the filters say.
+              filters={null}
+              layout="page"
+              noRecords={
+                <EmptyScreen
+                  description={t("knowledge.agentSkills.overview.firstSkill")}
+                  icon={PlusIcon}
+                  label={t("knowledge.agentSkills.newSkill")}
+                  onClick={onFirstSkill}
+                  preview={<SkillsPreview />}
+                />
+              }
+              search={{
+                field: searchFieldRef,
+                onClear: () => setQuery(""),
+                query: toSearchQuery(query),
+              }}
+            />
+          )}
+          {groups.map(({ description, key, title, tools }) => (
+            <ListGroup key={key}>
               <ListGroupHeader>
                 <ListGroupHeading>
-                  <ListGroupTitle>{t(USE_GROUPS[use].title)}</ListGroupTitle>
-                  <ListGroupDescription>
-                    {t(USE_GROUPS[use].description)}
-                  </ListGroupDescription>
+                  <ListGroupTitle>{title}</ListGroupTitle>
+                  {description !== null && (
+                    <ListGroupDescription>{description}</ListGroupDescription>
+                  )}
                 </ListGroupHeading>
                 {recommendedAction !== undefined && (
                   <ListGroupAction>

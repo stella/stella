@@ -54,12 +54,6 @@
     "baselineId": "apps/api/src/handlers/document-types/reorder.ts"
   },
   {
-    "key": "POST /v1/entities/:workspaceId/upload-version",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/entities/versions/upload.ts"
-  },
-  {
     "key": "POST /v1/entity-views/reorder",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
@@ -82,18 +76,6 @@
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
     "baselineId": "apps/api/src/handlers/properties/update.ts"
-  },
-  {
-    "key": "POST /v1/style-sets/:styleSetId/editor",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/style-sets/from-editor/update.ts"
-  },
-  {
-    "key": "POST /v1/style-sets/:styleSetId/source",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/style-sets/replace.ts"
   },
   {
     "key": "POST /v1/templates/:templateId",

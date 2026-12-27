@@ -23,7 +23,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/clauses/variants/update.ts",
   "apps/api/src/handlers/contacts/update.ts",
   "apps/api/src/handlers/document-types/reorder.ts",
-  "apps/api/src/handlers/entities/versions/upload.ts",
   "apps/api/src/handlers/entity-views/reorder.ts",
   "apps/api/src/handlers/entity-views/update.ts",
   "apps/api/src/handlers/fields/upsert.ts",
@@ -32,8 +31,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/playbooks/update.ts",
   "apps/api/src/handlers/properties/update.ts",
   "apps/api/src/handlers/rates/arrangement/update.ts",
-  "apps/api/src/handlers/style-sets/from-editor/update.ts",
-  "apps/api/src/handlers/style-sets/replace.ts",
   "apps/api/src/handlers/tasks/update.ts",
   "apps/api/src/handlers/templates/document/update.ts",
   "apps/api/src/handlers/templates/update.ts",
@@ -47,6 +44,7 @@ const REVISION_PRECONDITIONS = {
   collaborationSnapshot: ["expectedGeneration", "expectedSnapshotRevision"],
   desktopCheckpoint: ["sessionToken"],
   skillCopy: ["expectedCopyVersion"],
+  openedFile: ["expectedFieldId"],
 } as const;
 
 type RevisionFields =

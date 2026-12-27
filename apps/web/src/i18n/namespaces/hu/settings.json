@@ -67,7 +67,7 @@
     "changeInSettings": "Jelentkezzen be a stella alkalmazásba az e-mail-beállítások módosításához.",
     "confirmAction": "Ezen e-mailek kikapcsolása",
     "confirmAllAction": "Összes e-mail kikapcsolása",
-    "confirmBody": "Kapcsolja ki az e-maileket ennél az értesítéstípusnál, vagy a stella összes értesítő e-mailjét. A beállításokban újra bekapcsolhatja őket.",
+    "confirmBody": "Az ilyen típusú értesítésekről nem érkezik több e-mail. A beállításokban újra bekapcsolhatja őket.",
     "confirmTitle": "Leállítja ezeket az e-maileket?",
     "doneAllBody": "Többé nem kap értesítő e-mailt a stellától. A beállításokban újra bekapcsolhatja őket.",
     "doneKindBody": "Többé nem kap e-mailt ehhez: {kind}. A stella beállításaiban újra bekapcsolhatja őket.",

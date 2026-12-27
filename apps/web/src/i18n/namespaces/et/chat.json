@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saadav juurdepääs",
-    "accessReadSearch": "Lugemis- ja otsingujuurdepääs",
     "approve": "Kinnita",
     "codeLabel": "Sisestage oma agendi kuvatud kood",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lugemine ja otsing",
     "connectedDescription": "Jätkamiseks naaske oma agendi juurde.",
     "connectedTitle": "Teie agent on ühendatud",
-    "description": "Tehisintellekti agent taotleb teie nimel juurdepääsu teie stella tööruumile. Kinnitage ainult juhul, kui alustasite seda ise.",
+    "description": "stella ei tea selle rakenduse nime. Kinnitage ainult kood, mille küsisite ise.",
     "error": "Midagi läks valesti. Palun proovige uuesti.",
     "errorExpired": "See päring on aegunud. Alustage ühendust oma agendist uuesti.",
     "errorInvalid": "See kood ei tundu õige. Kontrollige seda ja proovige uuesti.",

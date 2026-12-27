@@ -29,9 +29,10 @@ for (const destination of ["/workspaces", "/law?country=cze"]) {
     });
     await expect(page).toHaveURL(/\/auth\/handoff$/u);
     await expect(
-      page.getByText("Continue as reader@example.test in Example legal team?", {
-        exact: true,
-      }),
+      page.getByText(
+        "This device will be signed in as reader@example.test in Example legal team.",
+        { exact: true },
+      ),
     ).toBeVisible();
     expect(requests).toEqual([
       { code: "sh1_browser_fixture", path: destination },

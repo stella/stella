@@ -67,7 +67,7 @@
     "changeInSettings": "Accedi a stella per modificare le impostazioni delle email.",
     "confirmAction": "Disattiva queste email",
     "confirmAllAction": "Disattiva tutte le email",
-    "confirmBody": "Disattiva le email per questo tipo di notifica, oppure tutte le email di notifica di stella. Puoi riattivarle nelle impostazioni.",
+    "confirmBody": "Le email per questo tipo di notifica si interromperanno. Puoi riattivarle nelle impostazioni.",
     "confirmTitle": "Interrompere queste email?",
     "doneAllBody": "Non riceverai più email di notifica da stella. Puoi riattivarle nelle impostazioni.",
     "doneKindBody": "Non riceverai più email per: {kind}. Puoi riattivarle nelle impostazioni di stella.",

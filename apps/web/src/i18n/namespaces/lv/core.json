@@ -807,6 +807,7 @@
       "ssoProviderUnreachable": "Neizdevās sazināties ar identitātes nodrošinātāju. Mēģiniet vēlreiz pēc brīža.",
       "ssoSamlMetadataInvalidDocument": "Failā vai adresē nav derīgu SAML metadatu.",
       "ssoSeatLimitReached": "Vietu ierobežojums ir sasniegts. Palieliniet to, lai apstiprinātu vairāk cilvēku.",
+      "ssoSignInMethodRequired": "Jūsu organizācijā SSO ir obligāts, un šis ir jūsu vienīgais veids, kā tajā pieteikties. Vispirms lūdziet administratoram padarīt SSO par izvēli.",
       "usageLimitExceeded": "Sasniegts lietošanas limits.",
       "validationInvalid": "Laukā ir vērtība, ko nevar saglabāt.",
       "validationRequired": "Obligātais lauks ir tukšs.",

@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 
 import { AGENT_SKILLS_CHAT_METADATA_MAX } from "@stll/api-contract";
+import { DEFAULT_SKILL_ICON } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import type {
   SlashItem,
@@ -48,7 +50,7 @@ export const skillLastChange = ({
 
 type SlashShortcutRow = Pick<
   ChatPrompt,
-  "command" | "id" | "name" | "scope"
+  "command" | "icon" | "id" | "name" | "scope"
 > & {
   prompt: string;
 };
@@ -59,6 +61,8 @@ type SlashSkillRow = {
   body?: string | null;
   description: string;
   enabled: boolean;
+  /** Absent for a built-in skill, which carries the common one. */
+  icon?: SkillIconName;
   id: string;
   name: string;
   scope: SlashSkillScope;
@@ -160,6 +164,7 @@ export const buildChatSlashItems = ({
   const promptItems: SlashItem[] = shortcuts.map((shortcut) => ({
     kind: "prompt" as const,
     prompt: {
+      icon: shortcut.icon,
       id: shortcut.id,
       scope: shortcut.scope,
       name: shortcut.name,
@@ -197,6 +202,7 @@ export const buildChatSlashItems = ({
       name: row.name,
       slug: row.slug,
       description: row.description,
+      icon: row.icon ?? DEFAULT_SKILL_ICON,
       scope: row.scope,
     },
   }));
@@ -227,6 +233,7 @@ export const commandShortcutRowsFromSkillPages = (
       continue;
     }
     rows.push({
+      icon: row.icon,
       id: row.id,
       scope: row.scope,
       name: row.name,

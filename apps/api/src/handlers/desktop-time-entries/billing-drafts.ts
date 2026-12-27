@@ -39,6 +39,7 @@ import {
 } from "@/api/lib/load/request-time-limits";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
 import {
@@ -765,7 +766,10 @@ export const createDesktopBillingDraftEndpoint = ({
                     ...account,
                     actionType: "chat",
                     serviceTier: "standard",
-                    workspaceId: null,
+                    workspaceId:
+                      (context.matters.length === 1
+                        ? context.matters.at(0)?.matterId
+                        : null) ?? noMatter("multiple_matters"),
                   },
                 });
                 const generation = {

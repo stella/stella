@@ -13,10 +13,12 @@ import {
   LandmarkIcon,
   LibraryIcon,
   PlugIcon,
-  SkillIcon,
 } from "@stll/ui/icons";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { DEFAULT_SKILL_ICON } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { cn } from "@stll/ui/utils";
 
 import { openCaseLawDecision } from "@/components/chat/case-law-open";
@@ -226,6 +228,11 @@ const matterCssColor = (matter: ReferenceMatterColor): string | undefined => {
   }
 };
 
+/** Public Markdown can render a reference without loading a member's skills. */
+export const SkillReferenceIconContext = createContext<
+  (skill: { skillName: string }) => SkillIconName
+>(() => DEFAULT_SKILL_ICON);
+
 const ReferenceGlyphIcon = ({
   glyph,
   matter,
@@ -233,6 +240,7 @@ const ReferenceGlyphIcon = ({
   glyph: ReferenceGlyph;
   matter: ReferenceMatterColor;
 }) => {
+  const skillIconOf = use(SkillReferenceIconContext);
   switch (glyph.type) {
     case "entity":
       // The wrapper carries the matter colour; a monochrome kind glyph
@@ -259,7 +267,9 @@ const ReferenceGlyphIcon = ({
     case "decision":
       return <LandmarkIcon className={GLYPH_CLASS} />;
     case "skill":
-      return <SkillIcon className={GLYPH_CLASS} />;
+      return (
+        <SkillMark icon={skillIconOf({ skillName: glyph.slug })} size={16} />
+      );
     case "corpus":
       return glyph.corpus === "case_law" ? (
         <LandmarkIcon className={GLYPH_CLASS} />

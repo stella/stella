@@ -1601,9 +1601,13 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     forValidation,
   });
   const skillPackageTools = createSkillPackageTools({
-    onSaved: async (skillId) => {
+    onSaved: async (skillId, copyVersion) => {
       if (skillBuild.buildThread !== null) {
-        await linkSavedSkillToBuild({ ...skillBuild.buildThread, skillId });
+        await linkSavedSkillToBuild({
+          ...skillBuild.buildThread,
+          skillId,
+          copyVersion,
+        });
       }
     },
     editSnapshot,
@@ -1841,6 +1845,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const templateTools = canUseTemplates
     ? withAccountAuthorizedTemplateFill(
         createTemplateTools({
+          workspaceId: requestWorkspaceId,
           scopedDb,
           safeDb,
           organizationId,
@@ -1861,6 +1866,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   // `use` but not `create`) cannot reach authoring assistance.
   const templateAuthoringTools = areTemplateAuthoringToolsRegistered(memberRole)
     ? createTemplateAuthoringTools({
+        workspaceId: requestWorkspaceId,
         safeDb,
         organizationId,
         modelAdmission,

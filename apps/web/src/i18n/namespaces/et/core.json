@@ -807,6 +807,7 @@
       "ssoProviderUnreachable": "Identiteedipakkujaga ei saadud ühendust. Proovige varsti uuesti.",
       "ssoSamlMetadataInvalidDocument": "Fail või aadress ei sisalda kehtivaid SAML-metaandmeid.",
       "ssoSeatLimitReached": "Kohtade piirang on täis. Rohkemate inimeste kinnitamiseks suurendage seda.",
+      "ssoSignInMethodRequired": "Teie organisatsioonis on SSO nõutud ja see on teie ainus viis sinna sisse logida. Paluge administraatoril SSO esmalt valikuliseks muuta.",
       "usageLimitExceeded": "Kasutuslimiit on täis.",
       "validationInvalid": "Väljal on väärtus, mida ei saa salvestada.",
       "validationRequired": "Kohustuslik väli on tühi.",

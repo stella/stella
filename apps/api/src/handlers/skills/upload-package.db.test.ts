@@ -73,15 +73,18 @@ const upload = async (file: File) =>
 
 const packageFile = async ({
   command,
+  icon,
   slug,
 }: {
   command: string | null;
+  icon?: string;
   slug: string;
 }) => {
   const zip = new ZipArchive();
   for (const entry of buildSkillPackage({
     command,
     displayName: "Contract review",
+    ...(icon === undefined ? {} : { icon }),
     resources: [
       {
         bytes: new TextEncoder().encode("- parties\n"),
@@ -100,6 +103,7 @@ const storedSkills = async (slugPrefix: string) =>
   await testDb
     .select({
       command: agentSkills.command,
+      icon: agentSkills.icon,
       name: agentSkills.name,
       slug: agentSkills.slug,
     })
@@ -118,14 +122,35 @@ describe("skill package import", () => {
     const slug = `package-${Bun.randomUUIDv7().slice(-8)}`;
     const command = `cmd${Bun.randomUUIDv7().slice(-8)}`;
 
-    const first = await upload(await packageFile({ command, slug }));
-    const second = await upload(await packageFile({ command, slug }));
+    const first = await upload(
+      await packageFile({ command, icon: "lease", slug }),
+    );
+    const second = await upload(
+      await packageFile({ command, icon: "lease", slug }),
+    );
 
     expect("code" in first || "code" in second).toBe(false);
     expect(await storedSkills(slug)).toEqual([
-      { command, name: "Contract review", slug },
+      { command, icon: "lease", name: "Contract review", slug },
       // The copy keeps the name; the command stays with the skill holding it.
-      { command: null, name: "Contract review", slug: `${slug}-2` },
+      {
+        command: null,
+        icon: "lease",
+        name: "Contract review",
+        slug: `${slug}-2`,
+      },
+    ]);
+  });
+
+  test("an unknown icon leaves the imported skill without a stored choice", async () => {
+    const slug = `package-${Bun.randomUUIDv7().slice(-8)}`;
+    const result = await upload(
+      await packageFile({ command: null, icon: "future-icon", slug }),
+    );
+
+    expect("code" in result).toBe(false);
+    expect(await storedSkills(slug)).toEqual([
+      { command: null, icon: null, name: "Contract review", slug },
     ]);
   });
 
@@ -136,7 +161,7 @@ describe("skill package import", () => {
 
     expect("code" in result).toBe(false);
     expect(await storedSkills(slug)).toEqual([
-      { command: null, name: "Contract review", slug },
+      { command: null, icon: null, name: "Contract review", slug },
     ]);
   });
 });

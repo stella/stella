@@ -23,6 +23,7 @@ import type {
   JustificationFilenames,
 } from "@/api/lib/workflow/parse-justifications";
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 
 const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
@@ -249,6 +250,7 @@ describe("review extraction outcomes", () => {
     output: WorkflowDataOutput,
   ) =>
     await extractAskContents({
+      usageMetering: testUsageMetering(),
       asks: [ask],
       resolvedFiles,
       abortSignal: new AbortController().signal,

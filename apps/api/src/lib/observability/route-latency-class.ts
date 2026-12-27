@@ -558,6 +558,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/time-timers": "crud",
   "GET /v1/time-timers/admin": "crud",
   "GET /v1/usage/access": "crud",
+  "GET /v1/usage/activity": "crud",
+  "GET /v1/usage/activity/self": "crud",
   "GET /v1/usage/assignments": "crud",
   "GET /v1/usage/entitlement": "crud",
   "GET /v1/usage/lane": "crud",

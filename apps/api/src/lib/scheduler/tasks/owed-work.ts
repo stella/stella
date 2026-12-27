@@ -15,6 +15,7 @@ import { tokenRevocationWork } from "@/api/lib/mcp-upstream/token-revocation-wor
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { signalEventWork } from "@/api/lib/signals/event-notifications";
 import { taskAssignedWork } from "@/api/lib/tasks/assignment-notifications";
+import { heldUploadWork } from "@/api/lib/uploads/held-upload-work";
 
 export const RUN_OWED_WORK_TASK = "owedWork.run" as const;
 
@@ -34,6 +35,7 @@ export const OWED_WORKS = {
   chat_shared: chatSharedWork,
   document_comment_mention: documentCommentMentionWork,
   signal_event: signalEventWork,
+  held_upload: heldUploadWork,
 } satisfies Record<OwedWorkKind, OwedWork>;
 
 export const createOwedWorkTask =

@@ -233,6 +233,13 @@ import { grantsProfileRead } from "@/api/lib/auth/microsoft365/capabilities";
 import { readProfilePhoto } from "@/api/lib/auth/microsoft365/profile-photo";
 import { sendNewDeviceNotice } from "@/api/lib/auth/new-device-notice";
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
+import {
+  admitOAuthCode,
+  admitStoredTokenCode,
+  consentGrantForWrite,
+  consentSessionLookup,
+  createOAuthConsentAnswerPlugin,
+} from "@/api/lib/auth/oauth-consent-answer";
 import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
@@ -478,7 +485,10 @@ import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignme
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { mapMembershipInvariantError } from "@/api/lib/membership-role-invariants";
-import { recordOAuthGrantingSession } from "@/api/lib/oauth-connections";
+import {
+  recordOAuthGrantingSession,
+  writeAnsweredOAuthGrant,
+} from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
   getAllowedClientResourceIdentifiers,
@@ -2050,25 +2060,61 @@ export const createAuth = (
   };
 
   const rawAuthAdapter = createAuthenticationAdapter(rootDb);
+  const liveSessionWhere = ({ sessionId, userId }: SessionLookup) =>
+    and(
+      eq(authSession.id, sessionId),
+      eq(authSession.userId, userId),
+      liveSessionPredicate(new Date()),
+    );
+
   /** Whether the stored session a cached snapshot names still holds. */
-  const hasLiveSession = async ({
-    sessionId,
-    userId,
-  }: SessionLookup): Promise<boolean> => {
+  const hasLiveSession = async (lookup: SessionLookup): Promise<boolean> => {
     const rows = await rawAuthAdapter
       .reader()
       .select({ id: authSession.id })
       .from(authSession)
-      .where(
-        and(
-          eq(authSession.id, sessionId),
-          eq(authSession.userId, userId),
-          liveSessionPredicate(new Date()),
-        ),
-      )
+      .where(liveSessionWhere(lookup))
       .limit(1);
     return rows.length === 1;
   };
+
+  const checkSessionForConsent =
+    (consent: NonNullable<ReturnType<typeof consentSessionLookup>>) =>
+    async (lookup: SessionLookup) => {
+      const [row] = await rawAuthAdapter
+        .reader()
+        .select({
+          organizationId: authSession.activeOrganizationId,
+          heldId: oauthConsent.id,
+          heldScopes: oauthConsent.scopes,
+        })
+        .from(authSession)
+        .leftJoin(
+          oauthConsent,
+          and(
+            eq(oauthConsent.clientId, consent.clientId),
+            eq(oauthConsent.userId, authSession.userId),
+            eq(oauthConsent.referenceId, authSession.activeOrganizationId),
+          ),
+        )
+        .where(liveSessionWhere(lookup))
+        .limit(1);
+      if (!row) {
+        return false;
+      }
+      consent.remember({
+        userId: lookup.userId,
+        organizationId: row.organizationId,
+        held:
+          row.heldId === null
+            ? null
+            : {
+                id: row.heldId,
+                scopes: row.heldScopes ?? panic("A stored grant has scopes"),
+              },
+      });
+      return true;
+    };
   /**
    * The account and grant a provider token is issued under. Tokens without a
    * user (client credentials) carry no account credential.
@@ -2131,90 +2177,158 @@ export const createAuth = (
           });
         }
       },
-      protectCreate: (raw) => async (args) => {
-        const table = requireAuthRetention({ model: args.model });
-        const grant = providerGrantTokenAuthority(args.model, args.data);
-        const clientId =
-          table === "verification"
-            ? authorizationClientId(args.data)
-            : undefined;
-        if (!clientId && grant === undefined) {
-          return await raw.create(args);
-        }
-        // Decided before the write's transaction: the refusal is audited on
-        // its own connection, and every request with the token is decided
-        // again, so this check only keeps a refused grant from being minted.
-        if (grant !== undefined && grant.organizationId !== null) {
-          await refuseGrantUnlessOrganizationAdmits(
-            {
-              organizationId: grant.organizationId,
-              userId: grant.userId,
-              sessionId: grant.sessionId,
-              clientId: grant.clientId,
-            },
-            tryGetCurrentAuthEndpointContext()?.request ?? null,
-            // A stored token: auto-connect answers only a signed access
-            // token, which writes no row.
-            ENFORCED_GRANT_RULES,
-          );
-        }
-        return await rootDb.transaction(async (tx) => {
-          // The provider writes each token on its own; the fence makes an
-          // account reset either delete the token or refuse it.
-          if (
-            grant !== undefined &&
-            (await CredentialIssuanceFence.holdForGrant(tx, grant)) === null
-          ) {
-            throw new APIError("BAD_REQUEST", {
-              error: "invalid_grant",
-              error_description: "The authorization is no longer valid.",
-            });
-          }
-          if (grant !== undefined && grant.organizationId !== null) {
-            await refuseTokenUnlessSsoAdmits(tx, {
-              organizationId: grant.organizationId,
-              userId: grant.userId,
-              sessionId: grant.sessionId,
-            });
-            // A grant that predates its recorded session takes the one its own
-            // token names; a recorded one is never replaced by a refresh.
-            if (grant.sessionId !== null && grant.clientId !== null) {
-              // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
-              await tx
-                .update(oauthConsent)
-                .set({ grantingSessionId: grant.sessionId })
-                .where(
-                  and(
-                    eq(oauthConsent.clientId, grant.clientId),
-                    eq(oauthConsent.userId, grant.userId),
-                    eq(oauthConsent.referenceId, grant.organizationId),
-                    isNull(oauthConsent.grantingSessionId),
-                  ),
-                );
+      protectCreate:
+        (raw) =>
+        async <T extends Record<string, unknown>, R = T>(
+          args: Parameters<typeof raw.create<T, R>>[0],
+        ): Promise<R> => {
+          const table = requireAuthRetention({ model: args.model });
+          if (args.model === "oauthConsent") {
+            const answer = consentGrantForWrite(
+              tryGetCurrentAuthEndpointContext()?.request,
+              args.data,
+            );
+            if (
+              answer &&
+              answer.declinedScopes.length > 0 &&
+              args.data["referenceId"] === answer.referenceId
+            ) {
+              return await writeAnsweredOAuthGrant(
+                { ...answer, held: null },
+                async (tx) =>
+                  await drizzleAdapter(
+                    tx,
+                    AUTH_DATABASE_ADAPTER_OPTIONS,
+                  )(options).create<T, R>(args),
+              );
             }
           }
-          if (clientId) {
-            const clients = await tx.execute(
-              sql`select client_id from oauth_client where client_id = ${clientId} for key share`,
+          const grant = providerGrantTokenAuthority(args.model, args.data);
+          const clientId =
+            table === "verification"
+              ? authorizationClientId(args.data)
+              : undefined;
+          if (!clientId && grant === undefined) {
+            return await raw.create<T, R>(args);
+          }
+          // Decided before the write's transaction: the refusal is audited on
+          // its own connection, and every request with the token is decided
+          // again, so this check only keeps a refused grant from being minted.
+          if (grant !== undefined && grant.organizationId !== null) {
+            await refuseGrantUnlessOrganizationAdmits(
+              {
+                organizationId: grant.organizationId,
+                userId: grant.userId,
+                sessionId: grant.sessionId,
+                clientId: grant.clientId,
+              },
+              tryGetCurrentAuthEndpointContext()?.request ?? null,
+              // A stored token: auto-connect answers only a signed access
+              // token, which writes no row.
+              ENFORCED_GRANT_RULES,
             );
-            if (clients.length === 0) {
+          }
+          return await rootDb.transaction(async (tx) => {
+            // The provider writes each token on its own; the fence makes an
+            // account reset either delete the token or refuse it.
+            if (
+              grant !== undefined &&
+              (await CredentialIssuanceFence.holdForGrant(tx, grant)) === null
+            ) {
               throw new APIError("BAD_REQUEST", {
-                message: "Authorization client is unavailable.",
+                error: "invalid_grant",
+                error_description: "The authorization is no longer valid.",
               });
             }
-          }
-          return await drizzleAdapter(
-            tx,
-            AUTH_DATABASE_ADAPTER_OPTIONS,
-          )(options).create(args);
-        });
-      },
+            if (grant !== undefined && grant.organizationId !== null) {
+              await refuseTokenUnlessSsoAdmits(tx, {
+                organizationId: grant.organizationId,
+                userId: grant.userId,
+                sessionId: grant.sessionId,
+              });
+              // A grant that predates its recorded session takes the one its own
+              // token names; a recorded one is never replaced by a refresh.
+              if (grant.sessionId !== null && grant.clientId !== null) {
+                // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
+                await tx
+                  .update(oauthConsent)
+                  .set({ grantingSessionId: grant.sessionId })
+                  .where(
+                    and(
+                      eq(oauthConsent.clientId, grant.clientId),
+                      eq(oauthConsent.userId, grant.userId),
+                      eq(oauthConsent.referenceId, grant.organizationId),
+                      isNull(oauthConsent.grantingSessionId),
+                    ),
+                  );
+              }
+            }
+            if (clientId) {
+              const clients = await tx.execute(
+                sql`select client_id from oauth_client where client_id = ${clientId} for key share`,
+              );
+              if (clients.length === 0) {
+                throw new APIError("BAD_REQUEST", {
+                  message: "Authorization client is unavailable.",
+                });
+              }
+            }
+            return await drizzleAdapter(
+              tx,
+              AUTH_DATABASE_ADAPTER_OPTIONS,
+            )(options).create(args);
+          });
+        },
     });
     return {
       ...adapter,
       // The hook's preflight cannot hold a lock across this plugin write.
       // Translate the database's final refusal at the adapter boundary.
       update: async <T>(args: Parameters<typeof adapter.update>[0]) => {
+        if (args.model === "oauthConsent") {
+          const answer = consentGrantForWrite(
+            tryGetCurrentAuthEndpointContext()?.request,
+            args.update,
+          );
+          if (answer?.keptScopes.some(isMcpResourceScope)) {
+            return await writeAnsweredOAuthGrant(answer, async (tx) => {
+              const unavailable = () =>
+                Result.err(
+                  new APIError("BAD_REQUEST", {
+                    message: "Authorization unavailable.",
+                  }),
+                );
+              const { held } = answer;
+              if (
+                !held ||
+                !args.where.some(
+                  ({ field, value }) => field === "id" && value === held.id,
+                )
+              ) {
+                return valueOrThrow<never>(unavailable());
+              }
+              // Compare the grant shown to the user in the write itself. A
+              // concurrent change requires a fresh answer.
+              const updated = await drizzleAdapter(
+                tx,
+                AUTH_DATABASE_ADAPTER_OPTIONS,
+              )(options).update<T>({
+                ...args,
+                where: [
+                  ...args.where,
+                  { field: "userId", value: answer.userId },
+                  { field: "clientId", value: answer.clientId },
+                  { field: "referenceId", value: answer.referenceId },
+                  { field: "scopes", value: held.scopes },
+                ],
+              });
+              if (updated === null) {
+                return valueOrThrow<never>(unavailable());
+              }
+              return updated;
+            });
+          }
+        }
         const update = await Result.tryPromise({
           try: async () => await adapter.update<T>(args),
           catch: mapMembershipInvariantError,
@@ -3345,7 +3459,8 @@ export const createAuth = (
                   // refresh leaves the grant ended. Introspection re-derives
                   // an opaque token's claims with no grant type.
                   let recorded:
-                    { grant: { id: string } | undefined } | undefined;
+                    | { grant: { id: string; scopes: string[] } | undefined }
+                    | undefined;
                   let autoConnectClaims: Record<string, string> = {};
                   if (
                     input.grantType !== undefined &&
@@ -3395,12 +3510,26 @@ export const createAuth = (
                     if (input.sessionId !== undefined) {
                       recorded = {
                         grant: await recordOAuthGrantingSession({
+                          requiredScopes:
+                            input.grantType === "authorization_code" &&
+                            input.client.skipConsent !== true
+                              ? input.scopes
+                              : [],
                           clientId: input.client.clientId,
                           userId: input.user.id,
                           referenceId: input.referenceId,
                           sessionId: input.sessionId,
                         }),
                       };
+                    }
+                    if (input.grantType === "authorization_code") {
+                      valueOrThrow(
+                        admitOAuthCode({
+                          granted: recorded?.grant?.scopes ?? null,
+                          scopes: input.scopes,
+                          skipConsent: input.client.skipConsent === true,
+                        }),
+                      );
                     }
                   }
                   const claims = await getServiceOAuthClaims(input);
@@ -3447,6 +3576,16 @@ export const createAuth = (
                 ),
             }),
           ],
+          customTokenResponseFields: async ({ scopes, verificationValue }) => {
+            valueOrThrow(
+              await admitStoredTokenCode({
+                body: tryGetCurrentAuthEndpointContext()?.body,
+                code: verificationValue,
+                scopes,
+              }),
+            );
+            return {};
+          },
           accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,
           refreshTokenExpiresIn: REFRESH_TOKEN_EXPIRES_IN,
           refreshTokenReuseInterval: REFRESH_TOKEN_REUSE_INTERVAL,
@@ -3584,6 +3723,11 @@ export const createAuth = (
           },
         },
       ),
+      // After the provider, whose own hook checks the request's signature.
+      createOAuthConsentAnswerPlugin(
+        [env.FRONTEND_URL, getAuthIssuerUrl()],
+        valueOrThrow,
+      ),
       oauthUiFragmentBridgePlugin,
       createSocialLinkHintPlugin(getOAuthState),
       createSessionTokenRedactionPlugin(createAuthMiddleware),
@@ -3600,7 +3744,15 @@ export const createAuth = (
           return undefined;
         }
         // First, so a refused request has reached nothing else.
-        valueOrThrow(await requireStoredSession({ ctx, hasLiveSession }));
+        const consent = consentSessionLookup(ctx);
+        valueOrThrow(
+          await requireStoredSession({
+            ctx,
+            hasLiveSession: consent
+              ? checkSessionForConsent(consent)
+              : hasLiveSession,
+          }),
+        );
         valueOrThrow(await requirePageMember(ctx));
         if (demoConfig.email) {
           const body: unknown = ctx.body;
@@ -3698,6 +3850,10 @@ export const createAuth = (
         // The endpoint goes by the session just read from storage, whose
         // organization can be newer than the browser's snapshot.
         valueOrThrow(await requirePageMember(ctx));
+        // A change between the two session reads must stop before storage.
+        if (consent) {
+          valueOrThrow(consent.admit(ctx.context.session));
+        }
         if (authoritative) {
           return authoritative;
         }

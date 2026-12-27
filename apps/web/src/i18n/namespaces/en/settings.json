@@ -67,7 +67,7 @@
     "changeInSettings": "Sign in to stella to change your email settings.",
     "confirmAction": "Turn off these emails",
     "confirmAllAction": "Turn off all emails",
-    "confirmBody": "Turn off emails for this kind of notification, or turn off all notification emails from stella. You can turn them on again in your settings.",
+    "confirmBody": "Emails for this kind of notification will stop. You can turn them on again in your settings.",
     "confirmTitle": "Stop these emails?",
     "doneAllBody": "You will no longer get notification emails from stella. You can turn them on again in your settings.",
     "doneKindBody": "You will no longer get emails for: {kind}. You can turn them on again in your stella settings.",

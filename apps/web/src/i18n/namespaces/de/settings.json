@@ -67,7 +67,7 @@
     "changeInSettings": "Melden Sie sich bei stella an, um Ihre E-Mail-Einstellungen zu ändern.",
     "confirmAction": "Diese E-Mails deaktivieren",
     "confirmAllAction": "Alle E-Mails deaktivieren",
-    "confirmBody": "Deaktivieren Sie E-Mails für diese Art von Benachrichtigung oder alle Benachrichtigungs-E-Mails von stella. Sie können sie in Ihren Einstellungen wieder aktivieren.",
+    "confirmBody": "E-Mails für diese Art von Benachrichtigung werden beendet. Sie können sie in Ihren Einstellungen wieder aktivieren.",
     "confirmTitle": "Diese E-Mails abbestellen?",
     "doneAllBody": "Sie erhalten keine Benachrichtigungs-E-Mails von stella mehr. Sie können sie in Ihren Einstellungen wieder aktivieren.",
     "doneKindBody": "Sie erhalten keine E-Mails mehr für: {kind}. Sie können sie in Ihren stella-Einstellungen wieder aktivieren.",

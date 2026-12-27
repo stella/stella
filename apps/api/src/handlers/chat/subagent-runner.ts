@@ -52,6 +52,7 @@ import {
   addTokenUsage,
   tokenUsageFromTerminalChunk,
 } from "@/api/lib/tanstack-ai-usage";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 type RunSubagentMetering = {
   safeDb: SafeDb;
@@ -376,7 +377,7 @@ export const runSubagent = async (
       safeDb: options.metering.safeDb,
       serviceTier: options.metering.serviceTier,
       userId: options.metering.userId,
-      workspaceId: options.metering.workspaceId,
+      workspaceId: options.metering.workspaceId ?? noMatter("unscoped_chat"),
     },
     feature: options.metering.feature,
     modelTask: options.task,
@@ -439,7 +440,8 @@ export const runSubagent = async (
 
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary: options.thirdPartyBoundary,
-    value: [options.systemSafe, options.systemUntrusted, options.messages],
+    messages: options.messages,
+    texts: [options.systemSafe, options.systemUntrusted],
   });
 
   // Same split as `streamChat`: only the parent model's brief is anonymized.

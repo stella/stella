@@ -738,6 +738,7 @@ const SURFACE_SHOWS = {
   },
   "thread-recap": async (orgAIConfig) => {
     const outcome = await generateThreadRecapText({
+      safeDb: safeDbOf(),
       completion: cloudOnlyCompletionDeps(),
       messages: chatMessagesOf(TRANSCRIPT),
       organizationId: ids.orgA,

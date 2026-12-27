@@ -82,6 +82,7 @@ import {
 } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 // The browsing sub-agent. The main chat model hands it a task through the
 // `browse_web` tool; a child run on the organization's `browse` model role
@@ -476,7 +477,7 @@ const meterBrowseRun = (options: BrowseWebAgentOptions): BrowseRunMeter =>
       safeDb: options.safeDb,
       serviceTier: "standard",
       userId: options.userId,
-      workspaceId: options.workspaceId,
+      workspaceId: options.workspaceId ?? noMatter("unscoped_chat"),
     },
     feature: options.feature,
     modelOverrideGroup: "browse",
@@ -529,10 +530,11 @@ const runBrowseWeb = async function* (
 
   // The task is the main model's own text: it crosses the boundary as
   // message content does (`runSubagent` treats its brief the same way).
-  reserveThirdPartyBoundarySourcePlaceholders({ boundary, value: [input] });
+  const brief = taskText(input);
+  reserveThirdPartyBoundarySourcePlaceholders({ boundary, texts: [brief] });
   const preparedTask = await prepareTextForThirdParty({
     boundary,
-    text: taskText(input),
+    text: brief,
   });
   if (Result.isError(preparedTask)) {
     // Refused at the boundary: the run fails with the refusal, as a turn

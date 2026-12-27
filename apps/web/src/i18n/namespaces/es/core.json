@@ -807,6 +807,7 @@
       "ssoProviderUnreachable": "No se pudo contactar con el proveedor de identidad. Inténtalo de nuevo en un momento.",
       "ssoSamlMetadataInvalidDocument": "El archivo o la dirección no contiene metadatos SAML válidos.",
       "ssoSeatLimitReached": "Se ha alcanzado el límite de puestos. Auméntalo para aprobar a más personas.",
+      "ssoSignInMethodRequired": "Tu organización exige el SSO y esta es tu única forma de iniciar sesión en ella. Pide primero a un administrador que haga que el SSO sea opcional.",
       "usageLimitExceeded": "Se alcanzó el límite de uso.",
       "validationInvalid": "Un campo tiene un valor que no se puede guardar.",
       "validationRequired": "Un campo obligatorio está vacío.",

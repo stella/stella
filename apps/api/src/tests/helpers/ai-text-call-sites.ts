@@ -40,6 +40,7 @@ import type {
   TextGenerationOutcome,
 } from "@/api/tests/helpers/ai-text-replay";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import type { ProviderWireCassette } from "@/api/tests/helpers/provider-wire-cassette";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
@@ -74,6 +75,7 @@ const seamDriver = (
       const settled = await Result.tryPromise({
         try: async () =>
           await generateTanStackTextForTask({
+            analytics: testModelAnalytics(),
             admission: testModelAdmission(organizationId),
             caching: { enabled: false, reason: "org-disabled" },
             dataClass: "customer",
@@ -294,6 +296,7 @@ const chatCompactionDriver = textCallSiteDriver({
     // Chat compaction always settles: a failure trims the history instead.
     const result = Result.ok(
       await compactChatMessagesForModel({
+        aiAnalytics: testModelAnalytics(),
         ...compactionOptions(cassette),
         boundary: { type: "raw" },
         messages: chatThread,
@@ -329,6 +332,7 @@ const modelCompactionDriver = textCallSiteDriver({
   run: async (cassette) => {
     const summaryErrors: HandlerError[] = [];
     const result = await compactModelMessagesForModel({
+      aiAnalytics: testModelAnalytics(),
       ...compactionOptions(cassette),
       messages: modelThread,
       onSummaryError: (error) => {
@@ -390,6 +394,7 @@ const emailSummaryDriver = textCallSiteDriver({
       managedAIResidency: "eu",
       caching: { enabled: false, reason: "org-disabled" },
       analytics: createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_member",
         dataClass: "customer",
         feature: "email.summarize",
         modelTier: admission.modelTier,

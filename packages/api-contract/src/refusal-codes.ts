@@ -447,6 +447,8 @@ export type StructuralApiRefusalCode =
   | "entity_transfer_source_in_use"
   | "entity_transfer_source_limit"
   | "entity_transfer_source_referenced"
+  | "entity_transfer_unavailable"
+  | "entity_transfer_unsaved_text"
   | "entry_adjustment_forbidden"
   | "fact_detail_required"
   | "fact_extraction_enqueue_failed"

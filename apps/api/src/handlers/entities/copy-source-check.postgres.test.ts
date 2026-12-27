@@ -1,10 +1,11 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { createTestClock } from "@stll/test-kit";
 
-import { organization, user } from "@/api/db/auth-schema";
+import { member, organization, user } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -14,6 +15,7 @@ import {
   entityVersions,
   fields,
   properties,
+  workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
@@ -27,7 +29,10 @@ import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryptio
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -40,6 +45,7 @@ import {
 } from "./copy-utils";
 import { openDesktopEditSessionHandler } from "./open-desktop-edit-session";
 
+const clock = createTestClock();
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const noAudit = async () => undefined;
@@ -95,7 +101,7 @@ if (!databaseUrl || !runPostgresTests) {
             id: organizationId,
             name: "Transfer concurrency",
             slug: organizationId,
-            createdAt: new Date(),
+            createdAt: new Date(clock.now()),
           });
           await setup.db.insert(user).values({
             id: userId,
@@ -116,6 +122,20 @@ if (!databaseUrl || !runPostgresTests) {
               reference: "TGT",
             },
           ]);
+          await setup.db.insert(member).values({
+            id: mintAuthProviderIdValue(),
+            organizationId,
+            userId,
+            role: "owner",
+            createdAt: new Date(clock.now()),
+          });
+          await setup.db.insert(workspaceMembers).values(
+            [sourceWorkspaceId, targetWorkspaceId].map((workspaceId) => ({
+              id: createSafeId<"workspaceMember">(),
+              workspaceId,
+              userId,
+            })),
+          );
           await setup.db.insert(properties).values([
             {
               id: sourcePropertyId,
@@ -227,7 +247,12 @@ if (!databaseUrl || !runPostgresTests) {
                 recordAuditEvent: noAudit,
                 sourceEntityId: documentId,
                 sourceEntities: writable,
-                transfer: { type: "move", sourceWorkspaceId, sourceSnapshot },
+                transfer: {
+                  type: "move",
+                  sourceWorkspaceId,
+                  sourceSnapshot,
+                  savedText: { savedRooms: [], recoveryDrafts: [], files: [] },
+                },
                 fieldMapping: { type: "omit" },
                 dependencies: {
                   requestNativeExtractionRuns: async () => [],
@@ -312,7 +337,7 @@ if (!databaseUrl || !runPostgresTests) {
                       fileName: "Original.docx",
                       checkpointFileId: createSafeId<"userFile">(),
                       sessionTokenHash: "a".repeat(64),
-                      tokenExpiresAt: new Date(Date.now() + 60_000),
+                      tokenExpiresAt: sql`statement_timestamp() + interval '1 minute'`,
                     })
                     .returning({ id: desktopEditSessions.id });
                   firstLocked.resolve(undefined);
@@ -409,7 +434,7 @@ if (!databaseUrl || !runPostgresTests) {
                     }
                     await tx
                       .update(workspaces)
-                      .set({ lastActivityAt: new Date() })
+                      .set({ lastActivityAt: new Date(clock.now()) })
                       .where(eq(workspaces.id, sourceWorkspaceId));
                   }
                   return [{ id: documentId }];

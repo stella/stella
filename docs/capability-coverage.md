@@ -958,7 +958,7 @@ mechanics, and similar), not gaps in coverage.
 | deploy_mechanics | 1 |
 | document_processing | 31 |
 | health_infra | 2 |
-| hosted_billing | 7 |
+| hosted_billing | 9 |
 | human_confirmation | 5 |
 | mcp_transport | 12 |
 | native_device | 6 |

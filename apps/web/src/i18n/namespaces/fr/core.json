@@ -807,6 +807,7 @@
       "ssoProviderUnreachable": "Le fournisseur d’identité est injoignable. Réessayez dans un instant.",
       "ssoSamlMetadataInvalidDocument": "Le fichier ou l’adresse ne contient pas de métadonnées SAML valides.",
       "ssoSeatLimitReached": "La limite de sièges est atteinte. Augmentez-la pour approuver d’autres personnes.",
+      "ssoSignInMethodRequired": "Votre organisation exige le SSO et c’est votre seul moyen de vous y connecter. Demandez d’abord à un administrateur de rendre le SSO facultatif.",
       "usageLimitExceeded": "Limite d’utilisation atteinte.",
       "validationInvalid": "Un champ contient une valeur qui ne peut pas être enregistrée.",
       "validationRequired": "Un champ obligatoire est vide.",

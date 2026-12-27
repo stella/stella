@@ -807,6 +807,7 @@
       "ssoProviderUnreachable": "Poskytovatele identity se nepodařilo kontaktovat. Zkuste to znovu za chvíli.",
       "ssoSamlMetadataInvalidDocument": "Soubor ani adresa neobsahují platná metadata SAML.",
       "ssoSeatLimitReached": "Limit míst je vyčerpán. Pro schválení dalších lidí ho zvyšte.",
+      "ssoSignInMethodRequired": "Vaše organizace vyžaduje SSO a jinak se do ní přihlásit nemůžete. Požádejte správce, aby nejprve nastavil SSO jako možnost.",
       "usageLimitExceeded": "Byl dosažen limit využití.",
       "validationInvalid": "Pole obsahuje hodnotu, kterou nelze uložit.",
       "validationRequired": "Povinné pole je prázdné.",

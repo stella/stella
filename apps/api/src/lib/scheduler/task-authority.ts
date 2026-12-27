@@ -462,6 +462,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "template-deletion-cleanup.ts",
     "Removes stored objects of deleted templates.",
   ),
+  "uploads.backfillHeldUploads": platform(
+    "held-upload-backfill.ts",
+    "Owes the keeping of uploads the organization's holds already retain.",
+  ),
   "usage.reconcilePolicySeeds": platform(
     "usage-policy-seed-reconcile.ts",
     "Converges deployment-owned usage policies on the configured seeds.",

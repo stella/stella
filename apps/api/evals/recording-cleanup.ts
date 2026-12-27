@@ -24,6 +24,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 
 import {
   acceptRecordingCleanup,
@@ -93,6 +94,7 @@ const runSample = async (
   const started = performance.now();
   try {
     const output = await generateTanStackObjectForTask({
+      analytics: testModelAnalytics(),
       dataClass: "customer",
       // An offline evaluation runs no admission: it mints the proof itself.
       admission: admitFixtureModelDispatch({
