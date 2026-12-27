@@ -83,6 +83,7 @@ export const ViewMenu = ({
   const t = useTranslations();
   const viewRef = { workspaceId, viewId: view.id };
   const revealed = usePortraitRevealed(viewRef);
+  const phoneList = isTableView(view) && !isGroupedTableView(view) && !revealed;
   const { type, hiddenProperties } = view.layout;
 
   return (
@@ -113,7 +114,7 @@ export const ViewMenu = ({
         {isTableView(view) && (
           <GroupSubmenu
             groupByPropertyId={view.layout.groupByPropertyId}
-            hideOnPhone={!isGroupedTableView(view) && !revealed}
+            hideOnPhone={phoneList}
             onChange={(groupByPropertyId) =>
               onUpdate({ type: "table", groupByPropertyId })
             }
@@ -133,7 +134,13 @@ export const ViewMenu = ({
             />
           </MenuSubPopup>
         </MenuSub>
-        {isTableView(view) && <TableRowItems viewRef={viewRef} />}
+        {isTableView(view) && (
+          <div
+            className={cn(phoneList && "max-md:portrait:pointer-coarse:hidden")}
+          >
+            <TableRowItems viewRef={viewRef} />
+          </div>
+        )}
       </MenuPopup>
     </Menu>
   );
