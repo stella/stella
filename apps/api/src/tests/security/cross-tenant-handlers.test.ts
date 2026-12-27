@@ -4,7 +4,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   setDefaultTimeout,
   spyOn,
   test,
@@ -23,7 +22,10 @@ import {
   DOCX_MIME_TYPE,
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_KIND,
+  NOTIFICATION_MUTE_STATE,
+} from "@stll/api-contract/notifications";
 import {
   OUTBOUND_ACTION_TTL_MS,
   type OutboundActionPreview,
@@ -80,7 +82,6 @@ import {
   entityViews,
   featureEnrolments,
   fields,
-  flowDefinitions,
   invoiceLines,
   invoices,
   legalLists,
@@ -90,6 +91,7 @@ import {
   legislationMatterLinks,
   legislationSources,
   libraryWorks,
+  notificationMutes,
   notifications,
   numberSeries,
   organizationDataExports,
@@ -260,8 +262,7 @@ import listEntityViews from "@/api/handlers/entity-views/list";
 import readExpenses from "@/api/handlers/expenses/list";
 import updateCellMetadata from "@/api/handlers/fields/cell-metadata/update";
 import { readEmailHtmlPreviewHandler } from "@/api/handlers/files/get";
-import getFlowDefinition from "@/api/handlers/flows/get";
-import listFlowDefinitions from "@/api/handlers/flows/list";
+import listInbox from "@/api/handlers/inbox/list";
 import monthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import createInvoice from "@/api/handlers/invoices/create";
 import readInvoiceById from "@/api/handlers/invoices/get";
@@ -324,6 +325,8 @@ import getSkill from "@/api/handlers/skills/get";
 import listSkills from "@/api/handlers/skills/list";
 import listStyleSets from "@/api/handlers/style-sets/list";
 import readTaskById from "@/api/handlers/tasks/get";
+import readTaskMuteState from "@/api/handlers/tasks/mute-state/get";
+import updateTaskMuteState from "@/api/handlers/tasks/mute-state/update";
 import listTemplateRecipes from "@/api/handlers/template-recipes/list";
 import getTemplate from "@/api/handlers/templates/get";
 import readTimeEntryById from "@/api/handlers/time-entries/get";
@@ -359,6 +362,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
 import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
@@ -390,6 +394,7 @@ import type {
   generateTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { grantedConflictCheckSnapshot } from "@/api/tests/helpers/conflict-check-access";
 import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-billing-draft";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -604,9 +609,6 @@ const entityViewB = toSafeId<"workspaceView">(
 let auditLogB: SafeId<"auditLog">;
 const documentTypeB = toSafeId<"documentType">(
   "22222222-2222-4222-8222-2222222229a2",
-);
-const flowDefinitionB = toSafeId<"flowDefinition">(
-  "22222222-2222-4222-8222-2222222229a3",
 );
 const playbookDefinitionB = toSafeId<"playbookDefinition">(
   "22222222-2222-4222-8222-2222222229a4",
@@ -928,16 +930,9 @@ const chatOrgAIConfig = {
 
 // The model call is the only seam replaced: thread resolution, scope checks
 // and persistence all run as they do in production, so a send that reaches
-// the stream has passed every tenant boundary on the way.
-const streamChatStub = mock(
-  async () =>
-    ({
-      type: "streaming",
-      response: new Response("stream started", {
-        headers: { "Content-Type": "text/event-stream" },
-      }),
-    }) as const,
-);
+// the stream has passed every tenant boundary on the way. The mock settles the
+// runs it is handed: one left open holds up whatever ends the process's runs.
+const streamChatStub = createChatStreamMock();
 
 const sendChatMessage = createSendMessage({
   compactMessagesForContext,
@@ -961,7 +956,7 @@ const sendChatMessage = createSendMessage({
     webSearchProvider: null,
   }),
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
-  streamResponse: asTestRaw(streamChatStub),
+  streamResponse: streamChatStub,
   uploadMessageFiles: uploadMessageFilesWithRollback,
 });
 
@@ -1733,6 +1728,7 @@ const isolationCases: IsolationCase[] = [
   ...chatFileDocumentIsolationCases(),
   ...chatCommentIsolationCases(),
   ...notificationItemIsolationCases(),
+  ...taskMuteIsolationCases(),
   {
     name: "user file content (redirect)",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
@@ -2806,6 +2802,21 @@ const isolationCases: IsolationCase[] = [
       expectPageExcludesField(result, "id", visibleSignalB);
       // The unscoped (triage) row is the riskiest path: it carries no
       // workspace to filter on, so only the org boundary keeps it out.
+      expectPageExcludesField(result, "id", foreignSignalB);
+    },
+    expectPositive: (result) => {
+      expectPageContainsField(result, "id", visibleSignalB);
+      expectPageContainsField(result, "id", foreignSignalB);
+    },
+  },
+  {
+    name: "inbox of one person",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listInbox, workspaceA, { query: {} }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(listInbox, workspaceB, { query: {} }),
+    expectDenied: (result) => {
+      expectPageExcludesField(result, "id", visibleSignalB);
       expectPageExcludesField(result, "id", foreignSignalB);
     },
     expectPositive: (result) => {
@@ -4633,29 +4644,6 @@ const isolationCases: IsolationCase[] = [
     expectPositive: (result) => expect(result).toEqual({ success: true }),
   },
   {
-    name: "flows list",
-    runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(listFlowDefinitions, workspaceA, { query: {} }),
-    runBPositive: async ({ workspaceB }) =>
-      await runHandler(listFlowDefinitions, workspaceB, { query: {} }),
-    expectDenied: (result) => expectPageExcludesId(result, flowDefinitionB),
-    expectPositive: (result) => expectPageContainsId(result, flowDefinitionB),
-  },
-  {
-    name: "flow read by id",
-    runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(getFlowDefinition, workspaceA, {
-        params: { flowId: flowDefinitionB },
-      }),
-    runBPositive: async ({ workspaceB }) =>
-      await runHandler(getFlowDefinition, workspaceB, {
-        params: { flowId: flowDefinitionB },
-      }),
-    expectDenied: expectStatus(404),
-    expectPositive: (result) =>
-      expectRecordFieldEquals(result, "id", flowDefinitionB),
-  },
-  {
     name: "organization anonymization blacklist read",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(readAnonymizationBlacklist, workspaceA, {}),
@@ -4980,7 +4968,8 @@ const isolationCases: IsolationCase[] = [
         params: { skillId: agentSkillB },
       }),
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ state: null }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ state: null, check: null }),
   },
   {
     name: "library work detail",
@@ -6028,14 +6017,6 @@ testState.beforeAll(async () => {
     label: "Isolation Contract B",
     sortOrder: 99,
   });
-  await testDb.insert(flowDefinitions).values({
-    id: flowDefinitionB,
-    organizationId: ids.orgB,
-    name: "Isolation Flow B",
-    steps: [],
-    trigger: { type: "manual" },
-    createdByUserId: ids.userB1,
-  });
   await testDb.insert(playbookDefinitions).values({
     id: playbookDefinitionB,
     organizationId: ids.orgB,
@@ -6598,6 +6579,16 @@ const withChatCommentRoot = async <T>(run: () => Promise<T>): Promise<T> => {
         ),
     ),
     spyOn(root, "readChatThreadReaders").mockImplementation(async () => []),
+    spyOn(root, "runReaderWriteOnLockedThread").mockImplementation(
+      async (options) =>
+        await testDb.transaction(
+          async (tx) =>
+            await runReaderWriteOnLockedThreadOnTx({
+              ...options,
+              tx: testTransaction(tx),
+            }),
+        ),
+    ),
     // What a write owes stays stored, for the case to count.
     spyOn(root, "runOwnerOwedWork").mockImplementation(
       asTestRaw<typeof root.runOwnerOwedWork>(async () => undefined),
@@ -6925,6 +6916,96 @@ function notificationItemIsolationCases(): IsolationCase[] {
         expect(result).toEqual({
           answer: { markedCount: 0, unreadCount: 0 },
           unread: everyone,
+        }),
+    },
+  ];
+}
+
+/**
+ * User B1 silenced a task of organization B. Nobody outside the matter reads
+ * or writes a mute of it, and user A1, who works in the same matter, neither
+ * sees that mute nor takes it back.
+ */
+function taskMuteIsolationCases(): IsolationCase[] {
+  const { muted, unmuted } = NOTIFICATION_MUTE_STATE;
+  const arrange = async () => {
+    await testDb.insert(notificationMutes).values({
+      id: createSafeId<"notificationMute">(),
+      organizationId: ids.orgB,
+      taskId: workObligationEntityB,
+      userId: ids.userB1,
+      workspaceId: ids.wsB1,
+    });
+  };
+  const mutedBy = async () => {
+    const rows = await testDb
+      .select({ userId: notificationMutes.userId })
+      .from(notificationMutes);
+    return rows.map(({ userId }) => userId).toSorted();
+  };
+  const read = async (context: TestHandlerContext) =>
+    await runHandler(readTaskMuteState, context, {
+      params: {
+        workspaceId: context.workspaceId,
+        taskId: workObligationEntityB,
+      },
+    });
+  const write = async (
+    context: TestHandlerContext,
+    muteState: typeof muted | typeof unmuted,
+  ) => ({
+    answer: await runHandler(updateTaskMuteState, context, {
+      body: { muteState },
+      params: {
+        workspaceId: context.workspaceId,
+        taskId: workObligationEntityB,
+      },
+    }),
+    mutedBy: await mutedBy(),
+  });
+  const readCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await read(workspaceB),
+    expectPositive: (result) => expect(result).toEqual({ muteState: muted }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  const writeCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await write(workspaceB, unmuted),
+    expectPositive: (result) =>
+      expect(result).toEqual({ answer: { muteState: unmuted }, mutedBy: [] }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  return [
+    {
+      ...readCase,
+      name: "task mute read across organizations",
+      runAAgainstB: async ({ workspaceA }) => await read(workspaceA),
+      expectDenied: expectStatus(404),
+    },
+    {
+      ...readCase,
+      name: "task mute read by a colleague on the matter",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await read(sameUserWorkspaceB),
+      expectDenied: (result) => expect(result).toEqual({ muteState: unmuted }),
+    },
+    {
+      ...writeCase,
+      name: "task mute write across organizations",
+      runAAgainstB: async ({ workspaceA }) => await write(workspaceA, muted),
+      expectDenied: (result) => {
+        expectStatus(404)(recordField(result, "answer"));
+        expect(recordField(result, "mutedBy")).toEqual([ids.userB1]);
+      },
+    },
+    {
+      ...writeCase,
+      name: "task mute taken back by a colleague on the matter",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await write(sameUserWorkspaceB, unmuted),
+      expectDenied: (result) =>
+        expect(result).toEqual({
+          answer: { muteState: unmuted },
+          mutedBy: [ids.userB1],
         }),
     },
   ];

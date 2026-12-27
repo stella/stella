@@ -29,6 +29,7 @@ import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { threadCommentsOptions } from "@/features/chat/comments/thread-comments-queries";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { lawHistoryKeys } from "@/features/law-search-history/law-search-history-query";
+import { lawSuggestionComputerOptions } from "@/features/law-suggestions/law-suggestion-computer-query";
 import { libraryKeys } from "@/features/library/library-queries";
 import {
   sharepointAccessOptions,
@@ -66,7 +67,10 @@ import {
   skillBlindTestsOptions,
 } from "@/lib/knowledge/skill-blind-test-queries";
 import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
-import { notificationsOptions } from "@/lib/notifications/notification-queries";
+import {
+  notificationsOptions,
+  taskMuteStateOptions,
+} from "@/lib/notifications/notification-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
@@ -113,6 +117,7 @@ import {
   timeApprovalQueueOptions,
 } from "@/lib/workspaces/queries/time-approvals";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
+import { unsavedCopiesOptions } from "@/lib/workspaces/queries/unsaved-copies";
 import { viewTemplateKeys } from "@/lib/workspaces/queries/view-templates";
 import { workspaceMemberPreviewsOptions } from "@/lib/workspaces/queries/workspace-member-previews";
 import { featureEnrolmentsOptions } from "@/queries/feature-enrolments";
@@ -265,6 +270,15 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     opaqueKeys: {
       "lawHistoryKeys.import(scope ?? keyScope)": KEY_TYPE_HAS_USER,
     },
+  },
+  "organization-settings/my-law-suggestions/get.ts": {
+    kind: "keyed",
+    calls: ['api["organization-settings"]["my-law-suggestions"].get'],
+    files: ["features/law-suggestions/law-suggestion-computer-query.ts"],
+    keys: () => [
+      lawSuggestionComputerOptions({ organizationId: ORG, userId: USER })
+        .queryKey,
+    ],
   },
   "organization-settings/feature-access/get.ts": {
     kind: "no-web-caller",
@@ -604,6 +618,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "caller-marker",
     reason: OWN_EDIT_SESSION,
   },
+  "entities/get.ts": {
+    kind: "caller-marker",
+    reason:
+      "The shared document marks whether its reader has a kept copy. The copies themselves use the reader's key.",
+  },
   "entities/list.ts": { kind: "caller-marker", reason: OWN_EDIT_SESSION },
   "entities/recovery-drafts/list.ts": {
     kind: "keyed",
@@ -611,6 +630,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/workspaces/queries/entity-versions.ts"],
     keys: () => [
       recoveryDraftsOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        entityId: "entity-probe",
+      }).queryKey,
+    ],
+  },
+  "entities/unsaved-copies/list.ts": {
+    kind: "keyed",
+    calls: ['api.entities().entity()["unsaved-copies"].get'],
+    files: ["lib/workspaces/queries/unsaved-copies.ts"],
+    keys: () => [
+      unsavedCopiesOptions({
         organizationId: ORG,
         userId: USER,
         workspaceId: WORKSPACE,
@@ -695,6 +727,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       taskCommentsOptions({
         taskId: "task-probe",
         viewer: { organizationId: ORG, userId: USER },
+        workspaceId: WORKSPACE,
+      }).queryKey,
+    ],
+  },
+  "tasks/mute-state/get.ts": {
+    kind: "keyed",
+    calls: ['api.tasks()()["mute-state"].get'],
+    files: ["lib/notifications/notification-queries.ts"],
+    keys: () => [
+      taskMuteStateOptions({
+        organizationId: ORG,
+        taskId: "task-probe",
+        userId: USER,
         workspaceId: WORKSPACE,
       }).queryKey,
     ],
@@ -969,6 +1014,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     reason:
       "read fresh by run id, never cached; a run answers only the member who started it",
   },
+  "inbox/count.ts": {
+    kind: "no-web-caller",
+    calls: ["api.inbox.count.get"],
+  },
+  "inbox/list.ts": { kind: "no-web-caller", calls: ["api.inbox.get"] },
   "signals/count.ts": {
     kind: "keyed",
     calls: ["api.signals.count.get"],

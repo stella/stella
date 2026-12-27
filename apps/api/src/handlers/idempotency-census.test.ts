@@ -124,6 +124,18 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
+  "PUT /v1/inbox/later": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/inbox/passed-on": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/inbox/seen": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/library/editions/:editionId/coverages": {
     type: "non-replay",
     reason: "current-state",
@@ -254,10 +266,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "DELETE /v1/entity-views/:viewId": {
-    type: "non-replay",
-    reason: "current-state",
-  },
-  "DELETE /v1/flows/:flowId": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -937,9 +945,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
-  "POST /v1/flows": {
-    type: "replay",
-  },
   "POST /v1/legislation/corpus/search": {
     type: "non-replay",
     reason: "read",
@@ -1099,6 +1104,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/my-citation-style": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/my-law-suggestions": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/my-law-suggestions/stop": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1301,6 +1314,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/signals/:signalId/acceptances": { type: "replay" },
   "POST /v1/signals/:signalId/assignments": { type: "replay" },
   "POST /v1/signals/:signalId/dismissals": { type: "replay" },
+  "POST /v1/signals/:signalId/reopenings": { type: "replay" },
   "POST /v1/signals/:signalId/snoozes": { type: "replay" },
   "POST /v1/signals/requests": {
     type: "non-replay",
@@ -1592,10 +1606,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
   },
   "PUT /v1/firm-billing-codes": {
     type: "replay",
-  },
-  "PUT /v1/flows/:flowId": {
-    type: "non-replay",
-    reason: "current-state",
   },
   "PUT /v1/me/push-devices": {
     type: "non-replay",

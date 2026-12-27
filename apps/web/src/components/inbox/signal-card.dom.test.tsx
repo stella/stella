@@ -23,7 +23,7 @@ const { cleanup, fireEvent, render, screen, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { stellaToast } = await import("@stll/ui/toast");
+const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -239,6 +239,33 @@ test("a list that cannot be read again leaves the card usable", async () => {
     toast.mockRestore();
   }
 });
+
+test.each([
+  {
+    code: "signal_due_date_not_applicable",
+    guidance:
+      "Remove the due date. This action does not create a task or deadline.",
+  },
+  {
+    code: "signal_deadline_date_fixed",
+    guidance: "Use the suggested deadline date.",
+  },
+])(
+  "the Inbox renders the server’s date guidance for $code",
+  async ({ code, guidance }) => {
+    render(<ToastProvider closeLabel={messages.common.close} />);
+    try {
+      const card = showCard([
+        () => Response.json({ code, message: "Invalid date" }, { status: 400 }),
+      ]);
+      await card.accept();
+      await screen.findByText(guidance);
+      expect(screen.queryByText("Invalid date")).toBeNull();
+    } finally {
+      stellaToast.dismiss();
+    }
+  },
+);
 
 test.each([400, 404, 409])(
   "a decision refused with %d reads the lists again",

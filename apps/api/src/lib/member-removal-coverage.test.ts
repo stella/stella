@@ -382,7 +382,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
 const RETAINED_MEMBER_COLUMNS = {
   "owed_work.payload": Object.values(OWED_WORK_MEMBER_IDS).join(" "),
   "outbound_actions.user_id":
-    "Pending actions are removed; claimed and terminal delivery history remains attributable, with current membership and thread access gating reads.",
+    "Actions that never left stella are removed; what was sent, or may have been, remains attributable, with current membership and thread access gating reads.",
   "oauth_grant_revocations.user_id":
     "A revocation only refuses tokens issued before it and is pruned after the access-token lifetime.",
   "desktop_time_entry_batches.user_id":
@@ -631,6 +631,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "document_comment_mentions.author_id":
     "Retained attribution or request history; this column grants no matter membership.",
+  "inbox_item_marks.user_id":
+    "Whose Inbox a mark is about; the row policy also requires present access to the matter.",
+  "inbox_item_marks.passed_on_to":
+    "Whom an item was passed on to; reading it also requires present access to the matter.",
   "comment_mentions.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "comments.author_id":
@@ -663,6 +667,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "matter_inbound_addresses.revoked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "notification_mutes.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
   "notifications.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "push_devices.user_id":
@@ -747,6 +753,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
   "library_usage_events.user_id":
     "Insert-only use history of an organization's library item, counted for the organization and never readable through the API; it grants no membership and is purged after the 90-day window, and account deletion erases it.",
+  "unsaved_document_copies.created_by":
+    "Losing membership closes private copies. Account deletion removes them with private drafts unless a legal hold retains them.",
   "usage_allocations.allocated_by_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "usage_events.user_id":
@@ -839,6 +847,10 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "A share naming the person stays while they stay in the organization; every read re-checks access to the thread's matters, so it shows nothing until they can open them again, and organization removal deletes it.",
   "timer_activity_devices.user_id":
     "The person's own phones in the organization, which stays theirs; the Lock Screen names a matter only while the person can still reach it, and organization removal deletes the rows.",
+  "agent_skill_law_member_settings.organization_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
+  "agent_skill_law_member_settings.user_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
   "billing_draft_user_settings.user_id":
     "Organization-wide consent and preferences remain for the person's other matters; organization removal deletes them.",
   "request_idempotency_receipts.user_id":

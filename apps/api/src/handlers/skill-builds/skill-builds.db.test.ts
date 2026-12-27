@@ -20,7 +20,10 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { SkillBuildResponse } from "@/api/lib/skill-builds/response";
-import { createSkillBuild as storeSkillBuild } from "@/api/lib/skill-builds/store";
+import {
+  createSkillBuild as storeSkillBuild,
+  updateSkillBuild as writeBuild,
+} from "@/api/lib/skill-builds/store";
 import {
   handlerFailure,
   insertTestSkill,
@@ -416,7 +419,10 @@ describe("what a build outlives", () => {
       ids.userA1,
     );
     expect(await buildCount(id)).toBe(1);
-    expect(await citationState(skillId)).toEqual({ state: "checked" });
+    expect(await citationState(skillId)).toEqual({
+      state: "checked",
+      check: null,
+    });
   });
 
   test("a build goes with its skill", async () => {
@@ -429,6 +435,55 @@ describe("what a build outlives", () => {
 });
 
 describe("what a skill's readers learn", () => {
+  test("a check stays with the copy it covered, even after a later build edit", async () => {
+    const editor = { organizationId: ids.orgA, userId: ids.userAdmin };
+    const basis = "a".repeat(64);
+    const skillId = await insertTestSkill(testDb, {
+      ...editor,
+      scope: "team",
+      contentHash: basis,
+    });
+    const build = await start(createSafeId<"chatThread">(), editor);
+    await storeChecks(build.id, { skillId, checkBasis: basis });
+    const updated = (
+      await scopedQuery(
+        [],
+        ids.orgA,
+        async (tx) =>
+          await writeBuild(testTransaction(tx), {
+            changes: { checks: [check("checked")] },
+            id: build.id,
+            owner: editor,
+            expectedUpdatedAt: build.updatedAt,
+            interfaceLanguage: "cs",
+            recordAuditEvent: async () => undefined,
+          }),
+        editor.userId,
+      )
+    ).unwrap();
+    const readCheck = async () => succeeded(await citationState(skillId)).check;
+    const before =
+      (await readCheck()) ?? panic("Expected a dated citation check");
+    expect(before.currentContentHash).toBe(basis);
+    expect(before.checkedAt).toEqual(expect.any(String));
+    succeeded(
+      await patch(
+        { id: build.id, updatedAt: updated.updatedAt.toISOString() },
+        { country: "SVK" },
+        editor,
+      ),
+    );
+    expect(await readCheck()).toEqual(before);
+    await testDb
+      .update(agentSkills)
+      .set({ contentHash: "e".repeat(64) })
+      .where(eq(agentSkills.id, skillId));
+    expect(await readCheck()).toEqual({
+      checkedAt: before.checkedAt,
+      currentContentHash: null,
+    });
+  });
+
   const cases = [
     { checks: [], state: "not_checked" },
     { checks: [check("checked")], state: "checked" },
@@ -445,8 +500,8 @@ describe("what a skill's readers learn", () => {
     });
     const { id } = await start(createSafeId<"chatThread">());
     await storeChecks(id, { skillId, checks: [...checks] });
-    // Exactly the state: no source, citation, chat or author beside it.
-    expect(await citationState(skillId)).toEqual({ state });
+    // Old builds have no check date. No source, citation, chat or author.
+    expect(await citationState(skillId)).toEqual({ state, check: null });
     expect(
       await scopedQuery(
         [],
@@ -466,7 +521,10 @@ describe("what a skill's readers learn", () => {
     await storeChecks(first.id, { skillId, checks: [check("checked")] });
     const second = await start(createSafeId<"chatThread">(), colleague());
     await storeChecks(second.id, { skillId });
-    expect(await citationState(skillId)).toEqual({ state: "partly_checked" });
+    expect(await citationState(skillId)).toEqual({
+      state: "partly_checked",
+      check: null,
+    });
   });
 
   test("a skill the caller cannot read answers as missing", async () => {
@@ -535,6 +593,7 @@ describe("files the author brought", () => {
     });
     expect(await citationState(skillId, author())).toEqual({
       state: "not_checked",
+      check: null,
     });
   });
 
@@ -604,7 +663,10 @@ describe("files the author brought", () => {
       ),
     );
     expect(Bun.inspect(direct)).toContain("row-level security");
-    expect(await citationState(skillId)).toEqual({ state: "checked" });
+    expect(await citationState(skillId)).toEqual({
+      state: "checked",
+      check: null,
+    });
   });
 
   test("a request overtaken by the same one changes the first record", async () => {

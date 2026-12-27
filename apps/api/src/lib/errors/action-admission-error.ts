@@ -31,6 +31,7 @@ type ActionAdmissionReason =
 type ActionAdmissionErrorProps = { message: string; cause?: unknown } & (
   | {
       reason: "busy";
+      queue?: "public_read";
       retryAfterMs?: number;
       retryAtMs?: never;
       killSwitch?: never;
@@ -69,6 +70,7 @@ type ActionAdmissionErrorProps = { message: string; cause?: unknown } & (
 export class ActionAdmissionError extends TaggedError("ActionAdmissionError")<{
   message: string;
   reason: ActionAdmissionReason;
+  queue?: "public_read";
   cause?: unknown;
 }> {
   static {
@@ -156,6 +158,12 @@ export const actionAdmissionRefusal = (
       ...ACTION_ADMISSION_REFUSALS[ACTION_ADMISSION_CODES.concurrencyBusy],
       code: ACTION_ADMISSION_CODES.concurrencyBusy,
       retryAfterMs: error.retryAfterMs,
+      ...(error.queue === "public_read"
+        ? {
+            message: "Too many searches are waiting right now.",
+            hint: `Try again after ${error.retryAfterMs} ms.`,
+          }
+        : {}),
     };
   }
   return {

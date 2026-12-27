@@ -249,9 +249,12 @@ test(
 
       /** Saves a version in stella; answers the button that sends it on. */
       const addVersionToSend = async (text: string) => {
+        const { versions } = await readDocumentHistory(request, entityPath);
         await apiUploadDocxVersion(request, {
           workspaceId: matter.id,
           entityId,
+          expectedFieldId:
+            versions.at(0)?.file?.fieldId ?? panic("The document has no file"),
           file: {
             name: FILE_NAME,
             mimeType: DOCX_MIME_TYPE,

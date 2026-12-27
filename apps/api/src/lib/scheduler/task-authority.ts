@@ -289,24 +289,6 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "file-derivative-repair.ts",
     "Hands stuck renditions back to the derivatives queue.",
   ),
-  "flow.run": {
-    authority: "member-run",
-    module: `${TASKS}/flow-run.ts`,
-    runActor: {
-      module: "apps/api/src/lib/flows/start-automated-flow-run.ts",
-      resolver: "resolveMemberAuthorization",
-    },
-    reason:
-      "Starts a scheduled flow as its author, after checking the author's access to the workspace.",
-  },
-  "flows.reconcileOrphanRuns": platform(
-    "flow-run-orphan-reconcile.ts",
-    "Hands stalled flow runs back to their queue.",
-  ),
-  "flows.reconcileSchedules": platform(
-    "flow-schedule-reconcile.ts",
-    "Writes and removes the scheduler rows of flows from what each flow says; starts no run.",
-  ),
   "emailDeliverability.receive": platform(
     "email-deliverability-receive.ts",
     "Applies the mail provider's bounce and complaint events to the accounts whose addresses they name; stores only whether each address is deliverable.",
@@ -461,6 +443,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "templates.cleanDeletionObjects": platform(
     "template-deletion-cleanup.ts",
     "Removes stored objects of deleted templates.",
+  ),
+  "uploads.backfillHeldUploads": platform(
+    "held-upload-backfill.ts",
+    "Owes the keeping of uploads the organization's holds already retain.",
   ),
   "usage.reconcilePolicySeeds": platform(
     "usage-policy-seed-reconcile.ts",

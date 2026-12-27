@@ -1,7 +1,6 @@
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "./api-date";
-import { FLOW_RUN_STATUSES, FLOW_RUN_STEP_STATUSES } from "./flow-status";
 import {
   isResourceRef,
   isResourceType,
@@ -12,11 +11,11 @@ import {
 export const REALTIME_EVENT_TYPE = {
   CHAT_BACKGROUND_TASKS_CHANGED: "chat-background-tasks.changed",
   CHAT_COMMENTS_CHANGED: "chat-comments.changed",
+  LAW_SUGGESTION_COMPUTER_CHANGED: "law-suggestion-computer.changed",
   CHAT_QUEUE_CHANGED: "chat-queue.changed",
   CHAT_RUNS_CHANGED: "chat-runs.changed",
   CHAT_THREADS_CHANGED: "chat-threads.changed",
   DESKTOP_EDIT_SESSION_CLOSED: "__desktop_edit_session_closed__",
-  FLOW_RUN_UPDATE: "flow-run-update",
   NEW_NOTIFICATION: "new-notification",
   RESOURCE_DELETED: "resource.deleted",
   RESOURCE_SET_UPDATED: "resource-set.updated",
@@ -118,28 +117,12 @@ const workflowExtractionPreviewEventSchema = v.object({
   }),
 });
 
-const flowRunUpdateEventSchema = v.object({
-  type: v.literal(REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE),
-  data: v.object({
-    runId: nonEmptyStringSchema,
-    status: v.picklist(FLOW_RUN_STATUSES),
-    currentStepIndex: v.number(),
-    steps: v.array(
-      v.object({
-        index: v.number(),
-        status: v.picklist(FLOW_RUN_STEP_STATUSES),
-      }),
-    ),
-  }),
-});
-
 const workspaceRealtimeEventSchema = v.variant("type", [
   resourceUpdatedEventSchema,
   resourceDeletedEventSchema,
   resourcesChangedEventSchema,
   resourceSetUpdatedEventSchema,
   workflowExtractionPreviewEventSchema,
-  flowRunUpdateEventSchema,
 ]);
 
 const organizationRealtimeEventSchema = resourceSetUpdatedEventSchema;
@@ -212,6 +195,17 @@ const chatQueueChangedEventSchema = v.object({
 });
 
 /**
+ * User-channel event announcing that the recipient's answer to writing law
+ * suggestions on their computer changed, or that one began or ended there.
+ * Content-free: the client re-reads that setting through the ordinary
+ * authorized endpoint.
+ */
+const lawSuggestionComputerChangedEventSchema = v.object({
+  type: v.literal(REALTIME_EVENT_TYPE.LAW_SUGGESTION_COMPUTER_CHANGED),
+  data: v.null(),
+});
+
+/**
  * User-channel event announcing that the recipient's own timers changed, on
  * any device or by an administrator ending one. Content-free: the client
  * re-reads its timers through the ordinary authorized endpoint.
@@ -228,6 +222,7 @@ const userRealtimeEventSchema = v.variant("type", [
   chatBackgroundTasksChangedEventSchema,
   chatCommentsChangedEventSchema,
   chatQueueChangedEventSchema,
+  lawSuggestionComputerChangedEventSchema,
   timersChangedEventSchema,
 ]);
 
@@ -253,6 +248,7 @@ export const USER_EVENT_READ = {
   CHAT_COMMENTS: "chat-comments",
   CHAT_QUEUES: "chat-queues",
   CHAT_THREADS: "chat-threads",
+  LAW_SUGGESTION_COMPUTER: "law-suggestion-computer",
   NOTIFICATIONS: "notifications",
   TIMERS: "timers",
 } as const;
@@ -280,6 +276,9 @@ export const USER_EVENT_READS = {
   ],
   [REALTIME_EVENT_TYPE.CHAT_COMMENTS_CHANGED]: [USER_EVENT_READ.CHAT_COMMENTS],
   [REALTIME_EVENT_TYPE.CHAT_QUEUE_CHANGED]: [USER_EVENT_READ.CHAT_QUEUES],
+  [REALTIME_EVENT_TYPE.LAW_SUGGESTION_COMPUTER_CHANGED]: [
+    USER_EVENT_READ.LAW_SUGGESTION_COMPUTER,
+  ],
   [REALTIME_EVENT_TYPE.TIMERS_CHANGED]: [USER_EVENT_READ.TIMERS],
 } as const satisfies Record<
   UserRealtimeEvent["type"],
@@ -307,6 +306,12 @@ export const chatThreadsChangedRealtimeEvent = () =>
 export const chatBackgroundTasksChangedRealtimeEvent = () =>
   ({
     type: REALTIME_EVENT_TYPE.CHAT_BACKGROUND_TASKS_CHANGED,
+    data: null,
+  }) as const satisfies UserRealtimeEvent;
+
+export const lawSuggestionComputerChangedRealtimeEvent = () =>
+  ({
+    type: REALTIME_EVENT_TYPE.LAW_SUGGESTION_COMPUTER_CHANGED,
     data: null,
   }) as const satisfies UserRealtimeEvent;
 

@@ -26,6 +26,7 @@ import {
   chatThreadShares,
   comments,
   entities,
+  notificationMutes,
   notifications,
 } from "@/api/db/schema";
 import {
@@ -47,6 +48,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
+import { toLiveNotification } from "@/api/lib/notifications/live-notifications";
 import type { NotificationPointer } from "@/api/lib/notifications/notification-items";
 import {
   createNotificationsInTransaction,
@@ -56,6 +58,7 @@ import {
 } from "@/api/lib/notifications/notifications";
 import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createPushDeliveryDeps } from "@/api/lib/push/push-delivery-worker";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -447,6 +450,70 @@ describe("unread count", () => {
   });
 });
 
+describe("a stored notification of a retired kind", () => {
+  test("neither is one of a live kind that points at a retired entity", async () => {
+    const actor = { userId: ids.userA1, organizationId: ids.orgA };
+    const mixed = createSafeId<"notification">();
+    await testDb.insert(notifications).values({
+      id: mixed,
+      ...actor,
+      kind: "mention",
+      metadata: {},
+      entityType: "flow_run",
+      entityId: createSafeId<"flowRun">(),
+      workspaceId: ids.wsA1,
+      idempotencyKey: "test:retired-entity",
+    });
+    seeded.push(mixed);
+
+    const page = await listAs(actor);
+    expect(page.items.map(({ id }) => id)).not.toContain(mixed);
+    expect(page.unreadCount).toBe(1);
+  });
+
+  test("is not listed, counted, marked read or delivered, and keeps its row", async () => {
+    const actor = { userId: ids.userA1, organizationId: ids.orgA };
+    const retired = createSafeId<"notification">();
+    await testDb.insert(notifications).values({
+      id: retired,
+      ...actor,
+      kind: "flow_run_completed",
+      metadata: {},
+      entityType: "flow_run",
+      entityId: createSafeId<"flowRun">(),
+      workspaceId: ids.wsA1,
+      idempotencyKey: "test:retired-kind",
+    });
+    seeded.push(retired);
+
+    const page = await listAs(actor);
+    expect(page.items.map(({ id }) => id)).not.toContain(retired);
+    // unreadA1 only, as without the retired row.
+    expect(page.unreadCount).toBe(1);
+    // A client that still holds its id.
+    expect(
+      await markNotificationRead.handler(
+        asTestRaw<ReadContext>({
+          ...contextFor(actor),
+          params: { notificationId: retired },
+        }),
+      ),
+    ).toEqual({ code: 404, response: { message: "Notification not found" } });
+    expect(
+      await markAllNotificationsRead.handler(
+        asTestRaw<ReadAllContext>(contextFor(actor)),
+      ),
+    ).toEqual({ markedCount: 1, unreadCount: 0 });
+
+    const [row] = await testDb
+      .select()
+      .from(notifications)
+      .where(eq(notifications.id, retired));
+    expect(row).toMatchObject({ kind: "flow_run_completed", readAt: null });
+    expect(toLiveNotification(row ?? panic("Missing stored row"))).toBeNull();
+  });
+});
+
 describe("fanOutNotifications", () => {
   test("a mention filed for somebody else keeps the comment's matter", async () => {
     // The producer writes the matter it validated the mention against, and it
@@ -480,10 +547,10 @@ describe("fanOutNotifications", () => {
 
   test("an idempotency key replayed for the same user writes one row", async () => {
     const row: NewNotification = {
-      kind: NOTIFICATION_KIND.FLOW_RUN_COMPLETED,
-      metadata: { flowName: "Intake" },
-      entityType: "flow_run",
-      entityId: createSafeId<"flowRun">(),
+      kind: NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
+      metadata: {},
+      entityType: "report_export",
+      entityId: createSafeId<"reportExport">(),
       workspaceId: ids.wsA1,
       organizationId: ids.orgA,
       userId: ids.userA1,
@@ -1400,6 +1467,8 @@ describe("one row per item", () => {
       commentId: null,
       id: last,
       item: { status: "available", name: "Share purchase agreement" },
+      // Only a task can be silenced.
+      muteState: null,
     };
     const newest = { ...shown, documentComment: inFile("5A3B1C2E") };
 
@@ -1464,6 +1533,8 @@ describe("one row per item", () => {
       documentComment: null,
       id: last,
       item: { status: "available", name: "Limitation periods" },
+      // Only a task can be silenced.
+      muteState: null,
     };
 
     expect(await line()).toMatchObject([
@@ -1523,21 +1594,21 @@ describe("one row per item", () => {
       commentId: comment,
     });
     // Its matter is still open to the reader, and the item is gone.
-    const runId = createSafeId<"flowRun">();
-    const run = createSafeId<"notification">();
+    const exportId = createSafeId<"reportExport">();
+    const exported = createSafeId<"notification">();
     await testDb.insert(notifications).values({
-      id: run,
+      id: exported,
       userId: ids.userA1,
       organizationId: ids.orgA,
-      kind: NOTIFICATION_KIND.FLOW_RUN_FAILED,
-      metadata: { flowName: "Merger checklist" },
-      entityType: NOTIFICATION_ENTITY_TYPE.FLOW_RUN,
-      entityId: runId,
+      kind: NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
+      metadata: { title: "Merger checklist" },
+      entityType: NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT,
+      entityId: exportId,
       workspaceId: ids.wsA1,
-      idempotencyKey: `test:item:${run}`,
+      idempotencyKey: `test:item:${exported}`,
       createdAt: new Date("2026-11-01T09:00:00.000Z"),
     });
-    seeded.push(run);
+    seeded.push(exported);
     const document = await newDocument("Disclosure letter");
     const inDocument = await fileEvent(document, {
       actorName: "Eva Novak",
@@ -1566,7 +1637,12 @@ describe("one row per item", () => {
         id: inDocument,
         kind: "mention",
       },
-      { ...gone, entityId: runId, id: run, kind: "flow_run_failed" },
+      {
+        ...gone,
+        entityId: exportId,
+        id: exported,
+        kind: "report_export_failed",
+      },
     ]);
     expect(page.items.map(({ metadata }) => metadata)).toEqual([{}, {}, {}]);
     expect(JSON.stringify(page)).not.toMatch(
@@ -1577,7 +1653,7 @@ describe("one row per item", () => {
     expect((await listAs(actor())).items).toMatchObject([
       { id: last, metadata: {}, unreadEventCount: 0 },
       { id: inDocument, metadata: {}, unreadEventCount: 1 },
-      { id: run, unreadEventCount: 1 },
+      { id: exported, unreadEventCount: 1 },
     ]);
   });
 
@@ -1651,5 +1727,191 @@ describe("one row per item", () => {
       ),
       { numRuns: 25 },
     );
+  });
+});
+
+describe("a muted task", () => {
+  const actor = () => ({ userId: ids.userA1, organizationId: ids.orgA });
+  const tasks: SafeId<"entity">[] = [];
+
+  afterEach(async () => {
+    await testDb.delete(entities).where(inArray(entities.id, tasks.splice(0)));
+  });
+
+  const newTask = async (name: string) => {
+    const id = createSafeId<"entity">();
+    await testDb
+      .insert(entities)
+      .values({ id, workspaceId: ids.wsA1, kind: "task", name });
+    tasks.push(id);
+    return id;
+  };
+
+  const mute = async (taskId: SafeId<"entity">, userId: SafeId<"user">) => {
+    await testDb.insert(notificationMutes).values({
+      id: createSafeId<"notificationMute">(),
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      taskId,
+      userId,
+    });
+  };
+
+  const assigned = (
+    taskId: SafeId<"entity">,
+    userId: SafeId<"user">,
+  ): NewNotification => ({
+    kind: NOTIFICATION_KIND.TASK_ASSIGNED,
+    metadata: { actorName: "Ada" },
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+    entityId: taskId,
+    workspaceId: ids.wsA1,
+    organizationId: ids.orgA,
+    userId,
+    idempotencyKey: `test:mute:assigned:${taskId}`,
+  });
+
+  const mentioned = (
+    taskId: SafeId<"entity">,
+    userId: SafeId<"user">,
+  ): NewNotification => ({
+    kind: NOTIFICATION_KIND.MENTION,
+    metadata: { actorName: "Ada" },
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+    entityId: taskId,
+    workspaceId: ids.wsA1,
+    commentId: null,
+    organizationId: ids.orgA,
+    userId,
+    idempotencyKey: `test:mute:mentioned:${taskId}`,
+  });
+
+  /** Files `rows` and answers who was told of what, on any channel. */
+  const file = async (rows: readonly NewNotification[]) => {
+    const told: string[] = [];
+    await fanOutNotifications(rows, fanOutDb(), (pings) => {
+      told.push(...pings.map(({ userId }) => userId));
+    });
+    const stored = await testDb
+      .select({
+        id: notifications.id,
+        kind: notifications.kind,
+        taskId: sql<string>`${notifications.entityId}`,
+        userId: notifications.userId,
+      })
+      .from(notifications)
+      .where(inArray(notifications.entityId, [...tasks]));
+    seeded.push(...stored.map(({ id }) => id));
+    return {
+      told: new Set(told),
+      stored: new Set(
+        stored.map(({ kind, taskId, userId }) => `${userId} ${kind} ${taskId}`),
+      ),
+    };
+  };
+
+  test("tells its person nothing but a mention of them, and leaves other tasks and other people alone", async () => {
+    const silenced = await newTask("Silenced");
+    const other = await newTask("Other");
+    await mute(silenced, ids.userA1);
+
+    expect(
+      await file([
+        assigned(silenced, ids.userA1),
+        // In one batch with news that stays silent.
+        mentioned(silenced, ids.userA1),
+        assigned(silenced, ids.userAdmin),
+        assigned(other, ids.userA1),
+      ]),
+    ).toEqual({
+      told: new Set([ids.userA1, ids.userAdmin]),
+      stored: new Set([
+        `${ids.userA1} mention ${silenced}`,
+        `${ids.userAdmin} task_assigned ${silenced}`,
+        `${ids.userA1} task_assigned ${other}`,
+      ]),
+    });
+  });
+
+  test("silenced alone, it wakes no device and no inbox", async () => {
+    const silenced = await newTask("Silenced");
+    await mute(silenced, ids.userA1);
+    expect(await file([assigned(silenced, ids.userA1)])).toEqual({
+      told: new Set(),
+      stored: new Set(),
+    });
+  });
+
+  test("silenced after its push was queued, the push is not sent; a mention's is", async () => {
+    const taskId = await newTask("Silenced later");
+    await file([assigned(taskId, ids.userA1), mentioned(taskId, ids.userA1)]);
+    const rows = await testDb
+      .select({ id: notifications.id, kind: notifications.kind })
+      .from(notifications)
+      .where(eq(notifications.entityId, taskId));
+    const { readRecipient } = createPushDeliveryDeps(
+      asTestRaw<Parameters<typeof createPushDeliveryDeps>[0]>(testDb),
+      { send: async () => await Promise.resolve({ type: "delivered" }) },
+    );
+    const reaching = async () =>
+      new Map(
+        await Promise.all(
+          rows.map(
+            async ({ id, kind }) =>
+              [kind, (await readRecipient(id))?.pushEnabled] as const,
+          ),
+        ),
+      );
+
+    expect(await reaching()).toEqual(
+      new Map([
+        ["task_assigned", true],
+        ["mention", true],
+      ]),
+    );
+    await mute(taskId, ids.userA1);
+    expect(await reaching()).toEqual(
+      new Map([
+        ["task_assigned", false],
+        ["mention", true],
+      ]),
+    );
+  });
+
+  test("its row says that it is muted, another person's mute shows on nobody else's, and what cannot be muted says neither", async () => {
+    const mine = await newTask("Mine");
+    const theirs = await newTask("Theirs");
+    await file([assigned(mine, ids.userA1), assigned(theirs, ids.userA1)]);
+    await mute(mine, ids.userA1);
+    await mute(theirs, ids.userAdmin);
+
+    const page = await listAs(actor());
+    const stateOf = new Map(
+      page.items.map(({ entityId, id, muteState }) => [
+        entityId ?? id,
+        muteState,
+      ]),
+    );
+    expect(stateOf.get(mine)).toBe("muted");
+    expect(stateOf.get(theirs)).toBe("unmuted");
+    expect(stateOf.get(readA1)).toBeNull();
+
+    await testDb.delete(entities).where(eq(entities.id, mine));
+    const afterwards = await listAs(actor());
+    expect(
+      afterwards.items.find(({ entityId }) => entityId === mine),
+    ).toMatchObject({ item: { status: "unavailable" }, muteState: null });
+  });
+
+  test("a deleted task takes its mutes along", async () => {
+    const taskId = await newTask("Short-lived");
+    await mute(taskId, ids.userA1);
+    await testDb.delete(entities).where(eq(entities.id, taskId));
+    expect(
+      await testDb.$count(
+        notificationMutes,
+        eq(notificationMutes.taskId, taskId),
+      ),
+    ).toBe(0);
   });
 });

@@ -184,11 +184,13 @@ test("batch deletion writes off only selected unbilled entries and audits drafts
   expect(await readEntry(submitted)).toMatchObject({
     status: BILLING_STATUS.WRITTEN_OFF,
   });
-  expect(await readEntry(approved)).toMatchObject({
-    status: BILLING_STATUS.WRITTEN_OFF,
-    approvedByUserId: ids.userAdmin,
-    approvedAt: START,
-  });
+  expect(await readEntry(approved)).toEqual(
+    expect.objectContaining({
+      status: BILLING_STATUS.WRITTEN_OFF,
+      approvedByUserId: ids.userAdmin,
+      approvedAt: START,
+    }),
+  );
   expect(await readEntry(billed)).toEqual(beforeBilled);
   expect(await readEntry(writtenOff)).toEqual(beforeWrittenOff);
   expect(events).toHaveLength(3);

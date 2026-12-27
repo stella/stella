@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, type SQL, sql } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -7,13 +7,14 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import {
   documentCitations,
   entities,
+  entityVersions,
   extractedContent,
   fields,
   organizationSettings,
   searchDocuments,
   searchProjectionRepairQueue,
 } from "@/api/db/schema";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -21,6 +22,7 @@ import type {
 import { encryptContent } from "@/api/lib/content-encryption";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
+import { UNREAD_CITATIONS } from "@/api/lib/document-content-provenance";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -81,6 +83,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await releaseTestDb();
+});
+
+// The tests share one document, and some end with its repair still queued.
+beforeEach(async () => {
+  await db
+    .delete(searchProjectionRepairQueue)
+    .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
 });
 
 const replaceText = async (text: string, instant: string) => {
@@ -287,6 +296,100 @@ test("a delayed worker cannot restore citations after a newer extraction clears 
   expect(await readText()).toContain(replacement);
   expect(await readMentions()).toEqual([]);
   expect(await readCitationsStatus()).toBe("none_found");
+});
+
+test("a document keeps the citations of one version only, even when two are read at the same instant", async () => {
+  await replaceText(`${docket}, ${docket}`, first);
+  await index();
+  expect(await readMentions()).toHaveLength(2);
+
+  const versionId = createSafeId<"entityVersion">();
+  const fieldId = createSafeId<"field">();
+  const sourceFileId = Bun.randomUUIDv7();
+  const sourceSha256Hex = "b".repeat(64);
+  const [stored] = await db
+    .select({ content: fields.content })
+    .from(fields)
+    .where(eq(fields.id, ids.fileFieldA1));
+  if (stored?.content.type !== "file") {
+    panic("The document has no file");
+  }
+  await db.insert(entityVersions).values({
+    id: versionId,
+    workspaceId: ids.wsA1,
+    entityId: ids.entityA1,
+    versionNumber: 2,
+  });
+  try {
+    await db.insert(fields).values({
+      id: fieldId,
+      workspaceId: ids.wsA1,
+      propertyId: ids.filePropertyA1,
+      entityVersionId: versionId,
+      content: {
+        ...stored.content,
+        id: sourceFileId,
+        sha256Hex: sourceSha256Hex,
+      },
+    });
+    await db
+      .update(entities)
+      .set({ currentVersionId: versionId })
+      .where(eq(entities.id, ids.entityA1));
+    const text = `${docket}, ${docket}, ${docket}`;
+    const { ciphertext, iv } = await encryptContent(ids.orgA, text);
+    expect(
+      await persistNativeExtractionProjection(
+        {
+          charCount: text.length,
+          ciphertext,
+          iv,
+          entityId: ids.entityA1,
+          entityVersionId: versionId,
+          fieldId,
+          organizationId: ids.orgA,
+          sourceFileId,
+          sourceSha256Hex,
+          workspaceId: ids.wsA1,
+        },
+        projectionDatabase(),
+      ),
+    ).toBe("persisted");
+    // The writer takes the time of its transaction; only that is set by hand.
+    await db
+      .update(extractedContent)
+      .set({ extractedAt: sql`${first}::timestamptz` })
+      .where(eq(extractedContent.entityId, ids.entityA1));
+    await index();
+
+    expect(
+      (await readMentions()).map(({ entityVersionId, ordinal }) => ({
+        entityVersionId,
+        ordinal,
+      })),
+    ).toEqual([
+      { entityVersionId: versionId, ordinal: 0 },
+      { entityVersionId: versionId, ordinal: 1 },
+      { entityVersionId: versionId, ordinal: 2 },
+    ]);
+  } finally {
+    // The other tests share this document and expect its first version.
+    await db
+      .update(entities)
+      .set({ currentVersionId: ids.entityVersionA1 })
+      .where(eq(entities.id, ids.entityA1));
+    await db
+      .update(extractedContent)
+      .set({
+        sourceEntityVersionId: ids.entityVersionA1,
+        sourceFieldId: ids.fileFieldA1,
+        sourceFileId: ids.fileObjectA1,
+        sourceSha256Hex: "a".repeat(64),
+        ...UNREAD_CITATIONS,
+      })
+      .where(eq(extractedContent.entityId, ids.entityA1));
+    await db.delete(entityVersions).where(eq(entityVersions.id, versionId));
+  }
 });
 
 test("failed corpus lookup marks citations not_checked, short-circuits further lookups, sets failed status, and preserves search indexing", async () => {

@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import {
   beforeAll,
+  beforeEach,
   describe,
   expect,
   setSystemTime,
@@ -175,6 +176,12 @@ let scopedDb: ScopedDb;
 beforeAll(() => {
   ({ client, db } = cycles.database());
   scopedDb = createIngestionRoleScopedDb(db);
+});
+
+// Several tests ingest the same captures, whose stored rows can host the
+// attachments of the next one.
+beforeEach(async () => {
+  await client.exec("TRUNCATE case_law_sources CASCADE");
 });
 
 describe("a page's excluded records", () => {
@@ -2231,12 +2238,14 @@ describe("a listed item whose read stays unavailable", () => {
         },
       };
       await relist();
-      expect(await queued()).toMatchObject({
-        status: "parked",
-        attempts: 0,
-        nextAttemptAt: new Date(retryDeadline),
-        lastError: RECONCILIATION_PART_RETRY.PENDING,
-      });
+      expect(await queued()).toEqual(
+        expect.objectContaining({
+          status: "parked",
+          attempts: 0,
+          nextAttemptAt: new Date(retryDeadline),
+          lastError: RECONCILIATION_PART_RETRY.PENDING,
+        }),
+      );
       expect(noticeRequests).toBe(3);
     }),
   );
@@ -3152,11 +3161,6 @@ describe("a listed item whose read stays unavailable", () => {
   )(unreadDetailTestName, verifyRepeatedUnreadDetail);
 
   describe("identical rereads in an isolated corpus", () => {
-    beforeAll(async () => {
-      // The attachment cases installed hosts for these captures. Both
-      // rereads need a clean corpus and use distinct decision identities.
-      await client.exec("TRUNCATE case_law_sources CASCADE");
-    });
     test.each(
       unreadDetailFixtures.filter(
         ({ recovery }) => recovery === "identical reread",

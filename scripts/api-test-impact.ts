@@ -15,7 +15,8 @@ import {
 import { partitionTestFiles } from "../apps/api/scripts/test-file-shards";
 import {
   API_TEST_DURATIONS_FILE_ENV,
-  loadTestDurationWeights,
+  loadMeasuredTestDurations,
+  testFileDurationWeights,
 } from "../apps/api/scripts/test-timings";
 import {
   type Node,
@@ -23,10 +24,22 @@ import {
   walk,
 } from "../packages/scripts/src/syntax-tree";
 import { API_TEST_SHARD_IDS } from "./api-test-shard-plan";
+import { derivedOutputChanges } from "./derived-output-changes";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 const MAX_SHARDS = API_TEST_SHARD_IDS.length;
-export const API_SHARD_SECONDS = 300;
+/**
+ * Recorded test seconds one selected shard may carry, added over its lanes.
+ * Just under a full run's shard (about 1400 of 16600 recorded seconds): every
+ * shard spends minutes on its setup, so smaller shards mostly add setup.
+ */
+export const API_SHARD_SECONDS = 1200;
+/**
+ * Files one selected shard may carry when none has a recorded duration. The
+ * ten slowest files together record about 1700 seconds, so no choice of files
+ * makes a shard much longer than a full run's.
+ */
+const UNMEASURED_FILES_PER_SHARD = 10;
 const MODULE_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 
 // Test runner entrypoints whose transitive import closure must widen the full
@@ -61,8 +74,10 @@ export const API_ALL_RULES = {
   database: /^apps\/api\/src\/db\//u,
   runner:
     /^apps\/api\/scripts\/(?:(?:run-tests|build-pglite-snapshot|run-postgres-tests|run-valkey-tests|run-corpus-engine-suites|corpus-engine-test-env|run-perf-tests|prepare-postgres-tests|refresh-test-durations|generate-capability-runtime|load-test-env|shared-test-postgres|migrate-shared-test-template)\.ts|lib\/)/u,
+  // No test imports the runner of the Tear models, which an API shard runs.
+  models: /^scripts\/run-tear\.ts$/u,
   selector:
-    /^(?:scripts\/(?:test-scope|test-shards|api-test-impact|ci-api-test-plan|ci-postgres-test-plan|ci-postgres-shard-plan|ci-postgres-selector-miss)\.(?:test\.)?ts|packages\/scripts\/src\/test-shard-planning\.ts)$/u,
+    /^(?:scripts\/(?:test-scope|test-shards|api-test-impact|derived-output-changes|ci-api-test-plan|ci-postgres-test-plan|ci-postgres-shard-plan|ci-postgres-selector-miss)\.(?:test\.)?ts|packages\/scripts\/src\/test-shard-planning\.ts)$/u,
   environment: /^apps\/api\/\.env/u,
   postgres: /^docker\/postgres\//u,
   data: /^(?:apps\/api|packages)\/(?!.*\.(?:[cm]?[jt]s|[jt]sx)$)/u,
@@ -1033,6 +1048,28 @@ const snapshotReads = ({ changed, graph, root }: SnapshotReadsOptions) => {
   };
 };
 
+const selectedShardCount = (
+  files: string[],
+  durationPath: string | undefined,
+): number => {
+  const measured = loadMeasuredTestDurations({ files, path: durationPath });
+  const durations = testFileDurationWeights(files, measured);
+  const seconds = files.reduce(
+    (sum, file) =>
+      sum + (durations[file] ?? panic(`Missing resolved duration for ${file}`)),
+    0,
+  );
+  // Without one measurement the weights only compare files: their sum says
+  // nothing about time, so the number of files sizes the shards.
+  const wanted =
+    Object.keys(measured).length === 0
+      ? Math.ceil(files.length / UNMEASURED_FILES_PER_SHARD)
+      : Math.max(1, Math.ceil(seconds / API_SHARD_SECONDS));
+  const shards = Math.min(MAX_SHARDS, files.length, wanted);
+  partitionTestFiles({ files, durations, count: shards }); // Validate measurements before publishing a plan.
+  return shards;
+};
+
 type SelectApiTestImpactOptions = {
   changed: readonly string[];
   durationPath?: string;
@@ -1129,6 +1166,7 @@ export const selectApiTestImpact = ({
       }),
     );
     const changedSet = new Set(changed);
+    const isRewritten = derivedOutputChanges(changed);
     const { changesSnapshot, isFileReader, readsOnlySnapshotInputs } =
       snapshotReads({ changed, graph, root: realRoot });
     // Readers and scanners that import each module directly, built once so
@@ -1213,7 +1251,10 @@ export const selectApiTestImpact = ({
         }
         return (
           [...closure].some(
-            (file) => changedSet.has(file) || inputReaders.has(file),
+            (file) =>
+              changedSet.has(file) ||
+              inputReaders.has(file) ||
+              isRewritten(file),
           ) ||
           // A module that failed analysis may hide an import of the reader.
           (inputReaders.size > 0 &&
@@ -1233,23 +1274,11 @@ export const selectApiTestImpact = ({
     if (files.length === 0) {
       return { mode: "none", files: [], shards: 0 };
     }
-    const durations = loadTestDurationWeights({
+    return {
+      mode: "selected",
       files,
-      path: durationPath,
-    });
-    const seconds = files.reduce(
-      (sum, file) =>
-        sum +
-        (durations[file] ?? panic(`Missing resolved duration for ${file}`)),
-      0,
-    );
-    const shards = Math.min(
-      MAX_SHARDS,
-      files.length,
-      Math.max(1, Math.ceil(seconds / API_SHARD_SECONDS)),
-    );
-    partitionTestFiles({ files, durations, count: shards }); // Validate measurements before publishing a plan.
-    return { mode: "selected", files, shards };
+      shards: selectedShardCount(files, durationPath),
+    };
   } catch (error) {
     console.error(
       "API test impact selection failed; using the full suite",

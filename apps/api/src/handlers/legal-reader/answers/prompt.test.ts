@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
+
 import {
   buildReaderAnswerPrompt,
   READER_ANSWER_CONTEXT_CHARS,
@@ -21,11 +23,51 @@ const anchor = {
   endOffset: 16,
 };
 
+const readContext = (context: string): unknown =>
+  JSON.parse(unwrapUntrustedContentFence(context) ?? "");
+
 const contextParagraphs = (context: string) =>
-  v.parse(v.object({ paragraphs: v.array(v.unknown()) }), JSON.parse(context))
+  v.parse(v.object({ paragraphs: v.array(v.unknown()) }), readContext(context))
     .paragraphs;
 
 describe("reader answer evidence", () => {
+  test("selected text retains its offsets through the assembled message", () => {
+    const prefix = "A < B\u200b, ";
+    const selected = {
+      ...anchor,
+      startOffset: prefix.length,
+      endOffset: prefix.length + anchor.quote.length,
+    };
+    const prompt = buildReaderAnswerPrompt({
+      decision: {
+        language: "cs",
+        decisionId,
+        court: null,
+        decisionDate: null,
+        paragraphs: [
+          { paragraphId: anchor.paragraphId, text: prefix + anchor.quote },
+        ],
+      },
+      anchor: [selected],
+      locale: undefined,
+    });
+    const data = v.parse(
+      v.object({
+        paragraphs: v.tuple([v.object({ text: v.string() })]),
+        selection: v.object({
+          spans: v.tuple([
+            v.object({ startOffset: v.number(), endOffset: v.number() }),
+          ]),
+        }),
+      }),
+      readContext(prompt.context),
+    );
+    const [span] = data.selection.spans;
+    expect(
+      data.paragraphs[0].text.slice(span.startOffset, span.endOffset),
+    ).toBe(anchor.quote);
+  });
+
   test.each(["sk", "cs", "pl"])(
     "uses document language %s when no answer preference is supplied",
     (language) => {
@@ -76,7 +118,7 @@ describe("reader answer evidence", () => {
     expect(prompt.system).toContain(
       '"citing" means a decision that cites THIS decision',
     );
-    expect(JSON.parse(prompt.context)).toEqual({
+    expect(readContext(prompt.context)).toEqual({
       decisionId,
       court: "Test court",
       decisionDate: "2026-01-01",
@@ -195,7 +237,7 @@ describe("reader answer evidence", () => {
           v.object({ paragraphId: v.string(), text: v.string() }),
         ),
       }),
-      JSON.parse(prompt.context),
+      readContext(prompt.context),
     );
     expect(context.paragraphs.map(({ paragraphId }) => paragraphId)).toEqual([
       "p-1",
@@ -247,7 +289,7 @@ describe("reader answer evidence", () => {
     expect(prompt.citations).toEqual([
       { decisionId, paragraphId: anchor.paragraphId },
     ]);
-    expect(JSON.parse(prompt.context)).toMatchObject({
+    expect(readContext(prompt.context)).toMatchObject({
       paragraphs: [
         {
           paragraphId: anchor.paragraphId,
@@ -304,7 +346,7 @@ describe("reader answer evidence", () => {
           }),
           paragraphs: v.array(v.object({ text: v.string() })),
         }),
-        JSON.parse(prompt.context),
+        readContext(prompt.context),
       );
       const [selected] = context.selection.spans;
       expect(context.paragraphs).toHaveLength(1);
@@ -350,7 +392,7 @@ describe("reader answer evidence", () => {
       anchor: [spans[0], spans[1]],
       locale: "cs-CZ",
     });
-    expect(JSON.parse(prompt.context)).toMatchObject({
+    expect(readContext(prompt.context)).toMatchObject({
       selection: { spans },
     });
     // The far paragraph no longer fits once the selection's neighbours are in.

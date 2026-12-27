@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { SSO_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/sso-entry";
 import { classifyFailure } from "@stll/errors";
 
 import type { SamlMetadataError } from "@/api/lib/auth/saml-metadata";
@@ -16,6 +17,7 @@ export const mapSsoManagementError = (
   switch (error.reason) {
     case "invalid_config":
     case "last_provider_while_required":
+    case "sso_provider_in_use_while_required":
     case "sso_provider_required":
     case "sso_members_not_signed_in":
       return new HandlerError({
@@ -33,6 +35,8 @@ export const mapSsoManagementError = (
     case "provider_already_exists":
     case "domain_already_exists":
     case "domain_verified_elsewhere":
+    case "sso_provider_limit_reached":
+    case "sso_domain_limit_reached":
       return new HandlerError({
         status: 409,
         code: error.reason,
@@ -119,12 +123,21 @@ export const mapSsoProvisioningError = (
         message: error.message,
       });
     case "seat_limit_reached":
+    case "member_limit_reached":
     case "already_reviewed":
       return new HandlerError({
         status: 409,
         code: error.reason,
         message: error.message,
       });
+    case "provider_removed":
+      return new HandlerError({
+        status: 409,
+        code: SSO_SETTINGS_REFUSAL_CODE.requestProviderRemoved,
+        message: error.message,
+      });
+    case "reviewer_not_allowed":
+      return new HandlerError({ status: 403, message: error.message });
     default:
       error.reason satisfies never;
       return panic("Unhandled SSO provisioning error reason");
@@ -147,12 +160,25 @@ export const mapScimManagementError = (
         code: "scim_token_limit_reached",
         message: error.message,
       });
+    case "token_not_active":
+      return new HandlerError({
+        status: 409,
+        code: "scim_token_not_active",
+        message: error.message,
+      });
+    case "changed_concurrently":
+      return new HandlerError({
+        status: 409,
+        code: "scim_operation_failed",
+        message: error.message,
+      });
     case "operation_failed":
       return classifyFailure(
         new HandlerError({
           status: 502,
           code: "scim_operation_failed",
           message: error.message,
+          cause: error.cause,
         }),
         "upstream_unavailable",
       );

@@ -1,5 +1,14 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 
 import {
@@ -8,20 +17,24 @@ import {
 } from "@stll/api-contract/notifications";
 import type { NotificationEntityType } from "@stll/api-contract/notifications";
 
+import { member } from "@/api/db/auth-schema";
+import { SETTING_USER_ID } from "@/api/db/rls";
 import {
   chatThreads,
   entities,
-  flowRuns,
   notifications,
   reportExports,
+  signals,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isLiveNotification } from "@/api/lib/notifications/live-notifications";
+import { rolesGranting } from "@/api/lib/permission-authorization";
 import {
   brandPersistedChatThreadId,
   brandPersistedEntityId,
-  brandPersistedFlowRunId,
   brandPersistedReportExportId,
+  brandPersistedSignalId,
 } from "@/api/lib/safe-id-boundaries";
 
 /**
@@ -35,6 +48,7 @@ type NotificationColumns = Record<
   | "entityType"
   | "id"
   | "inInbox"
+  | "kind"
   | "organizationId"
   | "userId",
   Column
@@ -72,7 +86,10 @@ export type NotificationInbox = {
   userId: SafeId<"user">;
 };
 
-/** The rows an inbox shows; one kept for push or email alone is not among them. */
+/**
+ * The rows an inbox shows; one kept for push or email alone, or of a retired
+ * kind, is not among them.
+ */
 export const inNotificationInbox = (
   table: NotificationColumns,
   { organizationId, userId }: NotificationInbox,
@@ -81,6 +98,7 @@ export const inNotificationInbox = (
     eq(table.userId, userId),
     eq(table.organizationId, organizationId),
     eq(table.inInbox, true),
+    isLiveNotification(table),
   );
 
 /**
@@ -162,17 +180,7 @@ const findItems = async (
         .from(entities)
         .where(inArray(entities.id, ids.map(brandPersistedEntityId)))
         .limit(ids.length);
-    // A run and an export are named by what their notification says.
-    case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:
-      return await tx
-        .select({
-          id: flowRuns.id,
-          name: sql<null>`null`,
-          workspaceId: flowRuns.workspaceId,
-        })
-        .from(flowRuns)
-        .where(inArray(flowRuns.id, ids.map(brandPersistedFlowRunId)))
-        .limit(ids.length);
+    // An export is named by what its notification says.
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
       return await tx
         .select({
@@ -182,6 +190,42 @@ const findItems = async (
         })
         .from(reportExports)
         .where(inArray(reportExports.id, ids.map(brandPersistedReportExportId)))
+        .limit(ids.length);
+    // Unnamed: what it says stays in the Inbox. Outside a matter it opens for
+    // those who may triage, and whoever asked for it may read its answer.
+    case NOTIFICATION_ENTITY_TYPE.SIGNAL:
+      return await tx
+        .select({
+          id: signals.id,
+          name: sql<null>`null`,
+          workspaceId: signals.workspaceId,
+        })
+        .from(signals)
+        .where(
+          and(
+            inArray(signals.id, ids.map(brandPersistedSignalId)),
+            // sql-perf-allow: bounded by the ids of one page of notifications
+            or(
+              isNotNull(signals.workspaceId),
+              sql`${signals.createdByUserId} = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`,
+              exists(
+                tx
+                  .select({ id: member.id })
+                  .from(member)
+                  .where(
+                    and(
+                      eq(member.organizationId, signals.organizationId),
+                      sql`${member.userId} = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`,
+                      inArray(
+                        member.role,
+                        rolesGranting({ signal: ["triage"] }),
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+        )
         .limit(ids.length);
     default:
       entityType satisfies never;

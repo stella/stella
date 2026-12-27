@@ -4,6 +4,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { LEGISLATION_IDENTITY_MODES } from "@stll/api-contract/legislation-expression";
+import { PUBLIC_COUNTRIES } from "@stll/api-contract/public-country-capability";
 import {
   createStatutePath,
   createStatuteRouteParams,
@@ -296,6 +297,104 @@ const readAddress = async ({
   });
 
 describe("legislation writer identity", () => {
+  test.each([...PUBLIC_COUNTRIES, "ZZZ"])(
+    "only declared countries can store a cutoff (%s)",
+    async (country) => {
+      const input = {
+        ...version({ act: `2040/claim-${country}`, validFrom: "2024-01-01" }),
+        country,
+        claimCutoff: "2025-01-01",
+      };
+      const result = await processSingleLegislationDocument(input, scopedDb, {
+        corpus,
+      });
+      if (country === "ITA") {
+        expect(result.type).toBe("stored");
+      } else {
+        expect(result).toMatchObject({
+          type: "cutoff-refused",
+          error: { _tag: "LegislationCutoffRefused", country },
+        });
+        expect(
+          await db
+            .select({ id: legislationDocuments.id })
+            .from(legislationDocuments)
+            .where(eq(legislationDocuments.eli, input.eli)),
+        ).toEqual([]);
+      }
+    },
+  );
+
+  test.each([true, false])(
+    "a new reading replaces or clears the claim cutoff (publisher identity %s)",
+    async (withId) => {
+      const input = {
+        ...version({
+          act: withId ? "2040/801" : "2040/802",
+          validFrom: "2024-01-01",
+          withId,
+        }),
+        country: "ITA",
+      };
+      const { id } = await store(input);
+      for (const claimCutoff of ["2024-03-01", "2024-04-01", null]) {
+        const next = claimCutoff === null ? input : { ...input, claimCutoff };
+        expect(await store(next)).toMatchObject({ id, skipped: false });
+        expect(await store(next)).toMatchObject({ id, skipped: true });
+        expect(
+          await db
+            .select({
+              claimCutoff: legislationDocuments.claimCutoff,
+              validTo: legislationDocuments.versionValidTo,
+              text: legislationDocuments.fulltext,
+            })
+            .from(legislationDocuments)
+            .where(eq(legislationDocuments.id, id)),
+        ).toEqual([
+          { claimCutoff, validTo: null, text: input.fulltext ?? null },
+        ]);
+      }
+    },
+  );
+
+  test.each(["publisher", "predecessor", "successor"])(
+    "a stored end clears the cutoff when writing the %s",
+    async (order) => {
+      const act = `2040/claim-${order}`;
+      const first = {
+        ...version({
+          act,
+          validFrom: "2024-01-01",
+          ...(order === "publisher"
+            ? ({ end: { type: "exclusive", on: "2025-01-01" } } as const)
+            : {}),
+        }),
+        country: "ITA",
+        claimCutoff: "2024-06-01",
+      };
+      const next = {
+        ...version({ act, validFrom: "2025-01-01" }),
+        country: "ITA",
+      };
+      if (order === "predecessor") {
+        await store(next);
+      }
+      const { id } = await store(first);
+      if (order === "successor") {
+        await store(next);
+      }
+      expect(
+        await db
+          .select({
+            validTo: legislationDocuments.versionValidTo,
+            claimCutoff: legislationDocuments.claimCutoff,
+          })
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, id)),
+      ).toEqual([{ validTo: "2025-01-01", claimCutoff: null }]);
+    },
+  );
+
   test("title fills keep a Work's existing address across later expressions", async () => {
     const act = "2040/501";
     const firstInput: LegislationDocumentInput = {

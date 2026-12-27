@@ -1,0 +1,3 @@
+{
+  "add-constraint": "owed_work_kind_check is added NOT VALID, so no row is scanned and the statement changes only the catalog; an online constraint entry validates it after deploy. The lock is awaited up to 1s and each statement runs up to 5s."
+}

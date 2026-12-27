@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-ns] replay accepts the persisted null for an absent docket list. Already readable rows produce the same result.
 // parser-output-unchanged: [cz-ns] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Domino readers preserve the accepted listing and document parsers while holding rows on unread pages.
@@ -1069,7 +1070,7 @@ const storedAdditionalCaseNumbers = (
   metadata: Record<string, unknown>,
 ): StoredAdditionalCaseNumbers => {
   const value = metadata["additionalCaseNumbers"];
-  if (value === undefined) {
+  if (value === undefined || value === null) {
     return { type: "missing" };
   }
   return Array.isArray(value) &&

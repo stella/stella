@@ -228,7 +228,9 @@ const database = asTestRaw<
 const roomId = toSafeId<"folioCollabRoom">("fcr_1");
 const entityId = toSafeId<"entity">("entity_1");
 const propertyId = toSafeId<"property">("property_1");
-const organizationId = toSafeId<"organization">("org_1");
+const organizationId = toSafeId<"organization">(
+  "22222222-2222-4222-8222-222222222221",
+);
 const workspaceId = toSafeId<"workspace">("ws_1");
 const firstUserId = toSafeId<"user">("user_1");
 const secondUserId = toSafeId<"user">("user_2");
@@ -729,7 +731,8 @@ describe("folio collaboration room snapshot generation", () => {
     // Tenant-scoped key under the snapshot's own media type: a key without
     // the organization and workspace prefix would place one tenant's
     // snapshot inside another's.
-    expect(writtenKey).toMatch(/^org_1\/ws_1\/[^/]+\.bin$/u);
+    expect(writtenKey?.startsWith(`${organizationId}/ws_1/`)).toBe(true);
+    expect(writtenKey).toMatch(/\/ws_1\/[^/]+\.bin$/u);
     expect(written.at(0)?.contentType).toBe(FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE);
     expect(
       fake.requests

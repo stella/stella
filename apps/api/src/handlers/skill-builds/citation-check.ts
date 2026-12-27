@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { SkillCitationCheckState } from "@stll/api-contract/skill-build";
 
-import { agentSkills } from "@/api/db/schema";
+import { agentSkillDrafts, agentSkills } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -31,9 +31,17 @@ const getSkillCitationCheck = createSafeRootHandler(
       safeDb((tx) =>
         tx
           .select({
+            checkedAt: agentSkills.citationsCheckedAt,
+            currentContentHash: sql<
+              string | null
+            >`case when ${agentSkills.citationsCheckedHash} in (${agentSkills.contentHash}, ${agentSkillDrafts.contentHash}) then ${agentSkills.citationsCheckedHash} end`,
             state: sql<SkillCitationCheckState | null>`public.stella_skill_citation_check_state(${agentSkills.id})`,
           })
           .from(agentSkills)
+          .leftJoin(
+            agentSkillDrafts,
+            eq(agentSkillDrafts.skillId, agentSkills.id),
+          )
           .where(
             and(
               eq(agentSkills.id, params.skillId),
@@ -53,7 +61,18 @@ const getSkillCitationCheck = createSafeRootHandler(
         }),
       );
     }
-    return Result.ok({ state: skill.state });
+    return Result.ok({
+      state: skill.state,
+      check:
+        skill.checkedAt === null ||
+        skill.state === null ||
+        skill.state === "not_checked"
+          ? null
+          : {
+              checkedAt: skill.checkedAt.toISOString(),
+              currentContentHash: skill.currentContentHash,
+            },
+    });
   },
 );
 

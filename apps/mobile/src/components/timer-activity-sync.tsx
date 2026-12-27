@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
-import { addPushToStartTokenListener } from "expo-widgets";
 import type { LiveActivity } from "expo-widgets";
 import { AppState } from "react-native";
 import { Temporal } from "temporal-polyfill/full";
@@ -38,7 +37,10 @@ import {
 import { listMatters } from "@/state/matters";
 import { registerTimerActivityDevice } from "@/state/timer-activity-devices";
 import { listTimers } from "@/state/timers";
-import { TimerActivity } from "@/widgets/timer-activity";
+import {
+  addPushToStartTokenListener,
+  TimerActivity,
+} from "@/widgets/timer-activity";
 
 /** The token that lets the server start an activity here, once iOS hands it over. */
 let startToken: string | null = null;

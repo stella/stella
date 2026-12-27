@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import {
   HEARING_SOON_WINDOW_MS,
   hearingSeverity,
-  infoSoudLocalDate,
   toHearingRecord,
 } from "@/api/lib/scouts/infosoud-hearings.logic";
 import type { HearingRecord } from "@/api/lib/scouts/infosoud-hearings.logic";
@@ -82,14 +81,6 @@ describe("toHearingRecord", () => {
         startAt: null,
       }),
     ).toBeNull();
-  });
-});
-
-describe("infoSoudLocalDate", () => {
-  test("keeps a near-midnight hearing on the Prague civil date", () => {
-    expect(infoSoudLocalDate(new Date("2026-09-02T22:30:00.000Z"))).toBe(
-      "2026-09-03",
-    );
   });
 });
 

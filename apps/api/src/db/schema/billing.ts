@@ -1210,7 +1210,7 @@ export const invoices = p.pgTable(
     sentAt: timestamptz("sent_at"),
     paidAt: timestamptz("paid_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+    updatedAt: rowVersion("invoices", "updated_at").notNull(),
   },
   (table) => [
     ...importProvenanceConstraints("invoices", table),

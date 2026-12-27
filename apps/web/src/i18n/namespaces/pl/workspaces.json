@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Zmiana dotyczy {count, plural, one {# fragmentu} few {# fragmentów} many {# fragmentów} other {# fragmentu}} w umiejętności „<bdi>{skillName}</bdi>”",
       "openSkill": "Otwórz umiejętność",
-      "transitional": "Przepisy przejściowe"
+      "transitional": "Przepisy przejściowe",
+      "waiting": "Sugestia czeka na komputer jednego z członków do {date}."
     },
     "origin": {
       "manual": "Współpracownik",
@@ -584,7 +585,6 @@
     "noTasksAssigned": "Nie masz przypisanych zadań",
     "noWorkInQueue": "Brak pracy w tej kolejce",
     "notFound": "Nie znaleziono zadania",
-    "openWorkflowRun": "Otwórz uruchomienie przepływu pracy",
     "overdue": "Po terminie",
     "overdueDueDate": "<status>Po terminie</status> · {date}",
     "owner": "Zajmuje się",
@@ -697,6 +697,7 @@
       "moveOption": "Przenieś (usuń oryginał)",
       "moved": "Przeniesiono do sprawy",
       "noOtherMatters": "Brak innych spraw",
+      "notMovedCount": "{count, plural, one {Nie przeniesiono # elementu} few {Nie przeniesiono # elementów} many {Nie przeniesiono # elementów} other {Nie przeniesiono # elementu}}",
       "operation": "Operacja",
       "rootFolder": "(Folder główny)",
       "sourceChanged": "Element zmienił się podczas przenoszenia. Spróbuj ponownie.",
@@ -704,10 +705,22 @@
       "sourceInUse": "Element jest obecnie używany. Zakończ przetwarzanie, edycję, współpracę lub podpisywanie i spróbuj ponownie.",
       "sourceListItem": "Ten element należy do listy i nie można go skopiować ani przenieść. Utwórz go na liście, na której jest potrzebny.",
       "sourceReferenced": "Ten element jest powiązany z wpisami czasu lub wydatkami i nie można go przenieść.",
+      "sourceUnavailable": "Tego elementu nie można teraz przenieść. Możesz go zamiast tego skopiować.",
+      "sourceUnsavedCopy": "Jeden z dokumentów ma tu niezapisaną kopię. Zanim będzie można przenieść ten element, jej autor musi zdecydować, co z nią zrobić.",
       "sourceVersionLimit": "Ten element ma zbyt wiele wersji lub wartości pól i nie można go przenieść.",
       "targetFolder": "Folder docelowy (opcjonalnie)",
       "targetMatter": "Sprawa docelowa",
-      "title": "Kopiuj do sprawy"
+      "taskLinksCount": "{count, plural, one {# powiązanie z zadaniem} few {# powiązania z zadaniami} many {# powiązań z zadaniami} other {# powiązania z zadaniami}}",
+      "taskLinksDescription": "Powiązań z zadaniami nie można przenieść do innej sprawy. Przeniesienie usunie {count, plural, one {# powiązanie} few {# powiązania} many {# powiązań} other {# powiązania}}.",
+      "taskLinksDescriptionSeveral": "Powiązań z zadaniami nie można przenieść do innej sprawy. Przeniesienie usunie powiązania z zadaniami tych elementów:",
+      "taskLinksNotConfirmed": "Przeniesienie tego elementu usunie {count, plural, one {# powiązanie z zadaniem} few {# powiązania z zadaniami} many {# powiązań z zadaniami} other {# powiązania z zadaniami}}. Przenieś go ponownie i potwierdź.",
+      "taskLinksTitle": "Przenieść bez powiązań z zadaniami?",
+      "title": "Kopiuj do sprawy",
+      "unsavedColleagueDraft": "{editorName} ma w dokumencie \"{documentName}\" zmiany, które nie są zapisane jako wersja. Poproś o ich zapisanie lub odrzucenie, a następnie przenieś dokument ponownie.",
+      "unsavedOwnDesktopEdit": "Twoje zmiany w dokumencie \"{documentName}\" z aplikacji desktopowej stella nie są zapisane jako wersja. Dokończ edycję w aplikacji. Jeśli to niemożliwe, prześlij kopię z komputera jako nową wersję i przenieś dokument później.",
+      "unsavedOwnDraft": "Masz w dokumencie \"{documentName}\" zmiany, które nie są zapisane jako wersja. Otwórz go, zapisz je lub odrzuć, a następnie przenieś dokument ponownie.",
+      "unsavedRecoveryDraft": "Dokument \"{documentName}\" ma zapisaną wersję roboczą w kolumnie \"{columnName}\", której brakuje w drugiej sprawie. Dodaj tam tę kolumnę plików, a następnie przenieś dokument ponownie.",
+      "unsavedSharedEdit": "Dokument \"{documentName}\" zawiera wspólne zmiany, które nie są zapisane jako wersja. Otwórz go, zapisz je jako wersję, a następnie przenieś dokument ponownie."
     },
     "create": {
       "matterName": "Nazwa sprawy",
@@ -756,7 +769,7 @@
     "entitiesCount": "{count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
     "fields": {
       "calculating": "Obliczanie…",
-      "errored": "Błąd",
+      "errored": "Nie udało się odpowiedzieć",
       "formatNotSupported": "Format nie jest obsługiwany",
       "recordChoose": "{count, plural, one {Potwierdź # dopasowanie} few {Wybierz spośród # dopasowań} many {Wybierz spośród # dopasowań} other {Wybierz spośród # dopasowania}}",
       "recordCount": "{count, plural, one {# rekord} few {# rekordy} many {# rekordów} other {# rekordu}}",
@@ -778,6 +791,8 @@
         "title": "Usunąć łącza do szablonów programu Word?",
         "unknownLocation": "Lokalizacja szablonu: adres, którego stella nie może zweryfikować"
       },
+      "changedElsewhere": "Ktoś inny zmienił ten plik podczas edycji. Twój tekst nie został zapisany, ale nadal tu jest. Skopiuj go przed zamknięciem lub ponownym wczytaniem strony.",
+      "changedMeanwhile": "Ktoś inny zapisał ten plik podczas edycji. Twój tekst został zachowany i jest porównany z nową wersją. Zapisz ponownie, aby ją zastąpić.",
       "checkingFiles": "Sprawdzanie plików…",
       "desktopEdit": {
         "accountRequiredTitle": "Połącz stella desktop ze swoim kontem",
@@ -1263,7 +1278,6 @@
       "noRecentDocuments": "Ostatnio nie zmienił się żaden dokument",
       "noUpcomingTasks": "Brak nadchodzących zadań",
       "recentActivity": "Ostatnia aktywność",
-      "runningWorkflows": "{count, plural, one {# trwający przepływ pracy} few {# trwające przepływy pracy} many {# trwających przepływów pracy} other {# trwającego przepływu pracy}}",
       "timeAndTeam": "Czas i zespół",
       "timeThisWeek": "Czas w tym tygodniu",
       "totalItems": "Elementy",
@@ -1578,9 +1592,11 @@
         "locked": "Zablokowana",
         "unlock": "Odblokuj komórkę"
       },
+      "pageNumbers": "Numery stron",
       "portraitDescription": "Obróć urządzenie poziomo, aby zobaczyć całą tabelę, lub pokaż ją tutaj mimo to.",
       "portraitReveal": "Pokaż mimo to",
       "portraitTitle": "Obróć do poziomu",
+      "rowHeight": "Wysokość wiersza",
       "tightContent": "Kompaktowo",
       "wrapContent": "Zawijaj tekst"
     },
@@ -1618,6 +1634,7 @@
       "exportXlsx": "Eksportuj XLSX",
       "filter": "Filtruj",
       "filterByPlaceholder": "Filtruj według…",
+      "filterLimit": "Limit filtrów w widoku: {limit, number}. Usuń jeden, aby dodać kolejny.",
       "filtersWithCount": "{count, plural, one {# filtr} few {# filtry} many {# filtrów} other {# filtra}}",
       "findAllColumns": "Wszystkie kolumny",
       "findColumnMetadataNotSearchable": "Tę kolumnę sortuj, zamiast w niej szukać",
@@ -1700,6 +1717,7 @@
         "week": "Tydzień"
       },
       "useTemplate": "Użyj ustawienia wstępnego…",
+      "view": "Widok",
       "viewSettings": "Ustawienia widoku",
       "viewSettingsFiltersActive": "Ustawienia widoku, filtry są aktywne",
       "viewSettingsFiltersAndSortActive": "Ustawienia widoku, filtry i sortowanie są aktywne",

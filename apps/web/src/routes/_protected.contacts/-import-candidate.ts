@@ -37,7 +37,7 @@ export type ImportCommitPayload = Omit<
 
 type CommitResponse = Awaited<ReturnType<typeof api.contacts.import.put>>;
 
-type CommitData = Exclude<
+export type CommitData = Exclude<
   NonNullable<Extract<CommitResponse, { data: unknown }>["data"]>,
   Response
 >;

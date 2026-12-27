@@ -12,7 +12,7 @@ public class QuickDictationModule: Module {
 
     Events("onChange")
 
-    OnStartObserving {
+    OnStartObserving { [self] in
       self.observer = NotificationCenter.default.addObserver(
         forName: QuickDictationSession.changed,
         object: nil,

@@ -15,6 +15,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-agent-skill-icon",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-agent-skill-publication",
     "lifecycle": "pending",
     "type": "constraints"
@@ -86,6 +91,16 @@
   },
   {
     "id": "constraints-case-law-replay-failure-code-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-reread-ledger",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-reread-prior-keys",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -510,12 +525,22 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-signal-events",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-skill-law-proposals",
     "lifecycle": "pending",
     "type": "constraints"
   },
   {
     "id": "constraints-skill-law-signals",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sso-pending-member-route",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -594,6 +619,19 @@
         "tableName": "account",
         "isUnique": true,
         "definitionBody": "ON public.account USING btree (provider_id, account_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skill-law-jobs-waiting-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_law_jobs_waiting_idx",
+        "tableName": "agent_skill_law_jobs",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skill_law_jobs USING btree (organization_id, waits_until) WHERE (waits_until IS NOT NULL)"
       }
     ]
   },
@@ -1442,6 +1480,50 @@
         "tableName": "case_law_decisions",
         "isUnique": false,
         "definitionBody": "ON public.case_law_decisions USING btree (source_id, parser_version, parsed_input_state, id) WHERE ((source_raw_s3_key IS NOT NULL) AND (redacted_at IS NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-reread-ledger",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_reread_items_settle_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": true,
+        "definitionBody": "ON public.case_law_reread_items USING btree (run_id, settle_no)"
+      },
+      {
+        "name": "case_law_reread_items_lease_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (run_id, lease_until) WHERE (lease_until IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-reread-prior-packs",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_reread_items_prior_text_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_text_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_text_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      },
+      {
+        "name": "case_law_reread_items_prior_normalized_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_normalized_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_normalized_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      },
+      {
+        "name": "case_law_reread_items_prior_ast_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_ast_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_ast_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
       }
     ]
   },
@@ -3055,6 +3137,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-agent-skill-icon",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-agent-skill-publication",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3146,6 +3233,16 @@
   },
   {
     "id": "repairs-case-law-replay-failure-code-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-reread-ledger-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-reread-prior-keys-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3700,12 +3797,22 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-signal-events",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-skill-law-proposals",
     "lifecycle": "pending",
     "type": "repairs"
   },
   {
     "id": "repairs-skill-law-signals",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sso-pending-member-route",
     "lifecycle": "pending",
     "type": "repairs"
   },

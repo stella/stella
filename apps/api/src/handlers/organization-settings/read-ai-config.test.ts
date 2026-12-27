@@ -109,6 +109,7 @@ test("a used-up day of law suggestions is shown beside a stored key", async () =
     lawSuggestions: {
       enabled: true,
       available: true,
+      writer: "own_key",
       usedUpToday: MAX_LAW_SUGGESTION_CALLS_PER_DAY,
     },
   });

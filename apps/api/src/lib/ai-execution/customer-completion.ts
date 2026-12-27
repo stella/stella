@@ -39,6 +39,7 @@ import {
   generateArtefact,
   readUnsourcedArtefact,
 } from "@/api/lib/ai-generation/provenance";
+import type { DesktopGeneration } from "@/api/lib/analytics/tanstack-ai";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
@@ -61,6 +62,7 @@ import {
   withGenerationDeadline,
 } from "@/api/lib/tanstack-ai-generate";
 import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
+import { desktopUsageFromMessage } from "@/api/lib/usage/desktop-usage";
 
 /**
  * The owner of a customer AI action's completion: it runs the action on the
@@ -111,7 +113,13 @@ const isTextOnly = (message: ModelMessage) =>
  * computer gave none.
  */
 type DesktopAnswer =
-  | { type: "answer"; text: string; latencyMs: number; runId: string }
+  | {
+      type: "answer";
+      text: string;
+      latencyMs: number;
+      runId: string;
+      usage: DesktopGeneration["usage"];
+    }
   | { type: "gap"; gap: ComputerGap };
 
 const gapAnswer = (gap: ComputerGap) => ({ type: "gap", gap }) as const;
@@ -192,6 +200,11 @@ export type CustomerCompletionDeps = Pick<
   beforeRun?:
     | (() => Promise<Result<ComputerGap | null, ActionUnavailableError>>)
     | undefined;
+  /**
+   * Told of each run a computer was given, before its answer is awaited. A gap
+   * stops the run and ends the computer's part; its answer is dropped.
+   */
+  runTaken?: ((runId: string) => Promise<ComputerGap | null>) | undefined;
   /**
    * Read before a cloud model answers what the chosen computer did not: an
    * error is the refusal of a call that may not go there.
@@ -462,9 +475,13 @@ const endedAnswer = async (
     return gapAnswer({ type: "failed" });
   }
   const text = finalText(messages.value).trim();
+  let usage: DesktopGeneration["usage"];
+  for (const message of messages.value) {
+    usage = desktopUsageFromMessage(message) ?? usage;
+  }
   return text.length === 0 && !structured
     ? gapAnswer({ type: "invalid_answer" })
-    : { type: "answer", text, latencyMs: deps.now() - startedAt, runId };
+    : { type: "answer", text, latencyMs: deps.now() - startedAt, runId, usage };
 };
 
 /** How a stop went. */
@@ -632,6 +649,21 @@ const runOnDesktop = async ({
   // which the check before the start cannot narrow away.
   const aborted = () => signal.aborted;
   try {
+    if (deps.runTaken !== undefined) {
+      const { runTaken } = deps;
+      const kept = await Result.tryPromise({
+        try: async () => await runTaken(runId),
+        catch: (error: unknown) => error,
+      });
+      if (kept.isErr()) {
+        await stop();
+        throw kept.error;
+      }
+      if (kept.value !== null) {
+        await stop();
+        return gapAnswer(kept.value);
+      }
+    }
     for (;;) {
       if (aborted()) {
         await stop();
@@ -689,11 +721,7 @@ type OwnedOptions = {
   };
   analytics?:
     | {
-        captureDesktopGeneration?: (generation: {
-          harness: string;
-          model: string;
-          latencyMs: number;
-        }) => void;
+        captureDesktopGeneration?: (generation: DesktopGeneration) => void;
       }
     | undefined;
   abortSignal?: AbortSignal | undefined;
@@ -1362,9 +1390,11 @@ const runOnDesktopWithRecord = async ({
     return answered;
   }
   options.analytics?.captureDesktopGeneration?.({
+    runId: answered.runId,
     harness: computer.harness.id,
     model: computer.model,
     latencyMs: answered.latencyMs,
+    usage: answered.usage,
   });
   return {
     type: "answer",

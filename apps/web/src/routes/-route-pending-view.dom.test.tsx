@@ -434,25 +434,41 @@ test.each([
       router.createRoute({ getParentRoute: () => parent, path });
     const matters = layout("/matters", APP_FRAME_SCOPE.member);
     const knowledge = layout("/knowledge", APP_FRAME_SCOPE.knowledge);
+    const published = layout("/published", APP_FRAME_SCOPE.published);
     const law = layout("/law", APP_FRAME_SCOPE.shell);
     const tools = layout("/tools", APP_FRAME_SCOPE.shell);
     const { routesById } = router.createRouter({
       routeTree: rootRoute.addChildren([
         matters.addChildren([page(matters, "/document")]),
         knowledge.addChildren([page(knowledge, "/clauses")]),
+        published.addChildren([page(published, "/$entry")]),
         law.addChildren([page(law, "/statutes")]),
         tools,
       ]),
     });
-    const leaves = (current: string, next: string) =>
+    const leaves = (
+      current: string,
+      next: string,
+      [from, to] = [current, next],
+    ) =>
       leavesAppFrame(routesById, {
-        current: { routeId: current },
-        next: { routeId: next },
+        current: { pathname: from, routeId: current },
+        next: { pathname: to, routeId: next },
       });
 
     expect(leaves("/matters/document", "/matters")).toBe(false);
     expect(leaves("/matters/document", "/knowledge/clauses")).toBe(isPublic);
     expect(leaves("/knowledge/clauses", "/matters/document")).toBe(false);
+    expect(leaves("/knowledge/clauses", "/published/$entry")).toBe(false);
+    expect(leaves("/matters/document", "/published/$entry")).toBe(isPublic);
+    expect(leaves("/published/$entry", "/knowledge/clauses")).toBe(isPublic);
+    expect(leaves("/published/$entry", "/published/$entry")).toBe(false);
+    expect(
+      leaves("/published/$entry", "/published/$entry", [
+        "/published/first",
+        "/published/second",
+      ]),
+    ).toBe(isPublic);
     expect(leaves("/law", "/law/statutes")).toBe(false);
     expect(leaves("/matters/document", "/law/statutes")).toBe(true);
     expect(leaves("/law/statutes", "/matters/document")).toBe(true);

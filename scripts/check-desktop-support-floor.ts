@@ -36,12 +36,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import {
+  DesktopRebuildPathsError,
+  readDesktopRebuildPaths,
+} from "./desktop-rebuild-paths";
 import { parseReleaseManifest } from "./promoted-release-policy";
 
 export const DESKTOP_SUPPORT_FLOOR_PATH =
   "apps/api/src/lib/mcp-connectors/desktop-support-floor.json";
 const RELEASE_DATES_PATH = "apps/landing/src/data/changelog-release-dates.json";
-const DESKTOP_REBUILD_PATHS_OWNER = "scripts/detect-desktop-release-changes.sh";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STABLE_VERSION = /^\d+\.\d+\.\d+$/u;
@@ -215,25 +218,6 @@ export const readDesktopSupportFloor = (
   return { minimumVersion, supportDays };
 };
 
-const REBUILD_PATHS_BLOCK = /^rebuild_paths=\(\n([\s\S]*?)^\)$/mu;
-const QUOTED_PATH = /^\s*"([^"]+)"$/u;
-
-/** The paths whose change makes a release build the desktop. */
-export const readDesktopRebuildPaths = (rootDir: string): readonly string[] => {
-  const block = REBUILD_PATHS_BLOCK.exec(
-    readFileSync(path.join(rootDir, DESKTOP_REBUILD_PATHS_OWNER), "utf-8"),
-  )?.at(1);
-  const paths = (block ?? "")
-    .split("\n")
-    .flatMap((line) => QUOTED_PATH.exec(line)?.at(1) ?? []);
-  if (paths.length === 0) {
-    throw new DesktopSupportFloorError(
-      `${DESKTOP_REBUILD_PATHS_OWNER} declares no rebuild_paths`,
-    );
-  }
-  return paths;
-};
-
 const GIT_DIFF_SAME = 0;
 const GIT_DIFF_DIFFERENT = 1;
 
@@ -345,7 +329,10 @@ if (import.meta.main) {
         : `desktop-support-floor: the cut moves ${floor.minimumVersion} to ${resolution.minimumVersion}`,
     );
   } catch (error) {
-    if (!(error instanceof DesktopSupportFloorError)) {
+    if (!(
+      error instanceof DesktopSupportFloorError ||
+      error instanceof DesktopRebuildPathsError
+    )) {
       throw error;
     }
     console.error(`::error::desktop-support-floor: ${error.message}`);

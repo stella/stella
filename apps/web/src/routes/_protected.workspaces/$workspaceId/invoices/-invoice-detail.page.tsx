@@ -103,6 +103,7 @@ import {
   SendInvoiceForm,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-sends";
 import {
+  canTakeInvoiceBack,
   leadingAmount,
   nextInvoiceStep,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-standing.logic";
@@ -408,7 +409,15 @@ const InvoiceDetail = ({
   return (
     <GatedDetailBody transition={transition}>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <InvoiceLead invoice={invoice} workspaceId={workspaceId} />
+        <InvoiceLead
+          invoice={invoice}
+          workspaceId={workspaceId}
+          showPreview={
+            detail.fetchStatus === "idle" &&
+            transition.state.type === "idle" &&
+            !hasUnsavedLineEdits
+          }
+        />
         <InvoiceActions
           canSend={canSend}
           detail={detail}
@@ -436,16 +445,18 @@ const InvoiceDetail = ({
               number: invoice.invoiceNumber ?? "",
             })}
           </span>
-          <InvoiceTransitionButton
-            action="revert_to_draft"
-            onDone={() => setFinalizedHere(false)}
-            size="sm"
-            transition={transition}
-            variant="outline"
-          >
-            <UndoIcon className="size-3.5" />
-            {t("billing.revertToDraft")}
-          </InvoiceTransitionButton>
+          {canTakeInvoiceBack(invoice) && (
+            <InvoiceTransitionButton
+              action="revert_to_draft"
+              onDone={() => setFinalizedHere(false)}
+              size="sm"
+              transition={transition}
+              variant="outline"
+            >
+              <UndoIcon className="size-3.5" />
+              {t("billing.revertToDraft")}
+            </InvoiceTransitionButton>
+          )}
         </div>
       )}
 
@@ -499,6 +510,7 @@ const InvoiceDetail = ({
           invoice={invoice}
           invoiceId={invoiceId}
           onLineDirtyChange={handleLineDirtyChange}
+          readAt={detail.dataUpdatedAt}
         />
       )}
 
@@ -554,8 +566,10 @@ type InvoiceData = Awaited<
 const InvoiceLead = ({
   invoice,
   workspaceId,
+  showPreview,
 }: {
   invoice: InvoiceData;
+  showPreview: boolean;
   workspaceId: string;
 }) => {
   const t = useTranslations();
@@ -591,6 +605,15 @@ const InvoiceLead = ({
         <LeadingAmountText lead={lead} money={money} />
       </BillingLead>
       <InvoiceCreditLinks invoice={invoice} workspaceId={workspaceId} />
+      {showPreview &&
+        invoice.documentType === "credit_note" &&
+        invoice.status === "draft" &&
+        invoice.originalInvoice && (
+          <CreditPreview
+            preview={invoice.originalInvoice.creditPreview}
+            money={money}
+          />
+        )}
       <CorrectedInvoiceLink
         corrected={invoice.correctedInvoice}
         workspaceId={workspaceId}
@@ -676,11 +699,13 @@ const InvoiceMatterLines = ({
   invoice,
   invoiceId,
   onLineDirtyChange,
+  readAt,
 }: {
   canUpdateInvoice: boolean;
   invoice: InvoiceData;
   invoiceId: string;
   onLineDirtyChange: (lineId: string, dirty: boolean) => void;
+  readAt: number;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -735,11 +760,10 @@ const InvoiceMatterLines = ({
               {t(hasVat ? "billing.invoices.amountInclVat" : "billing.amount")}
             </InvoiceLineHead>
             {lines.map((line) => (
-              <div
-                key={`${line.id}:${line.description}:${line.quantity}:${line.unitPrice}`}
-              >
+              <div key={line.id}>
                 <InvoiceLineEditor
                   line={line}
+                  readAt={readAt}
                   workspaceId={line.workspaceId}
                   invoiceId={invoiceId}
                   currency={invoice.currency}
@@ -779,6 +803,33 @@ const InvoiceMatterLines = ({
         );
       })}
     </div>
+  );
+};
+
+const CreditPreview = ({
+  preview,
+  money,
+}: {
+  preview: NonNullable<InvoiceData["originalInvoice"]>["creditPreview"];
+  money: (amount: number) => string;
+}) => {
+  const t = useTranslations("billing.invoices");
+  const balance = ({
+    excessAmount,
+    outstandingAmount,
+  }: NonNullable<typeof preview>["current"]) =>
+    excessAmount > 0
+      ? t("creditExcess", { amount: money(excessAmount) })
+      : t("payments.outstandingAmount", { amount: money(outstandingAmount) });
+  return (
+    <p className="text-muted-foreground text-sm">
+      {preview
+        ? t("creditPreview", {
+            current: balance(preview.current),
+            projected: balance(preview.projected),
+          })
+        : t("creditPreviewUnavailable")}
+    </p>
   );
 };
 
@@ -1249,7 +1300,7 @@ const EditInvoiceForm = ({
           </Field>
         )}
       </form.Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <form.Field name="invoiceDate">
           {(field) => (
             <Field name={field.name}>
@@ -1261,6 +1312,7 @@ const EditInvoiceForm = ({
                 labelledBy={`${id}-invoiceDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
+                variant="field"
               />
               <FieldError />
             </Field>
@@ -1277,6 +1329,7 @@ const EditInvoiceForm = ({
                 labelledBy={`${id}-dueDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
+                variant="field"
               />
               <FieldError />
             </Field>

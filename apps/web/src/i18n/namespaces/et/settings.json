@@ -67,13 +67,19 @@
     "changeInSettings": "E-posti seadete muutmiseks logige rakendusse stella sisse.",
     "confirmAction": "Lülita need e-kirjad välja",
     "confirmAllAction": "Lülita kõik e-kirjad välja",
-    "confirmBody": "Lülitage välja e-kirjad selle teavitustüübi jaoks või kõik stella teavituste e-kirjad. Saate need seadetes uuesti sisse lülitada.",
+    "confirmBody": "Selle teavitustüübi e-kirju enam ei saadeta. Saate need seadetes uuesti sisse lülitada.",
     "confirmTitle": "Kas lõpetada need e-kirjad?",
     "doneAllBody": "Te ei saa enam stella teavituste e-kirju. Saate need seadetes uuesti sisse lülitada.",
     "doneKindBody": "Te ei saa enam e-kirju teemal: {kind}. Saate need stella seadetes uuesti sisse lülitada.",
     "doneTitle": "E-kirjad on välja lülitatud",
     "expiredTitle": "See link on aegunud",
     "invalidTitle": "See link ei kehti"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Kui muutub seadus, millele viidatakse oskuses, mida saate muuta, kirjutab soovituse teie arvutis Claude Code või Codex, kasutades teie enda tellimust. See saab sätte vana ja uue sõnastuse ning oskuse mõjutatud read.",
+    "running": "Teie arvutis kirjutatakse soovitust seaduse muutumise kohta",
+    "stopped": "Peatatud homseni",
+    "title": "Kirjuta seaduse muutumisel soovitused teie arvutis"
   },
   "notifications": {
     "cannotOpen": "Seda üksust ei saa enam avada",
@@ -84,17 +90,23 @@
       "chatComment": "<bdi>{actorName}</bdi> kommenteeris vestluses",
       "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
       "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
-      "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",
-      "flowRunCompleted": "Töövoog <bdi>{flowName}</bdi> on lõpetatud",
-      "flowRunFailed": "Töövoog <bdi>{flowName}</bdi> ebaõnnestus",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> andis teile üksuse edasi",
       "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
       "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
       "reportExportFailed": "Aruande eksportimine ebaõnnestus",
       "reportExportSucceeded": "Teie aruanne on valmis",
+      "requestAccepted": "<bdi>{actorName}</bdi> võttis teie taotluse vastu",
+      "requestDeclined": "<bdi>{actorName}</bdi> lükkas teie taotluse tagasi",
+      "requestReopened": "<bdi>{actorName}</bdi> avas teie taotluse uuesti",
       "taskAssigned": "<bdi>{actorName}</bdi> määras teile ülesande"
     },
     "loadOlder": "Laadi vanemad",
     "markAllRead": "Märgi kõik loetuks",
+    "mute": {
+      "mute": "Vaigista see ülesanne. Mainimistest teavitatakse teid ikka.",
+      "muted": "Vaigistatud",
+      "unmute": "Vaigistatud. Tühista selle ülesande vaigistus"
+    },
     "newCount": "{count, plural, one {# uus} other {# uut}}",
     "preferences": {
       "channel": {
@@ -118,17 +130,9 @@
           "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
           "title": "Ülesannete kommentaarid"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Kui töövoog ootab teie kinnitust.",
-          "title": "Kinnitused"
-        },
-        "flowRunCompleted": {
-          "description": "Kui teie käivitatud töövoog lõpeb.",
-          "title": "Lõpetatud töövood"
-        },
-        "flowRunFailed": {
-          "description": "Kui teie käivitatud töövoog ebaõnnestub.",
-          "title": "Ebaõnnestunud töövood"
+        "inboxItemPassedOn": {
+          "description": "Kui keegi annab teile üksuse edasi.",
+          "title": "Teile edasi antud üksused"
         },
         "localRunLimitReset": {
           "description": "Kui teie arvutis olev programmeerimisagent saab jätkata vestlust, mille kohta küsisite.",
@@ -145,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Kui teie käivitatud aruande eksport on valmis.",
           "title": "Valmis aruandeekspordid"
+        },
+        "requestAccepted": {
+          "description": "Kui keegi võtab teie taotluse vastu.",
+          "title": "Vastu võetud taotlused"
+        },
+        "requestDeclined": {
+          "description": "Kui keegi lükkab teie taotluse tagasi.",
+          "title": "Tagasi lükatud taotlused"
+        },
+        "requestReopened": {
+          "description": "Kui keegi avab teie taotluse uuesti.",
+          "title": "Uuesti avatud taotlused"
         },
         "taskAssigned": {
           "description": "Kui keegi määrab teile ülesande.",
@@ -461,7 +477,7 @@
       "confirmDelete": "Kinnita konto kustutamine",
       "dangerZone": "Ohutsoon",
       "deleteAccount": "Kustuta konto",
-      "deleteAccountConfirmDescription": "Kas olete kindel, et soovite oma konto kustutada? Kaotate juurdepääsu jäädavalt.",
+      "deleteAccountConfirmDescription": "Kaotate jäädavalt juurdepääsu. Ka dokumentide salvestamata muudatused kustutatakse, kui neile ei kehti õiguslik säilitamiskohustus. Laadige esmalt alla see, mida soovite alles hoida.",
       "deleteAccountConfirmationLabel": "Jätkamiseks sisestage see fraas",
       "deleteAccountConfirmationPhrase": "Kustutamine on pöördumatu.",
       "deleteAccountOtpDescription": "Saatsime teie e-postile 6-kohalise kinnituskoodi. Sisestage see allpool kustutamise kinnitamiseks.",
@@ -705,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "Kõik liikmed",
       "aiClientsAllMembersHint": "Liikmed, kellele lubate ülaltoodud tabeli veerus AI-assistendid, säilitavad ühendused ka siis, kui juurdepääsu piirate.",
+      "aiClientsAllMembersMenuHint": "Vali ülal liikme menüüst … „Võib ühendada AI-assistente“. Juurdepääsu piiramisel säilivad valitud liikmete ühendused.",
       "aiClientsAllowedMembers": "Ainult liikmed, kellele lubate",
       "aiClientsAllowedMembersHint": "Lubage liikmetele ülaltoodud tabeli veerus AI-assistendid. Liikmed, kellel luba pole, kaotavad enda ühendatud AI-assistendid.",
+      "aiClientsAllowedMembersMenuHint": "Vali ülal liikme menüüst … „Võib ühendada AI-assistente“. Märke eemaldamisel katkestatakse selle liikme assistentide ühendused.",
+      "aiClientsCanConnect": "Võib ühendada AI-assistente",
       "aiClientsDisconnected": "{count, plural, one {Katkestati # AI-assistendi ühendus.} other {Katkestati # AI-assistendi ühendust.}}",
       "aiClientsLimitConfirm": "Piira juurdepääsu",
       "aiClientsLimitDescription": "{count, plural, =0 {Ükski liige ei kaota AI-assistendi ühendust.} one {# loata liige kaotab enda ühendatud AI-assistendid.} other {# loata liiget kaotavad enda ühendatud AI-assistendid.}} Uutel liikmetel pole luba enne, kui selle annate.",
@@ -1080,10 +1099,11 @@
       "knowhowGroups": "Teadmiste jagamise rühmad",
       "knowhowGroupsEmpty": "Rühmi veel pole.",
       "lawSuggestions": {
-        "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust, kõige rohkem 5 korda päevas. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Selleks kasutatakse teie organisatsiooni enda AI-võtit.",
+        "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust, kõige rohkem 5 korda päevas. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Soovitus kirjutatakse nõusoleku andnud liikme arvutis, muul juhul teie organisatsiooni enda AI-võtmega.",
+        "nobodyAgreed": "Soovitusi ei kirjutata: teie organisatsioonil pole oma AI-võtit ja ükski liige pole andnud nõusolekut oma arvuti kasutamiseks.",
         "summary": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust. Midagi ei muutu enne, kui keegi soovituse heaks kiidab.",
         "title": "Soovitused seaduse muutumisel",
-        "unavailable": "Lisage kõigepealt oma organisatsiooni enda AI-võti.",
+        "unavailable": "Lisage oma organisatsiooni enda AI-võti või lubage AI-toimingud liikmete arvutites.",
         "usedUpToday": "Tänased {limit} soovitust on kasutatud. Järgmised tulevad homme."
       },
       "legalPractice": "Õiguspraktika",

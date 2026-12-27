@@ -3,6 +3,8 @@ import * as v from "valibot";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import type { DocumentNameValues } from "@stll/api-contract/document-name";
 
+import { type DocumentPrompt, documentPrompt } from "@/api/lib/prompt-safety";
+
 /** A document shorter than this carries too little to name it from. */
 export const NAMING_TEXT_MIN_CHARS = 40;
 const NAMING_TEXT_CAP_CHARS = 6000;
@@ -27,8 +29,8 @@ export const DOCUMENT_NAMING_SYSTEM_PROMPT =
   "Write the type and title in the document's own language. " +
   "Use null for anything the document does not state; never guess a date.";
 
-export const namingPrompt = (name: string, text: string): string =>
-  `File name: "${name}"\n\n${text.slice(0, NAMING_TEXT_CAP_CHARS)}`;
+export const namingPrompt = (name: string, text: string): DocumentPrompt =>
+  documentPrompt`File name:\n${name}\n\n${text.slice(0, NAMING_TEXT_CAP_CHARS)}`;
 
 const FILE_EXTENSION = /^\.[\p{L}\p{N}]{1,10}$/u;
 

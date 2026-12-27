@@ -144,7 +144,7 @@
     "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
     "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a beszélgetést, vagy nyissa meg a böngészőben.",
-    "emptyTitle": "Még nincsenek beszélgetések",
+    "emptyDescription": "Kérdezzen az ügyeiről és dokumentumairól, és később térjen vissza bármelyik válaszhoz.",
     "failure": {
       "aiDeadlineExceeded": "Az AI nem válaszolt időben. Próbálja újra egy pillanat múlva.",
       "aiOutputInvalid": "Az AI válasza váratlan formátumú volt. Próbálja újra.",
@@ -610,7 +610,8 @@
     "unread": "Olvasatlan",
     "unsupportedFileType": "Nem támogatott fájltípus",
     "untitled": "Névtelen beszélgetés",
-    "uploadFailed": "A fájl feldolgozása sikertelen"
+    "uploadFailed": "A fájl feldolgozása sikertelen",
+    "waitingForYou": "{count, plural, one {# csevegés vár Önre} other {# csevegés vár Önre}}"
   },
   "common": {
     "formerMember": "Korábbi tag",
@@ -790,6 +791,14 @@
     },
     "unnamed": "Névtelen fájl"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Mit változtat az új ítélet?",
+      "notice": "Mennyi a felmondási idő a bérleti szerződésben?",
+      "reply": "Írj választervezetet a másik fél ügyvédjének"
+    },
+    "example": "Példa"
+  },
   "header": {
     "search": "Keresés"
   },
@@ -880,7 +889,16 @@
     "warmTitle": "Mikrofon készenlétben tartása"
   },
   "law": {
+    "country": {
+      "CZ": "Csehország",
+      "EU": "Európai Unió",
+      "HU": "Magyarország",
+      "PL": "Lengyelország",
+      "SK": "Szlovákia"
+    },
+    "countryTitle": "Ország",
     "courtSentencesReadFailed": "A bíróság jogi tételeit nem sikerült betölteni",
+    "emptyTitle": "Még nincsenek határozatok",
     "headnote": "Jogi tétel",
     "loadFailed": "Az ítélkezési gyakorlatot nem sikerült betölteni.",
     "newest": "Legújabb határozatok",
@@ -888,6 +906,7 @@
     "noResultsHint": "Próbáljon kevesebb vagy más szót: azokat a kifejezéseket, amelyeket egy határozat használna, nem a kérdés mondatát.",
     "openSource": "Eredeti forrás megnyitása",
     "retry": "Próbálja újra",
+    "searchPlaceholder": "Ügyszám, ECLI vagy szavak, pl. 22 Cdo 2653/2012",
     "searchStopped": "A keresés leállt, mielőtt befejeződött volna, ezért lehetnek olyan találatok, amelyekhez nem jutott el. Próbálkozzon szűkebb kereséssel.",
     "share": "Megosztás",
     "textLeftCorpus": "Ez a határozat itt már nem érhető el",
@@ -895,7 +914,13 @@
     "textReadFailed": "A határozat szövegét nem sikerült betölteni",
     "textUnavailable": "Ehhez a határozathoz nem érhető el szöveg",
     "textWithheld": "A forrás feltételei nem engedik, hogy ez a szöveg itt megjelenjen",
-    "title": "Ítélkezési gyakorlat"
+    "title": "Jogi adatbázis"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Ha megváltozik egy olyan készségben hivatkozott jogszabály, amelyet Ön szerkeszthet, a javaslatot az Ön számítógépén a Claude Code vagy a Codex írja meg, az Ön saját előfizetésével. Megkapja a rendelkezés régi és új szövegét, valamint a készség érintett sorait.",
+    "running": "Javaslat készül az Ön számítógépén egy jogszabályváltozás miatt",
+    "stopped": "Holnapig leállítva",
+    "title": "Javaslatok írása az Ön számítógépén jogszabályváltozáskor"
   },
   "link": {
     "cancel": "Mégse",
@@ -948,14 +973,18 @@
       "folder": "Mappa",
       "task": "Feladat"
     },
+    "lastActive": "Utoljára aktív: {time}",
     "loadFailed": "Az ügyet nem sikerült betölteni.",
     "loadMore": "Továbbiak betöltése",
     "loadMoreFailed": "További elemeket nem sikerült betölteni.",
     "newTask": "Új feladat",
+    "noDocuments": "Még nincsenek dokumentumok",
     "pauseTimer": "Időzítő szüneteltetése",
+    "recentDocuments": "Legutóbbi dokumentumok",
     "resumeTimer": "Időzítő folytatása",
     "retry": "Újra",
     "scanDocument": "Dokumentum szkennelése",
+    "showAll": "Az összes megjelenítése",
     "startTimer": "Időzítő indítása",
     "status": {
       "cancelled": "Visszavonva",
@@ -1042,16 +1071,15 @@
     "addPerson": "„{name}” hozzáadása személyként",
     "archivedEmpty": "Nincsenek archivált ügyek.",
     "archivedMatters": "Archivált ügyek",
+    "byClient": "Ügyfél szerint",
     "client": "Ügyfél",
     "contactsFailed": "A kapcsolatokat nem sikerült betölteni.",
     "create": "Létrehozás",
     "createFailed": "Az ügyet nem sikerült létrehozni. Próbálja újra.",
     "duplicatesFailed": "A hasonló nevű ügyeket nem sikerült ellenőrizni.",
-    "emptyDescription": "A legutóbbi ügyei itt jelennek meg.",
-    "emptyTitle": "Még nincsenek ügyek",
+    "emptyDescription": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
     "findClient": "Kapcsolat keresése vagy hozzáadása",
     "groupBy": "Csoportosítás",
-    "groupClient": "Ügyfél",
     "loadFailed": "Az ügyeit nem sikerült betölteni.",
     "name": "Ügy neve",
     "newMatter": "Új ügy",
@@ -1070,7 +1098,7 @@
     "you": "Ön"
   },
   "more": {
-    "timers": "Időmérők"
+    "timers": "Idő"
   },
   "network": {
     "offline": "Offline · a módosítások csatlakozáskor szinkronizálódnak"
@@ -1083,17 +1111,24 @@
       "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
       "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
       "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
-      "flowRunAwaitingApproval": "A(z) <bdi>{flowName}</bdi> munkafolyamat a jóváhagyására vár",
-      "flowRunCompleted": "A(z) <bdi>{flowName}</bdi> munkafolyamat befejeződött",
-      "flowRunFailed": "A(z) <bdi>{flowName}</bdi> munkafolyamat sikertelen",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
       "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
       "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
       "reportExportFailed": "A jelentés exportálása sikertelen",
       "reportExportSucceeded": "A jelentése elkészült",
+      "requestAccepted": "<bdi>{actorName}</bdi> elfogadta a kérését",
+      "requestDeclined": "<bdi>{actorName}</bdi> elutasította a kérését",
+      "requestReopened": "<bdi>{actorName}</bdi> újra megnyitotta a kérését",
       "taskAssigned": "<bdi>{actorName}</bdi> feladatot osztott ki Önnek"
     },
     "loadFailed": "Az értesítéseit nem sikerült betölteni.",
     "markAllRead": "Összes megjelölése olvasottként",
+    "mute": {
+      "failed": "A módosítás nem lett mentve. Próbálja újra.",
+      "mute": "Feladat némítása. Az említésekről továbbra is értesítést kap.",
+      "muted": "Némítva",
+      "unmute": "Némítva. Feladat némításának feloldása"
+    },
     "newCount": "{count, plural, one {# új} other {# új}}",
     "preferences": {
       "channel": {
@@ -1118,17 +1153,9 @@
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
           "title": "Megjegyzések feladatokhoz"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
-          "title": "Jóváhagyások"
-        },
-        "flowRunCompleted": {
-          "description": "Amikor egy Ön által indított munkafolyamat befejeződik.",
-          "title": "Befejezett munkafolyamatok"
-        },
-        "flowRunFailed": {
-          "description": "Amikor egy Ön által indított munkafolyamat sikertelen.",
-          "title": "Sikertelen munkafolyamatok"
+        "inboxItemPassedOn": {
+          "description": "Amikor valaki továbbad Önnek egy elemet.",
+          "title": "Önnek továbbadott elemek"
         },
         "localRunLimitReset": {
           "description": "Amikor a számítógépén futó programozó ügynök folytathat egy csevegést, amelyre rákérdezett.",
@@ -1145,6 +1172,18 @@
         "reportExportSucceeded": {
           "description": "Amikor egy Ön által indított jelentésexport elkészül.",
           "title": "Elkészült jelentésexportok"
+        },
+        "requestAccepted": {
+          "description": "Amikor valaki elfogadja egy kérését.",
+          "title": "Elfogadott kérések"
+        },
+        "requestDeclined": {
+          "description": "Amikor valaki elutasítja egy kérését.",
+          "title": "Elutasított kérések"
+        },
+        "requestReopened": {
+          "description": "Amikor valaki újra megnyitja egy kérését.",
+          "title": "Újra megnyitott kérések"
         },
         "taskAssigned": {
           "description": "Amikor valaki feladatot oszt ki Önnek.",
@@ -1260,6 +1299,8 @@
   },
   "settings": {
     "accountTitle": "Fiók",
+    "betaLocalAgents": "Ügynökök a számítógépén",
+    "betaRequiresFeatures": "Előbb kapcsolja be ezt: {features}",
     "deleteAccount": "Fiók törlése",
     "deleteAccountHint": "Megnyitja a fiókját a weben, ahol mindazzal együtt törölheti, ami az öné.",
     "dictationBuiltInMicrophone": "Mindig az iPhone mikrofonjának használata",
@@ -1300,6 +1341,7 @@
     "dictationTranslateHint": "A javított szöveg ezen a nyelven készül, bármilyen nyelven diktál is.",
     "dictationTranslateOff": "Nincs fordítás",
     "lockScreenTitle": "Zárolási képernyő",
+    "manageProfile": "Profil kezelése a weben",
     "server": "Szerver",
     "signOut": "Kijelentkezés",
     "signOutFailed": "A kijelentkezést nem sikerült befejezni. Próbálja újra.",
@@ -1379,7 +1421,7 @@
   "tabs": {
     "chat": "Csevegés",
     "close": "Bezárás",
-    "law": "Ítélkezési gyakorlat",
+    "law": "Jogi adatbázis",
     "matters": "Ügyek",
     "more": "Továbbiak",
     "settings": "Beállítások",
@@ -1429,11 +1471,9 @@
     },
     "dueOn": "határidő: {day}",
     "dueTitle": "Határidő",
-    "emptyDescription": "Itt jelennek meg az Önhöz rendelt nyitott feladatok.",
     "emptyFilteredDescription": "A szűrőnek megfelelő feladatok itt jelennek meg.",
     "emptyFilteredTitle": "Nincsenek feladatok",
     "emptyTitle": "Nincsenek nyitott feladatok",
-    "filter": "Szűrő",
     "findMatter": "Ügy keresése",
     "linked": "Kapcsolt elemek",
     "loadFailed": "A feladatait nem sikerült betölteni.",
@@ -1449,6 +1489,7 @@
     "noAccess": "Nincs hozzáférése",
     "nobody": "Nincs hozzárendelve",
     "openMatter": "Ügy megnyitása",
+    "overdueOn": "Lejárt: {day}",
     "pickDescription": "Válasszon feladatot a listából, hogy itt lássa.",
     "pickTitle": "Válasszon feladatot",
     "priority": {
@@ -1497,7 +1538,7 @@
     "start": "Indítás",
     "startFailed": "Az időzítőt nem sikerült elindítani. Próbálja újra.",
     "startTimer": "Időzítő indítása",
-    "title": "Időzítők",
+    "title": "Idő",
     "unavailable": "Az időrögzítés nincs bekapcsolva a szervezetében."
   },
   "updates": {

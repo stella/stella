@@ -30,9 +30,16 @@ type Client = Parameters<
 >[0]["openClient"];
 
 /** An organization with suggestions on and `changes` signals waiting. */
-export const seedWaiting = async (db: GatedTestDb, changes: number) => {
+export const seedWaiting = async (
+  db: GatedTestDb,
+  changes: number,
+  /** What makes the organization's suggestions run; its own AI key by default. */
+  start = async ({ organizationId }: Fixture) => {
+    await takeLawSuggestions(db, organizationId);
+  },
+) => {
   const fixture = await seedCitingSkill(db);
-  await takeLawSuggestions(db, fixture.organizationId);
+  await start(fixture);
   for (let days = 1; days <= changes; days += 1) {
     // db-await-in-loop: every stored wording is a change of its own
     await fixture.history.publish({
@@ -74,11 +81,23 @@ type DraftOptions = {
   meanwhile?: () => Promise<void>;
   /** When the answer needs a second request: the time that one leaves. */
   repairedAt?: string;
+  /** The members' computers; without them the running service's are read. */
+  computers?: Pick<
+    Parameters<typeof runSkillLawDraft>[0],
+    "generateOnComputer" | "readComputer"
+  >;
 };
 
 export const draft = async (
   db: GatedTestDb,
-  { fixture, signalId, at = DRAFT_START, meanwhile, repairedAt }: DraftOptions,
+  {
+    fixture,
+    signalId,
+    at = DRAFT_START,
+    meanwhile,
+    repairedAt,
+    computers,
+  }: DraftOptions,
 ) => {
   let current = at;
   return await runSkillLawDraft({
@@ -86,6 +105,7 @@ export const draft = async (
     legislationDb: fixture.legislationDb,
     signalId,
     now: () => new Date(current),
+    ...computers,
     generate: async ({ beforeEachDispatch }) => {
       await runDispatchCheck(beforeEachDispatch);
       await meanwhile?.();

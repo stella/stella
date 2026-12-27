@@ -36,11 +36,10 @@ const NOTIFICATION_EMAIL_LINE_KEYS = {
   [NOTIFICATION_KIND.CHAT_COMMENT]: "notificationEmail.line.mention",
   [NOTIFICATION_KIND.CHAT_SHARED]: "notificationEmail.line.chatShared",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "notificationEmail.line.taskAssigned",
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]:
-    "notificationEmail.line.flowRunAwaitingApproval",
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]:
-    "notificationEmail.line.flowRunCompleted",
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: "notificationEmail.line.flowRunFailed",
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: "notificationEmail.line.inboxItem",
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: "notificationEmail.line.inboxItem",
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: "notificationEmail.line.inboxItem",
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: "notificationEmail.line.inboxItem",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]:
     "notificationEmail.line.localRunLimitReset",
   [NOTIFICATION_KIND.ANNOUNCEMENT]: "notificationEmail.line.announcement",

@@ -1,41 +1,61 @@
-import { Suspense, use, useTransition } from "react";
+import { Suspense, use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import { Stack, useRouter } from "expo-router";
 import { Platform, RefreshControl, ScrollView } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { clockOf, elapsedSeconds } from "@stll/api-contract/timer-activity";
 import { Button } from "@stll/ui/button";
+import {
+  ListGroupHeader,
+  ListItem,
+  ListItemContent,
+  ListItemMedia,
+  listPlace,
+  ListSurface,
+} from "@stll/ui/list";
+import type { ListPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
+import {
+  Sheet,
+  SheetClose,
+  SheetHeader,
+  SheetPopup,
+  SheetTitle,
+} from "@stll/ui/sheet";
 
 import { useChanged, useRevisedLoad } from "@/components/changes";
 import { EmptyCard } from "@/components/empty-state-screen";
 import { useLinkedScreen } from "@/components/linked-screen-header";
 import { LoadFailedCard } from "@/components/load-failure";
-import { cardListContentStyle } from "@/components/screen-content";
-import { TimerCard } from "@/components/timer-card";
+import { MatterTile } from "@/components/matter-tile";
+import { listContentStyle } from "@/components/screen-content";
+import { TimerDetail } from "@/components/timer-detail";
 import { barGlyph } from "@/components/ui/bar-glyph";
+import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { useNow } from "@/components/use-now";
+import { useTimerChange } from "@/components/use-timer-change";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { PlusIcon } from "@/icons.gen";
 import { needsConsent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import { listMatters } from "@/state/matters";
+import type { MatterSummary } from "@/state/matters";
 import { listTimers } from "@/state/timers";
 import type { Timer } from "@/state/timers";
-import { useAppColors } from "@/theme";
+import { useAppColors, useUiColors } from "@/theme";
 
 type TimersLoad = {
   readonly timers: Result<Timer[], ApiError>;
-  /** The names of the person's matters, by id, for the timers that have one. */
-  readonly matterNames: ReadonlyMap<string, string>;
+  /** The person's matters, by id, for the timers that have one. */
+  readonly matters: ReadonlyMap<string, MatterSummary>;
 };
 
 /**
- * The person's running and paused timers, opened from More, with the bar's
- * "+" to start another. Each can be paused or resumed, saved as a draft
- * time entry, or discarded.
+ * The person's time: the running timer opens the screen, the paused ones
+ * stand under it, and the bar's "+" starts another.
  */
 const TimersScreen = () => {
   const { state } = useSession();
@@ -95,9 +115,9 @@ const TimersLoader = ({ source }: { source: AccessTokenSource }) => {
     }
     return {
       timers,
-      matterNames: new Map(
+      matters: new Map(
         Result.isOk(matters)
-          ? matters.value.map((matter) => [matter.id, matter.name])
+          ? matters.value.map((matter) => [matter.id, matter])
           : [],
       ),
     };
@@ -135,7 +155,7 @@ const LoadedTimers = ({
 }) => {
   const colors = useAppColors();
   const changed = useChanged();
-  const { matterNames, timers } = use(load);
+  const { matters, timers } = use(load);
   const now = useNow(
     Result.isOk(timers) &&
       timers.value.some(({ state }) => state === "running"),
@@ -149,7 +169,7 @@ const LoadedTimers = ({
   return (
     <ScrollView
       className="bg-background flex-1"
-      contentContainerStyle={cardListContentStyle(
+      contentContainerStyle={listContentStyle(
         !Result.isOk(timers) || timers.value.length === 0,
       )}
       contentInsetAdjustmentBehavior="automatic"
@@ -162,7 +182,7 @@ const LoadedTimers = ({
       }
     >
       <TimersBody
-        matterNames={matterNames}
+        matters={matters}
         now={now}
         onChanged={() => {
           changed("timers");
@@ -177,14 +197,14 @@ const LoadedTimers = ({
 
 /** The timers, or why there are none to show. */
 const TimersBody = ({
-  matterNames,
+  matters,
   now,
   onChanged,
   onReload,
   source,
   timers,
 }: {
-  matterNames: ReadonlyMap<string, string>;
+  matters: ReadonlyMap<string, MatterSummary>;
   now: number;
   onChanged: () => void;
   onReload: () => void;
@@ -192,6 +212,7 @@ const TimersBody = ({
   timers: Result<Timer[], ApiError>;
 }) => {
   const t = useTranslations("timers");
+  const words = useTranslations("timerActivity");
 
   if (Result.isError(timers)) {
     // An organization without time billing answers the timers as forbidden
@@ -213,23 +234,167 @@ const TimersBody = ({
   }
   if (timers.value.length === 0) {
     return (
-      <EmptyCard description={t("emptyDescription")} title={t("emptyTitle")} />
+      <EmptyCard
+        action={<StartTimer label={t("startTimer")} />}
+        title={t("emptyTitle")}
+      />
     );
   }
-  return timers.value.map((timer) => (
-    <TimerCard
-      key={timer.id}
-      matterName={
-        timer.matterId === null || timer.matterId === undefined
-          ? undefined
-          : matterNames.get(timer.matterId)
-      }
+  // The server keeps one timer running; it opens the screen.
+  const running = timers.value.find(({ state }) => state === "running");
+  const paused = timers.value.filter((timer) => timer !== running);
+  const matterOf = (timer: Timer) =>
+    timer.matterId === null || timer.matterId === undefined
+      ? undefined
+      : matters.get(timer.matterId);
+  return (
+    <>
+      {running === undefined ? null : (
+        <RunningTimer
+          key={running.id}
+          matterName={matterOf(running)?.name}
+          now={now}
+          onChanged={onChanged}
+          source={source}
+          timer={running}
+        />
+      )}
+      {paused.length === 0 ? null : (
+        <ListGroupHeader first={running === undefined}>
+          {words("paused")}
+        </ListGroupHeader>
+      )}
+      {paused.map((timer, index) => (
+        <PausedTimerRow
+          key={timer.id}
+          matter={matterOf(timer)}
+          now={now}
+          onChanged={onChanged}
+          place={listPlace(index, paused.length)}
+          source={source}
+          timer={timer}
+        />
+      ))}
+    </>
+  );
+};
+
+const RunningTimer = ({
+  matterName,
+  now,
+  onChanged,
+  source,
+  timer,
+}: {
+  matterName: string | undefined;
+  now: number;
+  onChanged: () => void;
+  source: AccessTokenSource;
+  timer: Timer;
+}) => {
+  const { end } = useSession();
+  const change = useTimerChange({
+    onChanged,
+    onSignedOut: () => {
+      end(source);
+    },
+  });
+  return (
+    <TimerDetail
+      change={change}
+      matterName={matterName}
       now={now}
-      onChanged={onChanged}
       source={source}
       timer={timer}
     />
-  ));
+  );
+};
+
+/** A paused timer: its time stands at its end; a tap opens it in full. */
+const PausedTimerRow = ({
+  matter,
+  now,
+  onChanged,
+  place,
+  source,
+  timer,
+}: {
+  matter: MatterSummary | undefined;
+  now: number;
+  onChanged: () => void;
+  place: ListPlace;
+  source: AccessTokenSource;
+  timer: Timer;
+}) => {
+  const words = useTranslations("timerActivity");
+  const tabs = useTranslations("tabs");
+  const ui = useUiColors();
+  const { end } = useSession();
+  const [open, setOpen] = useState(false);
+  const change = useTimerChange({
+    onChanged: () => {
+      setOpen(false);
+      onChanged();
+    },
+    onSignedOut: () => {
+      end(source);
+    },
+  });
+  const description = timer.description || words("noDescription");
+  return (
+    <ListSurface place={place}>
+      <ListItem
+        media={
+          matter === undefined ? (
+            <ListItemMedia>
+              <LucideGlyphs color={ui.mutedForeground} name="timer" size={16} />
+            </ListItemMedia>
+          ) : (
+            <MatterTile matter={matter} />
+          )
+        }
+        onPress={() => {
+          setOpen(true);
+        }}
+      >
+        <ListItemContent
+          description={matter?.name ?? words("noMatter")}
+          title={description}
+          trailing={clockOf(elapsedSeconds(timer, now))}
+        />
+      </ListItem>
+      <Sheet onOpenChange={setOpen} open={open}>
+        <SheetPopup>
+          <SheetHeader>
+            <SheetTitle>{words("paused")}</SheetTitle>
+            <SheetClose>{tabs("close")}</SheetClose>
+          </SheetHeader>
+          <ScrollView alwaysBounceVertical={false}>
+            <TimerDetail
+              change={change}
+              matterName={matter?.name}
+              now={now}
+              source={source}
+              timer={timer}
+            />
+          </ScrollView>
+        </SheetPopup>
+      </Sheet>
+    </ListSurface>
+  );
+};
+
+const StartTimer = ({ label }: { label: string }) => {
+  const router = useRouter();
+  return (
+    <Button
+      onPress={() => {
+        router.push("/timers/new");
+      }}
+    >
+      {label}
+    </Button>
+  );
 };
 
 export default TimersScreen;

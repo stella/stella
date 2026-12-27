@@ -8,6 +8,10 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./print-layout": "./src/print-layout/prepare.ts",
+    "./print-session": "./src/print-layout/session.ts",
+    "./print-worker": "./src/print-layout/worker.ts",
+    "./fonts/inter-regular": "./src/print-layout/inter-regular.ts",
     "./payment-amounts": "./src/invoice-payment-amounts.ts",
     "./pay-by-square": "./src/pay-by-square.ts",
     "./ksef": "./src/ksef/client.ts"

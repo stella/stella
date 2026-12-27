@@ -16,9 +16,11 @@ import { DOCUMENT_REVIEW_LIMITS } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useLayoutSyncEffect, useMountLayoutEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
+  ArrowLeftIcon,
   ChevronDownIcon,
   ClipboardCheckIcon,
   FileTextIcon,
@@ -201,11 +203,12 @@ const ReviewStep = ({
 
 /**
  * One step of the check: what is read scrolls, and the bar under it keeps its
- * places. Where the reader is stands at its start, what they can do at its
- * end, and the main button closes it, as in a dialog.
+ * places. The way back and where the reader is stand at its start, what they
+ * can do at its end, and the main button closes it, as in a dialog.
  */
 export const ReviewPage = ({
   main,
+  onBack,
   others,
   place,
   contentKey,
@@ -216,30 +219,48 @@ export const ReviewPage = ({
   contentKey?: string;
   /** The one thing to do next. */
   main?: ReactNode;
+  /** Leads to the step before, from the start of the bar. */
+  onBack?: () => void;
   /** The quieter things to do, before it. */
   others?: ReactNode;
   /** The point on show, or how far the check has come. */
   place?: ReactNode;
   children: ReactNode;
-}) => (
-  <ReviewStep contentKey={contentKey}>
-    <ScrollArea className="min-h-0 flex-1" key={contentKey}>
-      <div className="p-4">{children}</div>
-    </ScrollArea>
-    <div
-      className={cn(
-        "flex shrink-0 items-center gap-2 border-t px-4",
-        TOOLBAR_ROW_HEIGHT,
-      )}
-    >
-      <div className="flex min-w-0 flex-1 items-center">{place}</div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        {others}
-        {main}
+}) => {
+  const t = useTranslations("common");
+  return (
+    <ReviewStep contentKey={contentKey}>
+      <ScrollArea className="min-h-0 flex-1" key={contentKey}>
+        <div className="p-4">{children}</div>
+      </ScrollArea>
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-2 border-t px-4",
+          TOOLBAR_ROW_HEIGHT,
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {onBack !== undefined && (
+            <Button
+              className="-ms-2.5"
+              icon={<DirectionalIcon icon={ArrowLeftIcon} />}
+              onClick={onBack}
+              size="sm"
+              variant="ghost"
+            >
+              {t("back")}
+            </Button>
+          )}
+          {place}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {others}
+          {main}
+        </div>
       </div>
-    </div>
-  </ReviewStep>
-);
+    </ReviewStep>
+  );
+};
 
 /** The basis once it is settled: read, not changed. A check for neither side
  *  has no side to name. */

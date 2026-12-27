@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Zmena sa týka {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v zručnosti <bdi>{skillName}</bdi>",
       "openSkill": "Otvoriť zručnosť",
-      "transitional": "Prechodné ustanovenia"
+      "transitional": "Prechodné ustanovenia",
+      "waiting": "Návrh čaká na počítač niektorého z členov do {date}."
     },
     "origin": {
       "manual": "Kolega",
@@ -584,7 +585,6 @@
     "noTasksAssigned": "Nemáte priradené žiadne úlohy",
     "noWorkInQueue": "V tomto rade nie je žiadna práca",
     "notFound": "Úloha sa nenašla",
-    "openWorkflowRun": "Otvoriť spustenie pracovného postupu",
     "overdue": "Po termíne",
     "overdueDueDate": "<status>Po termíne</status> · {date}",
     "owner": "Rieši",
@@ -697,6 +697,7 @@
       "moveOption": "Presunúť (vymazať originál)",
       "moved": "Presunuté do spisu",
       "noOtherMatters": "Žiadne ďalšie spisy nie sú k dispozícii",
+      "notMovedCount": "{count, plural, one {# položka nebola presunutá} few {# položky neboli presunuté} many {# položky nebolo presunutých} other {# položiek nebolo presunutých}}",
       "operation": "Operácia",
       "rootFolder": "(Koreňový priečinok)",
       "sourceChanged": "Položka sa počas presunu zmenila. Skúste to znova.",
@@ -704,10 +705,22 @@
       "sourceInUse": "Položka sa práve používa. Dokončite spracovanie, úpravy, spoluprácu alebo podpisovanie a skúste to znova.",
       "sourceListItem": "Táto položka patrí do zoznamu, preto ju nemožno skopírovať ani presunúť. Vytvorte ju v zozname, kde ju potrebujete.",
       "sourceReferenced": "Táto položka je prepojená s časovými záznamami alebo výdavkami a nedá sa presunúť.",
+      "sourceUnavailable": "Túto položku teraz nemožno presunúť. Môžete ju namiesto toho skopírovať.",
+      "sourceUnsavedCopy": "Niektorý dokument tu má neuloženú kópiu. Skôr než sa bude dať položka presunúť, musí o kópii rozhodnúť jej autor.",
       "sourceVersionLimit": "Táto položka má príliš veľa verzií alebo hodnôt polí a nedá sa presunúť.",
       "targetFolder": "Cieľový priečinok (voliteľné)",
       "targetMatter": "Cieľový spis",
-      "title": "Kopírovať do spisu"
+      "taskLinksCount": "{count, plural, one {# prepojenie s úlohou} few {# prepojenia s úlohami} many {# prepojenia s úlohami} other {# prepojení s úlohami}}",
+      "taskLinksDescription": "Prepojenia s úlohami sa nedajú preniesť do iného spisu. Týmto presunom sa {count, plural, one {zruší # prepojenie} few {zrušia # prepojenia} many {zruší # prepojenia} other {zruší # prepojení}}.",
+      "taskLinksDescriptionSeveral": "Prepojenia s úlohami sa nedajú preniesť do iného spisu. Týmto presunom sa zrušia prepojenia s úlohami pri týchto položkách:",
+      "taskLinksNotConfirmed": "Presunom tejto položky sa {count, plural, one {zruší # prepojenie s úlohou} few {zrušia # prepojenia s úlohami} many {zruší # prepojenia s úlohami} other {zruší # prepojení s úlohami}}. Presuňte ju znova a potvrďte to.",
+      "taskLinksTitle": "Presunúť bez prepojení s úlohami?",
+      "title": "Kopírovať do spisu",
+      "unsavedColleagueDraft": "{editorName} má v dokumente \"{documentName}\" úpravy, ktoré nie sú uložené ako verzia. Požiadajte o ich uloženie alebo zahodenie a potom dokument presuňte znova.",
+      "unsavedOwnDesktopEdit": "Vaše úpravy dokumentu \"{documentName}\" z desktopovej aplikácie stella nie sú uložené ako verzia. Dokončite úpravy v aplikácii. Ak to nejde, nahrajte kópiu z počítača ako novú verziu a dokument presuňte neskôr.",
+      "unsavedOwnDraft": "V dokumente \"{documentName}\" máte úpravy, ktoré nie sú uložené ako verzia. Otvorte ho, úpravy uložte alebo zahoďte a potom ho presuňte znova.",
+      "unsavedRecoveryDraft": "Dokument \"{documentName}\" má uložený koncept v stĺpci \"{columnName}\", ktorý v druhom spise chýba. Pridajte tam tento stĺpec na súbory a potom dokument presuňte znova.",
+      "unsavedSharedEdit": "V dokumente \"{documentName}\" sú spoločné úpravy, ktoré nie sú uložené ako verzia. Otvorte ho, uložte ich ako verziu a potom ho presuňte znova."
     },
     "create": {
       "matterName": "Názov spisu",
@@ -756,7 +769,7 @@
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položiek} many {# položky}}",
     "fields": {
       "calculating": "Počíta sa…",
-      "errored": "Chyba",
+      "errored": "Nepodarilo sa odpovedať",
       "formatNotSupported": "Formát nie je podporovaný",
       "recordChoose": "{count, plural, one {Potvrďte # zhodu} few {Vyberte z # zhôd} many {Vyberte z # zhody} other {Vyberte z # zhôd}}",
       "recordCount": "{count, plural, one {# záznam} few {# záznamy} many {# záznamu} other {# záznamov}}",
@@ -778,6 +791,8 @@
         "title": "Odstrániť odkazy na vzory Wordu?",
         "unknownLocation": "Umiestnenie vzoru: adresa, ktorú stella nedokáže overiť"
       },
+      "changedElsewhere": "Niekto iný tento súbor medzitým zmenil. Váš text sa neuložil, ale zostal tu. Skôr než súbor zavriete alebo stránku znova načítate, skopírujte si ho.",
+      "changedMeanwhile": "Niekto iný tento súbor medzitým uložil. Váš text zostal zachovaný a je porovnaný s novou verziou. Ak ju chcete nahradiť, uložte ho znova.",
       "checkingFiles": "Kontrola súborov…",
       "desktopEdit": {
         "accountRequiredTitle": "Pripojte stella desktop k svojmu účtu",
@@ -1263,7 +1278,6 @@
       "noRecentDocuments": "V poslednom čase sa nezmenil žiadny dokument",
       "noUpcomingTasks": "Žiadne nadchádzajúce úlohy",
       "recentActivity": "Nedávna aktivita",
-      "runningWorkflows": "{count, plural, one {# bežiaci pracovný postup} few {# bežiace pracovné postupy} many {# bežiaceho pracovného postupu} other {# bežiacich pracovných postupov}}",
       "timeAndTeam": "Čas a tím",
       "timeThisWeek": "Čas tento týždeň",
       "totalItems": "Položky",
@@ -1578,9 +1592,11 @@
         "locked": "Uzamknuté",
         "unlock": "Odomknúť bunku"
       },
+      "pageNumbers": "Čísla strán",
       "portraitDescription": "Pre celú tabuľku otočte zariadenie na šírku, alebo si ju zobrazte aj takto.",
       "portraitReveal": "Napriek tomu zobraziť",
       "portraitTitle": "Otočte na šírku",
+      "rowHeight": "Výška riadka",
       "tightContent": "Tesne",
       "wrapContent": "Zalomiť text"
     },
@@ -1618,6 +1634,7 @@
       "exportXlsx": "Exportovať XLSX",
       "filter": "Filtrovať",
       "filterByPlaceholder": "Filtrovať podľa…",
+      "filterLimit": "Limit filtrov v zobrazení: {limit, number}. Ak chcete pridať ďalší, jeden odstráňte.",
       "filtersWithCount": "{count, plural, one {# filter} few {# filtre} other {# filtrov} many {# filtra}}",
       "findAllColumns": "Všetky stĺpce",
       "findColumnMetadataNotSearchable": "Tento stĺpec radšej zoraďte, než v ňom hľadajte",
@@ -1700,6 +1717,7 @@
         "week": "Týždeň"
       },
       "useTemplate": "Použiť predvoľbu…",
+      "view": "Zobrazenie",
       "viewSettings": "Nastavenia zobrazenia",
       "viewSettingsFiltersActive": "Nastavenia zobrazenia, filtre sú aktívne",
       "viewSettingsFiltersAndSortActive": "Nastavenia zobrazenia, filtre a zoradenie sú aktívne",

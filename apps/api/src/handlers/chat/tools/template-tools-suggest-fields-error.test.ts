@@ -57,6 +57,7 @@ type SuggestFieldsExecute = (
 describe("suggest_template_fields tool error handling", () => {
   test("sanitizes the provider error before it reaches the model, while still capturing the original", async () => {
     const tools = createTemplateAuthoringTools({
+      workspaceId: null,
       organizationId,
       modelAdmission: testModelAdmission(organizationId),
       orgAIConfig: null,

@@ -1318,6 +1318,9 @@ export type PendingUploadPurposeData =
     }
   | {
       type: "entity_version";
+      expectedPropertyId?: SafeId<"property"> | undefined;
+      /** Captured at presign. A reservation from before version pinning must be restarted. */
+      expectedCurrentVersionId?: SafeId<"entityVersion">;
       entityId: SafeId<"entity">;
       /**
        * Final object id reserved by trusted server-side writers. Persisting it

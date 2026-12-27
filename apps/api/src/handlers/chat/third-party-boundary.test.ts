@@ -323,8 +323,14 @@ describe("chat third-party anonymization boundary", () => {
         forcedSensitiveValues?: readonly string[] | undefined;
       }) => {
         const redactionMap = new Map<string, string>();
-        const anonymized = fields.map((field, index) => {
-          const placeholder = `[MISC_${String(index + 1)}]`;
+        const anonymized = fields.map((field) => {
+          if (
+            !field.toLowerCase().includes(organizationId) &&
+            !field.includes(scopeId)
+          ) {
+            return field;
+          }
+          const placeholder = `[MISC_${String(redactionMap.size + 1)}]`;
           redactionMap.set(placeholder, field);
           return placeholder;
         });
@@ -372,64 +378,73 @@ describe("chat third-party anonymization boundary", () => {
       organizationId.toUpperCase(),
       `ref_${organizationId}`,
       `scope:${scopeId}`,
+      "organizationId",
+      "legacyId",
+      "id",
+      "scopeId",
+      "documentId",
     ]);
     expect(anonymizeIds.mock.calls.at(0)?.[0].forcedSensitiveValues).toContain(
       organizationId.toUpperCase(),
     );
   });
 
-  test("forces boundary IDs through structured object keys", async () => {
-    const organizationId = "11111111-1111-4111-8111-111111111111";
-    const anonymizeIds = mock(async ({ fields }: { fields: string[] }) =>
-      Result.ok({
-        entityCount: fields.length,
-        fields: fields.map(() => "[MISC_1]"),
-        redactionMap: new Map([["[MISC_1]", fields.at(0) ?? ""]]),
-      }),
-    );
-    const { scopedDb } = createScopedDbMock({});
-    const boundary = createChatThirdPartyBoundary({
-      anonymizeFields: anonymizeIds,
-      anonymizationScopeId: "workspace-A",
-      organizationId: toSafeId<"organization">(organizationId),
-      scopedDb,
-      sendMode: CHAT_SEND_MODE.anonymized,
-      threadRestorations: [],
-    });
+  test.each([
+    // The detector's own number stands in the literal key.
+    { placeholder: "[MISC_1]", literal: "[MISC_3]" },
+    { placeholder: "[MISC_2]", literal: "[MISC_1]" },
+  ])(
+    "forces boundary IDs through structured object keys, beside a literal key, as $placeholder",
+    async ({ literal, placeholder }) => {
+      const organizationId = "11111111-1111-4111-8111-111111111111";
+      const anonymizeIds = mock(async ({ fields }: { fields: string[] }) =>
+        Result.ok({
+          entityCount: 1,
+          fields: fields.map((field) =>
+            field.includes(organizationId) ? placeholder : field,
+          ),
+          redactionMap: new Map([[placeholder, fields.at(0) ?? ""]]),
+        }),
+      );
+      const { scopedDb } = createScopedDbMock({});
+      const boundary = createChatThirdPartyBoundary({
+        anonymizeFields: anonymizeIds,
+        anonymizationScopeId: "workspace-A",
+        organizationId: toSafeId<"organization">(organizationId),
+        scopedDb,
+        sendMode: CHAT_SEND_MODE.anonymized,
+        threadRestorations: [],
+      });
+      const value = { [`tenant:${organizationId}`]: 7, "[MISC_1]": 8 };
 
-    const prepared = await prepareUnknownForThirdParty({
-      boundary,
-      value: {
-        [`tenant:${organizationId}`]: 7,
-        "[MISC_1]": 8,
-      },
-    });
+      const prepared = (
+        await prepareUnknownForThirdParty({ boundary, value })
+      ).unwrap();
 
-    expect(Result.isOk(prepared)).toBe(true);
-    if (Result.isError(prepared)) {
-      throw prepared.error;
-    }
-    expect(prepared.value).toEqual({ "[MISC_2]": 7, "[MISC_1]": 8 });
-    expect(
-      deanonymizeUnknownStringsFromBoundary(boundary, prepared.value),
-    ).toEqual({ [`tenant:${organizationId}`]: 7, "[MISC_1]": 8 });
-    expect(
-      deanonymizeUnknownStringsFromBoundary(
-        boundary,
-        { MISC_2: 7, "[MISC_1]": 8 },
-        "lenient",
-      ),
-    ).toEqual({ [`tenant:${organizationId}`]: 7, "[MISC_1]": 8 });
-    expect(anonymizeIds.mock.calls.at(0)?.[0].fields).toEqual([
-      `tenant:${organizationId}`,
-    ]);
-  });
+      expect(prepared).toEqual({ "[MISC_2]": 7, [literal]: 8 });
+      expect(deanonymizeUnknownStringsFromBoundary(boundary, prepared)).toEqual(
+        value,
+      );
+      expect(
+        deanonymizeUnknownStringsFromBoundary(
+          boundary,
+          { MISC_2: 7, [literal]: 8 },
+          "lenient",
+        ),
+      ).toEqual(value);
+      expect(anonymizeIds.mock.calls.at(0)?.[0].fields).toEqual([
+        `tenant:${organizationId}`,
+        "[MISC_1]",
+      ]);
+    },
+  );
 
   test("omits UI-only rich output before every provider boundary", async () => {
     const preparedBoundaries = await Promise.all(
       [createRawBoundary(), createBoundary()].map(
         async (boundary) =>
           await prepareMessagesForThirdParty({
+            tools: {},
             boundary,
             messages: [
               {
@@ -486,6 +501,7 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages,
     });
@@ -518,6 +534,7 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages,
     });
@@ -551,6 +568,7 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages,
     });
@@ -601,6 +619,7 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages,
     });
@@ -648,6 +667,7 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages,
     });
@@ -675,6 +695,7 @@ describe("chat third-party anonymization boundary", () => {
     } satisfies ChatMessage["parts"][number];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages: [{ id: "msg_1", role: "assistant", parts: [stored] }],
     });
@@ -700,6 +721,7 @@ describe("chat third-party anonymization boundary", () => {
   test("prepares a streaming or failed structured output as text", async () => {
     const boundary = createBoundary();
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages: [
         {
@@ -740,10 +762,12 @@ describe("chat third-party anonymization boundary", () => {
         },
       ];
       const raw = await prepareMessagesForThirdParty({
+        tools: {},
         boundary: createRawBoundary(),
         messages,
       });
       const anonymized = await prepareMessagesForThirdParty({
+        tools: {},
         boundary: createBoundary(),
         messages,
       });
@@ -778,6 +802,7 @@ describe("chat third-party anonymization boundary", () => {
       // await-in-loop: each boundary keeps its own replacement state.
       const prepared = (
         await prepareMessagesForThirdParty({
+          tools: {},
           boundary,
           messages: [earlier, continued],
         })
@@ -844,7 +869,7 @@ describe("chat third-party anonymization boundary", () => {
       const boundary = createBoundary();
       // await-in-loop: each case keeps its own replacement state.
       const prepared = (
-        await prepareMessagesForThirdParty({ boundary, messages })
+        await prepareMessagesForThirdParty({ boundary, messages, tools: {} })
       ).unwrap();
       const inTurn = withContinuedMessageParts({
         boundary,
@@ -888,6 +913,7 @@ describe("chat third-party anonymization boundary", () => {
       for (const boundary of [createRawBoundary(), createBoundary()]) {
         // await-in-loop: each boundary keeps its own replacement state.
         const prepared = await prepareMessagesForThirdParty({
+          tools: {},
           boundary,
           messages: [withText, fileOnly],
         });
@@ -970,10 +996,12 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const raw = await prepareMessagesForThirdParty({
+      tools: {},
       boundary: createRawBoundary(),
       messages,
     });
     const anonymized = await prepareMessagesForThirdParty({
+      tools: {},
       boundary: createBoundary(),
       messages,
     });
@@ -1023,6 +1051,7 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages,
     });
@@ -1077,6 +1106,7 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages,
     });
@@ -1173,6 +1203,7 @@ describe("chat third-party anonymization boundary", () => {
     ];
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages,
     });
@@ -1188,12 +1219,14 @@ describe("chat third-party anonymization boundary", () => {
       `https://example.test/${organizationId}/video.mp4`,
       `https://example.test/${organizationId}/document.pdf`,
       `ref_${organizationId}`,
+      "traceId",
     ]);
   });
 
   test("preserves safe rich-media URLs while anonymizing metadata", async () => {
     const boundary = createBoundary();
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages: [
         {
@@ -1238,6 +1271,7 @@ describe("chat third-party anonymization boundary", () => {
   test("refuses opaque inline rich-media tool results", async () => {
     const boundary = createBoundary();
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages: [
         {
@@ -1277,6 +1311,7 @@ describe("chat third-party anonymization boundary", () => {
 
   test("refuses a tool result's link that anonymizing would change as tool media", async () => {
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary: createBoundary(),
       messages: [
         {
@@ -1454,7 +1489,8 @@ describe("chat third-party anonymization boundary", () => {
     });
     reserveThirdPartyBoundarySourcePlaceholders({
       boundary,
-      value: ["System prompt", tools],
+      texts: ["System prompt"],
+      tools: [tools],
     });
 
     const prepared = await prepareTextForThirdParty({
@@ -2035,7 +2071,7 @@ describe("chat third-party anonymization boundary", () => {
     const boundary = createBoundary();
     reserveThirdPartyBoundarySourcePlaceholders({
       boundary,
-      value: ["Jan Novák", "Keep [PERSON_1] literal"],
+      texts: ["Jan Novák", "Keep [PERSON_1] literal"],
     });
 
     const first = await prepareTextForThirdParty({
@@ -2339,7 +2375,7 @@ describe("anonymization placeholders across a thread's requests", () => {
       throw new TypeError("Expected anonymization to succeed");
     }
     expect(prepared.value).toBe(
-      "Send it to [PERSON_1] and [PERSON_2], not to Dana Novotnáová.",
+      "Send it to [PERSON_1] and [PERSON_2], not to [PERSON_3] Novotnáová.",
     );
     expect(deanonymizeFromBoundary({ boundary, text: prepared.value })).toBe(
       "Send it to Dana Novotná and Alice, not to Dana Novotnáová.",
@@ -2374,6 +2410,7 @@ describe("anonymization placeholders across a thread's requests", () => {
     };
 
     const prepared = await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages: [
         {
@@ -2432,6 +2469,34 @@ describe("anonymization placeholders across a thread's requests", () => {
       ]),
     );
   });
+
+  test.each(["strict", "lenient"] as const)(
+    "writes an original that holds a placeholder's spelling as it stands (%s)",
+    (mode) => {
+      const boundary = createThreadBoundary([]);
+      if (boundary.type !== "anonymized") {
+        throw new TypeError("Expected an anonymized boundary");
+      }
+      boundary.redactionMap.set("[ORGANIZATION_1]", "Fund [PERSON_1]");
+      boundary.redactionMap.set("[PERSON_1]", "Alice");
+      const restored: unknown[] = [];
+
+      expect(
+        deanonymizeUnknownStringsFromBoundary(
+          boundary,
+          { note: "[ORGANIZATION_1] and [PERSON_1]" },
+          mode,
+          (pair) => {
+            restored.push(pair);
+          },
+        ),
+      ).toEqual({ note: "Fund [PERSON_1] and Alice" });
+      expect(restored).toEqual([
+        { original: "Fund [PERSON_1]", placeholder: "[ORGANIZATION_1]" },
+        { original: "Alice", placeholder: "[PERSON_1]" },
+      ]);
+    },
+  );
 
   test("does not restore an omitted historical placeholder", () => {
     const boundary = createThreadBoundary([
@@ -2507,6 +2572,316 @@ describe("anonymization placeholders across a thread's requests", () => {
           }
           for (const originals of named.values()) {
             expect(originals.size).toBe(1);
+          }
+        },
+      ),
+      { numRuns: 200, seed: propertySeed() },
+    );
+  });
+});
+
+// Numbers the values it finds over all fields, and past the numbers written in
+// them, as the pipeline does; finds none when `recognises` is false.
+const anonymizeWhen =
+  (recognises: boolean): typeof anonymizeInOrderOfAppearance =>
+  async ({ fields }) => {
+    const redactionMap = new Map<string, string>();
+    let anonymized = fields;
+    let index = 0;
+    for (const person of recognises ? PEOPLE : []) {
+      if (!anonymized.some((field) => field.includes(person))) {
+        continue;
+      }
+      let placeholder: string;
+      do {
+        index += 1;
+        placeholder = `[PERSON_${String(index)}]`;
+      } while (fields.some((field) => field.includes(placeholder)));
+      redactionMap.set(placeholder, person);
+      anonymized = anonymized.map((field) =>
+        field.replaceAll(person, () => placeholder),
+      );
+    }
+    return await Promise.resolve(
+      Result.ok({
+        entityCount: redactionMap.size,
+        fields: anonymized,
+        redactionMap,
+      }),
+    );
+  };
+
+describe("the sources of a request", () => {
+  const STORED = { placeholder: "[PERSON_1]", original: "Alice" };
+
+  const messageOf = (
+    id: string,
+    parts: ChatMessage["parts"],
+    pairs: readonly { original: string; placeholder: string }[] = [],
+  ): ChatMessage => ({
+    id,
+    role: "user",
+    parts,
+    metadata: { anonRestorations: { pairs: [...pairs] } },
+  });
+
+  const anonymizedBoundary = (
+    restorations: readonly { original: string; placeholder: string }[],
+    recognises = true,
+  ) => {
+    const boundary = createThreadBoundary(restorations);
+    if (boundary.type !== "anonymized") {
+      throw new TypeError("Expected an anonymized boundary");
+    }
+    return { ...boundary, anonymizeFields: anonymizeWhen(recognises) };
+  };
+
+  test("are a message's parts, not the metadata beside them", async () => {
+    const boundary = anonymizedBoundary([STORED]);
+    const messages = [
+      messageOf(
+        "answer",
+        [{ type: "text", content: "Alice signed." }],
+        [STORED],
+      ),
+    ];
+    reserveThirdPartyBoundarySourcePlaceholders({ boundary, messages });
+
+    expect(boundary.sourcePlaceholders.size).toBe(0);
+    const prepared = await prepareMessagesForThirdParty({
+      boundary,
+      messages,
+      tools: {},
+    });
+    expect(prepared.unwrap().at(0)?.parts).toEqual([
+      { type: "text", content: "[PERSON_1] signed." },
+    ]);
+  });
+
+  /** The same messages with their files' contents as text. */
+  const readable = (messages: readonly ChatMessage[]): unknown =>
+    JSON.parse(
+      JSON.stringify(messages).replaceAll(
+        /base64,(?<bytes>[A-Za-z0-9+/=]+)/gu,
+        (_match, bytes: string) =>
+          Buffer.from(bytes, "base64").toString("utf-8"),
+      ),
+    );
+
+  const written = "Keep [PERSON_1] as it is";
+  test.each([
+    {
+      place: "a message",
+      part: { type: "text", content: written },
+    },
+    {
+      place: "a document",
+      part: createChatAttachmentPart({
+        filename: "note.txt",
+        mimeType: "text/plain",
+        url: toDataUrl(Buffer.from(written, "utf-8"), "text/plain"),
+      }),
+    },
+    {
+      place: "a file name",
+      part: createChatAttachmentPart({
+        filename: `${written}.txt`,
+        mimeType: "text/plain",
+        url: toDataUrl(Buffer.from("Empty", "utf-8"), "text/plain"),
+      }),
+    },
+    {
+      place: "a tool result",
+      part: {
+        type: "tool-result",
+        toolCallId: "call-1",
+        content: JSON.stringify({ note: written }),
+        state: "complete",
+      },
+    },
+    {
+      place: "a tool call",
+      part: {
+        type: "tool-call",
+        id: "call-1",
+        name: "list_templates",
+        arguments: JSON.stringify({ note: written }),
+        state: "input-complete",
+      },
+    },
+  ] as const satisfies readonly {
+    place: string;
+    part: ChatMessage["parts"][number];
+  }[])("keep a placeholder written in $place as text", async ({ part }) => {
+    const boundary = anonymizedBoundary([STORED]);
+    const messages = [
+      messageOf("written", [part]),
+      messageOf("named", [{ type: "text", content: "Alice signed." }]),
+    ];
+    reserveThirdPartyBoundarySourcePlaceholders({ boundary, messages });
+    const prepared = (
+      await prepareMessagesForThirdParty({ boundary, messages, tools: {} })
+    ).unwrap();
+
+    expect(prepared.at(1)?.parts).toEqual([
+      { type: "text", content: "[PERSON_1] signed." },
+    ]);
+    const [alias] = boundary.literalPlaceholderAliases.keys();
+    expect(
+      deanonymizeFromBoundary({
+        boundary,
+        text: `${alias ?? ""} and [PERSON_1]`,
+      }),
+    ).toBe("[PERSON_1] and Alice");
+    expect(
+      deanonymizeUnknownStringsFromBoundary(boundary, readable(prepared)),
+    ).toEqual(readable(messages.map(({ metadata: _, ...rest }) => rest)));
+  });
+
+  test("include what a part's own metadata holds", () => {
+    const boundary = anonymizedBoundary([STORED]);
+    reserveThirdPartyBoundarySourcePlaceholders({
+      boundary,
+      messages: [
+        messageOf("called", [
+          {
+            type: "tool-call",
+            id: "call-1",
+            name: "list_templates",
+            arguments: "{}",
+            state: "input-complete",
+            metadata: { result: "See [PERSON_2]" },
+          },
+        ]),
+      ],
+    });
+
+    expect([...boundary.sourcePlaceholders]).toEqual(["[PERSON_2]"]);
+  });
+
+  test.each([{ recognises: true }, { recognises: false }])(
+    "number a value anew while its placeholder stands in them as text (recognised: $recognises)",
+    async ({ recognises }) => {
+      const boundary = anonymizedBoundary([STORED], recognises);
+      reserveThirdPartyBoundarySourcePlaceholders({
+        boundary,
+        texts: ["Write names as [PERSON_1]."],
+      });
+
+      const prepared = await prepareTextForThirdParty({
+        boundary,
+        text: "Alice met Alice.",
+      });
+
+      expect(prepared.unwrap()).toBe("[PERSON_2] met [PERSON_2].");
+      expect(
+        deanonymizeFromBoundary({ boundary, text: "[PERSON_2], [PERSON_1]" }),
+      ).toBe("Alice, [PERSON_1]");
+    },
+  );
+
+  test("use the first stored placeholder of a value stored under two", async () => {
+    const second = { placeholder: "[PERSON_2]", original: "Alice" };
+    const boundary = anonymizedBoundary([STORED, second]);
+    const messages = [
+      messageOf(
+        "answer",
+        [{ type: "text", content: "Alice met Bob." }],
+        [STORED, second],
+      ),
+    ];
+    reserveThirdPartyBoundarySourcePlaceholders({ boundary, messages });
+    const prepared = await prepareMessagesForThirdParty({
+      boundary,
+      messages,
+      tools: {},
+    });
+
+    expect(prepared.unwrap().at(0)?.parts).toEqual([
+      { type: "text", content: "[PERSON_1] met [PERSON_3]." },
+    ]);
+    expect(
+      deanonymizeFromBoundary({ boundary, text: "[PERSON_1] met [PERSON_3]" }),
+    ).toBe("Alice met Bob");
+  });
+
+  test("a thread's values and placeholders map one to one", async () => {
+    await assertProperty(
+      "a thread's values and placeholders map one to one",
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            people: fc.shuffledSubarray([...PEOPLE]),
+            recognises: fc.boolean(),
+            typed: fc.shuffledSubarray([1, 2, 3, 4]),
+          }),
+          { minLength: 1, maxLength: 5 },
+        ),
+        async (turns) => {
+          const pairs: { original: string; placeholder: string }[] = [];
+          const history: ChatMessage[] = [];
+          for (const [
+            index,
+            { people, recognises, typed },
+          ] of turns.entries()) {
+            const known = new Set(pairs.map(({ original }) => original));
+            // A value no request has named yet is the detector's to find.
+            const recognised =
+              recognises || people.some((person) => !known.has(person));
+            const boundary = anonymizedBoundary(pairs, recognised);
+            history.push(
+              messageOf(`message-${String(index)}`, [
+                {
+                  type: "text",
+                  content: [
+                    ...typed.map((number) => `[PERSON_${String(number)}]`),
+                    ...people,
+                  ].join(" met "),
+                },
+              ]),
+            );
+            reserveThirdPartyBoundarySourcePlaceholders({
+              boundary,
+              messages: history,
+            });
+            const prepared = (
+              await prepareMessagesForThirdParty({
+                tools: {},
+                boundary,
+                messages: history,
+              })
+            ).unwrap();
+
+            const sent = JSON.stringify(prepared);
+            for (const person of PEOPLE) {
+              expect(sent).not.toContain(person);
+            }
+            expect(
+              deanonymizeUnknownStringsFromBoundary(boundary, prepared),
+            ).toEqual(history.map(({ metadata: _, ...message }) => message));
+
+            // What the turn stores beside its message, and the next one reads.
+            const stored = [...boundary.redactionMap].map(
+              ([placeholder, original]) => ({ original, placeholder }),
+            );
+            pairs.push(...stored);
+            history.push(
+              messageOf(
+                `answer-${String(index)}`,
+                [{ type: "text", content: "Noted." }],
+                stored,
+              ),
+            );
+          }
+          const originals = new Map(
+            pairs.map(({ original, placeholder }) => [placeholder, original]),
+          );
+          const placeholders = new Map(
+            pairs.map(({ original, placeholder }) => [original, placeholder]),
+          );
+          for (const { original, placeholder } of pairs) {
+            expect(originals.get(placeholder)).toBe(original);
+            expect(placeholders.get(original)).toBe(placeholder);
           }
         },
       ),
@@ -2611,6 +2986,7 @@ describe("anonymized boundary refusals", () => {
     const { refusals } = await refusalsDuring(
       async () =>
         await prepareMessagesForThirdParty({
+          tools: {},
           boundary: boundaryWith(anonymizeTextFieldsMock),
           messages: [
             {
@@ -2646,6 +3022,7 @@ describe("anonymized boundary refusals", () => {
     const { refusals } = await refusalsDuring(
       async () =>
         await prepareMessagesForThirdParty({
+          tools: {},
           boundary,
           messages: [
             {
@@ -2830,6 +3207,7 @@ describe("a suspended browsing run's child", () => {
     ];
 
     const prepared = await prepareSuspendedBrowseRuns({
+      browserTool: undefined,
       boundary: createBoundary(),
       messages,
       workspaceIds: [],
@@ -2851,6 +3229,7 @@ describe("a suspended browsing run's child", () => {
 
     // A raw boundary sends it unchanged.
     const raw = await prepareSuspendedBrowseRuns({
+      browserTool: undefined,
       boundary: createRawBoundary(),
       messages,
       workspaceIds: [],

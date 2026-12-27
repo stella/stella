@@ -459,7 +459,6 @@
     "addCustom": "Pridėti pasirinktinį",
     "addCustomMcp": "Pridėti integraciją",
     "addCustomSkill": "Pridėti įgūdį",
-    "by": "Autorius: {author}",
     "configuration": "Konfigūracija",
     "cost": {
       "free": "Nemokama",
@@ -469,7 +468,6 @@
     "empty": "Pagal dabartinį filtrą nėra įrašų.",
     "filter": {
       "mcps": "Integracijos",
-      "nativeTools": "Integruoti įrankiai",
       "skills": "Įgūdžiai"
     },
     "firstParty": "stella",
@@ -687,35 +685,6 @@
           }
         },
         "title": "Peržiūra lentelėje"
-      },
-      "workflows": {
-        "description": "Sujunkite veiksmus į pakartojamą darbo eigą",
-        "steps": {
-          "create": {
-            "body": "Pasirinkus Kurti atidaromas neišsaugotas darbo eigos juodraštis. Tolesniuose veiksmuose nustatoma, kada ji paleidžiama, ką ji atlieka ir kur žmogus turi nuspręsti, ar ji gali tęstis.",
-            "title": "Pradėti darbo eigos juodraštį"
-          },
-          "overview": {
-            "body": "Darbo eiga susieja paleidiklį su veiksmų seka, todėl įprastas procesas kiekvieną kartą vyksta vienodai. Ji gali automatiškai paruošti darbą ir prireikus palikti sprendimą peržiūrą atliekančiam žmogui.",
-            "title": "Automatizuoti pakartojamą procesą",
-            "when": "Automatizuokite darbą, kurio paleidiklis yra pastovus, veiksmai kartojami, o už išimtis atsakingas aiškiai nustatytas asmuo. Kintantį ar daug vertinimo reikalaujantį darbą atlikite rankiniu būdu, kol pats procesas nusistovės."
-          },
-          "reviewGate": {
-            "body": "Peržiūros patvirtinimas sustabdo vykdymą, kol žmogus jį patvirtina arba atmeta. Įterpkite patvirtinimą prieš pirmą veiksmą, kurio negalima atlikti remiantis vien automatiniu rezultatu.",
-            "title": "Palikti sprendimą peržiūrą atliekančiam žmogui",
-            "when": "Naudokite patvirtinimą prieš išsiųsdami, įtraukdami į bylą, perduodami spręsti toliau ar kitaip galutinai patvirtindami svarbių pasekmių turintį rezultatą. Praleiskite jį tik tada, kai kitą veiksmą galima saugiai atšaukti ir jam nereikia žmogaus vertinimo."
-          },
-          "steps": {
-            "body": "Veiksmai vykdomi šia tvarka ir perduoda darbo rezultatus toliau. Kiekvienam veiksmui priskirkite vieną aiškią užduotį, kad klaidos būtų suprantamos, o seką būtų lengva pakeisti.",
-            "title": "Sudaryti veiksmų seką"
-          },
-          "trigger": {
-            "body": "Paleidiklis nustato, kada pradedamas vykdymas: rankiniu būdu, pagal tvarkaraštį arba įkėlus atitinkančius failus. Susiaurinkite bylos ir failų sąlygas, kad nesusijęs darbas niekada nepaleistų darbo eigos.",
-            "title": "Pasirinkti, kas paleidžia darbo eigą",
-            "when": "Kol procesas naujas, naudokite rankinį paleidimą; pagal laiką vykdomoms įprastoms užduotims naudokite tvarkaraštį, o failo įkėlimą – tik tada, kai gautas dokumentas yra patikimas signalas pradėti."
-          }
-        },
-        "title": "Automatizuoti darbo eigą"
       }
     },
     "unavailable": "Šis vadovas šiuo metu nepasiekiamas",
@@ -903,7 +872,6 @@
     "statedLinksImportHint": "Knygą galite importuoti tokią, kokia ji yra. Nerasta nuoroda lieka tokia, kokią parašė autorius.",
     "statedLinksNotStored": "Knyga importuota ir jos tekstas išsaugotas, bet jos nuorodos į teisės šaltinius neišsaugotos.",
     "statedLinksSummary": "Nuorodos: {stated}. Rasta: {found}. Nerasta: {notFound}. Nepatikrinta: {notChecked}.",
-    "statedLinksTruncated": "Rodomos tik pirmosios {count}.",
     "statedLinksUnavailable": "Dabar nuorodų patikrinti nepavyko. Importuojant jos bus patikrintos dar kartą.",
     "statusLinkingFailed": "Trūksta nuorodų į teisės aktus",
     "statusLinkingLaw": "Susiejama su teisės aktais…",
@@ -940,7 +908,7 @@
       "availabilityMatter": "Viena byla",
       "availabilityMatterBadgeHelp": "Prieinamas tik vienoje byloje.",
       "availabilityMatterHelp": "Naudojamas tik šioje byloje. Vėliau to pakeisti negalima.",
-      "availabilityOrganization": "Visa organizacija",
+      "availabilityOrganization": "Visi klientai ir bylos",
       "availabilityTeamNeedsMatter": "Norėdami bendrinti įgūdį su komanda, pasirinkite bylą, kuriai jis skirtas. Vėliau to pakeisti negalima.",
       "blindTests": {
         "addPoint": "Pridėti punktą",
@@ -1110,6 +1078,16 @@
         "fromTemplate": "Pradėti nuo šablono",
         "fromYourLibrary": "Iš jūsų bibliotekos",
         "haveFiles": "Failus jau turiu",
+        "interview": {
+          "check": "3. Patikra",
+          "choose": "Pasirinkite atsakymą arba parašykite savo.",
+          "colleagues": "4. Kolegos",
+          "own": "Mano atsakymas",
+          "ownHint": "Aprašykite kitą vaidmenį ar darbo būdą.",
+          "sources": "2. Šaltiniai",
+          "task": "1. Užduotis",
+          "write": "Pirmiausia parašykite atsakymą."
+        },
         "keptAsTheyAre": "Paliekami tokie, kokie yra",
         "lawAsOf": "Teisė {date} dienai",
         "letStellaBuild": "Geriau tegul sukuria stella",
@@ -1163,6 +1141,81 @@
         "trigger": "Perjungti failą"
       },
       "howItRuns": "Kaip jis veikia",
+      "icons": {
+        "change": "Keisti piktogramą: {name}",
+        "groups": {
+          "company": "Įmonė ir finansai",
+          "contracts": "Sutartys ir nekilnojamasis turtas",
+          "disputes": "Teismai ir ginčai",
+          "people": "Žmonės ir šeima",
+          "public": "Viešoji teisė ir reguliavimas",
+          "work": "Darbo rūšys"
+        },
+        "names": {
+          "accident": "Nelaimingas atsitikimas",
+          "advertising": "Reklama",
+          "agriculture": "Žemės ūkis ir maistas",
+          "arbitration": "Arbitražas",
+          "argument": "Argumentas",
+          "aviation": "Aviacija",
+          "banking": "Bankininkystė",
+          "calculation": "Skaičiavimas",
+          "cap": "Įgūdis",
+          "checklist": "Kontrolinis sąrašas",
+          "company": "Bendrovė",
+          "compare": "Palyginimas",
+          "construction": "Statyba",
+          "consumer": "Vartotojas",
+          "contract": "Sutartis",
+          "court": "Teismas",
+          "criminal": "Baudžiamoji teisė",
+          "deadline": "Terminas",
+          "education": "Švietimas",
+          "employment": "Darbas",
+          "energy": "Energetika",
+          "enforcement": "Vykdymas",
+          "environment": "Aplinka",
+          "evidence": "Įrodymai",
+          "family": "Šeima",
+          "health": "Sveikata",
+          "hearing": "Posėdis",
+          "immigration": "Imigracija",
+          "inheritance": "Paveldėjimas",
+          "insolvency": "Nemokumas",
+          "insurance": "Draudimas",
+          "invention": "Išradimas",
+          "investment": "Investicijos",
+          "lease": "Nuoma",
+          "letter": "Laiškas",
+          "media": "Žiniasklaida ir autorių teisės",
+          "medicine": "Vaistai",
+          "meeting": "Susitikimo užrašai",
+          "merger": "Susijungimai ir įsigijimai",
+          "money": "Pinigai",
+          "negotiation": "Derybos",
+          "notary": "Notaras",
+          "planning": "Teritorijų planavimas",
+          "presentation": "Pristatymas",
+          "privacy": "Privatumas",
+          "procurement": "Pirkimai",
+          "property": "Nekilnojamasis turtas",
+          "redaction": "Duomenų paslėpimas",
+          "research": "Teisės tyrimas",
+          "risk": "Rizika",
+          "security": "Saugumas",
+          "shipping": "Laivyba",
+          "sport": "Sportas",
+          "strategy": "Strategija",
+          "summary": "Santrauka",
+          "tax": "Mokesčiai",
+          "technology": "Technologijos",
+          "timeline": "Laiko juosta",
+          "trademark": "Prekių ženklas",
+          "translation": "Vertimas",
+          "transport": "Transportas"
+        },
+        "search": "Ieškoti piktogramų"
+      },
       "importFailureFetch": "Nepavyko įkelti įgūdžio šaltinio.",
       "importFailureIntegrity": "Įgūdžio šaltinis po aptikimo pasikeitė. Peržiūrėkite jį dar kartą.",
       "importFailureLimit": "Pasiektas įgūdžių limitas.",
@@ -1175,7 +1228,7 @@
       "importedSkills": "{count, plural, one {Importuotas # įgūdis} few {Importuoti # įgūdžiai} other {Importuota # įgūdžių} many {Importuota # įgūdžių}}",
       "invalidPath": "Naudokite santykinį kelią. Failų ir aplankų pavadinimai negali būti . ar .., prasidėti ar baigtis tarpu, baigtis tašku arba turėti \\ : * ? \" |, kampinių skliaustų ar valdymo simbolių.",
       "invocationAuto": "Automatiškai",
-      "invocationAutoHelp": "DI gali pats naudoti šį įgūdį, kai jis tinka užklausai.",
+      "invocationAutoHelp": "stella naudoja jį pati, kai jis tinka jūsų užklausai.",
       "invocationManual": "Tik iškvietus",
       "invocationManualHelp": "Naudojamas tik tada, kai iškviečiate jį su / arba pridedate prie savo žinutės.",
       "license": "Licencija: {license}",
@@ -1204,6 +1257,36 @@
       "newFilePathPlaceholder": "aplankas/notes.md",
       "newFolder": "Naujas aplankas",
       "newSkill": "Naujas įgūdis",
+      "overview": {
+        "audienceClient": "Jį gali naudoti visi, turintys prieigą prie kurios nors šio kliento bylos",
+        "audienceMatter": "Jį gali naudoti visi, turintys prieigą prie jo bylos",
+        "audienceNone": "Nepaskelbtas, todėl niekas kitas negali jo naudoti",
+        "audiencePrivate": "Jį galite naudoti tik jūs",
+        "audienceTeam": "Jį gali naudoti visa kontora",
+        "byLine": "Palyginti eilutę po eilutės",
+        "citationsAtBuild": "Citatos patikrintos kuriant įgūdį",
+        "citationsChanged": "Pakeista nuo paskutinės patikros",
+        "citationsNone": "Citatos nebuvo patikrintos",
+        "citationsRead": "Skaityti tekstą",
+        "citationsSome": "Kai kurios citatos dar neišspręstos",
+        "citationsSomeBody": "stella jų nerado. Peržiūrėkite jas prieš pasikliaudami įgūdžiu.",
+        "firstSkill": "Aprašykite, kaip imatės užduoties ir kokiais šaltiniais remiatės. Tada jūs ir jūsų kolegos galėsite dirbti taip pat.",
+        "lastCheck": "Paskutinį kartą tikrinta {date}",
+        "ownSkills": "Jūsų kontoros įgūdžiai",
+        "sceneAsk": "Ar nuomininkas gali anksčiau nutraukti šią sutartį?",
+        "sceneClause": "12.3 punktas ir mūsų gegužės 4 d. raštas",
+        "sceneFound": "Taip, jei pranešimas gaunamas iki kovo 31 d.",
+        "seeTest": "Žiūrėti punktus",
+        "stellaSkills": "Pateikiami su stella",
+        "testNone": "Dar neišbandytas su užbaigta byla",
+        "testNoneBody": "Matote, kuriuos punktus jis randa, palyginti su bylos baigtimi.",
+        "testScore": "Su jūsų įgūdžiu užbaigtoje byloje rasta punktų: {found, number} iš {total, number}",
+        "testWithout": "Anksčiau: {found, number} iš {total, number}.",
+        "text": "Skaityti arba keisti tekstą",
+        "tryIt": "Išbandyti",
+        "usage": "Per pastarąsias {days, number} d. jį naudojo {people, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}, iš viso {times, plural, one {# kartą} few {# kartus} many {# karto} other {# kartų}}.",
+        "usageNone": "Per pastarąsias {days, number} d. jo niekas nenaudojo."
+      },
       "packageUnavailable": "Įgūdžio failų pakeitimų dar negalima teikti kaip pasiūlymo.",
       "pdfPreviewSoon": "PDF peržiūra bus galima, kai bus palaikomi dvejetainiai įgūdžių ištekliai.",
       "publishing": {
@@ -1261,6 +1344,25 @@
       "selectFiles": "Pasirinkti failus",
       "selectSkillToImport": "Pasirinkite bent vieną įgūdį.",
       "selectionLimit": "Vienu metu pasirinkite iki {count, plural, one {# įgūdžio} few {# įgūdžių} many {# įgūdžio} other {# įgūdžių}}.",
+      "settingsPage": {
+        "auto": "Kai, stella vertinimu, jis tinka",
+        "command": "Pokalbio komanda",
+        "downloadBody": "Įgūdis su visais failais.",
+        "icon": "Piktograma",
+        "manual": "Tik kai jį pasirenku",
+        "off": "Išjungtas",
+        "offBody": "Jo negalima naudoti pokalbyje.",
+        "on": "Įjungtas",
+        "onBody": "Jį galima naudoti pokalbyje.",
+        "switchOff": "Išjungti",
+        "switchOn": "Įjungti",
+        "who": "Kas gali jį naudoti",
+        "whoClient": "Turintys prieigą prie kurios nors to kliento bylos",
+        "whoFixed": "To dar negalima pakeisti.",
+        "whoMatter": "Turintys prieigą prie tos bylos",
+        "whoPrivate": "Tik aš",
+        "whoTeam": "Visa kontora"
+      },
       "skippedFiles": "{count, plural, one {# failas nebuvo importuotas} few {# failai nebuvo importuoti} many {# failo nebuvo importuota} other {# failų nebuvo importuota}}",
       "skippedReasonNotUtf8Text": "Ne UTF-8 tekstas",
       "skippedReasonOutsideSkillFolder": "Už įgūdžio aplanko ribų",
@@ -1656,9 +1758,6 @@
       "tools": {
         "description": "Įgūdžiai, integracijos ir visada pasiekiami įrankiai, kuriuos DI gali naudoti pokalbyje",
         "title": "Įrankiai"
-      },
-      "workflows": {
-        "description": "Automatizuokite darbą su dokumentais naudodami pakartotinai naudojamas, kelių žingsnių darbo eigas."
       }
     },
     "skills": {
@@ -1834,46 +1933,9 @@
       "title": "Pridėkite įrankį"
     },
     "discovery": {
-      "allBody": "Ištirkite daugkartinio naudojimo darbo eigas, patikimus viešuosius duomenų šaltinius ir galimybes, įtrauktas į stella.",
-      "allTitle": "Visi įrankiai",
-      "aresBody": "Ieškokite Čekijos organizacijos pagal pavadinimą arba IČO oficialiame ARES registre.",
-      "contractReviewBody": "Peržiūrėkite komercinių sutarčių sąlygas pagal derybų gaires; nukrypimai ir siūlomi pakeitimai bus aiškiai pažymėti.",
-      "editorsPick": "Redaktoriaus pasirinkimai",
-      "exampleReview": "Apžvalgos pavyzdys",
-      "featuredTitle": "Pradėkite nuo darbo eigos",
-      "fromCommunity": "Iš bendruomenės",
-      "groups": {
-        "dataSources": "Duomenų šaltiniai ir integracijos",
-        "dataSourcesBody": "Prijunkite autoritetingus registrus ir specializuotas tarnybas, kai reikalui reikia išorinės informacijos.",
-        "included": "Įtraukta į stella",
-        "includedBody": "Pagrindinės galimybės, kurias galima naudoti nepridedant atskirų įgūdžių ar paskyros.",
-        "skillsBody": "Daugkartinio naudojimo teisinės darbo eigos su instrukcijomis, kurias galite peržiūrėti prieš pridėdami."
-      },
-      "heroBody": "Ieškokite pagal užduotį, jurisdikciją arba šaltinį. Kiekvieną įrankį galite peržiūrėti prieš pridėdami jį prie savo darbo srities.",
-      "heroTitle": "Prie ko dirbate?",
-      "howBody": "Įgūdis pateikia teisinį metodą kaip peržiūrimas instrukcijas. Pridėkite jį vieną kartą ir tą patį metodą taikykite kaskart prireikus.",
-      "howTitle": "Kas yra įgūdis?",
-      "includedBadge": "Įtraukta",
-      "jurisRankBody": "Įvertinkite Argentinos Aukščiausiojo Teismo precedentų autoritetą pasitelkdami citavimo įtaką ir doktrinos raidą.",
-      "noResults": "Dar nėra įrankių, atitinkančių šią paiešką.",
-      "openSkill": "Kaip tai veikia",
       "review": {
-        "aligned": "Atitinka",
-        "governingLaw": "Taikytina teisė",
-        "liabilityCap": "Atsakomybės viršutinė riba",
-        "missing": "Nepateikta",
-        "outsidePlaybook": "Neatitinka peržiūros vadovo",
-        "termination": "Nutraukimas"
-      },
-      "searchPlaceholder": "Ką reikia daryti?",
-      "tasks": {
-        "prepareDocuments": "Ruošti dokumentus",
-        "protectClientData": "Apsaugokite kliento duomenis",
-        "researchPrecedents": "Tirti precedentus",
-        "reviewAgreements": "Peržiūrėkite susitarimus",
-        "verifyOrganizations": "Patvirtinkite organizaciją"
-      },
-      "tasksTitle": "Arba pasirinkite užduotį"
+        "liabilityCap": "Atsakomybės viršutinė riba"
+      }
     },
     "documentation": "Dokumentacija",
     "downloadUpstream": "Atsisiųsti šaltinio archyvą",
@@ -1889,7 +1951,6 @@
     "missingFromCatalogue": "Šio įrankio nėra jūsų organizacijos kataloge.",
     "nativeToolInfo": "Tai integruota stella funkcija. Įjunkite ją savo darbo srityje, kad galėtumėte naudoti pokalbyje.",
     "notFound": "Įrankis nerastas.",
-    "practiceArea": "Teisės sritis",
     "practiceAreas": {
       "bankingFinance": "Bankininkystė ir finansai",
       "capitalMarkets": "Kapitalo rinkos",
@@ -2044,6 +2105,7 @@
     "showFullProvision": "Rodyti visą nuostatą",
     "showInText": "Rodyti tekste",
     "sortNeedsYear": "Norėdami rūšiuoti pagal šį stulpelį, filtruose pasirinkite metus.",
+    "statedUntil": "nurodyta iki {date}",
     "statedWindow": "Leidėjo nurodytos datos: {range}",
     "status": {
       "current": "Galiojantis",
@@ -2082,6 +2144,7 @@
     "versionChangesNone": "Formuluotė nepakeista",
     "versionChangesRemoved": "{count, plural, one {# išbraukta nuostata} few {# išbrauktos nuostatos} many {# išbrauktos nuostatos} other {# išbrauktų nuostatų}}",
     "versionChangesWords": "{inserted, plural, one {# įterptas žodis} few {# įterpti žodžiai} many {# įterpto žodžio} other {# įterptų žodžių}}, {deleted, plural, one {# išbrauktas žodis} few {# išbraukti žodžiai} many {# išbraukto žodžio} other {# išbrauktų žodžių}}",
+    "wordingStatedUntil": "nuo {from}, nurodyta iki {date}",
     "wordingVersionUnknown": "Redakcijos versijos data nežinoma"
   }
 }

@@ -17,6 +17,7 @@ import {
   isChosen,
   isChosenBefore,
   type ReviewChoice,
+  targetsOf,
   withChecked,
   withoutSettled,
 } from "@/features/time-review/review-choice.logic";
@@ -83,7 +84,7 @@ export const usePendingRows = () => {
 export const useItemErrors = () => {
   const t = useTranslations();
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const failed = t("billing.approval.failed");
+  const failed = t("common.changeNotSaved");
   return {
     errors,
     refusalText: (reason: TimeApprovalRefusal) => t(REFUSAL_KEYS[reason]),
@@ -139,13 +140,16 @@ const useReturnDrafts = () => {
       setDrafts((current) =>
         current.has(row.id)
           ? current
-          : new Map(current).set(row.id, { about: row, comment: "" }),
+          : new Map(current).set(row.id, {
+              about: row,
+              comment: "",
+              sent: null,
+            }),
       ),
     write: (id: string, comment: string) =>
-      update(id, ({ about }) => ({ about, comment })),
-    /** The person has seen the new version: the return is about it now. */
-    continueWith: (row: TimeReviewRowData) =>
-      update(row.id, ({ comment }) => ({ about: row, comment })),
+      update(id, (draft) => ({ ...draft, comment })),
+    markSent: (row: TimeReviewRowData) =>
+      update(row.id, (draft) => ({ ...draft, sent: row })),
     cancel: (id: string) => drop(new Set([id])),
     drop,
   };
@@ -165,7 +169,11 @@ type ListSelection = {
 export const useTimeReview = () => {
   const itemErrors = useItemErrors();
   const pending = usePendingRows();
-  const { drop: dropReturns, ...returns } = useReturnDrafts();
+  const {
+    drop: dropReturns,
+    markSent: markReturnSent,
+    ...returns
+  } = useReturnDrafts();
   const approve = useApproveTimeEntries();
   const returnEntries = useReturnTimeEntries();
   const t = useTranslations();
@@ -299,16 +307,41 @@ export const useTimeReview = () => {
         choice.type === "all"
           ? rows.map(({ id }) => id)
           : [...choice.versions.keys()];
+      const actions = actionsOn(list);
       return {
-        ...actionsOn(list),
+        ...actions,
         choice,
         returns: {
           ...returns,
-          continueWith: (row: TimeReviewRowData) => {
-            itemErrors.show([row.id], {});
-            returns.continueWith(row);
+          /** An entry being returned is no longer one checked for the list. */
+          begin: (row: TimeReviewRowData) => {
+            choose(list, (current) =>
+              withChecked(current, { entry: row, value: false, rows }),
+            );
+            returns.begin(row);
+          },
+          cancel: (id: string) => {
+            itemErrors.show([id], {});
+            returns.cancel(id);
+          },
+          /**
+           * Returns the version in front of the person, beside what it was
+           * when the reason was begun. The API refuses any later one.
+           */
+          send: (row: TimeReviewRowData, comment: string) => {
+            markReturnSent(row);
+            actions.returnToDraft([row], comment);
           },
         },
+        /**
+         * What the list's main button acts on. An entry whose return is being
+         * written has its own decision, and what was typed for it stays.
+         */
+        targetsIn: (shown: readonly TimeEntryReviewTarget[]) =>
+          targetsOf(
+            choice,
+            shown.filter(({ id }) => returns.of(id) === undefined),
+          ),
         /**
          * Until the list is read again after an action on what is chosen, also
          * once those rows have left it: what the button acts on is changing.
@@ -330,7 +363,10 @@ export const useTimeReview = () => {
         noteOf: (row: TimeEntryReviewTarget) => {
           const draft = returns.of(row.id);
           if (draft !== undefined && isOutdated(draft, row)) {
-            return undefined;
+            // Its refusal is about the version sent, not one after it.
+            return draft.sent?.updatedAt === row.updatedAt
+              ? itemErrors.errors[row.id]
+              : undefined;
           }
           return (
             itemErrors.errors[row.id] ??

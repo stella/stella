@@ -67,13 +67,19 @@
     "changeInSettings": "Zaloguj się do aplikacji stella, aby zmienić ustawienia e-maili.",
     "confirmAction": "Wyłącz te e-maile",
     "confirmAllAction": "Wyłącz wszystkie e-maile",
-    "confirmBody": "Wyłącz e-maile dla tego rodzaju powiadomień albo wszystkie e-maile z powiadomieniami od stella. Możesz je ponownie włączyć w ustawieniach.",
+    "confirmBody": "E-maile dla tego rodzaju powiadomień przestaną przychodzić. Możesz je ponownie włączyć w ustawieniach.",
     "confirmTitle": "Wyłączyć te e-maile?",
     "doneAllBody": "Nie będziesz już dostawać e-maili z powiadomieniami od stella. Możesz je ponownie włączyć w ustawieniach.",
     "doneKindBody": "Nie będziesz już dostawać e-maili dla: {kind}. Możesz je ponownie włączyć w ustawieniach stella.",
     "doneTitle": "E-maile są wyłączone",
     "expiredTitle": "Ten link wygasł",
     "invalidTitle": "Ten link jest nieprawidłowy"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Gdy zmieni się ustawa przywołana w umiejętności, którą możesz edytować, Claude Code lub Codex napisze sugestię na Twoim komputerze, korzystając z Twojej własnej subskrypcji. Otrzyma dawne i nowe brzmienie przepisu oraz wiersze umiejętności, których dotyczy zmiana.",
+    "running": "Na Twoim komputerze powstaje sugestia dotycząca zmiany prawa",
+    "stopped": "Zatrzymano do jutra",
+    "title": "Pisz na Twoim komputerze sugestie przy zmianie prawa"
   },
   "notifications": {
     "cannotOpen": "Tego elementu nie można już otworzyć",
@@ -84,17 +90,23 @@
       "chatComment": "<bdi>{actorName}</bdi>: nowy komentarz w czacie",
       "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
-      "flowRunAwaitingApproval": "Przepływ pracy <bdi>{flowName}</bdi> czeka na Twoje zatwierdzenie",
-      "flowRunCompleted": "Przepływ pracy <bdi>{flowName}</bdi> został zakończony",
-      "flowRunFailed": "Przepływ pracy <bdi>{flowName}</bdi> nie powiódł się",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
       "reportExportFailed": "Eksport raportu nie powiódł się",
       "reportExportSucceeded": "Twój raport jest gotowy",
+      "requestAccepted": "<bdi>{actorName}</bdi>: Twoja prośba została zaakceptowana",
+      "requestDeclined": "<bdi>{actorName}</bdi>: Twoja prośba została odrzucona",
+      "requestReopened": "<bdi>{actorName}</bdi>: Twoja prośba została ponownie otwarta",
       "taskAssigned": "<bdi>{actorName}</bdi>: nowe zadanie dla Ciebie"
     },
     "loadOlder": "Wczytaj starsze",
     "markAllRead": "Oznacz wszystkie jako przeczytane",
+    "mute": {
+      "mute": "Wycisz to zadanie. Wzmianki nadal będą zgłaszane.",
+      "muted": "Wyciszone",
+      "unmute": "Wyciszone. Wyłącz wyciszenie tego zadania"
+    },
     "newCount": "{count, plural, one {# nowe} few {# nowe} many {# nowych} other {# nowego}}",
     "preferences": {
       "channel": {
@@ -118,17 +130,9 @@
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
           "title": "Komentarze do zadań"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Gdy przepływ pracy czeka na Twoje zatwierdzenie.",
-          "title": "Zatwierdzenia"
-        },
-        "flowRunCompleted": {
-          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się zakończy.",
-          "title": "Zakończone przepływy pracy"
-        },
-        "flowRunFailed": {
-          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się nie powiedzie.",
-          "title": "Nieudane przepływy pracy"
+        "inboxItemPassedOn": {
+          "description": "Gdy ktoś przekaże Ci element.",
+          "title": "Elementy przekazane Tobie"
         },
         "localRunLimitReset": {
           "description": "Gdy agent programistyczny na Twoim komputerze może kontynuować czat, o który pytałeś.",
@@ -145,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Gdy uruchomiony przez Ciebie eksport raportu jest gotowy.",
           "title": "Gotowe eksporty raportów"
+        },
+        "requestAccepted": {
+          "description": "Gdy ktoś zaakceptuje Twoją prośbę.",
+          "title": "Zaakceptowane prośby"
+        },
+        "requestDeclined": {
+          "description": "Gdy ktoś odrzuci Twoją prośbę.",
+          "title": "Odrzucone prośby"
+        },
+        "requestReopened": {
+          "description": "Gdy ktoś ponownie otworzy Twoją prośbę.",
+          "title": "Ponownie otwarte prośby"
         },
         "taskAssigned": {
           "description": "Gdy ktoś przypisze Ci zadanie.",
@@ -461,7 +477,7 @@
       "confirmDelete": "Potwierdź usunięcie konta",
       "dangerZone": "Strefa zagrożenia",
       "deleteAccount": "Usuń konto",
-      "deleteAccountConfirmDescription": "Czy na pewno chcesz usunąć swoje konto? Utracisz dostęp na stałe.",
+      "deleteAccountConfirmDescription": "Utracisz dostęp na stałe. Niezapisane zmiany w dokumentach też zostaną usunięte, chyba że obejmuje je obowiązek zachowania danych. Najpierw pobierz to, co chcesz zachować.",
       "deleteAccountConfirmationLabel": "Wpisz tę frazę, aby kontynuować",
       "deleteAccountConfirmationPhrase": "Usunięcie jest nieodwracalne.",
       "deleteAccountOtpDescription": "Wysłaliśmy 6-cyfrowy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić usunięcie.",
@@ -705,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "Wszyscy członkowie",
       "aiClientsAllMembersHint": "Członkowie, którym zezwolisz w kolumnie Asystenci AI w tabeli powyżej, zachowają połączenia po ograniczeniu dostępu.",
+      "aiClientsAllMembersMenuHint": "W menu … danej osoby na liście powyżej wybierz „Może łączyć się z asystentami AI”. Po ograniczeniu dostępu wybrane osoby zachowają połączenia.",
       "aiClientsAllowedMembers": "Tylko członkowie, którym na to pozwolisz",
       "aiClientsAllowedMembersHint": "Zezwól członkom w kolumnie Asystenci AI w tabeli powyżej. Członkowie bez zgody tracą połączonych przez siebie asystentów AI.",
+      "aiClientsAllowedMembersMenuHint": "W menu … danej osoby na liście powyżej wybierz „Może łączyć się z asystentami AI”. Usunięcie zaznaczenia rozłączy asystentów tej osoby.",
+      "aiClientsCanConnect": "Może łączyć się z asystentami AI",
       "aiClientsDisconnected": "{count, plural, one {Odłączono # połączenie asystenta AI.} few {Odłączono # połączenia asystentów AI.} many {Odłączono # połączeń asystentów AI.} other {Odłączono # połączenia asystentów AI.}}",
       "aiClientsLimitConfirm": "Ogranicz dostęp",
       "aiClientsLimitDescription": "{count, plural, =0 {Żaden członek nie straci połączenia asystenta AI.} one {# członek bez zgody straci połączonych przez siebie asystentów AI.} few {# członków bez zgody straci połączonych przez siebie asystentów AI.} many {# członków bez zgody straci połączonych przez siebie asystentów AI.} other {# członka bez zgody straci połączonych przez siebie asystentów AI.}} Nowi członkowie nie mają zgody, dopóki jej nie udzielisz.",
@@ -1080,10 +1099,11 @@
       "knowhowGroups": "Grupy wymiany wiedzy",
       "knowhowGroupsEmpty": "Nie ma jeszcze żadnych grup.",
       "lawSuggestions": {
-        "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie, najwyżej pięć razy dziennie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Używany jest do tego własny klucz AI Twojej organizacji.",
+        "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie, najwyżej pięć razy dziennie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Sugestia powstaje na komputerze członka, który wyraził na to zgodę, a w przeciwnym razie z użyciem własnego klucza AI Twojej organizacji.",
+        "nobodyAgreed": "Sugestie nie powstają: Twoja organizacja nie ma własnego klucza AI, a żaden członek nie zgodził się na użycie swojego komputera.",
         "summary": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii.",
         "title": "Sugestie przy zmianie prawa",
-        "unavailable": "Najpierw dodaj własny klucz AI swojej organizacji.",
+        "unavailable": "Dodaj własny klucz AI swojej organizacji albo zezwól na działania AI na komputerach członków.",
         "usedUpToday": "Dzisiejsze {limit} sugestii zostało wykorzystane. Kolejne pojawią się jutro."
       },
       "legalPractice": "Praktyka prawna",

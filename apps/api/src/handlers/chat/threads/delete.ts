@@ -21,11 +21,15 @@ import {
 } from "@/api/lib/chat/thread-access";
 import { lockThreadStoredContentTransitionOnTx } from "@/api/lib/chat/thread-stored-content-egress";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { createUserFileThumbnailKey } from "@/api/lib/file-key";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  requireNoHold,
+  shareLegalHoldFences,
+} from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 const THREAD_FILE_CLEANUP_BATCH_SIZE = 200;
@@ -113,6 +117,23 @@ const deleteThread = createSafeRootHandler(
                 ? Result.err(ownerOnlyChatThreadError())
                 : Result.ok({ requestIds });
             }
+            // The chat's row is held before the hold is read: a turn or a
+            // colleague's run that is being written is waited for, and what
+            // it drew on counts; a later one finds the chat gone. The fences
+            // come before the row.
+            await shareLegalHoldFences({
+              tx,
+              organizationIds: [thread.organizationId],
+            });
+            await lockThreadStoredContentTransitionOnTx(tx, params.threadId);
+            if (
+              !(await lockChatThreadForTurnOnTx({
+                threadId: params.threadId,
+                tx,
+              }))
+            ) {
+              return Result.ok({ requestIds });
+            }
             const hold = await requireNoHold({
               tx,
               organizationId: thread.organizationId,
@@ -121,7 +142,6 @@ const deleteThread = createSafeRootHandler(
             if (hold.isErr()) {
               return Result.err(legalHoldRefusal(hold.error));
             }
-            await lockThreadStoredContentTransitionOnTx(tx, params.threadId);
 
             // The hold fence, row erasure and durable storage instructions commit
             // together. Workers only receive keys whose references were withdrawn.

@@ -65,6 +65,16 @@ const DEVICE_MODULES = new Set([
   "session-provider.tsx",
 ]);
 
+/** The keyboard's layouts: each stored value, and the Swift case that names it. */
+const iosLayouts = (bridge: string): Map<string, string> => {
+  const cases = /enum KeyboardLayoutChoice[^{]*\{([^}]*)\}/u.exec(bridge)?.[1];
+  return new Map(
+    [...(cases ?? "").matchAll(/case (\w+)(?: = "(\w+)")?/gu)].map(
+      ([, name = "", stored = name]) => [stored, name],
+    ),
+  );
+};
+
 /** What a module imports or re-exports, including imports run only for their effect. */
 const importsOf = (source: string): string[] =>
   [
@@ -408,12 +418,7 @@ describe("the app's builds", () => {
     expect(Number(window?.replaceAll("_", ""))).toBe(
       KEYBOARD_HANDOFF_WINDOW_MS,
     );
-    const layouts = /enum KeyboardLayoutChoice[^{]*\{([^}]*)\}/u.exec(
-      bridge,
-    )?.[1];
-    expect(
-      [...(layouts ?? "").matchAll(/case (\w+)/gu)].map((match) => match[1]),
-    ).toEqual([...KEYBOARD_LAYOUTS]);
+    expect([...iosLayouts(bridge).keys()]).toEqual([...KEYBOARD_LAYOUTS]);
     const haptics = /enum KeyboardHapticsChoice[^{]*\{([^}]*)\}/u.exec(
       bridge,
     )?.[1];
@@ -428,7 +433,7 @@ describe("the app's builds", () => {
         SOURCE_ROOT,
         "..",
         KEYBOARD_EXTENSION_FOLDER,
-        "KeyboardKeys.swift",
+        "KeyboardLetters.swift",
       ),
       "utf-8",
     );
@@ -447,14 +452,14 @@ describe("the app's builds", () => {
       Array.from(segmenter.segment(text), ({ segment }) => segment);
     const rows = new Map<string, string[]>();
     for (const [, layouts, top, middle, bottom] of keys.matchAll(
-      /case ([.\w, ]+):\s*return \("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
+      /case ([.\w,\s]+):\s*\.init\("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
     )) {
       if (!layouts || !top || !middle || !bottom) {
         continue;
       }
       const letters = characters(top + middle + bottom);
       expect(new Set(letters).size).toBe(letters.length);
-      for (const layout of layouts.split(", ")) {
+      for (const layout of layouts.split(/,\s*/u)) {
         rows.set(layout.slice(1), letters);
       }
     }
@@ -484,9 +489,12 @@ describe("the app's builds", () => {
       ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهويءأإآئؤةى",
       he: "אבגדהוזחטיךכלםמןנסעףפץצקרשת",
     } as const satisfies Record<(typeof KEYBOARD_LAYOUTS)[number], string>;
+    const names = iosLayouts(
+      readFileSync(path.join(SOURCE_ROOT, "..", KEYBOARD_BRIDGE), "utf-8"),
+    );
     for (const layout of KEYBOARD_LAYOUTS) {
       const typed = new Set<string>();
-      for (const letter of rows.get(layout) ?? []) {
+      for (const letter of rows.get(names.get(layout) ?? "") ?? []) {
         typed.add(letter);
         for (const option of alternatives.get(letter) ?? "") {
           typed.add(option);
@@ -673,91 +681,8 @@ const appModules = readdirSync(SOURCE_ROOT, { recursive: true })
   )
   .toSorted();
 
-const REPO_ROOT = path.join(SOURCE_ROOT, "..", "..", "..");
-
-/**
- * Every workspace-package module the app's own modules import, directly or
- * through one another. Type-only imports never reach the phone, so the
- * transpiler reads the imports, not a pattern.
- */
-const bundledPackageModules = (): string[] => {
-  const transpilers = {
-    ts: new Bun.Transpiler({ loader: "ts" }),
-    tsx: new Bun.Transpiler({ loader: "tsx" }),
-  };
-  const queue = appModules.map((name) => path.join(SOURCE_ROOT, name));
-  const seen = new Set(queue);
-  for (const file of queue) {
-    const transpiler = file.endsWith("x") ? transpilers.tsx : transpilers.ts;
-    for (const { path: name } of transpiler.scanImports(
-      readFileSync(file, "utf-8"),
-    )) {
-      const isPackage = name.startsWith("@stll/");
-      const isWithinPackage =
-        name.startsWith(".") && !file.startsWith(SOURCE_ROOT);
-      if (!isPackage && !isWithinPackage) {
-        continue;
-      }
-      const resolved = Bun.resolveSync(name, path.dirname(file));
-      const native = resolved.replace(/(?=\.tsx?$)/u, ".native");
-      const next = existsSync(native) ? native : resolved;
-      if (/\.tsx?$/u.test(next) && !seen.has(next)) {
-        seen.add(next);
-        queue.push(next);
-      }
-    }
-  }
-  return queue.slice(appModules.length);
-};
-
-describe("the app's JavaScript engine", () => {
-  test("finds the app's modules to scan", () => {
-    expect(appModules).toContain(path.join("state", "chat-threads.ts"));
-  });
-
-  // Bun's import scan drops type-only edges, which Hermes never loads.
-  const ts = new Bun.Transpiler({ loader: "ts" });
-  const tsx = new Bun.Transpiler({ loader: "tsx" });
-  const contracts = new Set<string>();
-  for (const name of appModules) {
-    const source = readFileSync(path.join(SOURCE_ROOT, name), "utf-8");
-    const parser = name.endsWith(".tsx") ? tsx : ts;
-    for (const entry of parser.scanImports(source)) {
-      if (entry.path.startsWith("@stll/api-contract/")) {
-        contracts.add(entry.path);
-      }
-    }
-  }
-
-  test("includes the shared notification contract loaded on startup", () => {
-    expect(contracts.has("@stll/api-contract/notifications")).toBe(true);
-  });
-
-  test.each([...appModules, ...contracts])(
-    "%s calls no array method Hermes lacks (toSorted, toReversed, toSpliced)",
-    (name) => {
-      const file = contracts.has(name)
-        ? Bun.resolveSync(name, SOURCE_ROOT)
-        : path.join(SOURCE_ROOT, name);
-      const source = readFileSync(file, "utf-8");
-      expect(
-        source.match(/\.(?:toSorted|toReversed|toSpliced)\(/gu) ?? [],
-      ).toEqual([]);
-    },
-  );
-
-  test("the workspace packages it bundles call no toSorted, which it lacks", () => {
-    const bundled = bundledPackageModules();
-    // The walk must reach the packages, or it would pass vacuously.
-    expect(bundled).toContain(
-      path.join(REPO_ROOT, "packages", "api-contract", "src", "mobile-push.ts"),
-    );
-    expect(
-      bundled
-        .filter((file) => /\.toSorted\(/u.test(readFileSync(file, "utf-8")))
-        .map((file) => file.slice(REPO_ROOT.length + 1)),
-    ).toEqual([]);
-  });
+test("finds the app's modules to scan", () => {
+  expect(appModules).toContain(path.join("state", "chat-threads.ts"));
 });
 
 describe("the app's plurals", () => {

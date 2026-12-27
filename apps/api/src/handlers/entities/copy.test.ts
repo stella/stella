@@ -128,7 +128,9 @@ const copyToWorkspace = createCopyToWorkspace({
 
 const sourceWorkspaceId = toSafeId<"workspace">("source_workspace");
 const targetWorkspaceId = toSafeId<"workspace">("target_workspace");
-const organizationId = toSafeId<"organization">("organization_1");
+const organizationId = toSafeId<"organization">(
+  "22222222-2222-4222-8222-222222222221",
+);
 const userId = toSafeId<"user">("user_1");
 
 const documentId = toSafeId<"entity">("document_1");
@@ -495,6 +497,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({
@@ -680,6 +683,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({ safeDb, entityId: documentId }),
@@ -817,6 +821,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({ safeDb, entityId: documentId }),
@@ -953,6 +958,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({ safeDb, entityId: documentId }),
@@ -1095,6 +1101,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({ safeDb, entityId: documentId }),
@@ -1229,6 +1236,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({ safeDb, entityId: documentId }),
@@ -1340,6 +1348,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({ safeDb, entityId: documentId }),
@@ -1437,6 +1446,15 @@ describe("copy-to-workspace", () => {
           ("metadata" in selection || "fileFieldIds" in selection)
         ) {
           return { from: () => ({ where: async () => [] }) };
+        }
+        // No document here is edited: neither in a shared edit nor in a draft.
+        if (
+          isRecord(selection) &&
+          (("name" in selection && "currentVersionId" in selection) ||
+            "documentName" in selection ||
+            "checkpointFileId" in selection)
+        ) {
+          return createSelectQueryMock([]);
         }
         if (
           isRecord(selection) &&
@@ -1565,6 +1583,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({
@@ -1689,6 +1708,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({ safeDb, entityId: folderId }),
@@ -1839,6 +1859,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     await copyToWorkspace.handler(
       createContext({ safeDb, entityId: documentId }),
@@ -1931,6 +1952,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
     const result = await copyToWorkspace.handler(
       createContext({
@@ -1978,6 +2000,7 @@ describe("copy-to-workspace", () => {
         entity: [documentId, folderId, childDocId],
         field: [toSafeId<"field">("source_file_field")],
       },
+      activeMatters: [targetWorkspaceId, sourceWorkspaceId],
     });
 
     const context = createContext({

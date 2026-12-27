@@ -1120,6 +1120,7 @@ const caseLawV13Fields = (): CorpusIndexFieldMapping[] => [
   rawField(PROJECTION_GENERATION_FIELD, { stored: false, fast: false }),
   rawField(PASSAGE_KIND_FIELD, { stored: true, fast: false }),
   copyEpochField(),
+  storedOnlyField("text_sha256", "text"),
 ];
 
 const CASE_LAW_V13_INDEX_CONFIG = deepFreeze(

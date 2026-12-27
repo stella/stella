@@ -12,6 +12,7 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { AnalysisStore } from "@/api/lib/case-law/analysis-store";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import type { CitationGraphFacts } from "./significance";
 import {
@@ -55,6 +56,7 @@ describe("refreshing a decision's significance", () => {
     const admitted: string[] = [];
 
     await refreshSignificance({
+      safeDb: createScopedDbMock({}).safeDb,
       admitModelAction: async () => {
         admitted.push("admit");
         return panic("A refresh with derived AI off must not admit a model");
@@ -95,6 +97,7 @@ describe("refreshing a decision's significance", () => {
   ) => {
     const saved: DecisionAnalysisV4[] = [];
     await refreshSignificance({
+      safeDb: createScopedDbMock({}).safeDb,
       admitModelAction: async () =>
         panic("An uncited decision must not admit a model"),
       analysis: stored,
@@ -189,6 +192,7 @@ describe("refreshing a decision's significance", () => {
     const saved: DecisionAnalysisV4[] = [];
 
     await refreshSignificance({
+      safeDb: createScopedDbMock({}).safeDb,
       admitModelAction: async () =>
         panic("An uncited decision must not admit a model"),
       analysis: filler,

@@ -30,6 +30,7 @@ import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   sendAuthRequest,
   testClientAddress,
@@ -133,6 +134,7 @@ const samlFixture = async (
       organizationId,
       requirement: "optional",
       provisioningMode,
+      recordAuditEvent: auditRecorderDouble(),
     })
   ).unwrap();
   return { organizationId, domain, idp, provider };

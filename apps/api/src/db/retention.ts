@@ -184,7 +184,7 @@ export const TABLE_RETENTION = {
   },
   owed_work: {
     boundedBy:
-      "One row per piece of work a committed write still owes: deleted when the work is done or its attempts are used up, and with the organization; the tokens of a person who left or was deleted, or of a removed connector, stay for 24 hours at most.",
+      "One row per piece of work a committed write still owes: deleted when the work is done or its attempts are used up, and with the organization; the tokens of a person who left or was deleted, or of a removed connector, stay for 24 hours at most, and the keeping of a held upload until its object would expire.",
   },
   clipboard_pin_envelopes: {
     boundedBy:
@@ -212,6 +212,10 @@ export const TABLE_RETENTION = {
   document_reference_counters: {
     boundedBy:
       "Organization-owned reference counters and organization deletion.",
+  },
+  unsaved_document_copies: {
+    boundedBy:
+      "Text its author has yet to decide about: at most MAX_UNSAVED_COPIES_PER_DOCUMENT per person and document, ended by their choice or by a draft that holds it, and deleted with the document, matter or account unless held. It never expires by itself.",
   },
   document_types: {
     boundedBy: "Organization-owned document configuration and deletion.",
@@ -338,6 +342,10 @@ export const TABLE_RETENTION = {
   },
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
+  },
+  agent_skill_law_member_settings: {
+    boundedBy:
+      "One answer per organization and member, deleted with the membership, the organization or the account.",
   },
   chat_run_on_user_choices: {
     boundedBy:

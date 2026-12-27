@@ -13,7 +13,7 @@ import { ConsentPending } from "./-consent.pending";
 
 export const Route = createFileRoute("/consent")({
   staticData: {
-    appFrame: APP_FRAME_SCOPE.none,
+    appFrame: APP_FRAME_SCOPE.auth,
     pendingText: "request-locale",
   },
   // Signed OAuth state arrives in the URL fragment, which HTTP omits.

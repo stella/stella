@@ -21,6 +21,10 @@ import { chatKeys } from "@/features/chat/chat-query-contract";
 import { evictChatThreadServerQueries } from "@/features/chat/chat-runtime-registry";
 import { readCachedChatThread } from "@/features/chat/queries";
 import {
+  lawSuggestionComputerOptions,
+  lawSuggestionComputerRefresh,
+} from "@/features/law-suggestions/law-suggestion-computer-query";
+import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
@@ -28,7 +32,10 @@ import { useObservedSessionQueryOwner } from "@/lib/account/use-observed-session
 import { apiUrl } from "@/lib/api-url";
 import { sessionOptions } from "@/lib/auth-query-options";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
-import { firstNotificationsPageRefresh } from "@/lib/notifications/notification-queries";
+import {
+  firstNotificationsPageRefresh,
+  taskMuteStatesRefresh,
+} from "@/lib/notifications/notification-queries";
 import { organizationEventQueryKeys } from "@/lib/organization/realtime.logic";
 import { organizationResourceQueryActions } from "@/lib/workspace-realtime";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
@@ -42,6 +49,9 @@ type UserEventRefresh = {
   queryKey: QueryKey;
   prepare?: () => void;
 } & ResourceRefreshContext;
+
+/** Why a query is refreshed: its event came, or some may have been missed. */
+type RefreshCause = "event" | "reopen";
 
 const USER_SSE_EVENT_SOURCE_INIT = {
   withCredentials: true,
@@ -273,8 +283,11 @@ export const useUserEventRefreshes = ({
 }): void => {
   const queryClient = useQueryClient();
 
-  const notifications = (): UserEventRefresh =>
-    firstNotificationsPageRefresh({ organizationId, queryClient, userId });
+  // A mute, set on any device, shows in the bell and on the open task.
+  const notifications = (): UserEventRefresh[] => [
+    firstNotificationsPageRefresh({ organizationId, queryClient, userId }),
+    taskMuteStatesRefresh({ organizationId, userId }),
+  ];
   const activeChatRuns = (): UserEventRefresh => ({
     queryKey: activeChatRunsOptions({
       activeOrganizationId: organizationId,
@@ -344,6 +357,17 @@ export const useUserEventRefreshes = ({
     queryKey: chatKeys.queues(organizationId, userId),
   });
 
+  // Its own event reads the state on every page. A reopened stream only reads
+  // it again where the page follows a suggestion: AI availability, read again
+  // then too, says whether another began.
+  const lawSuggestionComputer = (cause: RefreshCause): UserEventRefresh =>
+    cause === "event"
+      ? lawSuggestionComputerRefresh({ organizationId, queryClient, userId })
+      : {
+          queryKey: lawSuggestionComputerOptions({ organizationId, userId })
+            .queryKey,
+        };
+
   // The timers reader declares its resource, so the refresh names the query.
   const timers = (owner: ResourceQueryOwner): UserEventRefresh[] =>
     organizationResourceQueryActions({
@@ -362,20 +386,27 @@ export const useUserEventRefreshes = ({
       chatThreadLists(),
       ...sharedChatThreads(),
     ],
-    [USER_EVENT_READ.NOTIFICATIONS]: () => [notifications()],
+    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: (_owner, cause) => [
+      lawSuggestionComputer(cause),
+    ],
+    [USER_EVENT_READ.NOTIFICATIONS]: notifications,
     [USER_EVENT_READ.TIMERS]: timers,
   } satisfies Record<
     UserEventRead,
-    (owner: ResourceQueryOwner) => UserEventRefresh[]
+    (owner: ResourceQueryOwner, cause: RefreshCause) => UserEventRefresh[]
   >;
 
   useUserEventsSSE(
     { organizationId, userId },
     {
       onEvent: ({ type }, owner) =>
-        USER_EVENT_READS[type].flatMap((read) => refreshes[read](owner)),
+        USER_EVENT_READS[type].flatMap((read) =>
+          refreshes[read](owner, "event"),
+        ),
       onResync: (owner) => [
-        ...Object.values(refreshes).flatMap((refresh) => refresh(owner)),
+        ...Object.values(refreshes).flatMap((refresh) =>
+          refresh(owner, "reopen"),
+        ),
         ...organizationResourceQueryActions({
           queryClient,
           organizationId,

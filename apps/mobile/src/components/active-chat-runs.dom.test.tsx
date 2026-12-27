@@ -63,7 +63,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test("back in the foreground, an open chat reads what the closed stream missed", async () => {
+test("back in the foreground, open screens read what the closed stream missed", async () => {
   const heard: string[] = [];
   const Listener = () => {
     useChangeListener(["chatComments"], () => {
@@ -74,6 +74,9 @@ test("back in the foreground, an open chat reads what the closed stream missed",
     });
     useChangeListener(["chats"], () => {
       heard.push("chats");
+    });
+    useChangeListener(["lawSuggestions"], () => {
+      heard.push("lawSuggestions");
     });
     return null;
   };
@@ -110,5 +113,10 @@ test("back in the foreground, an open chat reads what the closed stream missed",
   await act(async () => {
     await secondOpen.promise;
   });
-  expect(heard.toSorted()).toEqual(["chatComments", "chatQueues", "chats"]);
+  expect(heard.toSorted()).toEqual([
+    "chatComments",
+    "chatQueues",
+    "chats",
+    "lawSuggestions",
+  ]);
 });

@@ -23,6 +23,7 @@ GlobalRegistrator.register({
 
 const WORKSPACE = "matter-1";
 const USER = "approver-1";
+const ORGANIZATION = "organization-1";
 
 const entry = (id: string, overrides: Partial<TimeEntry> = {}): TimeEntry =>
   ({
@@ -362,6 +363,8 @@ const { timeEntriesOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { expensesOptions } = await import("@/lib/workspaces/queries/expenses");
 const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { MatterTimeTabs } = await import("./matter-time-tabs");
@@ -445,6 +448,14 @@ const mount = async (
     },
   });
   client.setQueryData(rootKeys.role, role);
+  // Every row reads these; left unanswered, each of them would ask again.
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: ORGANIZATION,
+      userId: USER,
+    }),
+    { timeMinimumUnitMinutes: null },
+  );
   seed(client);
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
@@ -474,7 +485,7 @@ const mount = async (
           <AuthenticatedUserProvider
             user={{
               id: USER,
-              activeOrganizationId: "organization-1",
+              activeOrganizationId: ORGANIZATION,
               email: "approver@example.test",
               image: null,
               name: "Approver",
@@ -878,7 +889,10 @@ describe("matter approval view", () => {
       messages.billing.approval.timeEntries,
       messages.common.expenses,
     ]);
-    await chooseIn(rowOf("Narrative entry-b"), messages.billing.revertToDraft);
+    await chooseIn(
+      rowOf("Narrative entry-b"),
+      messages.billing.approval.return,
+    );
     await typeReturnComment(rowOf("Narrative entry-b"), "Name the hearing");
 
     await clickIn(rowOf("Narrative entry-a"), messages.billing.approve);
@@ -945,9 +959,9 @@ describe("returning approved time to its timekeeper", () => {
     const row = rowOf("Narrative entry-a");
     // The reason is asked for only once the entry is to go back.
     expect(testing.within(row).queryByRole("textbox")).toBeNull();
-    await chooseIn(row, messages.billing.revertToDraft);
+    await chooseIn(row, messages.billing.approval.return);
     const revert = testing.within(row).getByRole("button", {
-      name: messages.billing.revertToDraft,
+      name: messages.billing.approval.return,
     });
     // A blank comment cannot be sent: the API requires a reason.
     expect(revert.getAttribute("aria-disabled")).toBe("true");
@@ -956,7 +970,7 @@ describe("returning approved time to its timekeeper", () => {
 
     const comment = "Add the client meeting to the narrative";
     await typeReturnComment(row, `  ${comment}\n`);
-    await clickIn(row, messages.billing.revertToDraft);
+    await clickIn(row, messages.billing.approval.return);
 
     await testing.waitFor(() =>
       expect(server.returnCalls).toMatchObject([{ ids: ["entry-a"], comment }]),
@@ -983,9 +997,9 @@ describe("returning approved time to its timekeeper", () => {
     server.refusals.set("entry-locked", "time_period_locked");
     const locked = rowOf("Narrative entry-locked");
 
-    await chooseIn(locked, messages.billing.revertToDraft);
+    await chooseIn(locked, messages.billing.approval.return);
     await typeReturnComment(locked, "Wrong matter");
-    await clickIn(locked, messages.billing.revertToDraft);
+    await clickIn(locked, messages.billing.approval.return);
 
     const alert = await testing.screen.findByRole("alert");
     expect(alert.textContent).toBe(
@@ -1019,9 +1033,9 @@ describe("returning approved time to its timekeeper", () => {
       ["Narrative entry-locked", "Wrong matter"],
       ["Narrative entry-open", "Wrong date"],
     ] as const) {
-      await chooseIn(rowOf(narrative), messages.billing.revertToDraft);
+      await chooseIn(rowOf(narrative), messages.billing.approval.return);
       await typeReturnComment(rowOf(narrative), comment);
-      await clickIn(rowOf(narrative), messages.billing.revertToDraft);
+      await clickIn(rowOf(narrative), messages.billing.approval.return);
     }
     // Both requests are in flight before either answers.
     await testing.waitFor(() => expect(server.held).toHaveLength(2));
@@ -1154,7 +1168,7 @@ describe("expense approval", () => {
     await clickIn(rowOf("Expense expense-billed"), messages.billing.approve);
 
     const alert = await testing.screen.findByRole("alert");
-    expect(alert.textContent).toBe(messages.billing.approval.failed);
+    expect(alert.textContent).toBe(messages.common.changeNotSaved);
     expect(rowOf("Expense expense-billed").contains(alert)).toBe(true);
     expect(testing.screen.getAllByRole("alert")).toHaveLength(1);
     expect(server.expenseCalls).toMatchObject([
@@ -1217,7 +1231,7 @@ describe("expense approval", () => {
 
     await releaseHeld(0);
     const alert = await testing.screen.findByRole("alert");
-    expect(alert.textContent).toBe(messages.billing.approval.failed);
+    expect(alert.textContent).toBe(messages.common.changeNotSaved);
     await releaseHeld(1);
     await testing.waitFor(() =>
       expect(canApprove("Expense expense-open")).toBe(false),
@@ -1508,13 +1522,13 @@ const readAgain = async (client: Client) =>
 
 describe("an entry that changes while its return is written", () => {
   test.each([BILLING_STATUS.SUBMITTED, BILLING_STATUS.APPROVED])(
-    "keeps the reason, says what it was and is sent only after a new decision, now %s",
+    "keeps the reason, says what it was and is, and goes back in one press as it stands, now %s",
     async (status) => {
       resetServer([entry("entry-a"), entry("entry-b")]);
       const client = await mount("owner", approvalPage);
       await testing.screen.findByText("Narrative entry-a");
       const row = () => rowOf("Narrative entry-a");
-      await chooseIn(row(), messages.billing.revertToDraft);
+      await chooseIn(row(), messages.billing.approval.return);
       await typeReturnComment(row(), "Name the hearing");
 
       server.entries.set(
@@ -1533,17 +1547,12 @@ describe("an entry that changes while its return is written", () => {
         testing.within(row()).getByRole("status"),
       );
       expect(notice.textContent).toContain(
-        messages.billing.approval.returnRefusals.changed,
+        messages.billing.approval.entryChanged,
       );
-      expect(notice.textContent).toContain("Duration, before: 1 hr 30 min");
+      expect(notice.textContent).toContain("1 hr 30 min to 8 hr");
       expect(testing.screen.getByDisplayValue("Name the hearing")).toBeTruthy();
-      await clickIn(row(), messages.billing.revertToDraft);
       expect(server.returnCalls).toEqual([]);
-
-      await clickIn(row(), messages.billing.approval.goOnWithChange);
-      expect(testing.within(row()).queryByRole("status")).toBeNull();
-      expect(server.returnCalls).toEqual([]);
-      await clickIn(row(), messages.billing.revertToDraft);
+      await clickIn(row(), messages.billing.approval.return);
       await testing.waitFor(() =>
         expect(server.returnCalls).toMatchObject([
           {
@@ -1555,6 +1564,178 @@ describe("an entry that changes while its return is written", () => {
       );
     },
   );
+
+  const beginReturn = async () => {
+    resetServer([entry("entry-a"), entry("entry-b")]);
+    const client = await mount("owner", approvalPage);
+    await testing.screen.findByText("Narrative entry-a");
+    await chooseIn(
+      rowOf("Narrative entry-a"),
+      messages.billing.approval.return,
+    );
+    await typeReturnComment(rowOf("Narrative entry-a"), "Name the hearing");
+    return client;
+  };
+  const inRow = () => testing.within(rowOf("Narrative entry-a"));
+
+  test("asks one question at a time, and gives the row back when cancelled", async () => {
+    await beginReturn();
+    expect(
+      inRow()
+        .getAllByRole("button")
+        .map(({ textContent }) => textContent),
+    ).toEqual([messages.common.cancel, messages.billing.approval.return]);
+    expect(inRow().queryByRole("checkbox")).toBeNull();
+    // The entry beside it stays as it was.
+    expect(
+      testing
+        .within(rowOf("Narrative entry-b"))
+        .getByRole("button", { name: messages.billing.approve }),
+    ).toBeTruthy();
+
+    await clickIn(rowOf("Narrative entry-a"), messages.common.cancel);
+    expect(inRow().queryByRole("textbox")).toBeNull();
+    expect(inRow().getByRole("checkbox")).toBeTruthy();
+    expect(
+      inRow().getByRole("button", { name: messages.billing.approve }),
+    ).toBeTruthy();
+    expect(server.returnCalls).toEqual([]);
+  });
+
+  test("the list's button leaves an entry alone whose return is being written", async () => {
+    await beginReturn();
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", {
+          name: /^Approve(?: all)? \d+ entr/u,
+        }),
+      );
+    });
+    await testing.waitFor(() => expect(server.approveCalls).toHaveLength(1));
+    expect(server.approveCalls).toEqual([["entry-b"]]);
+    expect(testing.screen.getByDisplayValue("Name the hearing")).toBeTruthy();
+    // Nothing else waits, so the list offers no approval of its own.
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.queryByRole("button", {
+          name: /^Approve(?: all)? \d+ entr/u,
+        }) === null,
+      ).toBe(true),
+    );
+  });
+
+  test("beginning a return takes the entry out of the checked ones", async () => {
+    resetServer([entry("entry-a"), entry("entry-b")]);
+    await mount("owner", approvalPage);
+    await testing.screen.findByText("Narrative entry-a");
+    for (const id of ["entry-a", "entry-b"]) {
+      await testing.act(async () => {
+        testing.fireEvent.click(
+          testing.within(rowOf(`Narrative ${id}`)).getByRole("checkbox", {
+            name: SELECT_ENTRY,
+          }),
+        );
+      });
+    }
+    await chooseIn(
+      rowOf("Narrative entry-a"),
+      messages.billing.approval.return,
+    );
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", { name: /^Approve 1 selected/u }),
+      );
+    });
+    await testing.waitFor(() =>
+      expect(server.approveCalls).toEqual([["entry-b"]]),
+    );
+  });
+
+  test("a press that began on another version sends nothing", async () => {
+    const client = await beginReturn();
+    const send = () =>
+      inRow().getByRole("button", { name: messages.billing.approval.return });
+    await testing.act(async () => {
+      testing.fireEvent.pointerDown(send());
+    });
+    server.entries.set(
+      "entry-a",
+      entry("entry-a", { durationMinutes: 120, updatedAt: CHANGED_AT }),
+    );
+    await readAgain(client);
+    await testing.waitFor(() =>
+      expect(inRow().getByRole("status")).toBeTruthy(),
+    );
+    await testing.act(async () => {
+      testing.fireEvent.click(send());
+    });
+    expect(server.returnCalls).toEqual([]);
+
+    // The next press is about what the row shows now.
+    await testing.act(async () => {
+      testing.fireEvent.pointerDown(send());
+      testing.fireEvent.click(send());
+    });
+    await testing.waitFor(() =>
+      expect(server.returnCalls).toMatchObject([
+        { expectedVersions: [{ id: "entry-a", updatedAt: CHANGED_AT }] },
+      ]),
+    );
+  });
+
+  test("a change after the press is refused, and says what the entry was at first", async () => {
+    const client = await beginReturn();
+    server.entries.set(
+      "entry-a",
+      entry("entry-a", { durationMinutes: 120, updatedAt: CHANGED_AT }),
+    );
+    await readAgain(client);
+    await testing.waitFor(() =>
+      expect(inRow().getByRole("status").textContent).toContain(
+        "1 hr 30 min to 2 hr",
+      ),
+    );
+    // Someone writes once more before the press arrives.
+    const later = "2026-10-09T11:00:00.000Z";
+    server.entries.set(
+      "entry-a",
+      entry("entry-a", { durationMinutes: 180, updatedAt: later }),
+    );
+    server.refusals.set("entry-a", "version_conflict");
+    await clickIn(rowOf("Narrative entry-a"), messages.billing.approval.return);
+    await testing.waitFor(() =>
+      expect(server.returnCalls).toMatchObject([
+        { expectedVersions: [{ id: "entry-a", updatedAt: CHANGED_AT }] },
+      ]),
+    );
+    await readAgain(client);
+    await testing.waitFor(() =>
+      expect(inRow().getByRole("status").textContent).toContain(
+        "1 hr 30 min to 3 hr",
+      ),
+    );
+    // Said once: the refusal was about the version before this one.
+    expect(inRow().queryByRole("alert")).toBeNull();
+    expect(testing.screen.getByDisplayValue("Name the hearing")).toBeTruthy();
+  });
+
+  test("a refusal of the version in view is said beside what changed", async () => {
+    const client = await beginReturn();
+    server.entries.set(
+      "entry-a",
+      entry("entry-a", { durationMinutes: 120, updatedAt: CHANGED_AT }),
+    );
+    await readAgain(client);
+    await testing.waitFor(() =>
+      expect(inRow().getByRole("status")).toBeTruthy(),
+    );
+    server.refusals.set("entry-a", "time_period_locked");
+    await clickIn(rowOf("Narrative entry-a"), messages.billing.approval.return);
+    expect((await inRow().findByRole("alert")).textContent).toBe(
+      messages.billing.approval.returnRefusals.timePeriodLocked,
+    );
+    expect(inRow().getByRole("status")).toBeTruthy();
+  });
 });
 
 describe("the reason for returning checked entries", () => {
@@ -1737,7 +1918,7 @@ describe("one press decides one entry", () => {
       );
     });
     for (const narrative of ["Narrative entry-a", "Narrative entry-c"]) {
-      await chooseIn(rowOf(narrative), messages.billing.revertToDraft);
+      await chooseIn(rowOf(narrative), messages.billing.approval.return);
     }
     for (const field of testing.screen.getAllByRole("textbox")) {
       await testing.act(async () => {
@@ -1752,11 +1933,10 @@ describe("one press decides one entry", () => {
       [
         messages.billing.approve,
         messages.billing.approve,
-        messages.billing.approve,
         "Approve 1 selected entry",
         "Return 1 selected entry",
-        messages.billing.revertToDraft,
-        messages.billing.revertToDraft,
+        messages.billing.approval.return,
+        messages.billing.approval.return,
       ].toSorted(),
     );
     for (const button of decisions) {

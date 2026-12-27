@@ -3768,6 +3768,13 @@ describe("chat turns on a computer", () => {
     return await openTurn(chatThreadId, userMessageId);
   };
 
+  /**
+   * When a turn settles: the test clock, or the database's own time while no
+   * test has moved the clock past it. A turn's start is the database's.
+   */
+  const settledNow = () =>
+    sql<Date>`greatest(now(), ${new Date(clock.now).toISOString()}::timestamptz)`;
+
   /** End the thread's live turn as `reason` cancels it, with no message. */
   const cancelTurn = async (
     turnId: SafeId<"chatTurn">,
@@ -3780,7 +3787,7 @@ describe("chat turns on a computer", () => {
         cancellationReason: reason,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3807,7 +3814,7 @@ describe("chat turns on a computer", () => {
         failureRetryable: true,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3835,7 +3842,7 @@ describe("chat turns on a computer", () => {
         assistantMessageId,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3943,7 +3950,12 @@ describe("chat turns on a computer", () => {
         });
       },
       finish: async (
-        outcome: "completed" | "interrupted" | "limit_reached" | "needs_login",
+        outcome:
+          | "completed"
+          | "failed"
+          | "interrupted"
+          | "limit_reached"
+          | "needs_login",
         sessionId: string | null,
         /** Where a completed turn ended in the session. */
         boundary: string | null = null,
@@ -5205,7 +5217,12 @@ describe("chat turns on a computer", () => {
       chatThreadId: SafeId<"chatThread">,
       turnId: SafeId<"chatTurn">,
       chunks: (runId: string) => Promise<unknown[]>,
-      outcome: "interrupted" | "needs_login",
+      outcome: "failed" | "interrupted" | "needs_login",
+      /** The session the finish names, or why it says it was lost. */
+      session?: {
+        id: string | null;
+        lost: DesktopRunnerSessionLossReason | null;
+      },
     ) => {
       const { desktop } = shared();
       const turn = collect(
@@ -5232,11 +5249,154 @@ describe("chat turns on a computer", () => {
       desktop.send({ type: "run.accepted", runId: start.runId });
       const run = desktopRun(desktop, start.runId);
       await run.events(await chunks(start.runId));
-      await run.finish(outcome, null);
+      await run.finish(
+        outcome,
+        session?.id ?? null,
+        null,
+        session?.lost ?? null,
+      );
       await turn.done;
       await failTurn(chatThreadId, turnId);
       return start.harnessSessionId;
     };
+
+    test("a turn after a failed run that names its session resumes it", async () => {
+      const { chatThreadId } = await answeredThread("codex-session-failed");
+      const failedTurnId = await startTurn(chatThreadId);
+      await failedRunTurn(
+        chatThreadId,
+        failedTurnId,
+        async () => [],
+        "failed",
+        { id: "codex-session-failed", lost: null },
+      );
+      const nextTurnId = await startTurn(chatThreadId);
+      expect(
+        await runTurn(chatThreadId, nextTurnId, "codex-session-failed"),
+      ).toBe("codex-session-failed");
+    });
+
+    test("a turn after a failed run that lost its session starts fresh, and so does the failed one sent again", async () => {
+      await whileForking(async () => {
+        const LOST = { id: null, lost: "session_not_saved" } as const;
+        const followed = await answeredThread("codex-session-refused");
+        const failedTurnId = await startTurn(followed.chatThreadId);
+        expect(
+          await failedRunTurn(
+            followed.chatThreadId,
+            failedTurnId,
+            async () => [],
+            "failed",
+            LOST,
+          ),
+        ).toBe("codex-session-refused");
+        const nextTurnId = await startTurn(followed.chatThreadId);
+        expect(
+          await runTurnStart(
+            followed.chatThreadId,
+            nextTurnId,
+            "codex-session-after",
+          ),
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: "session_not_saved",
+        });
+
+        const retried = await answeredThread("codex-session-refused-again");
+        const refusedTurnId = await startTurn(retried.chatThreadId);
+        await failedRunTurn(
+          retried.chatThreadId,
+          refusedTurnId,
+          async () => [],
+          "failed",
+          LOST,
+        );
+        // The answer before it is an earlier run's, at a recorded boundary of
+        // the session that was lost: not a point to continue from.
+        const again = await replayFrom(
+          retried.chatThreadId,
+          await askedBy(refusedTurnId),
+          "Work on the matter",
+        );
+        expect(
+          await runTurnStart(
+            retried.chatThreadId,
+            again,
+            "codex-session-retried",
+          ),
+        ).toEqual({ sessionId: null, forkBoundary: null, sessionLost: null });
+
+        // The session the retry opened is continued, and forked, as any.
+        const followUp = await startTurn(retried.chatThreadId);
+        expect(
+          await runTurn(
+            retried.chatThreadId,
+            followUp,
+            "codex-session-retried",
+          ),
+        ).toBe("codex-session-retried");
+        const edited = await replayFrom(
+          retried.chatThreadId,
+          await askedBy(followUp),
+          "Work on the other matter",
+        );
+        expect(
+          await runTurnStart(
+            retried.chatThreadId,
+            edited,
+            "codex-session-edited-after",
+          ),
+        ).toEqual({
+          sessionId: "codex-session-retried",
+          forkBoundary: boundaryOf(again),
+          sessionLost: null,
+        });
+      });
+    });
+
+    test("a session lost in another folder does not keep an earlier one from being forked", async () => {
+      await whileForking(async () => {
+        const { chatThreadId, firstTurnId } = await answeredThread(
+          "codex-session-this-folder",
+        );
+        const secondTurnId = await startTurn(chatThreadId);
+        expect(
+          await runTurn(
+            chatThreadId,
+            secondTurnId,
+            "codex-session-this-folder",
+          ),
+        ).toBe("codex-session-this-folder");
+        const elsewhereTurnId = await startTurn(chatThreadId);
+        await failedRunTurn(
+          chatThreadId,
+          elsewhereTurnId,
+          async () => [],
+          "failed",
+          { id: null, lost: "session_not_saved" },
+        );
+        // As if the chat had worked in another folder for that one turn.
+        await db
+          .update(desktopRunnerRuns)
+          .set({ linkedFolderId: Bun.randomUUIDv7() })
+          .where(eq(desktopRunnerRuns.chatTurnId, elsewhereTurnId));
+
+        // Back in the first folder, with its second message edited.
+        const edited = await replayFrom(
+          chatThreadId,
+          await askedBy(secondTurnId),
+          "Work on the other matter",
+        );
+        expect(
+          await runTurnStart(chatThreadId, edited, "codex-session-forked-back"),
+        ).toEqual({
+          sessionId: "codex-session-this-folder",
+          forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
+        });
+      });
+    });
 
     test("a run that never reached its prompt does not hide the session before it", async () => {
       const { chatThreadId } = await answeredThread("codex-session-kept");

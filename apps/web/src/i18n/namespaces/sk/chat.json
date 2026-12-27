@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Získa prístup",
-    "accessReadSearch": "Prístup na čítanie a vyhľadávanie",
     "approve": "Schváliť",
     "codeLabel": "Zadajte kód zobrazený vaším agentom",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Čítanie a vyhľadávanie",
     "connectedDescription": "Pokračujte vo svojom agentovi.",
     "connectedTitle": "Váš agent je pripojený",
-    "description": "Agent s umelou inteligenciou žiada o prístup do vášho pracovného priestoru stella vo vašom mene. Schváľte iba vtedy, ak ste to spustili vy.",
+    "description": "stella nepozná názov tejto aplikácie. Schváľte iba kód, ktorý ste si vyžiadali sami.",
     "error": "Niečo sa pokazilo. Skúste to znova.",
     "errorExpired": "Platnosť tejto požiadavky vypršala. Spustite pripojenie znova zo svojho agenta.",
     "errorInvalid": "Tento kód nevyzerá správne. Skontrolujte ho a skúste to znova.",
@@ -1408,7 +1406,9 @@
     "takeOverDraftChanged": "Koncept obsahuje iné úpravy",
     "takeOverDraftChangedDescription": "Najprv ich zverejnite alebo zahoďte. Návrh by ich prepísal.",
     "takenOver": "Prevzaté do konceptu",
-    "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu"
+    "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu",
+    "writtenInCloudInstead": "Napísané v cloude, pretože to nezvládol počítač žiadneho člena",
+    "writtenOnMemberComputer": "Napísané na počítači člena · {harness}"
   },
   "webSearch": {
     "settings": {

@@ -1,6 +1,6 @@
 {
   "route": "/settings/account/desktop target",
-  "reason": "The desktop address redirects to the connections page, which links stella desktop; the target loads what the connections page loads. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "reason": "The desktop address redirects to the connections page, which links stella desktop; the target loads what the connections page loads, the member's answer on law suggestions written on their own computer included. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
   "budget": {
     "depth": 6,
     "requests": [
@@ -25,6 +25,7 @@
       "GET /v1/organization-settings",
       "GET /v1/organization-settings/ai-availability",
       "GET /v1/organization-settings/deployment-features",
+      "GET /v1/organization-settings/my-law-suggestions",
       "GET /v1/sharepoint/connection",
       "GET /v1/signals/count",
       "GET /v1/time-entries/approval-queue",
@@ -53,6 +54,7 @@
       "GET /v1/organization-settings": 1,
       "GET /v1/organization-settings/ai-availability": 1,
       "GET /v1/organization-settings/deployment-features": 1,
+      "GET /v1/organization-settings/my-law-suggestions": 1,
       "GET /v1/sharepoint/connection": 1,
       "GET /v1/signals/count": 1,
       "GET /v1/time-entries/approval-queue": 1,
@@ -80,6 +82,7 @@
       "GET /v1/organization-settings": 5,
       "GET /v1/organization-settings/ai-availability": 4,
       "GET /v1/organization-settings/deployment-features": 5,
+      "GET /v1/organization-settings/my-law-suggestions": 5,
       "GET /v1/sharepoint/connection": 4,
       "GET /v1/signals/count": 5,
       "GET /v1/time-entries/approval-queue": 10,
@@ -106,6 +109,7 @@
       "GET /v1/organization-settings": 2048,
       "GET /v1/organization-settings/ai-availability": 1024,
       "GET /v1/organization-settings/deployment-features": 1024,
+      "GET /v1/organization-settings/my-law-suggestions": 1024,
       "GET /v1/sharepoint/connection": 1024,
       "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/approval-queue": 1024,

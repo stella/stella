@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { panic } from "better-result";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { BRAND_CLAIM } from "@stll/brand/claim";
 import { BrandOpening } from "@stll/ui/brand-opening";
@@ -46,6 +46,7 @@ type PaneOpening = "leaving" | "none" | "shown";
 
 export const App = ({ start }: { start: PaneStart }) => {
   const t = useTranslations("outlook");
+  const locale = useLocale();
   const { signIn, signInState, signInUnsupported, signOut, status } =
     useOutlookAuth();
 
@@ -82,7 +83,7 @@ export const App = ({ start }: { start: PaneStart }) => {
         // What the person sees, not the page, which can be taller.
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
           <BrandOpening
-            claim={BRAND_CLAIM.en}
+            claim={BRAND_CLAIM[locale]}
             leaving={opening === "leaving"}
             onOpened={() => setOpening("leaving")}
           />
@@ -353,7 +354,11 @@ const MessageApp = ({
   // Filing still waits for the user's click on it.
   const target = selectedWorkspace ?? suggestedWorkspace;
 
-  const assist = useAssist(t("aiErrorFallback"));
+  const assist = useAssist({
+    fallback: t("aiErrorFallback"),
+    skillNeedsChat: t("skillNeedsChat"),
+    skillNotFound: t("skillNotFound"),
+  });
   const fileEmail = useFileEmail({
     attachmentError: t("attachmentReadError"),
     attachmentRequirement: t("fileNeedsNewerOutlook"),
@@ -377,7 +382,9 @@ const MessageApp = ({
 
   return (
     <AssistSection
-      hasMatter={matter !== null}
+      answerSource={
+        matter === null ? null : { view: matterView, name: matter.name }
+      }
       isBusy={assist.isBusy}
       isCatchingUp={isCatchingUp}
       onAsk={async ({ onAsked, ...request }) => {
@@ -414,6 +421,7 @@ const MessageApp = ({
       snapshot={snapshot}
       t={t}
       turns={assist.turns}
+      workspaceId={workspaceId}
     >
       {isCatchingUp ? (
         <p className="text-muted-foreground -mb-2 flex items-center gap-1.5 px-1 text-xs">

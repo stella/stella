@@ -117,6 +117,8 @@ const skillDetail = {
   scope: "team" as const,
   origin: "authored" as const,
   userId: user.id,
+  citesLaw: false,
+  lawSuggestionWaitsUntil: null,
   editAccess: "content" as const,
   slug: "test-skill",
   name: "Test skill",
@@ -129,6 +131,7 @@ const skillDetail = {
   publication: "published" as const,
   draft: null,
   enabled: true,
+  icon: "cap" as const,
   invocation: "auto" as const,
   boundClientId: null,
   boundWorkspaceId: null,
@@ -332,7 +335,9 @@ const CONTROLS: readonly Control[] = [
       );
       fireEvent.change(
         screen.getByRole("textbox", { name: messages.chat.pastedText.title }),
-        { target: { value: "Fictional Law Office" } },
+        {
+          target: { value: "Fictional Law Office" },
+        },
       );
     },
     path: "/prefill",

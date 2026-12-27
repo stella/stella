@@ -94,6 +94,7 @@
     "softLaw.sync",
     "styleSets.reconcilePackageCleanups",
     "templates.cleanDeletionObjects",
+    "uploads.backfillHeldUploads",
     "usage.eraseHostedCustomers",
     "usage.reconcilePolicySeeds",
     "usage.redactWebhookEvents",

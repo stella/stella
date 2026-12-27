@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Riguarda {count, plural, one {# passaggio} many {# passaggi} other {# passaggi}} di «<bdi>{skillName}</bdi>»",
       "openSkill": "Apri skill",
-      "transitional": "Disposizioni transitorie"
+      "transitional": "Disposizioni transitorie",
+      "waiting": "Il suggerimento attende il computer di un membro fino al {date}."
     },
     "origin": {
       "manual": "Collega",
@@ -584,7 +585,6 @@
     "noTasksAssigned": "Nessuna attività assegnata a te",
     "noWorkInQueue": "Nessun lavoro in questa coda",
     "notFound": "Attività non trovata",
-    "openWorkflowRun": "Apri l’esecuzione del flusso di lavoro",
     "overdue": "Scaduta",
     "overdueDueDate": "<status>Scaduta</status> · {date}",
     "owner": "Gestito da",
@@ -697,6 +697,7 @@
       "moveOption": "Sposta (elimina l’originale)",
       "moved": "Spostato nella pratica",
       "noOtherMatters": "Nessun’altra pratica disponibile",
+      "notMovedCount": "{count, plural, one {# elemento non è stato spostato} many {# elementi non sono stati spostati} other {# elementi non sono stati spostati}}",
       "operation": "Operazione",
       "rootFolder": "(Cartella principale)",
       "sourceChanged": "L’elemento è cambiato durante lo spostamento. Riprova.",
@@ -704,10 +705,22 @@
       "sourceInUse": "L’elemento è attualmente in uso. Termina l’elaborazione, la modifica, la collaborazione o la firma, poi riprova.",
       "sourceListItem": "Questo elemento appartiene a un elenco e non può essere copiato né spostato. Crealo nell’elenco in cui ti serve.",
       "sourceReferenced": "Questo elemento è collegato a registrazioni del tempo o spese e non può essere spostato.",
+      "sourceUnavailable": "Questo elemento non può essere spostato ora. Puoi invece copiarlo.",
+      "sourceUnsavedCopy": "Un documento qui ha una copia non salvata. L’autore deve decidere cosa farne prima che l’elemento possa essere spostato.",
       "sourceVersionLimit": "Questo elemento ha troppe versioni o valori di campo per essere spostato.",
       "targetFolder": "Cartella di destinazione (facoltativa)",
       "targetMatter": "Pratica di destinazione",
-      "title": "Copia in una pratica"
+      "taskLinksCount": "{count, plural, one {# collegamento a un’attività} many {# collegamenti ad attività} other {# collegamenti ad attività}}",
+      "taskLinksDescription": "I collegamenti alle attività non possono passare a un’altra pratica. Lo spostamento {count, plural, one {rimuoverà # collegamento} many {rimuoverà # collegamenti} other {rimuoverà # collegamenti}}.",
+      "taskLinksDescriptionSeveral": "I collegamenti alle attività non possono passare a un’altra pratica. Lo spostamento rimuoverà i collegamenti alle attività di questi elementi:",
+      "taskLinksNotConfirmed": "Lo spostamento di questo elemento rimuoverà {count, plural, one {# collegamento a un’attività} many {# collegamenti ad attività} other {# collegamenti ad attività}}. Spostalo di nuovo e conferma.",
+      "taskLinksTitle": "Spostare senza i collegamenti alle attività?",
+      "title": "Copia in una pratica",
+      "unsavedColleagueDraft": "{editorName} ha modifiche in «{documentName}» non salvate come versione. Chiedi di salvarle o scartarle, poi sposta di nuovo il documento.",
+      "unsavedOwnDesktopEdit": "Le tue modifiche a «{documentName}» fatte nell’app stella desktop non sono salvate come versione. Termina la modifica nell’app. Se non è possibile, carica la copia dal tuo computer come nuova versione e sposta il documento più tardi.",
+      "unsavedOwnDraft": "Hai modifiche in «{documentName}» non salvate come versione. Apri il documento, salvale o scartale, poi spostalo di nuovo.",
+      "unsavedRecoveryDraft": "«{documentName}» conserva una bozza salvata nella colonna «{columnName}», che non esiste nell’altra pratica. Aggiungi lì quella colonna di file, poi sposta di nuovo il documento.",
+      "unsavedSharedEdit": "«{documentName}» contiene modifiche condivise non salvate come versione. Apri il documento, salvale come versione, poi spostalo di nuovo."
     },
     "create": {
       "matterName": "Nome della pratica",
@@ -756,7 +769,7 @@
     "entitiesCount": "{count, plural, one {# elemento} many {# elementi} other {# elementi}}",
     "fields": {
       "calculating": "Calcolo in corso…",
-      "errored": "In errore",
+      "errored": "Risposta non riuscita",
       "formatNotSupported": "Formato non supportato",
       "recordChoose": "{count, plural, one {Conferma # corrispondenza} many {Scegli tra # corrispondenze} other {Scegli tra # corrispondenze}}",
       "recordCount": "{count, plural, one {# record} many {# record} other {# record}}",
@@ -778,6 +791,8 @@
         "title": "Rimuovere i collegamenti ai modelli di Word?",
         "unknownLocation": "Posizione del modello: un indirizzo che stella non può verificare"
       },
+      "changedElsewhere": "Qualcun altro ha cambiato questo file durante la modifica. Il testo non è stato salvato, ma è ancora qui. Copiarlo prima di chiudere o ricaricare.",
+      "changedMeanwhile": "Qualcun altro ha salvato questo file durante la modifica. Il testo è stato conservato e viene confrontato con la nuova versione. Salvare di nuovo per sostituirla.",
       "checkingFiles": "Controllo dei file…",
       "desktopEdit": {
         "accountRequiredTitle": "Connetti stella desktop al tuo account",
@@ -1263,7 +1278,6 @@
       "noRecentDocuments": "Nessun documento è cambiato di recente",
       "noUpcomingTasks": "Nessuna attività in programma",
       "recentActivity": "Attività recente",
-      "runningWorkflows": "{count, plural, one {# flusso di lavoro in corso} many {# flussi di lavoro in corso} other {# flussi di lavoro in corso}}",
       "timeAndTeam": "Tempo e team",
       "timeThisWeek": "Tempo questa settimana",
       "totalItems": "Elementi",
@@ -1578,9 +1592,11 @@
         "locked": "Bloccata",
         "unlock": "Sblocca cella"
       },
+      "pageNumbers": "Numeri di pagina",
       "portraitDescription": "Ruota il dispositivo per vedere la tabella completa, oppure mostrala comunque qui.",
       "portraitReveal": "Mostra comunque",
       "portraitTitle": "Ruota in orizzontale",
+      "rowHeight": "Altezza riga",
       "tightContent": "Compatto",
       "wrapContent": "Testo a capo"
     },
@@ -1618,6 +1634,7 @@
       "exportXlsx": "Esporta XLSX",
       "filter": "Filtra",
       "filterByPlaceholder": "Filtra per…",
+      "filterLimit": "Una vista può avere al massimo {limit, number} filtri. Rimuovine uno per aggiungerne un altro.",
       "filtersWithCount": "{count, plural, one {# filtro} many {# filtri} other {# filtri}}",
       "findAllColumns": "Tutte le colonne",
       "findColumnMetadataNotSearchable": "Ordina questa colonna invece di cercarvi dentro",
@@ -1700,6 +1717,7 @@
         "week": "Settimana"
       },
       "useTemplate": "Usa preimpostazione…",
+      "view": "Vista",
       "viewSettings": "Impostazioni della vista",
       "viewSettingsFiltersActive": "Impostazioni della vista, filtri attivi",
       "viewSettingsFiltersAndSortActive": "Impostazioni della vista, filtri e ordinamento attivi",

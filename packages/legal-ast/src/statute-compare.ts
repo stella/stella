@@ -1,5 +1,4 @@
-import { panic } from "better-result";
-import type { Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import type { Block } from "./document-ast";
 import type {
@@ -201,6 +200,10 @@ type MoveTarget = {
   segments: readonly StatuteWordDiffSegment[] | undefined;
 };
 
+class InvalidStatuteMove extends TaggedError("InvalidStatuteMove")<{
+  message: string;
+}> {}
+
 /**
  * Folio reports a move as two events, one where the paragraph left and one
  * where it arrived; the rewording travels on the arriving one. Each row needs
@@ -208,18 +211,28 @@ type MoveTarget = {
  */
 const indexMoves = (
   events: readonly ComparisonEvent[],
-): ReadonlyMap<number, MoveEnds> => {
+): Result<ReadonlyMap<number, MoveEnds>, InvalidStatuteMove> => {
   const sources = new Map<number, MoveSource>();
   const targets = new Map<number, MoveTarget>();
 
   for (const [index, event] of events.entries()) {
     if (event.type === "movedFrom") {
+      if (sources.has(event.moveId)) {
+        return Result.err(
+          new InvalidStatuteMove({ message: "Duplicate move origin" }),
+        );
+      }
       sources.set(event.moveId, {
         key: rowKey(index),
         blocks: event.baseBlocks,
       });
     }
     if (event.type === "movedTo") {
+      if (targets.has(event.moveId)) {
+        return Result.err(
+          new InvalidStatuteMove({ message: "Duplicate move destination" }),
+        );
+      }
       targets.set(event.moveId, {
         key: rowKey(index),
         blocks: event.revisedBlocks,
@@ -232,7 +245,9 @@ const indexMoves = (
   for (const [moveId, source] of sources) {
     const target = targets.get(moveId);
     if (target === undefined) {
-      return panic("Folio reported a move without its destination");
+      return Result.err(
+        new InvalidStatuteMove({ message: "Missing move destination" }),
+      );
     }
     // A move that carried no rewording states no segments; each end then
     // reads as its own wording, unmarked.
@@ -259,10 +274,12 @@ const indexMoves = (
     });
   }
   if (moves.size !== targets.size) {
-    return panic("Folio reported a move without its origin");
+    return Result.err(
+      new InvalidStatuteMove({ message: "Missing move origin" }),
+    );
   }
 
-  return moves;
+  return Result.ok(moves);
 };
 
 const moveEnds = (
@@ -388,19 +405,22 @@ export const compareStatuteBlocks = <Error>({
   newer,
   older,
   adapter,
-}: CompareStatuteBlocksOptions<Error>): Result<StatuteCompareRow[], Error> =>
+}: CompareStatuteBlocksOptions<Error>): Result<
+  StatuteCompareRow[],
+  Error | InvalidStatuteMove
+> =>
   adapter
     .compare({
       base: older.map(toComparedBlock),
       revised: newer.map(toComparedBlock),
     })
-    .map((events) => {
-      const moves = indexMoves(events);
-
-      return events.map((event, index) =>
-        rowFromEvent({ event, index, moves, diffWords: adapter.diffWords }),
-      );
-    });
+    .andThen((events) =>
+      indexMoves(events).map((moves) =>
+        events.map((event, index) =>
+          rowFromEvent({ event, index, moves, diffWords: adapter.diffWords }),
+        ),
+      ),
+    );
 
 /** A provision's rows: its heading run and the text under it. */
 export type StatuteCompareGroup = {

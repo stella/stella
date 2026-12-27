@@ -18,7 +18,7 @@ import {
 import { useFormatter } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { useDayReading } from "@/lib/organization/day-reading";
+import { useDayReading, useDaysByZone } from "@/lib/organization/day-reading";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
@@ -34,17 +34,12 @@ type UseTimeEntryDatesOptions = {
 };
 
 /**
- * The days the member can record time on, by the API's own rule. Until the
- * organization's policy and the member's role are read, no limit that depends
- * on them is claimed: the API still decides.
+ * What limits the days the member can record time on. Until the organization's
+ * policy and the member's role are read, no limit that depends on them is
+ * claimed: the API still decides.
  */
-export const useTimeEntryDates = ({
-  timezoneId,
-  recordedDay,
-}: UseTimeEntryDatesOptions) => {
+const useTimeEntryLimits = () => {
   const user = useAuthenticatedUser();
-  const t = useTranslations("billing.quickEntry");
-  const format = useFormatter();
   const policyView = queryView(
     useQuery(
       organizationSettingsOptions({
@@ -57,22 +52,51 @@ export const useTimeEntryDates = ({
   // `usePermissions` fails closed while the role is unknown, which here would
   // claim a limit an approver does not have. It also reports the failed read.
   const roleView = queryView(useQuery(roleOptions));
+  return policyView.type !== "items"
+    ? UNKNOWN_TIME_ENTRY_DATE_LIMITS
+    : timeEntryDateLimits({
+        policy: policyView.items,
+        canApprove:
+          roleView.type !== "items" ||
+          memberHasPermissions({
+            role: roleView.items,
+            billingAccess: false,
+            permissions: { timeEntry: ["approve"] },
+          }),
+      });
+};
+
+/**
+ * What closes each stored entry to every change, by the day it is now in the
+ * zone it was logged in; null for an open one.
+ */
+export const useStoredRefusals = (recorded: readonly RecordedDay[]) => {
+  const limits = useTimeEntryLimits();
+  const days = useDaysByZone(
+    new Set(recorded.map(({ timezoneId }) => timezoneId)),
+  );
+  return ({
+    dateWorked,
+    timezoneId,
+  }: RecordedDay): TimeEntryDateRefusal | null => {
+    const today = days.get(timezoneId);
+    return today === undefined
+      ? null
+      : timeEntryDateRefusal({ dateWorked, today, limits });
+  };
+};
+
+/** The days the member can record time on, by the API's own rule. */
+export const useTimeEntryDates = ({
+  timezoneId,
+  recordedDay,
+}: UseTimeEntryDatesOptions) => {
+  const t = useTranslations("billing.quickEntry");
+  const format = useFormatter();
+  const limits = useTimeEntryLimits();
   const day = useDayReading(timezoneId);
   const recordedInDay = useDayReading(recordedDay?.timezoneId ?? timezoneId);
   const { today } = day;
-  const limits =
-    policyView.type !== "items"
-      ? UNKNOWN_TIME_ENTRY_DATE_LIMITS
-      : timeEntryDateLimits({
-          policy: policyView.items,
-          canApprove:
-            roleView.type !== "items" ||
-            memberHasPermissions({
-              role: roleView.items,
-              billingAccess: false,
-              permissions: { timeEntry: ["approve"] },
-            }),
-        });
   const floor = timeEntryDateFloor({ today, limits });
 
   const formatDate = (date: string) =>
@@ -132,9 +156,7 @@ export const useTimeEntryDates = ({
     earliestDate: floor?.earliestDate,
     /** What limits past days; null when nothing known does. */
     limitNote: floor === null ? null : explain(floor.reason),
-    /** What closes the stored entry to every change; null when it is open. */
-    storedRefusal,
-    /** The same in words, for the form that edits it. */
+    /** Why the stored entry takes no change, for the form that edits it. */
     editRefusal,
     /** Why the entry cannot be saved on the day; null when it can. */
     refusalOf: (dateWorked: string) => {

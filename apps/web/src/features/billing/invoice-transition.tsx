@@ -9,8 +9,10 @@ import {
   DestructiveConfirm,
   type DestructiveConfirmOutcome,
 } from "@stll/ui/destructive-confirm-dialog";
+import { useKeyedState } from "@stll/ui/effects";
 
 import { detached } from "@/lib/detached";
+import { isVersionConflict } from "@/lib/errors/api";
 import { describeUserError } from "@/lib/errors/user-toast";
 import type {
   InvoiceTransition,
@@ -117,7 +119,7 @@ type InvoiceTransitionButtonProps = {
 
 /** A button that changes an invoice's status, blocked while one is changing. */
 export const InvoiceTransitionButton = ({
-  transition: { state, run },
+  transition: { state, isOutdated, run },
   action,
   children,
   variant,
@@ -125,8 +127,10 @@ export const InvoiceTransitionButton = ({
   blockedReason,
   onDone,
 }: InvoiceTransitionButtonProps) => {
+  const t = useTranslations();
   const block = useTransitionBlock(state);
-  const disabledReason = block ?? blockedReason;
+  const disabledReason =
+    block ?? blockedReason ?? (isOutdated ? t("common.loading") : undefined);
   const change = async () => {
     const result = await run(action, { errorOwner: "toast" });
     if (isTransitionDone(result)) {
@@ -151,7 +155,7 @@ type InvoiceTransitionConfirmProps = {
   transition: InvoiceTransition;
   action: InvoiceTransitionAction;
   title: string;
-  description: string;
+  description: ReactNode;
   confirmLabel: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -159,13 +163,16 @@ type InvoiceTransitionConfirmProps = {
 
 /** Asks before a status change that cannot be taken back. */
 export const InvoiceTransitionConfirm = ({
-  transition: { run },
+  transition: { run, version },
   action,
   ...question
 }: InvoiceTransitionConfirmProps) => {
   const t = useTranslations();
+  // The answer is to the invoice as it was when the question was asked: a newer
+  // one read behind the dialog has not been seen.
+  const [seenVersion] = useKeyedState(String(question.open), version);
   const confirm = async (): Promise<DestructiveConfirmOutcome> => {
-    const result = await run(action, { errorOwner: "dialog" });
+    const result = await run(action, { errorOwner: "dialog", seenVersion });
     // The page itself says when the status is unknown or out of date.
     if (isTransitionDone(result)) {
       return "done";
@@ -173,6 +180,12 @@ export const InvoiceTransitionConfirm = ({
     switch (result.type) {
       case "not_applied":
       case "refused": {
+        if (isVersionConflict(result.error)) {
+          return {
+            type: "failed",
+            message: t("billing.invoices.changedMeanwhile"),
+          };
+        }
         const message = describeUserError(
           result.error,
           t("common.somethingWentWrong"),

@@ -64,8 +64,6 @@ const deleteInvoiceLine = createSafeHandler(
     params,
     recordAuditEvent,
   }) {
-    const now = new Date();
-
     const result = yield* Result.await(
       resultTx(
         safeDb,
@@ -220,7 +218,6 @@ const deleteInvoiceLine = createSafeHandler(
           const totals = await recalculateInvoiceTotals(
             tx,
             { invoiceId: params.invoiceId, workspaceId },
-            now,
             recordAuditEvent,
           );
 

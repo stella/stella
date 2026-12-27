@@ -20,6 +20,8 @@ import {
   caseLawIndexJobs,
   caseLawMatterLinks,
   caseLawReconciliationItems,
+  caseLawRereadItems,
+  caseLawRereadRuns,
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
@@ -1173,6 +1175,11 @@ const SEEDS = {
     "agent_skill_proposals_law_signal_fk",
   ),
 
+  signal_events_type_check: noRowSeed(
+    "signal_events",
+    "signal_events_type_check",
+    `INSERT INTO signal_events (id, organization_id, signal_id, type) VALUES ('${ID_2}', 'org', '${ID}', 'reopened')`,
+  ),
   signals_kind_check: signalSeed("signals_kind_check"),
   signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
   "agent-skill-default-grants": {
@@ -1811,6 +1818,7 @@ const SEEDS = {
   agent_skills_bound_client_fk: skillBindingNoRowSeed(
     "agent_skills_bound_client_fk",
   ),
+  agent_skills_icon_check: skillBindingNoRowSeed("agent_skills_icon_check"),
   agent_skills_publication_check: skillBindingNoRowSeed(
     "agent_skills_publication_check",
   ),
@@ -2082,6 +2090,43 @@ const SEEDS = {
       status: "owed",
     },
   ),
+  case_law_reread_items_prior_keys_match_state: typedNoRowSeed(
+    caseLawRereadItems,
+    "case_law_reread_items_prior_keys_match_state",
+    {
+      runId: toSafeId(ID_2),
+      seq: 1,
+      decisionId: toSafeId(ID_3),
+      inputDigest: "fixture-input",
+      outputDigest: "fixture-output",
+      state: "pending",
+    },
+    {
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          `INSERT INTO case_law_reread_runs (id, source_id, listed_count, parser_version) VALUES ('${ID_2}', '${ID}', 1, 1)`,
+        ]);
+      },
+    },
+  ),
+  case_law_reread_runs_status_values: typedNoRowSeed(
+    caseLawRereadRuns,
+    "case_law_reread_runs_status_values",
+    {
+      id: toSafeId(ID_2),
+      sourceId: toSafeId(ID),
+      listedCount: 0,
+      parserVersion: 1,
+      status: "stopped",
+      stopReason: "technical",
+    },
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
+      },
+    },
+  ),
   case_law_identifier_retry_shape: noRowSeed(
     "case_law_decision_identifier_backfills",
     "case_law_identifier_retry_shape",
@@ -2275,6 +2320,11 @@ const SEEDS = {
     "notifications",
     "notifications_comment_id_comments_id_fkey",
     `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
+  ),
+  organization_sso_pending_member_requested_through_check: noRowSeed(
+    "organization_sso_pending_member",
+    "organization_sso_pending_member_requested_through_check",
+    `INSERT INTO organization_sso_pending_member (id, organization_id, user_id, email, requested_through, reason) VALUES ('request', 'org', 'user', 'user@example.invalid', 'company_sign_in', 'admin_approval')`,
   ),
   comments_thread_fk: noRowSeed(
     "comments",

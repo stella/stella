@@ -459,7 +459,6 @@
     "addCustom": "Eigenes hinzufügen",
     "addCustomMcp": "Integration hinzufügen",
     "addCustomSkill": "Skill hinzufügen",
-    "by": "Von {author}",
     "configuration": "Konfiguration",
     "cost": {
       "free": "Kostenlos",
@@ -469,7 +468,6 @@
     "empty": "Keine Einträge entsprechen dem aktuellen Filter.",
     "filter": {
       "mcps": "Integrationen",
-      "nativeTools": "Integrierte Tools",
       "skills": "Skills"
     },
     "firstParty": "stella",
@@ -687,35 +685,6 @@
           }
         },
         "title": "In einer Tabelle prüfen"
-      },
-      "workflows": {
-        "description": "Verketten Sie Schritte zu einem wiederholbaren Arbeitsablauf",
-        "steps": {
-          "create": {
-            "body": "Mit „Erstellen“ öffnen Sie einen noch nicht gespeicherten Arbeitsablaufentwurf. In den nächsten Schritten legen Sie fest, wann er startet, was er ausführt und an welcher Stelle eine Person über die Fortsetzung entscheiden muss.",
-            "title": "Arbeitsablaufentwurf anlegen"
-          },
-          "overview": {
-            "body": "Ein Arbeitsablauf verbindet einen Auslöser mit einer Abfolge von Aktionen, damit ein Routineprozess jedes Mal gleich abläuft. Er kann Arbeit automatisch vorbereiten und Entscheidungen bei Bedarf weiterhin einer prüfenden Person überlassen.",
-            "title": "Wiederholbaren Prozess automatisieren",
-            "when": "Automatisieren Sie Aufgaben mit einem stabilen Auslöser, wiederholbaren Schritten und klarer Verantwortung für Ausnahmen. Lassen Sie wechselnde oder stark ermessensabhängige Aufgaben manuell, bis der Prozess selbst gefestigt ist."
-          },
-          "reviewGate": {
-            "body": "Ein Prüfpunkt hält die Ausführung an, bis eine Person sie genehmigt oder ablehnt. Setzen Sie ihn vor die erste Aktion, die nicht allein aufgrund eines automatisierten Ergebnisses erfolgen darf.",
-            "title": "Entscheidung bei einer prüfenden Person belassen",
-            "when": "Verwenden Sie einen Prüfpunkt vor dem Versenden, Ablegen, Eskalieren oder einer anderen verbindlichen Übernahme eines folgenreichen Ergebnisses. Überspringen Sie ihn nur, wenn der nächste Schritt sicher rückgängig zu machen ist und kein menschliches Urteilsvermögen erfordert."
-          },
-          "steps": {
-            "body": "Die Schritte werden in dieser Reihenfolge ausgeführt und geben ihre Arbeit weiter. Jeder Schritt sollte für eine klar abgegrenzte Aktion zuständig sein, damit Fehler nachvollziehbar bleiben und sich die Abfolge leicht ändern lässt.",
-            "title": "Abfolge aufbauen"
-          },
-          "trigger": {
-            "body": "Der Auslöser bestimmt, wann eine Ausführung beginnt: manuell, nach Zeitplan oder beim Hochladen passender Dateien. Grenzen Sie die Bedingungen für Akte und Dateien so ein, dass sachfremde Vorgänge den Arbeitsablauf niemals starten.",
-            "title": "Auslöser für den Arbeitsablauf auswählen",
-            "when": "Verwenden Sie den manuellen Start, solange der Prozess neu ist, einen Zeitplan für zeitgesteuerte Routinen und den Datei-Upload nur dann, wenn ein eingehendes Dokument ein verlässliches Startsignal darstellt."
-          }
-        },
-        "title": "Arbeitsablauf automatisieren"
       }
     },
     "unavailable": "Diese Anleitung ist derzeit nicht verfügbar",
@@ -903,7 +872,6 @@
     "statedLinksImportHint": "Sie können das Buch so importieren, wie es ist. Ein nicht gefundener Verweis bleibt, wie der Autor ihn geschrieben hat.",
     "statedLinksNotStored": "Das Buch wurde importiert und sein Text ist gespeichert, seine Verweise auf Rechtsquellen wurden aber nicht gespeichert.",
     "statedLinksSummary": "Verweise: {stated}. Gefunden: {found}. Nicht gefunden: {notFound}. Nicht geprüft: {notChecked}.",
-    "statedLinksTruncated": "Nur die ersten {count} werden angezeigt.",
     "statedLinksUnavailable": "Die Verweise konnten gerade nicht geprüft werden. Der Import prüft sie noch einmal.",
     "statusLinkingFailed": "Verweise auf Vorschriften fehlen",
     "statusLinkingLaw": "Vorschriften werden verknüpft…",
@@ -940,7 +908,7 @@
       "availabilityMatter": "Eine Akte",
       "availabilityMatterBadgeHelp": "Nur in einer Akte verfügbar.",
       "availabilityMatterHelp": "Nur in dieser Akte nutzbar. Das lässt sich später nicht ändern.",
-      "availabilityOrganization": "Gesamte Organisation",
+      "availabilityOrganization": "Alle Klienten und Akten",
       "availabilityTeamNeedsMatter": "Um einen Skill mit dem Team zu teilen, wählen Sie die Akte, für die er gedacht ist. Das lässt sich später nicht ändern.",
       "blindTests": {
         "addPoint": "Punkt hinzufügen",
@@ -1110,6 +1078,16 @@
         "fromTemplate": "Mit einer Vorlage beginnen",
         "fromYourLibrary": "Aus Ihrer Bibliothek",
         "haveFiles": "Ich habe die Dateien schon",
+        "interview": {
+          "check": "3. Prüfung",
+          "choose": "Wählen Sie eine Antwort oder schreiben Sie eine eigene.",
+          "colleagues": "4. Team",
+          "own": "Eigene Antwort",
+          "ownHint": "Beschreiben Sie eine andere Rolle oder Vorgehensweise.",
+          "sources": "2. Quellen",
+          "task": "1. Aufgabe",
+          "write": "Schreiben Sie zuerst Ihre Antwort."
+        },
         "keptAsTheyAre": "Bleiben unverändert",
         "lawAsOf": "Rechtsstand: {date}",
         "letStellaBuild": "Lieber von stella erstellen lassen",
@@ -1163,6 +1141,81 @@
         "trigger": "Datei wechseln"
       },
       "howItRuns": "Ausführung",
+      "icons": {
+        "change": "Symbol ändern: {name}",
+        "groups": {
+          "company": "Unternehmen und Finanzen",
+          "contracts": "Verträge und Immobilien",
+          "disputes": "Gerichte und Streitigkeiten",
+          "people": "Menschen und Familie",
+          "public": "Öffentliches Recht und Regulierung",
+          "work": "Arten von Arbeit"
+        },
+        "names": {
+          "accident": "Unfall",
+          "advertising": "Werbung",
+          "agriculture": "Landwirtschaft und Lebensmittel",
+          "arbitration": "Schiedsverfahren",
+          "argument": "Argumentation",
+          "aviation": "Luftfahrt",
+          "banking": "Bankwesen",
+          "calculation": "Berechnung",
+          "cap": "Allgemeiner Skill",
+          "checklist": "Checkliste",
+          "company": "Gesellschaft",
+          "compare": "Textvergleich",
+          "construction": "Bau",
+          "consumer": "Verbraucher",
+          "contract": "Vertrag",
+          "court": "Gericht",
+          "criminal": "Strafrecht",
+          "deadline": "Frist",
+          "education": "Bildung",
+          "employment": "Arbeit",
+          "energy": "Energie",
+          "enforcement": "Vollstreckung",
+          "environment": "Umwelt",
+          "evidence": "Beweise",
+          "family": "Familie",
+          "health": "Gesundheit",
+          "hearing": "Anhörung",
+          "immigration": "Einwanderung",
+          "inheritance": "Erbe",
+          "insolvency": "Insolvenz",
+          "insurance": "Versicherung",
+          "invention": "Erfindung",
+          "investment": "Investition",
+          "lease": "Miete",
+          "letter": "Brief",
+          "media": "Medien und Urheberrecht",
+          "medicine": "Arzneimittel",
+          "meeting": "Besprechungsnotizen",
+          "merger": "Fusionen und Übernahmen",
+          "money": "Geld",
+          "negotiation": "Verhandlung",
+          "notary": "Notar",
+          "planning": "Bauplanung",
+          "presentation": "Präsentation",
+          "privacy": "Datenschutz",
+          "procurement": "Beschaffung",
+          "property": "Immobilie",
+          "redaction": "Schwärzung",
+          "research": "Recherche",
+          "risk": "Risiko",
+          "security": "Sicherheit",
+          "shipping": "Schifffahrt",
+          "sport": "Sportrecht",
+          "strategy": "Strategie",
+          "summary": "Zusammenfassung",
+          "tax": "Steuern",
+          "technology": "Technologie",
+          "timeline": "Zeitstrahl",
+          "trademark": "Marke",
+          "translation": "Übersetzung",
+          "transport": "Transporte"
+        },
+        "search": "Symbole suchen"
+      },
       "importFailureFetch": "Die Skill-Quelle konnte nicht geladen werden.",
       "importFailureIntegrity": "Die Skill-Quelle hat sich nach der Erkennung geändert. Prüfen Sie sie erneut.",
       "importFailureLimit": "Das Skill-Limit wurde erreicht.",
@@ -1175,7 +1228,7 @@
       "importedSkills": "{count, plural, one {# Skill importiert} other {# Skills importiert}}",
       "invalidPath": "Verwenden Sie einen relativen Pfad. Datei- und Ordnernamen dürfen nicht . oder .. sein, nicht mit einem Leerzeichen beginnen oder enden, nicht auf einen Punkt enden und weder \\ : * ? \" | noch spitze Klammern oder Steuerzeichen enthalten.",
       "invocationAuto": "Automatisch",
-      "invocationAutoHelp": "Die KI kann diesen Skill selbstständig verwenden, wenn er zur Anfrage passt.",
+      "invocationAutoHelp": "stella nutzt ihn von selbst, wenn er zu Ihrer Anfrage passt.",
       "invocationManual": "Nur auf Abruf",
       "invocationManualHelp": "Wird nur verwendet, wenn Sie ihn mit / aufrufen oder Ihrer Nachricht hinzufügen.",
       "license": "Lizenz: {license}",
@@ -1204,6 +1257,36 @@
       "newFilePathPlaceholder": "ordner/notizen.md",
       "newFolder": "Neuer Ordner",
       "newSkill": "Neuer Skill",
+      "overview": {
+        "audienceClient": "Alle mit Zugang zu einer Akte dieses Klienten können ihn nutzen",
+        "audienceMatter": "Alle mit Zugang zu seiner Akte können ihn nutzen",
+        "audienceNone": "Nicht veröffentlicht, daher kann ihn sonst niemand nutzen",
+        "audiencePrivate": "Nur Sie können ihn nutzen",
+        "audienceTeam": "Die ganze Kanzlei kann ihn nutzen",
+        "byLine": "Zeile für Zeile vergleichen",
+        "citationsAtBuild": "Die Zitate wurden beim Erstellen des Skills geprüft",
+        "citationsChanged": "Seit der letzten Prüfung geändert",
+        "citationsNone": "Zitate wurden nicht geprüft",
+        "citationsRead": "Text lesen",
+        "citationsSome": "Einige Zitate sind noch offen",
+        "citationsSomeBody": "stella konnte sie nicht finden. Sehen Sie sie an, bevor Sie sich auf den Skill verlassen.",
+        "firstSkill": "Beschreiben Sie, wie Sie an eine Aufgabe herangehen und auf welche Quellen Sie sich stützen. Sie und Ihre Kollegen können dann genauso damit arbeiten.",
+        "lastCheck": "Zuletzt geprüft am {date}",
+        "ownSkills": "Skills Ihrer Kanzlei",
+        "sceneAsk": "Kann der Mieter diesen Vertrag vorzeitig beenden?",
+        "sceneClause": "Ziffer 12.3 und unser Schreiben vom 4. Mai",
+        "sceneFound": "Ja, wenn die Kündigung bis zum 31. März eingeht",
+        "seeTest": "Punkte ansehen",
+        "stellaSkills": "In stella enthalten",
+        "testNone": "Noch nicht an einer abgeschlossenen Akte erprobt",
+        "testNoneBody": "Sie sehen, welche Punkte er findet, verglichen mit dem Ausgang der Akte.",
+        "testScore": "Mit Ihrem Skill {found, number} von {total, number} Punkten in einer abgeschlossenen Akte",
+        "testWithout": "Vorher {found, number} von {total, number}.",
+        "text": "Text lesen oder ändern",
+        "tryIt": "Ausprobieren",
+        "usage": "In den letzten {days, number} Tagen von {people, plural, one {# Person} other {# Personen}} {times, plural, one {einmal} other {#-mal}} genutzt.",
+        "usageNone": "In den letzten {days, number} Tagen hat ihn niemand genutzt."
+      },
       "packageUnavailable": "Änderungen an Skill-Dateien lassen sich noch nicht als Vorschlag senden.",
       "pdfPreviewSoon": "Die PDF-Vorschau wird verfügbar sein, sobald binäre Skill-Ressourcen unterstützt werden.",
       "publishing": {
@@ -1261,6 +1344,25 @@
       "selectFiles": "Dateien auswählen",
       "selectSkillToImport": "Wählen Sie mindestens einen Skill aus.",
       "selectionLimit": "Wählen Sie höchstens {count, plural, one {# Skill} other {# Skills}} gleichzeitig aus.",
+      "settingsPage": {
+        "auto": "Wenn er nach Ansicht von stella passt",
+        "command": "Chatbefehl",
+        "downloadBody": "Der Skill mit allen Dateien.",
+        "icon": "Symbol",
+        "manual": "Nur wenn ich ihn auswähle",
+        "off": "Ausgeschaltet",
+        "offBody": "Er kann im Chat nicht genutzt werden.",
+        "on": "Eingeschaltet",
+        "onBody": "Er kann im Chat genutzt werden.",
+        "switchOff": "Ausschalten",
+        "switchOn": "Einschalten",
+        "who": "Wer ihn nutzen darf",
+        "whoClient": "Alle mit Zugang zu einer Akte dieses Klienten",
+        "whoFixed": "Das lässt sich noch nicht ändern.",
+        "whoMatter": "Alle mit Zugang zu dieser Akte",
+        "whoPrivate": "Nur ich",
+        "whoTeam": "Die ganze Kanzlei"
+      },
       "skippedFiles": "{count, plural, one {# Datei wurde nicht importiert} other {# Dateien wurden nicht importiert}}",
       "skippedReasonNotUtf8Text": "Kein UTF-8-Text",
       "skippedReasonOutsideSkillFolder": "Außerhalb des Skill-Ordners",
@@ -1656,9 +1758,6 @@
       "tools": {
         "description": "Skills, Integrationen und stets verfügbare Tools, die die KI im Chat nutzen kann",
         "title": "Tools"
-      },
-      "workflows": {
-        "description": "Automatisieren Sie die Dokumentenarbeit mit wiederverwendbaren, mehrstufigen Workflows."
       }
     },
     "skills": {
@@ -1834,46 +1933,9 @@
       "title": "Werkzeug beitragen"
     },
     "discovery": {
-      "allBody": "Entdecken Sie wiederverwendbare Arbeitsabläufe, vertrauenswürdige öffentliche Datenquellen und in stella enthaltene Funktionen.",
-      "allTitle": "Alle Werkzeuge",
-      "aresBody": "Suchen Sie im amtlichen ARES-Register anhand des Namens oder der IČO nach einer tschechischen Organisation.",
-      "contractReviewBody": "Prüfen Sie Handelsverträge Klausel für Klausel anhand eines Verhandlungs-Playbooks und lassen Sie Abweichungen sowie Änderungsvorschläge übersichtlich anzeigen.",
-      "editorsPick": "Empfehlungen der Redaktion",
-      "exampleReview": "Beispielprüfung",
-      "featuredTitle": "Mit einem Arbeitsablauf beginnen",
-      "fromCommunity": "Aus der Community",
-      "groups": {
-        "dataSources": "Datenquellen und Integrationen",
-        "dataSourcesBody": "Binden Sie maßgebliche Register und Fachdienste ein, wenn eine Akte externe Informationen benötigt.",
-        "included": "In stella enthalten",
-        "includedBody": "Kernfunktionen, die ohne einen separaten Skill oder ein weiteres Konto einsatzbereit sind.",
-        "skillsBody": "Wiederverwendbare juristische Arbeitsabläufe mit Anweisungen, die Sie vor dem Hinzufügen einsehen können."
-      },
-      "heroBody": "Suchen Sie nach Aufgabe, Jurisdiktion oder Quelle. Sie können jedes Werkzeug prüfen, bevor Sie es Ihrem Arbeitsbereich hinzufügen.",
-      "heroTitle": "Woran arbeiten Sie?",
-      "howBody": "Ein Skill bündelt eine juristische Methode in nachvollziehbaren Anweisungen. Fügen Sie ihn einmal hinzu und verwenden Sie denselben Ansatz bei jeder entsprechenden Aufgabe erneut.",
-      "howTitle": "Was ist ein Skill?",
-      "includedBadge": "Enthalten",
-      "jurisRankBody": "Bewerten Sie die Autorität von Präzedenzfällen des argentinischen Obersten Gerichtshofs anhand ihres Zitationseinflusses und der Entwicklung der Rechtslehre.",
-      "noResults": "Noch entsprechen keine Werkzeuge dieser Suche.",
-      "openSkill": "So funktioniert es",
       "review": {
-        "aligned": "Konform",
-        "governingLaw": "Anwendbares Recht",
-        "liabilityCap": "Haftungsbegrenzung",
-        "missing": "Nicht angegeben",
-        "outsidePlaybook": "Außerhalb des Playbooks",
-        "termination": "Kündigung"
-      },
-      "searchPlaceholder": "Was möchten Sie erledigen?",
-      "tasks": {
-        "prepareDocuments": "Dokumente erstellen",
-        "protectClientData": "Mandantendaten schützen",
-        "researchPrecedents": "Präzedenzfälle recherchieren",
-        "reviewAgreements": "Verträge prüfen",
-        "verifyOrganizations": "Organisation prüfen"
-      },
-      "tasksTitle": "Oder wählen Sie eine Aufgabe"
+        "liabilityCap": "Haftungsbegrenzung"
+      }
     },
     "documentation": "Dokumentation",
     "downloadUpstream": "Upstream-Archiv herunterladen",
@@ -1889,7 +1951,6 @@
     "missingFromCatalogue": "Dieses Werkzeug ist im Katalog Ihrer Organisation nicht aufgeführt.",
     "nativeToolInfo": "Dies ist eine integrierte Funktion von stella. Aktivieren Sie sie in Ihrem Arbeitsbereich, um sie im Chat zu verwenden.",
     "notFound": "Werkzeug nicht gefunden.",
-    "practiceArea": "Rechtsgebiet",
     "practiceAreas": {
       "bankingFinance": "Bank- und Finanzrecht",
       "capitalMarkets": "Kapitalmarktrecht",
@@ -2044,6 +2105,7 @@
     "showFullProvision": "Ganze Vorschrift anzeigen",
     "showInText": "Im Text anzeigen",
     "sortNeedsYear": "Wählen Sie in den Filtern ein Jahr, um nach dieser Spalte zu sortieren.",
+    "statedUntil": "angegeben bis {date}",
     "statedWindow": "Vom Herausgeber angegebene Daten: {range}",
     "status": {
       "current": "In Kraft",
@@ -2082,6 +2144,7 @@
     "versionChangesNone": "Wortlaut unverändert",
     "versionChangesRemoved": "{count, plural, one {# Vorschrift gestrichen} other {# Vorschriften gestrichen}}",
     "versionChangesWords": "{inserted, plural, one {# Wort eingefügt} other {# Wörter eingefügt}}, {deleted, plural, one {# Wort gestrichen} other {# Wörter gestrichen}}",
+    "wordingStatedUntil": "ab {from}, angegeben bis {date}",
     "wordingVersionUnknown": "Datum der Wortlautversion nicht verfügbar"
   }
 }

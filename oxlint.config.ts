@@ -155,6 +155,12 @@ const colourExemptions = [
     files: ["apps/desktop/src/clipboard/clip-markup.ts"],
   },
   {
+    reason:
+      "A drawable's mask: Android's bar tints the glyph, so the black in the " +
+      "file is never seen.",
+    files: ["scripts/generate-mobile-icons.ts"],
+  },
+  {
     reason: "Third-party brand artwork, drawn in its owner's colours.",
     files: [...THIRD_PARTY_ARTWORK_FILES],
   },
@@ -2509,6 +2515,7 @@ const config = {
     "./.oxlint-plugins/require-query-limit.ts",
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
+    "./.oxlint-plugins/document-prompt-input.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
     "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
@@ -2852,8 +2859,6 @@ const config = {
         "apps/landing/src/components/ProductPage.astro",
         "apps/landing/src/pages/security.astro",
         "apps/landing/src/pages/support.astro",
-        "apps/web/src/routes/tools/-index.page.tsx",
-        "apps/web/src/routes/tools/-index.pending.tsx",
         ".oxlint-plugins/__fixtures__/narrative-prose-component.fixture.tsx",
       ],
       rules: {
@@ -2897,6 +2902,26 @@ const config = {
       rules: {
         "confine-online-ddl/confine-online-ddl": "error",
       },
+    },
+    {
+      files: [
+        "apps/api/src/handlers/ai-autocomplete/stream.ts",
+        "apps/api/src/handlers/clauses/rewrite.ts",
+        "apps/api/src/handlers/contacts/extract-procuracao.ts",
+        "apps/api/src/handlers/entities/placements/suggest.ts",
+        "apps/api/src/handlers/legal-reader/answers/stream.ts",
+        "apps/api/src/handlers/templates/prefill.ts",
+        "apps/api/src/lib/ai-change-summary.ts",
+        "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",
+        "apps/api/src/lib/bilingual/ai.ts",
+        "apps/api/src/lib/document-translation/ai.ts",
+        "apps/api/src/lib/scouts/document-deadlines.ts",
+        "apps/api/src/lib/skill-blind-tests/model.ts",
+        "apps/api/src/lib/templates/suggest-template-fields.ts",
+        "apps/api/src/lib/uploads/document-naming/document-naming.ts",
+        ".oxlint-plugins/__fixtures__/document-prompt-input.fixture.ts",
+      ],
+      rules: { "document-prompt-input/document-prompt-input": "error" },
     },
     {
       files: [
@@ -3861,6 +3886,7 @@ const config = {
       ],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
+        "query-invalidation-scope/no-self-refresh": "error",
         "query-invalidation-scope/query-invalidation-scope": "error",
       },
     },
@@ -4116,12 +4142,12 @@ const config = {
       },
     },
     {
-      // Hermes, the mobile app's JavaScript engine, has no `Array#toSorted`,
-      // `Array#toReversed` or `Array#toSpliced`; app code sorts or reverses a
-      // fresh array instead (apps/mobile/src/architecture.test.ts and
-      // packages/transcript/src/portability.test.ts).
+      // Packages that also run where `Array#toSorted` and `Array#toReversed`
+      // are missing sort or reverse a fresh array
+      // (packages/transcript/src/portability.test.ts). The phone app gets the
+      // one its engine lacks from engine-gaps.ts, which sorts its own copy.
       files: [
-        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/mobile/src/engine-gaps.ts",
         "packages/api-contract/src/comments.ts",
         "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
@@ -6256,11 +6282,6 @@ const config = {
                 reason:
                   "Form refs bridge synchronous onChange/onBlur ordering before React commits, so validation reads the latest field values and touched state inside ordinary event handlers.",
               },
-              {
-                path: "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts",
-                reason:
-                  "Returned callback identity must stay stable for downstream effect deps while reading latest pending mutation count; callers invoke it directly, not from an effect-installed callback.",
-              },
             ],
           },
         ],
@@ -6991,7 +7012,6 @@ const config = {
         "apps/web/src/components/public-workspace-shell.tsx",
         "apps/web/src/components/sidebar.tsx",
         "apps/web/src/routes/__root.tsx",
-        "apps/web/src/routes/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/-public/**/*.{ts,tsx}",
         "apps/web/src/features/knowledge/public/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/tools_.*.{ts,tsx}",
@@ -7881,12 +7901,12 @@ const config = {
               {
                 file: "apps/api/src/lib/workspaces/author-identities.ts",
                 reason:
-                  "author ids come only from rows already scoped to the authorized matter; a membership join would erase retained attribution after membership ends",
+                  "author ids come only from rows already scoped to the authorized matter, and the row policy of `user` decides whose identity the scoped connection reads",
               },
               {
                 file: "apps/api/src/handlers/workspaces/read-overview-activity-actors.query.ts",
                 reason:
-                  "actor ids come only from audit rows already scoped to the authorized organization and workspace; a membership join would erase retained attribution after membership ends",
+                  "actor ids come only from audit rows already scoped to the authorized organization and workspace, and the row policy of `user` decides whose identity the scoped connection reads",
               },
             ],
           },

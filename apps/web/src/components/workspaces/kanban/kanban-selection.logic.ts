@@ -6,6 +6,8 @@ import type { MultiSelection } from "@/lib/workspaces/multi-selection.logic";
 
 /** What a card contributes to a drag: enough for every entity drop target. */
 export type KanbanCardDragItem = {
+  openedAt?: string;
+  fieldIds?: Record<string, string>;
   entityId: string;
   name: string;
   kind: WorkspaceEntity["kind"];
@@ -21,7 +23,7 @@ export type KanbanCardDragItem = {
 /** What a kanban drop needs per card: which one, and the lane it left. */
 export type KanbanDraggedCard = Pick<
   KanbanCardDragItem,
-  "entityId" | "subgroupValue"
+  "entityId" | "subgroupValue" | "openedAt" | "fieldIds"
 >;
 
 const KANBAN_DRAGGED_CARDS_KEY = "kanbanCards";
@@ -75,6 +77,8 @@ export const buildKanbanCardDragData = ({
   [KANBAN_DRAGGED_CARDS_KEY]: items.map((item) => ({
     entityId: item.entityId,
     subgroupValue: item.subgroupValue,
+    ...(item.openedAt && { openedAt: item.openedAt }),
+    ...(item.fieldIds && { fieldIds: item.fieldIds }),
   })),
 });
 
@@ -83,6 +87,17 @@ const isDraggedCard = (value: unknown): value is KanbanDraggedCard => {
     return false;
   }
   if (!("entityId" in value) || typeof value.entityId !== "string") {
+    return false;
+  }
+  if ("openedAt" in value && typeof value.openedAt !== "string") {
+    return false;
+  }
+  if (
+    "fieldIds" in value &&
+    (typeof value.fieldIds !== "object" ||
+      value.fieldIds === null ||
+      !Object.values(value.fieldIds).every((id) => typeof id === "string"))
+  ) {
     return false;
   }
   if (!("subgroupValue" in value)) {

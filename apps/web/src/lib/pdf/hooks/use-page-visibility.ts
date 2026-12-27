@@ -186,6 +186,10 @@ export const usePageVisibility = ({
         .map(getPageIdForNumber);
       current.ensureWindowLoaded(ids);
       if (!request && mostVisible > 0) {
+        const readingPageId = getPageIdForNumber(leading);
+        if (current.readingPageId !== readingPageId) {
+          store.setState({ readingPageId });
+        }
         report(leading);
       }
     };

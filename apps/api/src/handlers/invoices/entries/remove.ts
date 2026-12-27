@@ -173,8 +173,6 @@ const removeEntries = createSafeHandler(
       );
     }
 
-    const now = new Date();
-
     const entryChangeScope = {
       invoiceId: params.invoiceId,
       organizationId: session.activeOrganizationId,
@@ -275,7 +273,6 @@ const removeEntries = createSafeHandler(
         const totals = await recalculateInvoiceTotals(
           tx,
           { invoiceId: params.invoiceId, workspaceId },
-          now,
           recordAuditEvent,
         );
 

@@ -1,7 +1,16 @@
 import { Result } from "better-result";
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  describe,
+  expect,
+  onTestFinished,
+  spyOn,
+  test,
+} from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
+
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 
 import "@/api/tests/setup-env";
 
@@ -90,6 +99,13 @@ import { createRewriteSkillResource } from "@/api/handlers/skills/resources/rewr
 import { createSuggestFields } from "@/api/handlers/templates/fields/suggest";
 import { createPrefillTemplate } from "@/api/handlers/templates/prefill";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
+import {
+  generateInCloud,
+  generateOnMemberComputer,
+  lawRevisionSchema,
+  type LawRevisionServices,
+} from "@/api/lib/agent-skills/law-proposal-draft";
+import { readLawComputerSide } from "@/api/lib/agent-skills/law-suggestion-computer";
 import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
@@ -100,6 +116,7 @@ import {
   type CustomerObjectDeps,
   generateCustomerObject,
   generateCustomerText,
+  ranOnOf,
   REQUEST_ANSWER_MS,
 } from "@/api/lib/ai-execution/customer-completion";
 import {
@@ -181,6 +198,10 @@ import {
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
+import {
+  wireChatModel,
+  wireOrgAIConfig,
+} from "@/api/tests/helpers/provider-wire-contract";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -520,6 +541,7 @@ const CLOUD_OBJECTS: readonly unknown[] = [
   { replacement: "Cloud replacement." },
   { paragraphs: [{ index: 0, text: "Cloud clause." }] },
   { summary: "Cloud version summary." },
+  { replacements: ["Cloud line."], summary: "Cloud suggestion." },
   {
     suggestions: [
       {
@@ -1057,6 +1079,76 @@ const describeFile = async (
     source: describedSource,
   });
 
+/** The member's agreed computer first, then the organization's own key, if any. */
+const driveLawSuggestion = async (deps: ProofCompletionDeps) => {
+  const organizationId = ids.orgA;
+  const userId = ids.userA1;
+  const safeDb = memberSafeDb();
+  const hasKey =
+    organization.status === ORG_AI_CONFIG_STATUS.ok && env.USE_MOCK_AI;
+  const settings = keylessSettings(ORG_AI_CONFIG_STATUS.ok);
+  const services: LawRevisionServices = {
+    databases: () => ({
+      safeDb,
+      scopedDb: driverScopedDb(
+        createScopedDb(markRlsDatabase(testDb), [], organizationId, userId),
+      ),
+    }),
+    loadSettings: async () =>
+      await Promise.resolve(
+        Result.ok({
+          ...aiWorkSettings(settings),
+          orgAIConfig: hasKey
+            ? wireOrgAIConfig({
+                provider: "google",
+                apiKey: "own-key",
+                chatModel: wireChatModel("google"),
+              })
+            : null,
+        }),
+      ),
+    createAdmitter: () => async (work) =>
+      await Result.tryPromise({
+        try: async () =>
+          await work({
+            signal: new AbortController().signal,
+            admission: admitFixtureModelDispatch({
+              userId,
+              organizationId,
+              actionKind: "skills.suggest-law-change",
+              modelTier: MANAGED_MODEL_TIER.standard,
+            }),
+          }),
+        catch: (error: unknown) => error,
+      }),
+    completionDeps: deps,
+  };
+  const input = {
+    organizationId,
+    userId,
+    prompt: "Appeal within 15 days.",
+    system: "Revise the line.",
+    beforeEachDispatch: async () => await Promise.resolve(Result.ok()),
+  };
+  const side = await readLawComputerSide(input, deps(safeDb));
+  const onComputer =
+    side.type === "computer"
+      ? await generateOnMemberComputer(
+          input,
+          async () => await Promise.resolve(null),
+          services,
+        )
+      : Result.err(side.gap);
+  const written = onComputer.isOk()
+    ? onComputer
+    : await generateInCloud(input, services);
+  const { object, execution } = written.unwrap("Nothing wrote the suggestion");
+  return {
+    text: v.parse(lawRevisionSchema, object).summary,
+    ranOn: ranOnOf(execution),
+  };
+};
+
 /** How the proof drives each owned kind's real handler. */
 const OWNED_KIND_DRIVERS: Record<
   (typeof OWNED_COMPLETION_KINDS)[number],
@@ -1296,6 +1388,7 @@ const OWNED_KIND_DRIVERS: Record<
       body: {},
       skillId: await seedSkill(),
     }),
+  "skills.suggest-law-change": driveLawSuggestion,
   "chat.span-edit": async (deps) => {
     const { threadId, messages } = await seedChatThread();
     // "5 May" in the seeded answer "Yes, 5 May at 10:00 works."
@@ -1595,6 +1688,11 @@ const OWNED_KIND_ANSWERS: Record<
     JSON.stringify({ markdown: skillMarkdown(nonce), summary: "Applied." }),
   "skills.suggest-improvements": (nonce) =>
     JSON.stringify({ markdown: skillMarkdown(nonce), summary: "Improved." }),
+  "skills.suggest-law-change": (nonce) =>
+    JSON.stringify({
+      replacements: ["Appeal within 30 days."],
+      summary: nonce,
+    }),
   "chat.generate-thread-title": (nonce) => nonce,
   "chat.improve-prompt": (nonce) => nonce,
   "chat.suggest-thread-title": (nonce) => nonce,
@@ -1648,6 +1746,7 @@ const OWNED_KIND_ANSWER_TURNS: Record<
   "skills.draft-from-chat": 2,
   "skills.propose-from-comments": 2,
   "skills.suggest-improvements": 2,
+  "skills.suggest-law-change": 2,
   "chat.generate-thread-title": 1,
   "chat.improve-prompt": 1,
   "chat.suggest-thread-title": 1,
@@ -1884,6 +1983,11 @@ describe("every owned completion kind runs on the member's computer", () => {
       // Runs the member already has open on the computer, which nothing
       // serves, so each stays open for the whole case.
       const open: string[] = [];
+      // An interrupted setup can have assigned a run before returning its id.
+      onTestFinished(async () => {
+        await dropRuns(await runsOn(binding.desktopId));
+        await disconnect(binding.desktopId);
+      });
       for (let index = 0; index < MAX_OPEN_COMPLETIONS_PER_MEMBER; index += 1) {
         // db-await-in-loop: the store admits one completion at a time
         const started = await held.startCompletionRun({
@@ -1906,10 +2010,25 @@ describe("every owned completion kind runs on the member's computer", () => {
       // the store's own check refuses the start, and the owner falls back.
       const racing = (safeDb: SafeDb): ProofDeps => {
         const base = deps(safeDb);
+        let elapsed = 0;
         return {
           ...base,
+          now: () => base.now() + elapsed,
           control: {
             ...base.control,
+            startCompletionRun: async (input) => {
+              const result = await base.control.startCompletionRun(input);
+              // A fill waits for a slot before using the cloud. Let that
+              // window elapse only after the real store refused the run.
+              if (
+                kind === "templates.fill" &&
+                result.isOk() &&
+                result.value.type === "completion_busy"
+              ) {
+                elapsed += 25_000;
+              }
+              return result;
+            },
             countOpenCompletionRuns: async () =>
               await Promise.resolve(Result.ok(0)),
           },
@@ -1921,15 +2040,13 @@ describe("every owned completion kind runs on the member's computer", () => {
       expect((await runsOn(binding.desktopId)).toSorted()).toEqual(
         open.toSorted(),
       );
-      await dropRuns(open);
-      await disconnect(binding.desktopId);
     });
   }
 });
 
 /**
  * Every other kind's response says a refusal as the refusal it is, so a kind
- * whose handler answers one with a success fails below. These two answer no
+ * whose handler answers one with a success fails below. These answer no
  * request at all. `chat.thread-recap` and `chat.suggested-prompts`, which
  * nobody asked for, answer an absence that carries the refusal's code
  * (`KindRefusedError` reads it).
@@ -1937,6 +2054,7 @@ describe("every owned completion kind runs on the member's computer", () => {
 const KINDS_WITHOUT_A_RESPONSE: ReadonlySet<ActionKind> = new Set<ActionKind>([
   "documents.describe",
   "chat.generate-thread-title",
+  "skills.suggest-law-change",
 ]);
 
 /** The member turns agents off, which ends the run their computer has begun. */
@@ -2222,6 +2340,7 @@ const CHATS_READ = {
   "skills.propose-from-comments": "no-chat",
   "skills.rewrite-resource": "no-chat",
   "skills.suggest-improvements": "no-chat",
+  "skills.suggest-law-change": "no-chat",
   "chat.table-chart": "stored-chat",
   "chat.span-edit": "stored-chat",
   "clauses.rewrite": "no-chat",
@@ -3215,6 +3334,7 @@ describe("one request that asks the model several times keeps one place", () => 
   const ask = async (deps: ProofDeps, session: CompletionSession) =>
     await generateCustomerText(
       {
+        analytics: testModelAnalytics(),
         userId: ids.userA1,
         dataClass: "customer",
         admission: admitFixtureModelDispatch({

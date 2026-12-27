@@ -42,8 +42,10 @@ import {
   emailUnsubscribeLinks,
 } from "@/api/lib/email/unsubscribe-token";
 import { LIMITS } from "@/api/lib/limits";
+import { toLiveNotification } from "@/api/lib/notifications/live-notifications";
 import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
 import { readNotificationItems } from "@/api/lib/notifications/notification-items";
+import { withoutMuted } from "@/api/lib/notifications/notification-mutes";
 import { notificationChannelEnabled } from "@/api/lib/notifications/notification-preferences";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -103,7 +105,7 @@ export type NotificationEmailDeps = {
   /**
    * The notification under its recipient's membership as it stands now: null
    * once it is read or its comment is deleted, once they cannot open what it
-   * points at, or once that is a document without a file.
+   * points at or silenced it, or once that is a document without a file.
    */
   readAsRecipient: (
     recipient: NotificationEmailRecipient,
@@ -397,10 +399,17 @@ export const createNotificationEmailDeps = (
           ),
         )
         .limit(1);
-      if (row === undefined) {
+      const live = row === undefined ? null : toLiveNotification(row);
+      if (live === null) {
         return null;
       }
-      const { metadata, ...pointer } = row;
+      const reaching = await withoutMuted(tx, [
+        { ...live, userId: recipient.userId },
+      ]);
+      if (reaching.length === 0) {
+        return null;
+      }
+      const { metadata, ...pointer } = live;
       const [item] = await readNotificationItems(tx, [pointer]);
       if (item?.status === "unavailable") {
         return null;

@@ -459,7 +459,6 @@
     "addCustom": "Añadir personalizado",
     "addCustomMcp": "Añadir integración",
     "addCustomSkill": "Añadir habilidad",
-    "by": "Por {author}",
     "configuration": "Configuración",
     "cost": {
       "free": "Gratis",
@@ -469,7 +468,6 @@
     "empty": "Ninguna entrada coincide con el filtro actual.",
     "filter": {
       "mcps": "Integraciones",
-      "nativeTools": "Herramientas integradas",
       "skills": "Habilidades"
     },
     "firstParty": "stella",
@@ -687,35 +685,6 @@
           }
         },
         "title": "Revisa en una tabla"
-      },
-      "workflows": {
-        "description": "Encadena pasos en un flujo de trabajo repetible",
-        "steps": {
-          "create": {
-            "body": "«Crear» abre un borrador de flujo de trabajo sin guardar. Los pasos siguientes definen cuándo se inicia, qué hace y en qué punto una persona debe decidir si continúa.",
-            "title": "Empieza un borrador de flujo de trabajo"
-          },
-          "overview": {
-            "body": "Un flujo de trabajo conecta un desencadenante con una secuencia de acciones para que un proceso rutinario se ejecute siempre de la misma forma. Puede preparar el trabajo automáticamente y dejar las decisiones en manos de un revisor cuando sea necesario.",
-            "title": "Automatiza un proceso repetible",
-            "when": "Automatiza el trabajo que tenga un desencadenante estable, pasos repetibles y una persona claramente responsable de las excepciones. Mantén manual el trabajo cambiante o que dependa mucho del criterio profesional hasta que el propio proceso esté asentado."
-          },
-          "reviewGate": {
-            "body": "Un punto de revisión pausa la ejecución hasta que una persona la aprueba o rechaza. Colócalo antes de la primera acción que no deba realizarse basándose únicamente en un resultado automatizado.",
-            "title": "Deja la decisión en manos de un revisor",
-            "when": "Usa un punto de revisión antes de enviar, archivar, escalar o confirmar de cualquier otro modo un resultado importante. Omítelo solo cuando el paso siguiente pueda revertirse de forma segura y no requiera criterio humano."
-          },
-          "steps": {
-            "body": "Los pasos se ejecutan en este orden y transmiten su trabajo al siguiente. Haz que cada paso se encargue de una única acción clara para que los fallos sean comprensibles y la secuencia sea fácil de modificar.",
-            "title": "Construye la secuencia"
-          },
-          "trigger": {
-            "body": "El desencadenante determina cuándo empieza una ejecución: manualmente, según una programación o al subir archivos que cumplan las condiciones. Acota las condiciones del asunto y de los archivos para que ningún trabajo ajeno inicie el flujo.",
-            "title": "Elige qué inicia el flujo de trabajo",
-            "when": "Usa el inicio manual mientras el proceso sea nuevo, una programación para las rutinas basadas en el tiempo y la subida de archivos solo cuando la llegada de un documento sea una señal fiable para empezar."
-          }
-        },
-        "title": "Automatiza un flujo de trabajo"
       }
     },
     "unavailable": "Esta guía no está disponible en este momento",
@@ -903,7 +872,6 @@
     "statedLinksImportHint": "Puedes importar el libro tal como está. Un enlace no encontrado queda como lo escribió el autor.",
     "statedLinksNotStored": "El libro se ha importado y su texto está guardado, pero no se han guardado sus enlaces a la legislación y la jurisprudencia.",
     "statedLinksSummary": "Enlaces: {stated}. Encontrados: {found}. No encontrados: {notFound}. Sin comprobar: {notChecked}.",
-    "statedLinksTruncated": "Solo se muestran los primeros {count}.",
     "statedLinksUnavailable": "Ahora no se han podido comprobar los enlaces. La importación los volverá a comprobar.",
     "statusLinkingFailed": "Faltan los enlaces a la legislación",
     "statusLinkingLaw": "Enlazando la legislación…",
@@ -940,7 +908,7 @@
       "availabilityMatter": "Un asunto",
       "availabilityMatterBadgeHelp": "Disponible solo en un asunto.",
       "availabilityMatterHelp": "Solo se puede usar en este asunto. No se puede cambiar después.",
-      "availabilityOrganization": "Toda la organización",
+      "availabilityOrganization": "Todos los clientes y asuntos",
       "availabilityTeamNeedsMatter": "Para compartir una habilidad con el equipo, elija el asunto al que está destinada. No se puede cambiar después.",
       "blindTests": {
         "addPoint": "Añadir un punto",
@@ -1110,6 +1078,16 @@
         "fromTemplate": "Empezar desde una plantilla",
         "fromYourLibrary": "De tu biblioteca",
         "haveFiles": "Ya tengo los archivos",
+        "interview": {
+          "check": "3. Revisión",
+          "choose": "Elige una respuesta o escribe la tuya.",
+          "colleagues": "4. Equipo",
+          "own": "Mi propia respuesta",
+          "ownHint": "Describe otro papel o enfoque.",
+          "sources": "2. Fuentes",
+          "task": "1. Tarea",
+          "write": "Primero escribe tu respuesta."
+        },
         "keptAsTheyAre": "Se conservan tal cual",
         "lawAsOf": "Legislación a {date}",
         "letStellaBuild": "Prefiero que la cree stella",
@@ -1163,6 +1141,81 @@
         "trigger": "Cambiar de archivo"
       },
       "howItRuns": "Cómo se ejecuta",
+      "icons": {
+        "change": "Cambiar icono: {name}",
+        "groups": {
+          "company": "Empresa y finanzas",
+          "contracts": "Contratos e inmuebles",
+          "disputes": "Tribunales y litigios",
+          "people": "Personas y familia",
+          "public": "Derecho público y regulación",
+          "work": "Tipos de trabajo"
+        },
+        "names": {
+          "accident": "Accidente",
+          "advertising": "Publicidad",
+          "agriculture": "Agricultura y alimentación",
+          "arbitration": "Arbitraje",
+          "argument": "Argumento",
+          "aviation": "Aviación",
+          "banking": "Banca",
+          "calculation": "Cálculo",
+          "cap": "Habilidad",
+          "checklist": "Lista de comprobación",
+          "company": "Sociedad",
+          "compare": "Comparación",
+          "construction": "Construcción",
+          "consumer": "Consumidor",
+          "contract": "Contrato",
+          "court": "Tribunal",
+          "criminal": "Derecho penal",
+          "deadline": "Plazo",
+          "education": "Educación",
+          "employment": "Empleo",
+          "energy": "Energía",
+          "enforcement": "Ejecución",
+          "environment": "Medio ambiente",
+          "evidence": "Pruebas",
+          "family": "Familia",
+          "health": "Salud",
+          "hearing": "Vista",
+          "immigration": "Inmigración",
+          "inheritance": "Herencia",
+          "insolvency": "Insolvencia",
+          "insurance": "Seguro",
+          "invention": "Invención",
+          "investment": "Inversión",
+          "lease": "Alquiler",
+          "letter": "Carta",
+          "media": "Medios y derechos de autor",
+          "medicine": "Medicamentos",
+          "meeting": "Notas de reunión",
+          "merger": "Fusiones y adquisiciones",
+          "money": "Dinero",
+          "negotiation": "Negociación",
+          "notary": "Notaría",
+          "planning": "Urbanismo",
+          "presentation": "Presentación",
+          "privacy": "Privacidad",
+          "procurement": "Compras",
+          "property": "Inmueble",
+          "redaction": "Ocultación de datos",
+          "research": "Investigación jurídica",
+          "risk": "Riesgo",
+          "security": "Seguridad",
+          "shipping": "Transporte marítimo",
+          "sport": "Deporte",
+          "strategy": "Estrategia",
+          "summary": "Resumen",
+          "tax": "Impuestos",
+          "technology": "Tecnología",
+          "timeline": "Cronología",
+          "trademark": "Marca",
+          "translation": "Traducción",
+          "transport": "Transporte"
+        },
+        "search": "Buscar iconos"
+      },
       "importFailureFetch": "No se pudo cargar la fuente de la habilidad.",
       "importFailureIntegrity": "La fuente de la habilidad cambió después de detectarla. Revísala de nuevo.",
       "importFailureLimit": "Se alcanzó el límite de habilidades.",
@@ -1175,7 +1228,7 @@
       "importedSkills": "{count, plural, one {Se importó # habilidad} other {Se importaron # habilidades} many {Se importaron # habilidades}}",
       "invalidPath": "Usa una ruta relativa. Los nombres de archivos y carpetas no pueden ser . ni .., empezar ni terminar con un espacio, terminar en punto ni contener \\ : * ? \" |, corchetes angulares ni caracteres de control.",
       "invocationAuto": "Automáticamente",
-      "invocationAutoHelp": "La IA puede usar esta habilidad por su cuenta cuando encaje con la solicitud.",
+      "invocationAutoHelp": "stella la usa por sí misma cuando encaja con tu solicitud.",
       "invocationManual": "Solo cuando se invoque",
       "invocationManualHelp": "Solo se usa cuando la invocas con / o la añades a tu mensaje.",
       "license": "Licencia: {license}",
@@ -1204,6 +1257,36 @@
       "newFilePathPlaceholder": "carpeta/notas.md",
       "newFolder": "Nueva carpeta",
       "newSkill": "Nueva habilidad",
+      "overview": {
+        "audienceClient": "Puede usarla quien tenga acceso a un asunto de su cliente",
+        "audienceMatter": "Puede usarla quien tenga acceso a su asunto",
+        "audienceNone": "No está publicada, así que nadie más puede usarla",
+        "audiencePrivate": "Solo tú puedes usarla",
+        "audienceTeam": "Todo el despacho puede usarla",
+        "byLine": "Comparar línea por línea",
+        "citationsAtBuild": "Las citas se comprobaron al crear la habilidad",
+        "citationsChanged": "Cambios desde la última comprobación",
+        "citationsNone": "No se comprobaron las citas",
+        "citationsRead": "Leer el texto",
+        "citationsSome": "Algunas citas siguen abiertas",
+        "citationsSomeBody": "stella no pudo encontrarlas. Revísalas antes de confiar en la habilidad.",
+        "firstSkill": "Cuenta cómo abordas una tarea y en qué fuentes te apoyas. Tú y tus compañeros podréis trabajar con ella de esa forma.",
+        "lastCheck": "Última comprobación el {date}",
+        "ownSkills": "Habilidades de tu despacho",
+        "sceneAsk": "¿Puede el arrendatario dejar antes este contrato?",
+        "sceneClause": "Cláusula 12.3 y nuestra carta del 4 de mayo",
+        "sceneFound": "Sí, si el aviso llega antes del 31 de marzo",
+        "seeTest": "Ver los puntos",
+        "stellaSkills": "Incluidas en stella",
+        "testNone": "Aún no se ha probado en un asunto terminado",
+        "testNoneBody": "Verás qué puntos encuentra, comparados con cómo terminó el asunto.",
+        "testScore": "Con tu habilidad, {found, number} de {total, number} puntos en un asunto terminado",
+        "testWithout": "Antes, {found, number} de {total, number}.",
+        "text": "Leer o cambiar el texto",
+        "tryIt": "Probar",
+        "usage": "{people, plural, one {# persona la usó} many {# personas la usaron} other {# personas la usaron}} {times, plural, one {una vez} many {# veces} other {# veces}} en los últimos {days, number} días.",
+        "usageNone": "Nadie la ha usado en los últimos {days, number} días."
+      },
       "packageUnavailable": "Aún no se pueden proponer cambios en los archivos de la habilidad.",
       "pdfPreviewSoon": "La vista previa de PDF estará disponible cuando se admitan recursos binarios en las habilidades.",
       "publishing": {
@@ -1261,6 +1344,25 @@
       "selectFiles": "Seleccionar archivos",
       "selectSkillToImport": "Seleccione al menos una habilidad.",
       "selectionLimit": "Selecciona hasta {count, plural, one {# habilidad} many {# habilidades} other {# habilidades}} a la vez.",
+      "settingsPage": {
+        "auto": "Cuando stella vea que encaja",
+        "command": "Comando de chat",
+        "downloadBody": "La habilidad con todos sus archivos.",
+        "icon": "Icono",
+        "manual": "Solo cuando la elijo",
+        "off": "Desactivada",
+        "offBody": "No se puede usar en el chat.",
+        "on": "Activada",
+        "onBody": "Se puede usar en el chat.",
+        "switchOff": "Desactivar",
+        "switchOn": "Activar",
+        "who": "Quién puede usarla",
+        "whoClient": "Quien tenga acceso a un asunto de ese cliente",
+        "whoFixed": "Todavía no se puede cambiar.",
+        "whoMatter": "Quien tenga acceso a ese asunto",
+        "whoPrivate": "Solo yo",
+        "whoTeam": "Todo el despacho"
+      },
       "skippedFiles": "{count, plural, one {# archivo no se importó} other {# archivos no se importaron} many {# archivos no se importaron}}",
       "skippedReasonNotUtf8Text": "No es texto UTF-8",
       "skippedReasonOutsideSkillFolder": "Fuera de la carpeta de la habilidad",
@@ -1656,9 +1758,6 @@
       "tools": {
         "description": "Habilidades, integraciones y herramientas siempre disponibles que la IA puede usar en el chat",
         "title": "Herramientas"
-      },
-      "workflows": {
-        "description": "Automatiza el trabajo con documentos mediante flujos de trabajo reutilizables de varios pasos."
       }
     },
     "skills": {
@@ -1834,46 +1933,9 @@
       "title": "Contribuir una herramienta"
     },
     "discovery": {
-      "allBody": "Explora flujos de trabajo reutilizables, fuentes de datos públicas de confianza y funciones incluidas en stella.",
-      "allTitle": "Todas las herramientas",
-      "aresBody": "Busca una organización checa por su nombre o IČO en el registro oficial ARES.",
-      "contractReviewBody": "Revisa contratos mercantiles cláusula por cláusula conforme a un playbook de negociación, con las desviaciones y propuestas de modificación claramente señaladas.",
-      "editorsPick": "Selección de los editores",
-      "exampleReview": "Revisión de ejemplo",
-      "featuredTitle": "Empieza con un flujo de trabajo",
-      "fromCommunity": "De la comunidad",
-      "groups": {
-        "dataSources": "Fuentes de datos e integraciones",
-        "dataSourcesBody": "Conecta registros oficiales y servicios especializados cuando un asunto requiera información externa.",
-        "included": "Incluido con stella",
-        "includedBody": "Funciones esenciales listas para usar sin añadir otra habilidad ni otra cuenta.",
-        "skillsBody": "Flujos de trabajo jurídicos reutilizables con instrucciones que puedes revisar antes de añadirlos."
-      },
-      "heroBody": "Busca por tarea, jurisdicción o fuente. Puedes revisar cada herramienta antes de añadirla a tu espacio de trabajo.",
-      "heroTitle": "¿En qué estás trabajando?",
-      "howBody": "Una habilidad reúne un método jurídico en instrucciones que puedes consultar. Añádela una vez y reutiliza el mismo enfoque cada vez que surja la tarea.",
-      "howTitle": "¿Qué es una habilidad?",
-      "includedBadge": "Incluido",
-      "jurisRankBody": "Evalúa la autoridad de los precedentes de la Corte Suprema argentina a través de su influencia en las citas y la evolución doctrinal.",
-      "noResults": "Todavía no hay herramientas que coincidan con esta búsqueda.",
-      "openSkill": "Ver cómo funciona",
       "review": {
-        "aligned": "Conforme",
-        "governingLaw": "Ley aplicable",
-        "liabilityCap": "Límite de responsabilidad",
-        "missing": "No indicado",
-        "outsidePlaybook": "Fuera del playbook",
-        "termination": "Extinción"
-      },
-      "searchPlaceholder": "¿Qué necesitas hacer?",
-      "tasks": {
-        "prepareDocuments": "Preparar documentos",
-        "protectClientData": "Proteger los datos del cliente",
-        "researchPrecedents": "Investigar precedentes",
-        "reviewAgreements": "Revisar contratos",
-        "verifyOrganizations": "Verificar una organización"
-      },
-      "tasksTitle": "O elige una tarea"
+        "liabilityCap": "Límite de responsabilidad"
+      }
     },
     "documentation": "Documentación",
     "downloadUpstream": "Descargar el archivo de origen",
@@ -1889,7 +1951,6 @@
     "missingFromCatalogue": "Esta herramienta no figura en el catálogo de su organización.",
     "nativeToolInfo": "Esta es una función incorporada de stella. Habilítala desde tu espacio de trabajo para usarla en el chat.",
     "notFound": "No se ha encontrado la herramienta.",
-    "practiceArea": "Área de práctica",
     "practiceAreas": {
       "bankingFinance": "Banca y finanzas",
       "capitalMarkets": "Mercados de capitales",
@@ -2044,6 +2105,7 @@
     "showFullProvision": "Mostrar la disposición completa",
     "showInText": "Ver en el texto",
     "sortNeedsYear": "Elija un año en los filtros para ordenar por esta columna.",
+    "statedUntil": "indicado hasta el {date}",
     "statedWindow": "Fechas indicadas por el editor: {range}",
     "status": {
       "current": "En vigor",
@@ -2082,6 +2144,7 @@
     "versionChangesNone": "Redacción sin cambios",
     "versionChangesRemoved": "{count, plural, one {# disposición suprimida} other {# disposiciones suprimidas} many {# disposiciones suprimidas}}",
     "versionChangesWords": "{inserted, plural, one {# palabra añadida} other {# palabras añadidas} many {# palabras añadidas}}, {deleted, plural, one {# palabra suprimida} other {# palabras suprimidas} many {# palabras suprimidas}}",
+    "wordingStatedUntil": "desde el {from}, indicado hasta el {date}",
     "wordingVersionUnknown": "No se conoce la fecha de la versión de la redacción"
   }
 }

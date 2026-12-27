@@ -100,7 +100,21 @@ const deductibleAdvance = v.looseObject({
   deductedAmount: moneySchema,
   deductibleAmount: moneySchema,
 });
+const previewBalance = v.looseObject({
+  outstandingAmount: moneySchema,
+  excessAmount: moneySchema,
+});
 export const invoiceDetailMoneyResponse = v.looseObject({
+  originalInvoice: v.nullable(
+    v.looseObject({
+      creditPreview: v.nullable(
+        v.looseObject({
+          current: previewBalance,
+          projected: previewBalance,
+        }),
+      ),
+    }),
+  ),
   ...invoiceAmounts,
   refundedAmount: moneySchema,
   refundLimit: v.nullable(moneySchema),

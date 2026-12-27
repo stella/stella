@@ -9,7 +9,9 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   containsModelRoleControlTokens,
+  documentPrompt,
   neutralizePromptText,
+  promptDirective,
   promptJson,
   promptJsonLists,
   quotedPromptName,
@@ -419,4 +421,15 @@ describe("a quoted name", () => {
       ),
     );
   });
+});
+
+test("document prompts preserve task instructions and delimit each source once", () => {
+  const request = documentPrompt`${promptDirective("Translate into Czech.")}
+Name: ${"Draft.docx"}
+Text: ${"First line\nSecond line"}`;
+  const [task, name, body] = request.split(UNTRUSTED_CONTENT_OPEN);
+  expect(task).toContain("Translate into Czech.");
+  expect(name).toBe(`\nDraft.docx\n${UNTRUSTED_CONTENT_CLOSE}\nText: `);
+  expect(body).toBe(`\nFirst line\nSecond line\n${UNTRUSTED_CONTENT_CLOSE}`);
+  expect(request.split(UNTRUSTED_CONTENT_CLOSE)).toHaveLength(3);
 });

@@ -6,6 +6,7 @@ import {
   createBilledClient,
   createBilledMatter,
   createSeller,
+  pressNext,
   setUpBilling,
 } from "../helpers/billing";
 import { e2eEnv } from "../helpers/env";
@@ -85,7 +86,9 @@ test(
         .getByRole("option", { name: matter.name })
         .first()
         .click(ready);
-      await logTime.getByRole("spinbutton", { name: "Hours" }).fill("1");
+      await logTime
+        .getByRole("textbox", { name: "Duration", exact: true })
+        .fill("60 min");
       await logTime
         .getByRole("textbox", { name: "Description", exact: true })
         .fill("Checked the translation against the original");
@@ -179,18 +182,20 @@ test(
       await page
         .getByRole("button", { name: "Continue to details", exact: true })
         .click(ready);
-      await page
-        .getByRole("button", { name: "Continue to issue", exact: true })
-        .click(ready);
+      await pressNext(
+        page.getByRole("button", { name: "Continue to issue", exact: true }),
+        ready,
+      );
       await expect(
         page.getByRole("heading", { name: "€159.72", exact: true }),
       ).toBeVisible(ready);
       await expect(
         page.getByText("Excl. VAT €132.00 · VAT €27.72"),
       ).toBeVisible(ready);
-      await page
-        .getByRole("button", { name: "Save as draft", exact: true })
-        .click(ready);
+      await pressNext(
+        page.getByRole("button", { name: "Save as draft", exact: true }),
+        ready,
+      );
       await page
         .getByRole("link", { name: "Open invoice", exact: true })
         .click(ready);

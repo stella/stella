@@ -18,12 +18,18 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import {
+  toLiveKind,
+  toLiveNotification,
+} from "@/api/lib/notifications/live-notifications";
+import type { LiveNotification } from "@/api/lib/notifications/live-notifications";
+import {
   inNotificationInbox,
   readNotificationItems,
   readUnreadCountInTx,
   sameNotificationItem,
 } from "@/api/lib/notifications/notification-items";
 import type { NotificationInbox } from "@/api/lib/notifications/notification-items";
+import { readMuteStates } from "@/api/lib/notifications/notification-mutes";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 
@@ -41,9 +47,10 @@ const config = {
     "List the caller's own notifications in their active organization, one row " +
     "per item they are about, newest first, with how many items are unread. " +
     "Each row says the item's newest news and how many of its events are " +
-    "unread. Notifications are awareness pointers (mentions, comments, " +
-    "finished exports, flow-run outcomes, announcements) and carry no work " +
-    "state; they are read or unread and nothing else.",
+    "unread, and whether the caller silenced the item. Notifications are " +
+    "awareness pointers (mentions, comments, finished exports, " +
+    "announcements) and carry no work state; they are read or unread and " +
+    "nothing else.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -116,16 +123,18 @@ const newestEventIds = (
     .limit(limit);
 };
 
-type PageRow = Pick<
-  typeof notifications.$inferSelect,
-  | "commentId"
-  | "documentComment"
-  | "entityId"
-  | "entityType"
-  | "id"
-  | "kind"
-  | "metadata"
-  | "readAt"
+type PageRow = LiveNotification<
+  Pick<
+    typeof notifications.$inferSelect,
+    | "commentId"
+    | "documentComment"
+    | "entityId"
+    | "entityType"
+    | "id"
+    | "kind"
+    | "metadata"
+    | "readAt"
+  >
 >;
 
 /**
@@ -201,7 +210,9 @@ const readUnreadEvents = async (
     .where(inArray(notifications.id, pointing))
     .limit(pointing.length);
   for (const { id, count: unreadEvents, ...toldEvent } of found) {
-    unread.set(id, { count: unreadEvents, told: toldEvent });
+    const kind =
+      toLiveKind(toldEvent.kind) ?? panic("The inbox holds only live kinds");
+    unread.set(id, { count: unreadEvents, told: { ...toldEvent, kind } });
   }
   return unread;
 };
@@ -237,7 +248,7 @@ const listNotifications = createSafeRootHandler(
 
     const { items, rows, unreadByRow, unreadCount } = yield* Result.await(
       safeDb(async (tx) => {
-        const pageRows = await tx
+        const storedRows = await tx
           .select({
             id: notifications.id,
             kind: notifications.kind,
@@ -261,8 +272,23 @@ const listNotifications = createSafeRootHandler(
           )
           .orderBy(desc(notifications.createdAt), desc(notifications.id))
           .limit(limit + 1);
+        const pageRows = storedRows.map(
+          (row) =>
+            toLiveNotification(row) ?? panic("The inbox holds only live kinds"),
+        );
+        const muteStates = await readMuteStates(
+          tx,
+          pageRows.map(({ entityId, entityType }) => ({
+            entityId,
+            entityType,
+            userId: user.id,
+          })),
+        );
         return {
-          rows: pageRows,
+          rows: pageRows.map((row, index) => ({
+            ...row,
+            muteState: muteStates[index] ?? null,
+          })),
           items: await readNotificationItems(tx, pageRows),
           unreadByRow: await readUnreadEvents(tx, inbox, pageRows),
           // Counted server-side on every page so the badge is the truth for the
@@ -280,13 +306,16 @@ const listNotifications = createSafeRootHandler(
     });
 
     return Result.ok({
-      items: page.items.map(({ item, row }) =>
-        toNotificationListItem(
+      items: page.items.map(({ item, row }) => ({
+        ...toNotificationListItem(
           row,
           unreadByRow.get(row.id),
           item ?? panic("Every listed row has its item read"),
         ),
-      ),
+        // Null for what cannot be silenced: some item types, and an item
+        // that is gone or out of the caller's reach.
+        muteState: item?.status === "unavailable" ? null : row.muteState,
+      })),
       nextCursor: page.nextCursor,
       limit: page.limit,
       unreadCount,

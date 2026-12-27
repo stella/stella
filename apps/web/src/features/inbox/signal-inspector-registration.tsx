@@ -1,9 +1,12 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { InboxIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
@@ -30,14 +33,11 @@ const SignalRailIcon = ({
 
 const SignalView = (
   props: InspectorViewRenderProps<InboxSignalViewPayload>,
-) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazySignalInspectorView {...props} />
-  </Suspense>
-);
+) => <LazySignalInspectorView {...props} />;
 
 registerInspectorView<InboxSignalViewPayload>({
   type: INBOX_SIGNAL_VIEW,
+  audience: INSPECTOR_VIEW_AUDIENCE.member,
   render: SignalView,
   railIcon: SignalRailIcon,
   validate: isInboxSignalViewPayload,

@@ -67,13 +67,19 @@
     "changeInSettings": "Inicia sesión en stella para cambiar la configuración de correo.",
     "confirmAction": "Desactivar estos correos",
     "confirmAllAction": "Desactivar todos los correos",
-    "confirmBody": "Desactiva los correos de este tipo de notificación o todos los correos de notificaciones de stella. Puedes volver a activarlos en tu configuración.",
+    "confirmBody": "Dejarás de recibir correos de este tipo de notificación. Puedes volver a activarlos en tu configuración.",
     "confirmTitle": "¿Dejar de recibir estos correos?",
     "doneAllBody": "Ya no recibirás correos de notificaciones de stella. Puedes volver a activarlos en tu configuración.",
     "doneKindBody": "Ya no recibirás correos de: {kind}. Puedes volver a activarlos en tu configuración de stella.",
     "doneTitle": "Los correos están desactivados",
     "expiredTitle": "Este enlace ha caducado",
     "invalidTitle": "Este enlace no es válido"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Cuando cambia una ley citada en una habilidad que puedes editar, Claude Code o Codex redacta la sugerencia en tu ordenador con tu propia suscripción. Recibe la redacción anterior y la nueva de la disposición y las líneas afectadas de la habilidad.",
+    "running": "Redactando en tu ordenador una sugerencia por un cambio de la ley",
+    "stopped": "Detenido hasta mañana",
+    "title": "Redactar en tu ordenador sugerencias cuando cambia la ley"
   },
   "notifications": {
     "cannotOpen": "Este elemento ya no se puede abrir",
@@ -84,17 +90,23 @@
       "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
       "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
       "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
-      "flowRunAwaitingApproval": "El flujo de trabajo <bdi>{flowName}</bdi> espera tu aprobación",
-      "flowRunCompleted": "El flujo de trabajo <bdi>{flowName}</bdi> ha finalizado",
-      "flowRunFailed": "El flujo de trabajo <bdi>{flowName}</bdi> ha fallado",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
       "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
       "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
       "reportExportFailed": "Error al exportar tu informe",
       "reportExportSucceeded": "Tu informe está listo",
+      "requestAccepted": "<bdi>{actorName}</bdi> ha aceptado tu solicitud",
+      "requestDeclined": "<bdi>{actorName}</bdi> ha rechazado tu solicitud",
+      "requestReopened": "<bdi>{actorName}</bdi> ha reabierto tu solicitud",
       "taskAssigned": "<bdi>{actorName}</bdi> te ha asignado una tarea"
     },
     "loadOlder": "Cargar anteriores",
     "markAllRead": "Marcar todo como leído",
+    "mute": {
+      "mute": "Silenciar esta tarea. Se le seguirá avisando de las menciones.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reactivar las notificaciones de esta tarea"
+    },
     "newCount": "{count, plural, one {# nueva} many {# nuevas} other {# nuevas}}",
     "preferences": {
       "channel": {
@@ -118,17 +130,9 @@
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",
           "title": "Comentarios en tareas"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Cuando un flujo de trabajo espera tu aprobación.",
-          "title": "Aprobaciones"
-        },
-        "flowRunCompleted": {
-          "description": "Cuando termina un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo finalizados"
-        },
-        "flowRunFailed": {
-          "description": "Cuando falla un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo fallidos"
+        "inboxItemPassedOn": {
+          "description": "Cuando alguien te pasa un elemento.",
+          "title": "Elementos que te han pasado"
         },
         "localRunLimitReset": {
           "description": "Cuando el agente de programación de tu computadora puede continuar un chat por el que preguntaste.",
@@ -145,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Cuando está lista una exportación de informe que iniciaste.",
           "title": "Exportaciones de informes listas"
+        },
+        "requestAccepted": {
+          "description": "Cuando alguien acepta una solicitud tuya.",
+          "title": "Solicitudes aceptadas"
+        },
+        "requestDeclined": {
+          "description": "Cuando alguien rechaza una solicitud tuya.",
+          "title": "Solicitudes rechazadas"
+        },
+        "requestReopened": {
+          "description": "Cuando alguien reabre una solicitud tuya.",
+          "title": "Solicitudes reabiertas"
         },
         "taskAssigned": {
           "description": "Cuando alguien te asigna una tarea.",
@@ -461,7 +477,7 @@
       "confirmDelete": "Confirmar eliminación de cuenta",
       "dangerZone": "Zona de peligro",
       "deleteAccount": "Eliminar cuenta",
-      "deleteAccountConfirmDescription": "¿Está seguro de que desea eliminar su cuenta? Perderá el acceso de forma permanente.",
+      "deleteAccountConfirmDescription": "Perderás el acceso para siempre. También se eliminarán los cambios sin guardar en los documentos, salvo si se aplica una retención legal. Descarga primero lo que quieras conservar.",
       "deleteAccountConfirmationLabel": "Escriba esta frase para continuar",
       "deleteAccountConfirmationPhrase": "La eliminación es irreversible.",
       "deleteAccountOtpDescription": "Hemos enviado un código de verificación de 6 dígitos a su correo electrónico. Ingréselo a continuación para confirmar la eliminación.",
@@ -705,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "Todos los miembros",
       "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
+      "aiClientsAllMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Los miembros seleccionados conservarán sus conexiones al limitar el acceso.",
       "aiClientsAllowedMembers": "Solo los miembros que permitas",
       "aiClientsAllowedMembersHint": "Permite a los miembros en la columna Asistentes de IA de la tabla de arriba. Los miembros sin permiso pierden los asistentes de IA que conectaron.",
+      "aiClientsAllowedMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Si desmarcas la opción, se desconectarán los asistentes de ese miembro.",
+      "aiClientsCanConnect": "Puede conectar asistentes de IA",
       "aiClientsDisconnected": "{count, plural, one {Se desconectó # conexión de asistente de IA.} other {Se desconectaron # conexiones de asistentes de IA.} many {Se desconectaron # conexiones de asistentes de IA.}}",
       "aiClientsLimitConfirm": "Limitar el acceso",
       "aiClientsLimitDescription": "{count, plural, =0 {Ningún miembro pierde una conexión de asistente de IA.} one {# miembro sin permiso pierde los asistentes de IA que conectó.} many {# miembros sin permiso pierden los asistentes de IA que conectaron.} other {# miembros sin permiso pierden los asistentes de IA que conectaron.}} Los miembros nuevos no tienen permiso hasta que se lo des.",
@@ -1080,10 +1099,11 @@
       "knowhowGroups": "Grupos de conocimiento",
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
       "lawSuggestions": {
-        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Para ello se usa la clave de IA propia de tu organización.",
+        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Se redacta en el ordenador de un miembro que haya aceptado; si no, con la clave de IA propia de tu organización.",
+        "nobodyAgreed": "No se redacta ninguna sugerencia: tu organización no tiene clave de IA propia y ningún miembro ha aceptado que se use su ordenador.",
         "summary": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción. Nada cambia hasta que alguien aprueba la sugerencia.",
         "title": "Sugerencias cuando cambia la ley",
-        "unavailable": "Añade primero la clave de IA propia de tu organización.",
+        "unavailable": "Añade la clave de IA propia de tu organización o permite las acciones de IA en los ordenadores de los miembros.",
         "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
       },
       "legalPractice": "Práctica jurídica",

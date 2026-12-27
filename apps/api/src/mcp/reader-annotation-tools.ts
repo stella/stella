@@ -56,6 +56,7 @@ import {
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
 import { storedExcerpt } from "@/api/lib/legal-search/statute-text-gaps";
 import { LIMITS } from "@/api/lib/limits";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { brandPersistedLegalReaderAnnotationId } from "@/api/lib/safe-id-boundaries";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
@@ -409,6 +410,7 @@ const handleListTool: TypedMcpToolHandler<
       mine: row.mine,
       authorName: row.authorName,
       createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
       passages: [passage],
     });
   }
@@ -698,8 +700,14 @@ const changeSchema = v.variant("type", [
 
 const updateArgsSchema = nullAsAbsent(
   v.strictObject({
+    expected_updated_at: v.optional(
+      v.pipe(
+        v.string(),
+        v.description("Copy updatedAt from list_reader_annotations."),
+      ),
+    ),
     annotation_id: uuidInputSchema(
-      "The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks.",
+      "annotationId from list_reader_annotations or chat.",
     ),
     change: v.pipe(
       changeSchema,
@@ -740,6 +748,22 @@ const handleUpdateTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
+  const expectedUpdatedAt = parsed.output.expected_updated_at;
+  if (!v.is(expectedUpdatedAtSchema, expectedUpdatedAt)) {
+    return structuredErrorResult({
+      code: "validation_error",
+      message: "Pass expected_updated_at from the version you read.",
+      hint: "Call list_reader_annotations and copy the annotation’s updatedAt as expected_updated_at.",
+      issues: [
+        {
+          path: "expected_updated_at",
+          message:
+            "Copy the original updatedAt timestamp into expected_updated_at.",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
+    });
+  }
   const annotationId = brandPersistedLegalReaderAnnotationId(
     parsed.output.annotation_id,
   );
@@ -748,6 +772,7 @@ const handleUpdateTool: TypedMcpToolHandler<
     updateReaderAnnotationHandler({
       annotationId,
       change: toHandlerChange(parsed.output.change),
+      expectedUpdatedAt,
       organizationId: context.organizationId,
       reach: DOCUMENT_ANNOTATION_REACH,
       recordAuditEvent: context.recordAuditEvent,
@@ -889,7 +914,7 @@ const READER_ANNOTATION_TOOL_DEFINITIONS = [
       openWorldHint: false,
       readOnlyHint: false,
     },
-    description: `Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. ${MARK_OWNERSHIP}`,
+    description: `Edit a highlight or comment. ${MARK_OWNERSHIP}`,
     inputSchema: updateArgsSchema,
     access: "write",
     accountAccess: "sandbox",

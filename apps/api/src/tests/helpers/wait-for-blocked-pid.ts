@@ -13,6 +13,16 @@ export const isBlockedBy = async (
   return rows.at(0)?.waiting === true;
 };
 
+/** Whether any session of this database waits on a lock `holdingPid` holds. */
+export const isBlockingAny = async (observer: SQL, holdingPid: number) => {
+  const rows = await observer<{ blocking: boolean }[]>`select exists (
+      select 1 from pg_stat_activity
+      where datname = current_database()
+        and ${holdingPid}::int = any(pg_blocking_pids(pid))
+    ) as blocking`;
+  return rows.at(0)?.blocking === true;
+};
+
 // Observe the server lock wait before releasing or terminating either session.
 export const waitForBlockedPid = async (observer: SQL, pair: LockPair) => {
   const deadline = performance.now() + 3000;

@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Betrifft {count, plural, one {# Passage} other {# Passagen}} im Skill „<bdi>{skillName}</bdi>“",
       "openSkill": "Skill öffnen",
-      "transitional": "Übergangsbestimmungen"
+      "transitional": "Übergangsbestimmungen",
+      "waiting": "Der Vorschlag wartet bis {date} auf den Computer eines Mitglieds."
     },
     "origin": {
       "manual": "Kollege",
@@ -584,7 +585,6 @@
     "noTasksAssigned": "Keine Aufgaben zugewiesen",
     "noWorkInQueue": "Keine Arbeit in dieser Warteschlange",
     "notFound": "Aufgabe nicht gefunden",
-    "openWorkflowRun": "Arbeitsablauf-Ausführung öffnen",
     "overdue": "Überfällig",
     "overdueDueDate": "<status>Überfällig</status> · {date}",
     "owner": "Bearbeitet von",
@@ -697,6 +697,7 @@
       "moveOption": "Verschieben (Original löschen)",
       "moved": "In Akte verschoben",
       "noOtherMatters": "Keine anderen Akten verfügbar",
+      "notMovedCount": "{count, plural, one {# Element wurde nicht verschoben} other {# Elemente wurden nicht verschoben}}",
       "operation": "Vorgang",
       "rootFolder": "(Stammordner)",
       "sourceChanged": "Das Element wurde während des Verschiebens geändert. Versuchen Sie es erneut.",
@@ -704,10 +705,22 @@
       "sourceInUse": "Das Element wird gerade verwendet. Schließen Sie die Verarbeitung, Bearbeitung, Zusammenarbeit oder Unterzeichnung ab und versuchen Sie es erneut.",
       "sourceListItem": "Dieses Element gehört zu einer Liste und kann weder kopiert noch verschoben werden. Legen Sie es in der Liste an, in der Sie es benötigen.",
       "sourceReferenced": "Dieses Element ist mit Zeiteinträgen oder Ausgaben verknüpft und kann nicht verschoben werden.",
+      "sourceUnavailable": "Dieses Element kann derzeit nicht verschoben werden. Sie können es stattdessen kopieren.",
+      "sourceUnsavedCopy": "Ein Dokument hier hat eine nicht gespeicherte Kopie. Bevor dieses Element verschoben werden kann, muss die Person, die sie verfasst hat, darüber entscheiden.",
       "sourceVersionLimit": "Dieses Element hat zu viele Versionen oder Feldwerte und kann nicht verschoben werden.",
       "targetFolder": "Zielordner (optional)",
       "targetMatter": "Zielakte",
-      "title": "In Akte kopieren"
+      "taskLinksCount": "{count, plural, one {# Verknüpfung mit einer Aufgabe} other {# Verknüpfungen mit Aufgaben}}",
+      "taskLinksDescription": "Verknüpfungen mit Aufgaben können nicht in eine andere Akte übernommen werden. Beim Verschieben {count, plural, one {wird # Verknüpfung} other {werden # Verknüpfungen}} entfernt.",
+      "taskLinksDescriptionSeveral": "Verknüpfungen mit Aufgaben können nicht in eine andere Akte übernommen werden. Beim Verschieben werden die Verknüpfungen dieser Elemente entfernt:",
+      "taskLinksNotConfirmed": "Beim Verschieben dieses Elements {count, plural, one {wird # Verknüpfung mit einer Aufgabe} other {werden # Verknüpfungen mit Aufgaben}} entfernt. Verschieben Sie es erneut und bestätigen Sie dies.",
+      "taskLinksTitle": "Ohne Verknüpfungen mit Aufgaben verschieben?",
+      "title": "In Akte kopieren",
+      "unsavedColleagueDraft": "{editorName} hat Änderungen in \"{documentName}\", die nicht als Version gespeichert sind. Bitten Sie darum, sie zu speichern oder zu verwerfen, und verschieben Sie das Dokument dann erneut.",
+      "unsavedOwnDesktopEdit": "Ihre Änderungen an \"{documentName}\" aus der stella-Desktop-App sind nicht als Version gespeichert. Schließen Sie die Bearbeitung in der App ab. Falls das nicht möglich ist, laden Sie die Kopie von Ihrem Computer als neue Version hoch und verschieben Sie das Dokument später.",
+      "unsavedOwnDraft": "Sie haben Änderungen in \"{documentName}\", die nicht als Version gespeichert sind. Öffnen Sie das Dokument, speichern oder verwerfen Sie die Änderungen und verschieben Sie es dann erneut.",
+      "unsavedRecoveryDraft": "Zu \"{documentName}\" gibt es einen gespeicherten Entwurf in der Spalte \"{columnName}\", die in der anderen Akte fehlt. Fügen Sie dort diese Dateispalte hinzu und verschieben Sie das Dokument dann erneut.",
+      "unsavedSharedEdit": "\"{documentName}\" enthält gemeinsame Änderungen, die nicht als Version gespeichert sind. Öffnen Sie das Dokument, speichern Sie sie als Version und verschieben Sie es dann erneut."
     },
     "create": {
       "matterName": "Name der Akte",
@@ -756,7 +769,7 @@
     "entitiesCount": "{count, plural, one {# Element} other {# Elemente}}",
     "fields": {
       "calculating": "Berechnung…",
-      "errored": "Fehler",
+      "errored": "Antwort fehlgeschlagen",
       "formatNotSupported": "Format nicht unterstützt",
       "recordChoose": "{count, plural, one {# Treffer bestätigen} other {Aus # Treffern auswählen}}",
       "recordCount": "{count, plural, one {# Eintrag} other {# Einträge}}",
@@ -778,6 +791,8 @@
         "title": "Word-Vorlagenverknüpfungen entfernen?",
         "unknownLocation": "Vorlagenspeicherort: eine Adresse, die stella nicht prüfen kann"
       },
+      "changedElsewhere": "Jemand anderes hat diese Datei während Ihrer Bearbeitung geändert. Ihr Text wurde nicht gespeichert, ist aber noch hier. Kopieren Sie ihn, bevor Sie die Datei schließen oder die Seite neu laden.",
+      "changedMeanwhile": "Jemand anderes hat diese Datei während Ihrer Bearbeitung gespeichert. Ihr Text bleibt erhalten und wird mit der neuen Version verglichen. Speichern Sie erneut, um sie zu ersetzen.",
       "checkingFiles": "Dateien werden geprüft…",
       "desktopEdit": {
         "accountRequiredTitle": "Verbinden Sie stella desktop mit Ihrem Konto",
@@ -1263,7 +1278,6 @@
       "noRecentDocuments": "Zuletzt wurde kein Dokument geändert",
       "noUpcomingTasks": "Keine anstehenden Aufgaben",
       "recentActivity": "Letzte Aktivität",
-      "runningWorkflows": "{count, plural, one {# Workflow läuft} other {# Workflows laufen}}",
       "timeAndTeam": "Zeit & Team",
       "timeThisWeek": "Zeit diese Woche",
       "totalItems": "Einträge",
@@ -1578,9 +1592,11 @@
         "locked": "Gesperrt",
         "unlock": "Zelle entsperren"
       },
+      "pageNumbers": "Seitenzahlen",
       "portraitDescription": "Drehen Sie das Gerät ins Querformat, um die ganze Tabelle zu sehen, oder zeigen Sie sie trotzdem hier an.",
       "portraitReveal": "Trotzdem anzeigen",
       "portraitTitle": "Ins Querformat drehen",
+      "rowHeight": "Zeilenhöhe",
       "tightContent": "Kompakt",
       "wrapContent": "Text umbrechen"
     },
@@ -1618,6 +1634,7 @@
       "exportXlsx": "XLSX exportieren",
       "filter": "Filtern",
       "filterByPlaceholder": "Filtern nach…",
+      "filterLimit": "Eine Ansicht kann höchstens {limit, number} Filter haben. Entfernen Sie einen, um einen weiteren hinzuzufügen.",
       "filtersWithCount": "{count, plural, one {# Filter} other {# Filter}}",
       "findAllColumns": "Alle Spalten",
       "findColumnMetadataNotSearchable": "Diese Spalte sortieren statt durchsuchen",
@@ -1700,6 +1717,7 @@
         "week": "Woche"
       },
       "useTemplate": "Voreinstellung verwenden…",
+      "view": "Ansicht",
       "viewSettings": "Ansichtseinstellungen",
       "viewSettingsFiltersActive": "Ansichtseinstellungen, Filter aktiv",
       "viewSettingsFiltersAndSortActive": "Ansichtseinstellungen, Filter und Sortierung aktiv",

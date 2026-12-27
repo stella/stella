@@ -9,9 +9,18 @@ import { ChatSurfacePresenceContext } from "@/features/chat/chat-surface-presenc
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 
+/**
+ * What a mounted surface gives its runtime. It always says which matters its
+ * requests name; `undefined` is a surface that shows none, whose requests
+ * leave the thread's stored matters alone.
+ */
+type MountedChatSurfaceContext = ChatSurfaceContext & {
+  getContextMatterIds: ChatSurfaceContext["getContextMatterIds"];
+};
+
 type UseChatThreadRuntimeArgs = {
   activeOrganizationId: string;
-  context: ChatSurfaceContext;
+  context: MountedChatSurfaceContext;
   /** The pure-data result of `useSuspenseQuery(chatThreadOptions(...))`. */
   data: ChatThreadFetched;
   key: ChatThreadRef;

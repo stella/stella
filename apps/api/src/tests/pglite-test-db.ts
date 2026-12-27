@@ -55,6 +55,10 @@ import {
 import { currentTestSnapshot } from "@/api/tests/pglite-current-snapshot";
 import { openTestDatabase } from "@/api/tests/pglite-direct-snapshot";
 import {
+  readCatalogPolicies,
+  restoreCatalogPolicies,
+} from "@/api/tests/pglite-policies";
+import {
   createSchemaPglite,
   installPgliteAccountAuditRls,
   installPgliteAgentSkillRevisionTrigger,
@@ -1127,6 +1131,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   for (const statement of sqlStatements) {
     await db.execute(sql.raw(statement));
   }
+  const schemaPolicies = await readCatalogPolicies(client);
   await db.insert(schema.caseLawVisibilityRevision).values({
     id: schema.CASE_LAW_VISIBILITY_REVISION_ID,
     revision: 0n,
@@ -1222,6 +1227,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteLegalHoldDeleteBackstop(db);
   await installPgliteLegalHoldReads(db);
   await installPgliteClientContactsRead(db);
+  await restoreCatalogPolicies(client, schemaPolicies);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 

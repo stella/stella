@@ -93,10 +93,6 @@
       "Cannot access refs during render"
     ]
   },
-  "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts::useCreateBBoxes": {
-    "memos": 1,
-    "reasons": ["Cannot access refs during render"]
-  },
   "apps/web/src/components/workspaces/row-actions.tsx::RowActions": {
     "memos": 0,
     "reasons": [

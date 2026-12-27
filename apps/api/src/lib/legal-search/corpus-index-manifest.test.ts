@@ -69,7 +69,7 @@ const EXPECTED_DIGESTS = {
   case_law_v12:
     "e5823ae6f0db6d8640b79a1363c1b53d53220f57d81f2104e38b5c56ac0feb95",
   case_law_v13:
-    "445eb064327a5b3cc47aee989a378bfe8ce9b428df305182cf6acd3244150fe6",
+    "239973b631abeb130de3a88e3d1f28b84ee774952e6e2d2ca3db34dcc54203a6",
   legislation_v2:
     "dc252d8635081d8037e7f9b1aca6713181a27390e8eb6dda54139ae6a1e68583",
   legislation_v3:
@@ -1529,7 +1529,7 @@ test("only case_law_v10 and later write ranking signals, each a stored field not
         // v11 adds the decision's terms and their mark; v12 and v13 also the
         // partial generation's origin marker; v13 the passage kind and the
         // copy's epoch, less the two identifiers.
-        { case_law_v10: 0, case_law_v11: 2, case_law_v12: 3, case_law_v13: 3 }[
+        { case_law_v10: 0, case_law_v11: 2, case_law_v12: 3, case_law_v13: 4 }[
           manifest.generation
         ],
     );
@@ -1719,6 +1719,11 @@ test("case_law_v13 is v11 for United States decisions, split and tagged by passa
       indexed: true,
       stored: true,
       fast: true,
+    }),
+    expect.objectContaining({
+      name: "text_sha256",
+      indexed: false,
+      stored: true,
     }),
   ]);
   const { doc_mapping: _v11DocMapping, ...v11Settings } =

@@ -118,6 +118,7 @@ import {
   scriptedAdapterBase,
   scriptedTurnChunks,
 } from "@/api/tests/helpers/chat-round-trip";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
 import { openTestSend } from "@/api/tests/helpers/provider-send";
 import {
@@ -1762,6 +1763,7 @@ describe("TanStack AI model-ingress guard", () => {
 describe("model dispatch within its admitted action", () => {
   const organizationId = toSafeId<"organization">("org_dispatch_lifetime");
   const dispatchOptions = {
+    analytics: testModelAnalytics(),
     caching: noCaching,
     finishPolicy: "require-complete",
     organizationId,
@@ -3071,6 +3073,7 @@ describe("an unrepaired structured answer falls back once within the approved se
       run: async (admission) =>
         await generateTanStackObjectForTask({
           ...options,
+          analytics: testModelAnalytics(),
           organizationId,
           admission,
           orgAIConfig: {
@@ -5903,6 +5906,7 @@ describe("a model request's failure is recorded once, after its last send", () =
           ...TEXT_REQUEST,
           analytics: sendTakes(
             createTanStackAIAnalyticsCallbacks({
+              usageMetering: "no_organization",
               clock,
               dataClass: "customer",
               feature: "test.request-attempts",
@@ -6088,6 +6092,7 @@ describe("a model request's failure is recorded once, after its last send", () =
   // caller still receives the error that ended the request.
   test("a fault recording an unsent end leaves the request's own error", async () => {
     const family = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       analytics: {
         capture: () => {
           throw new TypeError("The analytics transport is down");

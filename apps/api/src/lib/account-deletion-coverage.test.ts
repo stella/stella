@@ -223,9 +223,7 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["cell_metadata", "created_by", "set null"],
       ["dictation_vocabulary_terms", "created_by", "set null"],
       ["cell_metadata", "updated_by", "set null"],
-      ["chat_browser_site_grants", "user_id", "cascade"],
       ["chat_command_receipts", "user_id", "cascade"],
-      ["chat_limit_reminders", "user_id", "cascade"],
       ["chat_message_revisions", "created_by", "set null"],
       ["chat_message_rewrites", "author_user_id", "set null"],
       ["chat_message_rewrites", "editor_user_id", "set null"],
@@ -236,13 +234,11 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["chat_thread_reader_states", "user_id", "cascade"],
       ["chat_thread_shares", "invited_by_user_id", "cascade"],
       ["chat_thread_shares", "user_id", "cascade"],
-      ["chat_tool_grants", "user_id", "cascade"],
       ["chat_turns", "user_id", "cascade"],
       ["conflict_checks", "decided_by", "set null"],
       ["conflict_checks", "run_by", "set null"],
       ["contact_extraction_uploads", "user_id", "cascade"],
       ["contact_import_requests", "user_id", "cascade"],
-      ["desktop_presence", "user_id", "cascade"],
       ["desktop_time_entry_batches", "user_id", "cascade"],
       ["document_processing_runs", "requested_by", "set null"],
       ["document_review_finding_decisions", "actor_id", "set null"],
@@ -282,6 +278,7 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["matter_deadlines", "proposed_by_user_id", "set null"],
       ["matter_inbound_addresses", "created_by", "set null"],
       ["matter_inbound_addresses", "revoked_by", "set null"],
+      ["notification_mutes", "user_id", "cascade"],
       ["notifications", "user_id", "cascade"],
       ["oauth_grant_revocations", "user_id", "cascade"],
       ["organization_groups", "created_by", "set null"],
@@ -314,7 +311,6 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["time_entry_suggestions", "user_id", "cascade"],
       ["time_entry_timer_states", "user_id", "cascade"],
       ["time_timer_confirmations", "user_id", "cascade"],
-      ["time_timers", "user_id", "cascade"],
       ["usage_allocations", "allocated_by_user_id", "set null"],
       ["usage_lane_counters", "user_id", "cascade"],
       ["usage_seat_assignments", "assigned_by_user_id", "set null"],
@@ -521,6 +517,17 @@ describe("account deletion FK coverage", () => {
         ),
       ).toBe(false);
     }
+  });
+
+  test("kept copies follow private drafts through account cleanup", () => {
+    expect(ACCOUNT_DELETION_MANUAL_TABLES).toContain(
+      schema.unsavedDocumentCopies,
+    );
+    expect(findUserForeignKeys()).toContainEqual({
+      tableName: "unsaved_document_copies",
+      columnName: "created_by",
+      onDelete: "cascade",
+    });
   });
 
   test("every direct FK to the soft-retained user table is handled or tracked", () => {

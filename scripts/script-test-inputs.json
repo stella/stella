@@ -240,6 +240,7 @@
     "scripts/ci-postgres-test-plan.test.ts": ["**"],
     "scripts/ci-pr-depth-workflow.test.ts": ["**"],
     "scripts/ci-pr-pilot.test.ts": ["**"],
+    "scripts/ci-pre-install-scripts.test.ts": ["**"],
     "scripts/ci-result-supersession.test.ts": ["**"],
     "scripts/ci-root-check-inputs.test.ts": ["**"],
     "scripts/ci-root-checks.test.ts": ["**"],
@@ -300,6 +301,7 @@
       "apps/web/src/**"
     ],
     "scripts/design-lint-baseline.test.ts": ["**"],
+    "scripts/derived-output-changes.test.ts": ["**"],
     "scripts/desktop-release-artifacts.test.ts": ["**"],
     "scripts/desktop-release-step.test.ts": ["**"],
     "scripts/detect-desktop-release-changes.test.sh": ["**"],
@@ -349,6 +351,7 @@
     "scripts/flake-gate-rust-census.test.ts": ["**"],
     "scripts/flake-gate-rust.test.ts": ["**"],
     "scripts/flake-gate.test.ts": ["**"],
+    "scripts/flaky-test-evidence.test.ts": ["**"],
     "scripts/flaky-test-history.test.ts": ["**"],
     "scripts/flaky-test-quarantine-action.test.ts": ["**"],
     "scripts/flaky-test-quarantine-preload.test.ts": ["**"],
@@ -388,12 +391,15 @@
     "scripts/install-packed-cli.test.ts": ["**"],
     "scripts/isolated-cluster-test-timeouts.test.ts": ["**"],
     "scripts/journey-coverage.test.ts": ["**"],
-    "scripts/journey-free-surfaces.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
     "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
+    "scripts/legislation-window-readers.test.ts": [
+      "apps/*/src/**",
+      "packages/*/src/**"
+    ],
     "scripts/lint.test.ts": ["**"],
     "scripts/load-verdict-tables.test.ts": [
       "apps/api/scripts/**",
@@ -679,8 +685,13 @@
     "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
+      "packages/scripts/src/code-quality-partition.ts",
       "packages/scripts/src/generated-files.ts",
+      "scripts/ci/check-sources.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/design-lint-baseline.json",
       "scripts/generated-files.ts",
+      "scripts/product-frontend-files.ts",
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
     ],

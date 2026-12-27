@@ -9,11 +9,11 @@ describe("Text", () => {
     const markup = renderToStaticMarkup(<Text variant="section">Recent</Text>);
     expect(markup).toContain('data-slot="text"');
     expect(markup).toContain('data-variant="section"');
-    for (const name of ["text-xs", "text-muted-foreground"]) {
+    for (const name of ["text-sm", "text-foreground"]) {
       expect(markup).toContain(name);
     }
     expect(markup).toContain("font-medium");
-    expect(markup).not.toContain("text-foreground ");
+    expect(markup).not.toContain("text-muted-foreground");
   });
 
   test("defaults to body text in the foreground", () => {

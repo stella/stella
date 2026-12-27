@@ -243,10 +243,6 @@ export const brandPersistedPlaybookDefinitionId = (
 ): SafeId<"playbookDefinition"> =>
   toSafeId<"playbookDefinition">(playbookDefinitionId);
 
-export const brandPersistedFlowDefinitionId = (
-  flowDefinitionId: string,
-): SafeId<"flowDefinition"> => toSafeId<"flowDefinition">(flowDefinitionId);
-
 export const brandPersistedFlowRunId = (flowRunId: string): SafeId<"flowRun"> =>
   toSafeId<"flowRun">(flowRunId);
 
@@ -275,6 +271,10 @@ export const brandPersistedChatThreadCompactionId = (
   chatThreadCompactionId: string,
 ): SafeId<"chatThreadCompaction"> =>
   toSafeId<"chatThreadCompaction">(chatThreadCompactionId);
+
+export const brandPersistedChatSubagentRunId = (
+  value: string,
+): SafeId<"chatSubagentRun"> => toSafeId<"chatSubagentRun">(value);
 
 export const brandPersistedChatMessageId = (
   chatMessageId: string,

@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Grozījumi skar {count, plural, zero {# fragmentu} one {# fragmentu} other {# fragmentus}} prasmē “<bdi>{skillName}</bdi>”",
       "openSkill": "Atvērt prasmi",
-      "transitional": "Pārejas noteikumi"
+      "transitional": "Pārejas noteikumi",
+      "waiting": "Ieteikums gaida dalībnieka datoru līdz {date}."
     },
     "origin": {
       "manual": "Kolēģis",
@@ -584,7 +585,6 @@
     "noTasksAssigned": "Jums nav piešķirtu uzdevumu",
     "noWorkInQueue": "Šajā rindā nav darba",
     "notFound": "Uzdevums nav atrasts",
-    "openWorkflowRun": "Atvērt darbplūsmas izpildi",
     "overdue": "Nokavēts",
     "overdueDueDate": "<status>Termiņš nokavēts</status> · {date}",
     "owner": "Veic",
@@ -697,6 +697,7 @@
       "moveOption": "Pārvietot (dzēst oriģinālu)",
       "moved": "Pārvietots uz lietu",
       "noOtherMatters": "Nav pieejamas citas lietas",
+      "notMovedCount": "{count, plural, zero {# vienumu netika pārvietoti} one {# vienums netika pārvietots} other {# vienumi netika pārvietoti}}",
       "operation": "Darbība",
       "rootFolder": "(Saknes mape)",
       "sourceChanged": "Vienums pārvietošanas laikā tika mainīts. Mēģiniet vēlreiz.",
@@ -704,10 +705,22 @@
       "sourceInUse": "Vienums pašlaik tiek izmantots. Pabeidziet apstrādi, rediģēšanu, sadarbību vai parakstīšanu un mēģiniet vēlreiz.",
       "sourceListItem": "Šis vienums pieder sarakstam, un to nevar kopēt vai pārvietot. Izveidojiet to sarakstā, kurā tas ir vajadzīgs.",
       "sourceReferenced": "Šis vienums ir saistīts ar laika ierakstiem vai izdevumiem, un to nevar pārvietot.",
+      "sourceUnavailable": "Šo vienumu pašlaik nevar pārvietot. Tā vietā varat to kopēt.",
+      "sourceUnsavedCopy": "Kādam dokumentam šeit ir nesaglabāta kopija. Lai vienumu varētu pārvietot, par kopiju jāizlemj tās autoram.",
       "sourceVersionLimit": "Šim vienumam ir pārāk daudz versiju vai lauku vērtību, un to nevar pārvietot.",
       "targetFolder": "Mērķa mape (neobligāti)",
       "targetMatter": "Mērķa lieta",
-      "title": "Kopēt uz lietu"
+      "taskLinksCount": "{count, plural, zero {# saišu ar uzdevumiem} one {# saite ar uzdevumiem} other {# saites ar uzdevumiem}}",
+      "taskLinksDescription": "Saites ar uzdevumiem nevar pārvietot uz citu lietu. Pārvietojot {count, plural, zero {tiks noņemtas # saišu} one {tiks noņemta # saite} other {tiks noņemtas # saites}}.",
+      "taskLinksDescriptionSeveral": "Saites ar uzdevumiem nevar pārvietot uz citu lietu. Pārvietojot tiks noņemtas šo vienumu saites ar uzdevumiem:",
+      "taskLinksNotConfirmed": "Pārvietojot šo vienumu, {count, plural, zero {tiks noņemtas # saišu ar uzdevumiem} one {tiks noņemta # saite ar uzdevumiem} other {tiks noņemtas # saites ar uzdevumiem}}. Pārvietojiet to vēlreiz un apstipriniet.",
+      "taskLinksTitle": "Vai pārvietot bez saitēm ar uzdevumiem?",
+      "title": "Kopēt uz lietu",
+      "unsavedColleagueDraft": "{editorName} dokumentā \"{documentName}\" ir veikti labojumi, kas nav saglabāti kā versija. Palūdziet tos saglabāt vai atmest un pēc tam pārvietojiet dokumentu vēlreiz.",
+      "unsavedOwnDesktopEdit": "Jūsu labojumi dokumentā \"{documentName}\", kas veikti stella darbvirsmas lietotnē, nav saglabāti kā versija. Pabeidziet rediģēšanu lietotnē. Ja tas nav iespējams, augšupielādējiet kopiju no sava datora kā jaunu versiju un pārvietojiet dokumentu vēlāk.",
+      "unsavedOwnDraft": "Dokumentā \"{documentName}\" jums ir labojumi, kas nav saglabāti kā versija. Atveriet dokumentu, saglabājiet vai atmetiet tos un pēc tam pārvietojiet to vēlreiz.",
+      "unsavedRecoveryDraft": "Dokumentam \"{documentName}\" ir saglabāts melnraksts kolonnā \"{columnName}\", kuras otrā lietā nav. Pievienojiet tur šo failu kolonnu un pēc tam pārvietojiet dokumentu vēlreiz.",
+      "unsavedSharedEdit": "Dokumentā \"{documentName}\" ir kopīgi labojumi, kas nav saglabāti kā versija. Atveriet dokumentu, saglabājiet tos kā versiju un pēc tam pārvietojiet to vēlreiz."
     },
     "create": {
       "matterName": "Lietas nosaukums",
@@ -756,7 +769,7 @@
     "entitiesCount": "{count, plural, zero {# vienumu} one {# vienums} other {# vienumi}}",
     "fields": {
       "calculating": "Aprēķina…",
-      "errored": "Kļūda",
+      "errored": "Neizdevās atbildēt",
       "formatNotSupported": "Formāts netiek atbalstīts",
       "recordChoose": "{count, plural, zero {Izvēlieties no # atbilstībām} one {Apstipriniet # atbilstību} other {Izvēlieties no # atbilstībām}}",
       "recordCount": "{count, plural, zero {# ierakstu} one {# ieraksts} other {# ieraksti}}",
@@ -778,6 +791,8 @@
         "title": "Noņemt Word veidņu saites?",
         "unknownLocation": "Veidnes atrašanās vieta: adrese, kuru stella nevar pārbaudīt"
       },
+      "changedElsewhere": "Kāds cits mainīja šo failu, kamēr jūs to rediģējāt. Jūsu teksts netika saglabāts, bet joprojām ir šeit. Nokopējiet to, pirms aizverat vai pārlādējat lapu.",
+      "changedMeanwhile": "Kāds cits saglabāja šo failu, kamēr jūs to rediģējāt. Jūsu teksts ir paturēts un salīdzināts ar jauno versiju. Lai to aizstātu, saglabājiet vēlreiz.",
       "checkingFiles": "Pārbauda failus…",
       "desktopEdit": {
         "accountRequiredTitle": "Savienojiet stella desktop ar savu kontu",
@@ -1263,7 +1278,6 @@
       "noRecentDocuments": "Pēdējā laikā nav mainīts neviens dokuments",
       "noUpcomingTasks": "Nav gaidāmu uzdevumu",
       "recentActivity": "Pēdējā aktivitāte",
-      "runningWorkflows": "{count, plural, zero {# aktīvu darbplūsmu} one {# aktīva darbplūsma} other {# aktīvas darbplūsmas}}",
       "timeAndTeam": "Laiks un komanda",
       "timeThisWeek": "Laiks šonedēļ",
       "totalItems": "Vienumi",
@@ -1578,9 +1592,11 @@
         "locked": "Bloķēta",
         "unlock": "Atbloķēt šūnu"
       },
+      "pageNumbers": "Lappušu numuri",
       "portraitDescription": "Pagrieziet ierīci sāniski, lai redzētu visu tabulu, vai tomēr rādiet to šeit.",
       "portraitReveal": "Tomēr rādīt",
       "portraitTitle": "Pagrieziet ainavas režīmā",
+      "rowHeight": "Rindas augstums",
       "tightContent": "Kompakti",
       "wrapContent": "Aplauzt tekstu"
     },
@@ -1618,6 +1634,7 @@
       "exportXlsx": "Eksportēt XLSX",
       "filter": "Filtrēt",
       "filterByPlaceholder": "Filtrēt pēc…",
+      "filterLimit": "Filtru ierobežojums skatā: {limit, number}. Lai pievienotu citu, noņemiet vienu.",
       "filtersWithCount": "{count, plural, zero {nav filtru} one {# filtrs} other {# filtri}}",
       "findAllColumns": "Visas kolonnas",
       "findColumnMetadataNotSearchable": "Šo kolonnu kārtojiet, nevis meklējiet tajā",
@@ -1700,6 +1717,7 @@
         "week": "Nedēļa"
       },
       "useTemplate": "Lietot iepriekšiestatījumu…",
+      "view": "Skats",
       "viewSettings": "Skata iestatījumi",
       "viewSettingsFiltersActive": "Skata iestatījumi, filtri ir aktīvi",
       "viewSettingsFiltersAndSortActive": "Skata iestatījumi, filtri un kārtošana ir aktīvi",

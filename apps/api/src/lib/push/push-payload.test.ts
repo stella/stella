@@ -14,7 +14,7 @@ import type { PushNotificationPointer } from "@/api/lib/push/push-payload";
 
 /**
  * What a notification's metadata holds for each kind: names of people,
- * workflows and announcements. None of it may reach an alert.
+ * matters and announcements. None of it may reach an alert.
  */
 const PRIVILEGED_TEXT = [
   "Novák v. Dvořák",
@@ -104,16 +104,16 @@ describe("mobile push payload", () => {
   test("the device's language picks the text, falling back to English", () => {
     const body = (locale: string) =>
       buildMobilePushPayload({
-        notification: pointer("flow_run_awaiting_approval"),
+        notification: pointer("task_assigned"),
         locale,
         unreadCount: null,
       }).aps.alert.body;
 
-    expect(body("cs")).toBe("Pracovní postup čeká na vaše schválení");
+    expect(body("cs")).toBe("Byl vám přidělen úkol");
     expect(body("cs-CZ")).toBe(body("cs"));
     expect(body("de_AT")).toBe(body("de"));
     expect(body("pt-PT")).toBe(body("pt-BR"));
-    expect(body("ja-JP")).toBe("A workflow is waiting for your approval");
+    expect(body("ja-JP")).toBe("A task was assigned to you");
   });
 
   test("the badge is omitted when unknown and bounded when large", () => {

@@ -288,6 +288,8 @@ export const ChatInputSurface = ({
         key: event.key,
         defaultPrevented: event.defaultPrevented,
         isComposing: event.nativeEvent.isComposing,
+        // The browser can clear isComposing before ProseMirror sees compositionend.
+        editorComposing: editor?.view.composing ?? false,
         metaKey: event.metaKey,
         ctrlKey: event.ctrlKey,
         altKey: event.altKey,

@@ -327,7 +327,6 @@ const addEntries = createSafeHandler(
     body,
     recordAuditEvent,
   }) {
-    const now = new Date();
     const { timeEntryIds, expenseIds } = body;
 
     const entryChangeScope = {
@@ -486,7 +485,6 @@ const addEntries = createSafeHandler(
         const totals = await recalculateInvoiceTotals(
           tx,
           scope,
-          now,
           recordAuditEvent,
         );
         if (totals.isErr()) {

@@ -78,11 +78,30 @@ test(
     await page.goto(`/workspaces/${matter.id}/invoices/${id}`, {
       waitUntil: "commit",
     });
-    const balance = (paid: string, outstanding: string) =>
-      page.getByText(
-        new RegExp(`^Paid \\D*${paid}, outstanding \\D*${outstanding}$`, "u"),
-      );
-    await expect(balance("0.00", "6,534.00")).toBeVisible(ready);
+    // The heading states what is owed, and of how much once part is paid. It
+    // is also read behind the open form, which hides the page from a reader.
+    const lead = (stated: string) =>
+      page.getByRole("heading", {
+        name: new RegExp(`^${stated.replaceAll("CZK ", "CZK\\s")}$`, "u"),
+        includeHidden: true,
+      });
+    const paidSoFar = page.getByText(/^Paid CZK\s[\d,.]+$/u);
+    const expectUnpaid = async () => {
+      await expect(lead("Outstanding CZK 6,534.00")).toBeVisible(ready);
+      await expect(paidSoFar).toHaveCount(0);
+    };
+    const expectPartlyPaid = async () => {
+      await expect(
+        lead("Outstanding CZK 4,534.00 of CZK 6,534.00"),
+      ).toBeVisible(ready);
+      await expect(paidSoFar).toHaveText(/2,000\.00$/u);
+    };
+    const expectPaid = async () => {
+      // Nothing is owed any more, so the total leads.
+      await expect(lead("CZK 6,534.00")).toBeVisible(ready);
+      await expect(paidSoFar).toHaveText(/6,534\.00$/u);
+    };
+    await expectUnpaid();
     const record = page.getByRole("button", {
       name: "Record payment",
       exact: true,
@@ -104,7 +123,7 @@ test(
         .filter({ hasText: "This payment may already be recorded." }),
     ).toBeVisible(ready);
     // The payment is on the page behind the form, which keeps what was typed.
-    await expect(balance("2,000.00", "4,534.00")).toBeVisible(ready);
+    await expectPartlyPaid();
     await expectAmount(amount, PART);
     await save.click(ready);
     await expect(form).toBeHidden(ready);
@@ -128,9 +147,10 @@ test(
       reference: REFERENCE,
       voidedAt: null,
     });
-    await expect(page.getByText("Partially paid", { exact: true })).toBeVisible(
-      ready,
-    );
+    // The invoice's term has passed, which is said before that part is paid.
+    await expect(
+      page.getByText("Payment overdue", { exact: true }),
+    ).toBeVisible(ready);
 
     await page
       .getByRole("button", { name: "Void payment", exact: true })
@@ -141,7 +161,7 @@ test(
       })
       .getByRole("button", { name: "Void payment", exact: true })
       .click(ready);
-    await expect(balance("0.00", "6,534.00")).toBeVisible(ready);
+    await expectUnpaid();
     const reopened = await read();
     expect(reopened).toMatchObject({
       status: "sent",
@@ -155,15 +175,17 @@ test(
     await amount.fill("6,534.00");
     await save.click(ready);
     await expect(form).toBeHidden(ready);
-    await expect(balance("6,534.00", "0.00")).toBeVisible(ready);
+    await expectPaid();
     // A new payment, not a replay of the voided one.
     expect(sentKeys).toHaveLength(3);
     expect(sentKeys.at(2)).toBeTruthy();
     expect(sentKeys.at(2)).not.toBe(sentKeys.at(0));
 
     await page.reload({ waitUntil: "commit" });
-    await expect(balance("6,534.00", "0.00")).toBeVisible(ready);
-    await expect(page.getByText("Voided", { exact: true })).toHaveCount(1);
+    await expectPaid();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: / · Voided/u }),
+    ).toHaveText(/2,000\.00$/u);
     await expect(record).toHaveCount(0);
     const paid = await read();
     expect(paid).toMatchObject({

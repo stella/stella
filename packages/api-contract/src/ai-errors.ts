@@ -68,6 +68,7 @@ export const HARNESS_FAILURE_KINDS = [
   "local_runner_needs_login",
   "local_runner_limit_reached",
   "local_runner_failed",
+  "local_runner_model_unavailable",
   "local_runner_approvals_unavailable",
   "local_runner_tools_unavailable",
   "local_runner_actions_unchecked",

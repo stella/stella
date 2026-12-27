@@ -84,10 +84,8 @@ export const useSuggestedSkills = (): SuggestedSkills => {
     hasNextPage,
     isFetchingNextPage,
   ]);
-  const unavailableSkillIds = useChatUnavailableSkillIds(
-    activeOrganizationId,
-    userId,
-  );
+  const { ids: unavailableSkillIds, pending: availabilityPending } =
+    useChatUnavailableSkillIds(activeOrganizationId, userId);
   if (activeOrganizationId === undefined || userId === undefined) {
     return NO_MEMBER_SUGGESTIONS;
   }
@@ -96,6 +94,7 @@ export const useSuggestedSkills = (): SuggestedSkills => {
     unavailableSkillIds,
   );
   return suggestedSkillsFrom({
+    availabilityPending,
     hasNextPage,
     skills: rows.slice(0, MAX_SUGGESTIONS).map((row) => ({
       id: row.id,

@@ -40,6 +40,7 @@ const RangeFixture = ({ noFuture }: { noFuture: boolean }) => {
 };
 
 const DatePickerFixture = () => {
+  const [formDate, setFormDate] = useState<string | null>("2026-03-05");
   const [single, setSingle] = useState<string | null>("2026-03-05");
   const [dateTime, setDateTime] = useState<string | null>("2026-03-05T09:15");
 
@@ -66,10 +67,11 @@ const DatePickerFixture = () => {
         <DatePickerPopover
           id="field"
           labelledBy="field-label"
+          editable
           variant="field"
           locale="en-US"
-          onChange={noop}
-          value="2026-03-05"
+          onChange={setFormDate}
+          value={formDate}
         />
       </Field>
       <Field>
@@ -77,6 +79,7 @@ const DatePickerFixture = () => {
         <DatePickerPopover
           id="empty-field"
           labelledBy="empty-field-label"
+          editable
           variant="field"
           locale="en-US"
           onChange={noop}
