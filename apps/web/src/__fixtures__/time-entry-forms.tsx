@@ -15,6 +15,7 @@ import type {
   TimeEntry,
   TimeEntrySuggestion,
 } from "@stll/api-contract/time-entry-types";
+import { Temporal } from "@stll/time";
 
 import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { FormattingProvider } from "@/i18n/formatting-context";
@@ -112,6 +113,27 @@ export const serveTimeEntries = ({
             .toSorted()
             .at(-1) ?? null,
       });
+    }
+    if (path === "/time-entries/me/suggestions") {
+      const range = new URL(request.url).searchParams;
+      const startDate = range.get("startDate") ?? "2026-01-05";
+      const endDate = range.get("endDate") ?? startDate;
+      const days = [];
+      for (
+        let day = Temporal.PlainDate.from(startDate);
+        Temporal.PlainDate.compare(day, endDate) <= 0;
+        day = day.add({ days: 1 })
+      ) {
+        const items = suggestionsOf(day.toString());
+        // The API leaves out what has nothing pending.
+        if (items.length > 0) {
+          days.push({
+            date: day.toString(),
+            matters: [{ matter: TIME_ENTRY_MATTER, activeMinutes: 0, items }],
+          });
+        }
+      }
+      return Response.json({ startDate, endDate, days });
     }
     if (/^\/time-entries\/[^/]+\/suggestions$/u.test(path)) {
       const date =
