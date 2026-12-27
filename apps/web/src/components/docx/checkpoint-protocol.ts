@@ -79,7 +79,13 @@ export const prepareSnapshot = ({
         taken.copy = copy;
         return copy;
       },
-      keepUnwritten,
+      keepUnwritten: async () => {
+        if (owner !== connection.current) {
+          return null;
+        }
+        const text = await keepUnwritten();
+        return owner === connection.current ? text : null;
+      },
       upload: async (buffer, { noteStored, suggestions }) => {
         if (owner !== connection.current) {
           return null;

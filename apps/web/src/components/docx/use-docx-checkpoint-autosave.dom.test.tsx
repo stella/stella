@@ -155,7 +155,10 @@ const offline = () =>
     error: new TypeError("offline"),
   }) satisfies CheckpointOutcome;
 
-const delayedUpload = (retry?: CheckpointOutcome) => {
+const delayedUpload = (
+  retry?: CheckpointOutcome,
+  keepUnwritten: () => Promise<UnwrittenText> = neverUnwritten,
+) => {
   const started = Promise.withResolvers<undefined>();
   const response = Promise.withResolvers<CheckpointOutcome>();
   const save = mock(async () => new ArrayBuffer(4));
@@ -180,7 +183,7 @@ const delayedUpload = (retry?: CheckpointOutcome) => {
         hasSessionChangesRef: { current: false },
         isCollaborativeEditing: false,
         isUnlocked: true,
-        keepUnwritten: neverUnwritten,
+        keepUnwritten,
         record: UNWATCHED,
         saveCheckpoint,
         draft,
@@ -312,6 +315,43 @@ test("a final snapshot serialized for a replaced session is never uploaded", asy
   });
   expect(saveCheckpoint).not.toHaveBeenCalled();
 });
+
+test.each([true, false])(
+  "a failed write cannot close the replacement (waiting for the copy: %s)",
+  async (waitingForCopy) => {
+    const started = Promise.withResolvers<undefined>();
+    const resume = Promise.withResolvers<undefined>();
+    const pause = async () => {
+      started.resolve(undefined);
+      await resume.promise;
+    };
+    const keep = mock(async (): Promise<UnwrittenText> => {
+      if (waitingForCopy) {
+        await pause();
+      }
+      return { type: "kept", end: null };
+    });
+    const { result, rerender } = delayedUpload(undefined, keep);
+    const leaving = result.current.finishAfterCheckpoints(async (prepare) => {
+      const outcome = await prepare()?.(
+        editorOf(async () => {
+          if (!waitingForCopy) {
+            await pause();
+          }
+          return null;
+        }),
+      );
+      return outcome?.type === "unwritten";
+    });
+    await started.promise;
+    rerender(openTestDraft({ entityId: "letter" }).draft);
+    await act(async () => {
+      resume.resolve(undefined);
+      expect(await leaving).toBe(false);
+    });
+    expect(keep).toHaveBeenCalledTimes(waitingForCopy ? 1 : 0);
+  },
+);
 
 test("a leave that waits for a decision never ends the session that replaced its own", async () => {
   const { result, rerender } = delayedUpload();

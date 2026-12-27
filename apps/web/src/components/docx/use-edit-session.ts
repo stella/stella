@@ -408,10 +408,16 @@ export const useEditSession = ({
         };
       case "refused": {
         const { download } = kept.copy;
+        const stillOpen = () =>
+          isMounted() && sessionRef.current?.draft === session.draft;
         return {
           type: "recover",
           recover: async () => {
-            if (!(await confirmDraftDiscard(download))) {
+            if (
+              !stillOpen() ||
+              !(await confirmDraftDiscard(download)) ||
+              !stillOpen()
+            ) {
               return false;
             }
             giveUpSession();

@@ -120,6 +120,18 @@ describe("the copies of a document that cannot be written", () => {
     expect(await textOf(file?.file ?? panic("No file"))).toContain("Kept text");
   });
 
+  test("a download without plain text still holds the editor document", async () => {
+    refuseEveryBuild();
+    const [state] = await copiesOf({
+      ...createCopiedEditor("Kept text"),
+      getEditorRef: () => null,
+    });
+    const download = state?.download ?? panic("No download");
+    expect(download.size).toBeGreaterThan(0);
+    expect(await download.text()).toContain("Kept text");
+    expect(download.name).toBe("Lease.docx.json");
+  });
+
   test("when no file can be built, the state still restores the document", async () => {
     refuseEveryBuild();
     const [state, ...more] = await copiesOf(createCopiedEditor("Kept text"));

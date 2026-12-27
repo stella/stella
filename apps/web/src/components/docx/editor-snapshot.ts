@@ -132,7 +132,7 @@ type StoreEditorDocumentOptions<TContent> = {
   /** Reads what the server is told of the document beside its bytes. */
   captureContent: () => TContent;
   /** Keeps the text another way when the document cannot be written. */
-  keepUnwritten: () => Promise<UnwrittenText>;
+  keepUnwritten: () => Promise<UnwrittenText | null>;
   /** Null once the session the document belongs to is no longer open. */
   upload: (
     buffer: ArrayBuffer,
@@ -170,6 +170,9 @@ export const storeEditorDocument = async <TContent>({
     const shown = () => editor.getEditorRef?.()?.getState()?.doc;
     const before = shown();
     const text = await keepUnwritten();
+    if (text === null) {
+      return { type: "outdated" };
+    }
     if (wasChanged() || shown() !== before) {
       record.markUnsaved();
       return { type: "superseded" };

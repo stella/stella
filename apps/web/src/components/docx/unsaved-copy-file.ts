@@ -202,12 +202,21 @@ const buildStateCopy = (
     const encoded = whole.unwrapOr(
       JSON.stringify({ ...state, document: null }),
     );
+    const words = lines.join("\n");
+    if (words.length === 0 && (document === null || Result.isError(whole))) {
+      return Result.err(
+        new UnsavedCopyError({ message: "No document or words to download" }),
+      );
+    }
     return Result.ok({
       format: "editor-state",
       file: new File([encoded], fileName, { type: STATE_MIME_TYPE }),
-      download: new File([lines.join("\n")], `${fileName}.txt`, {
-        type: PLAIN_TEXT_MIME_TYPE,
-      }),
+      download:
+        words.length === 0
+          ? new File([encoded], `${fileName}.json`, { type: STATE_MIME_TYPE })
+          : new File([words], `${fileName}.txt`, {
+              type: PLAIN_TEXT_MIME_TYPE,
+            }),
     } as const);
   });
 
