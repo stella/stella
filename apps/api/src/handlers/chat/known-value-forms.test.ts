@@ -654,6 +654,19 @@ describe("the forms a thread keeps", () => {
     expect(await send(nextRequest([earlier]), "Ludmiles")).toBe("Ludmiles");
   });
 
+  test("are found for each name a request learns on its way", async () => {
+    const request = nextRequest([requestOf(["Tomáš Vrbický"])]);
+    const asked = "Mluvil jsem s Vrbickým a Ryšánkem.";
+
+    expect(withoutNumbers(await send(request, asked))).toBe(
+      "Mluvil jsem s [] a Ryšánkem.",
+    );
+    request.redactionMap.set("[PERSON_9]", "Vojtěch Ryšánek");
+    expect(withoutNumbers(await send(request, asked))).toBe(
+      "Mluvil jsem s [] a [].",
+    );
+  });
+
   test("belong to a person whatever else the value was called", async () => {
     const asOrganization = createBoundary();
     asOrganization.redactionMap.set("[ORGANIZATION_1]", "Tomáš Vrbický");
