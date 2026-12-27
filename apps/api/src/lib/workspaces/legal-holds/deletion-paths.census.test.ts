@@ -223,10 +223,6 @@ const EXCEPTIONS = new Map([
     "Internal library source objects are organization-wide reference books, not matter evidence subject to litigation holds.",
   ],
   [
-    "lib/account-deletion-steps.ts",
-    "The account deletion caller computes heldMatterIdsForAccount inside the same transaction and passes retained matter ids to selective erasure; held sources are excluded from row and storage cleanup.",
-  ],
-  [
     "handlers/uploads/delete.ts",
     "Deletes only tmpUploadKeys and legacyTmpUploadKey staging objects; persistent matter and entity copies have separate final keys.",
   ],
@@ -1072,9 +1068,15 @@ describe("legal hold deletion path census", () => {
       aiMemoryHeld: "aiMemories",
       chatSubagentRunHeld: "chatSubagentRuns",
       chatThreadHeld: "chatThreads",
+      desktopEditHandoffHeld: "desktopEditHandoffs",
+      desktopEditSessionHeld: "desktopEditSessions",
+      fileChatThreadHeld: "fileChatThreads",
+      folioCollabRoomHeld: "folioCollabRooms",
       matterHeld: "workspaces",
       pdfSigningSessionHeld: "pdfSigningSessions",
+      pendingUploadHeld: "pendingUploads",
       skillBlindTestHeld: "skillBlindTests",
+      userFileHeld: "userFiles",
     });
   });
 

@@ -171,6 +171,7 @@ import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal"
 import {
   clearMemberAssignments,
   clearPersonalDesktopData,
+  memberCleanupBusy,
   tryHoldTaskRecipients,
   tryLockAccountMemberCleanup,
 } from "@/api/lib/member-assignment-offboarding";
@@ -190,8 +191,15 @@ import {
   aiMemoryHeld,
   chatSubagentRunHeld,
   chatThreadHeld,
+  desktopEditHandoffHeld,
+  desktopEditSessionHeld,
+  fileChatThreadHeld,
+  folioCollabRoomHeld,
+  holdsLegalHoldFences,
   pdfSigningSessionHeld,
+  pendingUploadHeld,
   skillBlindTestHeld,
+  userFileHeld,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
@@ -1021,6 +1029,36 @@ const recordAccountDeletionAuditEvents = async (
   }
 };
 
+/**
+ * A step deletes matter content only where the erasure holds the hold fence:
+ * there, no hold is placed between the delete and the commit. The delete's
+ * own `...Held` condition keeps what a hold already retains.
+ */
+const requireFencedRows = (
+  tx: Transaction,
+  rows: readonly { organizationId: SafeId<"organization"> }[],
+): void => {
+  if (
+    !holdsLegalHoldFences({
+      tx,
+      organizationIds: rows.map((row) => row.organizationId),
+    })
+  ) {
+    abortTransaction(memberCleanupBusy());
+  }
+};
+
+/** The organization of a row's matter, as a column of a delete's result. */
+const matterOrganizationId = (workspaceId: AnyPgColumn) =>
+  sql`(SELECT ${workspaces.organizationId} FROM ${workspaces} WHERE ${eq(workspaces.id, workspaceId)})`.mapWith(
+    workspaces.organizationId,
+  );
+
+type AccountStepOptions = {
+  tx: Transaction;
+  currentUserId: string;
+};
+
 type RetainedMatterContentOptions = {
   tx: Transaction;
   currentUserId: string;
@@ -1032,9 +1070,6 @@ const erasableChatThreads = (
 ) =>
   allOf([
     outsideRetainedMatters(chatThreads.workspaceId, retainedWorkspaceIds),
-    // Also a thread whose own content is not held: a held subagent run in
-    // it, of any member, would go with it through the cascade.
-    not(chatThreadHeld),
     ...(retainedWorkspaceIds.length === 0
       ? []
       : [
@@ -1068,8 +1103,7 @@ const RESET_FOLIO_COLLAB_USER_STATE_TABLES = [
 export const resetFolioCollabUserState = async ({
   tx,
   currentUserId,
-  retainedWorkspaceIds,
-}: RetainedMatterContentOptions): Promise<void> => {
+}: AccountStepOptions): Promise<void> => {
   const readClaims = async (candidateIds?: SafeId<"folioCollabRoom">[]) =>
     (
       await tx
@@ -1087,10 +1121,7 @@ export const resetFolioCollabUserState = async ({
           allOf([
             eq(folioCollabRooms.seedClaimedBy, currentUserId),
             eq(folioCollabRooms.seedState, "claimed"),
-            outsideRetainedMatters(
-              folioCollabRooms.workspaceId,
-              retainedWorkspaceIds,
-            ),
+            not(folioCollabRoomHeld),
             ...(candidateIds === undefined
               ? []
               : [inArray(folioCollabRooms.id, candidateIds)]),
@@ -1123,6 +1154,7 @@ export const resetFolioCollabUserState = async ({
     candidates.length === 0
       ? []
       : await readClaims(candidates.map(({ id }) => id));
+  requireFencedRows(tx, claims);
 
   await tx
     .delete(folioCollabRoomTokens)
@@ -1292,7 +1324,6 @@ export type DeleteDesktopEditSessionsParams = {
   tx: Transaction;
   currentUserId: string;
   s3KeysToDelete: string[];
-  retainedWorkspaceIds: readonly SafeId<"workspace">[];
 };
 
 const DELETE_DESKTOP_EDIT_SESSIONS_TABLES = [
@@ -1307,29 +1338,26 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
   tx,
   currentUserId,
   s3KeysToDelete,
-  retainedWorkspaceIds,
 }: DeleteDesktopEditSessionsParams): Promise<void> => {
-  await tx
+  const handoffs = await tx
     .delete(desktopEditHandoffs)
     .where(
       and(
         eq(desktopEditHandoffs.createdBy, currentUserId),
-        outsideRetainedMatters(
-          desktopEditHandoffs.workspaceId,
-          retainedWorkspaceIds,
-        ),
+        not(desktopEditHandoffHeld),
       ),
-    );
-  await queueDeletedObjects(
+    )
+    .returning({
+      organizationId: matterOrganizationId(desktopEditHandoffs.workspaceId),
+    });
+  requireFencedRows(tx, handoffs);
+  const sessions = await queueDeletedObjects(
     tx
       .delete(desktopEditSessions)
       .where(
         and(
           eq(desktopEditSessions.createdBy, currentUserId),
-          outsideRetainedMatters(
-            desktopEditSessions.workspaceId,
-            retainedWorkspaceIds,
-          ),
+          not(desktopEditSessionHeld),
         ),
       )
       .returning({
@@ -1341,10 +1369,7 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
           isNotNull(desktopEditSessions.checkpointUpdatedAt),
           sql`${desktopEditSessions.closedAt} > now() - (${UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS} * interval '1 millisecond')`,
         )}, false)`,
-        organizationId:
-          sql`(SELECT ${workspaces.organizationId} FROM ${workspaces} WHERE ${eq(workspaces.id, desktopEditSessions.workspaceId)})`.mapWith(
-            workspaces.organizationId,
-          ),
+        organizationId: matterOrganizationId(desktopEditSessions.workspaceId),
         workspaceId: desktopEditSessions.workspaceId,
       }),
     {
@@ -1364,6 +1389,7 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
           : [],
     },
   );
+  requireFencedRows(tx, sessions);
 };
 
 const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
@@ -1382,10 +1408,7 @@ const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
 export const deletePdfSigningSessions = async ({
   tx,
   currentUserId,
-}: Omit<
-  RetainedMatterContentOptions,
-  "retainedWorkspaceIds"
->): Promise<void> => {
+}: AccountStepOptions): Promise<void> => {
   await tx
     .delete(pdfSigningSessions)
     .where(
@@ -1400,7 +1423,6 @@ export type DeletePendingUploadsParams = {
   tx: Transaction;
   currentUserId: string;
   s3KeysToDelete: string[];
-  retainedWorkspaceIds: readonly SafeId<"workspace">[];
 };
 
 const DELETE_PENDING_UPLOADS_TABLES = [
@@ -1414,7 +1436,6 @@ export const deletePendingUploads = async ({
   tx,
   currentUserId,
   s3KeysToDelete,
-  retainedWorkspaceIds,
 }: DeletePendingUploadsParams): Promise<void> => {
   // A live writer's later finalize finds no row and routes through its own
   // exact-key cleanup.
@@ -1422,13 +1443,7 @@ export const deletePendingUploads = async ({
     tx
       .delete(pendingUploads)
       .where(
-        and(
-          eq(pendingUploads.userId, currentUserId),
-          outsideRetainedMatters(
-            pendingUploads.workspaceId,
-            retainedWorkspaceIds,
-          ),
-        ),
+        and(eq(pendingUploads.userId, currentUserId), not(pendingUploadHeld)),
       )
       .returning({
         declaredMime: pendingUploads.declaredMime,
@@ -1446,6 +1461,7 @@ export const deletePendingUploads = async ({
         row.status === "finalized" ? [] : pendingUploadS3KeysForDeletion(row),
     },
   );
+  requireFencedRows(tx, uploads);
   await preserveBufferObjectCleanupIntents(
     tx,
     uploads.filter(
@@ -1569,13 +1585,16 @@ export const deleteUserFiles = async ({
       keysOf: ({ keys }) => keys,
     },
   );
-  await queueDeletedObjects(
+  const files = await queueDeletedObjects(
     tx
       .delete(userFiles)
       .where(
-        inArray(
-          userFiles.id,
-          accountUserFileIds({ tx, currentUserId, retainedWorkspaceIds }),
+        and(
+          inArray(
+            userFiles.id,
+            accountUserFileIds({ tx, currentUserId, retainedWorkspaceIds }),
+          ),
+          not(userFileHeld),
         ),
       )
       .returning({
@@ -1605,6 +1624,7 @@ export const deleteUserFiles = async ({
           : [file.s3Key],
     },
   );
+  requireFencedRows(tx, files);
   return exportObjects.at(0)?.notBefore ?? null;
 };
 
@@ -1626,17 +1646,13 @@ export const deleteChatThreadsAndFileLinks = async ({
   currentUserId,
   retainedWorkspaceIds,
 }: RetainedMatterContentOptions): Promise<void> => {
-  await tx
+  const links = await tx
     .delete(fileChatThreads)
     .where(
-      and(
-        eq(fileChatThreads.userId, currentUserId),
-        outsideRetainedMatters(
-          fileChatThreads.workspaceId,
-          retainedWorkspaceIds,
-        ),
-      ),
-    );
+      and(eq(fileChatThreads.userId, currentUserId), not(fileChatThreadHeld)),
+    )
+    .returning({ organizationId: fileChatThreads.organizationId });
+  requireFencedRows(tx, links);
   const deletedActions = tx
     .$with("deleted_account_outbound_actions")
     .as(
@@ -1684,14 +1700,15 @@ export const deleteChatThreadsAndFileLinks = async ({
     .where(
       and(eq(chatSubagentRuns.userId, currentUserId), not(chatSubagentRunHeld)),
     );
-  await tx
-    .delete(chatThreads)
-    .where(
-      and(
-        eq(chatThreads.userId, currentUserId),
-        erasableChatThreads(retainedWorkspaceIds),
-      ),
-    );
+  await tx.delete(chatThreads).where(
+    and(
+      eq(chatThreads.userId, currentUserId),
+      // Also a thread whose own content is not held: a held subagent run in
+      // it, of any member, would go with it through the cascade.
+      not(chatThreadHeld),
+      erasableChatThreads(retainedWorkspaceIds),
+    ),
+  );
 };
 
 const DELETE_PRIVATE_READER_ANSWERS_TABLES = [

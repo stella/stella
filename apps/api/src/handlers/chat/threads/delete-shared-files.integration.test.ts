@@ -19,6 +19,7 @@ import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { getPgErrorCode } from "@/api/lib/pg-error";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import {
   createTestHandlerContext,
@@ -159,6 +160,10 @@ describe("a shared thread that holds a co-worker's file", () => {
         currentUserId: ids.userAdmin,
         retainedWorkspaceIds: [],
       };
+      await shareLegalHoldFences({
+        tx: erased.tx,
+        organizationIds: [ids.orgA],
+      });
       await deleteUserFiles({ ...erased, s3KeysToDelete });
       await deleteChatThreadsAndFileLinks(erased);
     });
@@ -185,6 +190,10 @@ describe("a shared thread that holds a co-worker's file", () => {
         currentUserId: ids.userAdmin,
         retainedWorkspaceIds: [],
       };
+      await shareLegalHoldFences({
+        tx: erased.tx,
+        organizationIds: [ids.orgA],
+      });
       await deleteUserFiles({ ...erased, s3KeysToDelete });
       await deleteChatThreadsAndFileLinks(erased);
     });
@@ -208,6 +217,10 @@ describe("a shared thread that holds a co-worker's file", () => {
         currentUserId: ids.userAdmin,
         retainedWorkspaceIds: [],
       };
+      await shareLegalHoldFences({
+        tx: erased.tx,
+        organizationIds: [ids.orgA],
+      });
       await deleteUserFiles({ ...erased, s3KeysToDelete: [] });
       await tx
         .insert(userFiles)

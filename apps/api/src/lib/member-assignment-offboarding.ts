@@ -214,7 +214,8 @@ type ClearMemberAssignmentsOptions = {
   recordAuditEvent?: AuditRecorder | undefined;
 };
 
-const removalBusy = () =>
+/** A departure met work in progress: the caller retries it as it was. */
+export const memberCleanupBusy = () =>
   new HandlerError({
     status: 409,
     code: MEMBER_REMOVAL_BUSY_CODE,
@@ -234,7 +235,7 @@ export const tryLockMemberCleanupWorkspace = async (
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId));
   if (!advisory.at(0)?.locked) {
-    abortTransaction(removalBusy());
+    abortTransaction(memberCleanupBusy());
   }
   const locked = await Result.tryPromise({
     try: async () =>
@@ -248,7 +249,7 @@ export const tryLockMemberCleanupWorkspace = async (
   if (Result.isError(locked)) {
     abortTransaction(
       isPgError(locked.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-        ? removalBusy()
+        ? memberCleanupBusy()
         : locked.error,
     );
   }
@@ -277,7 +278,7 @@ export const tryHoldTaskRecipients = async (
   if (Result.isError(held)) {
     abortTransaction(
       isPgError(held.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-        ? removalBusy()
+        ? memberCleanupBusy()
         : held.error,
     );
   }
@@ -829,7 +830,7 @@ const clearMemberContactAssignments = async ({
     if (Result.isError(contactResult)) {
       abortTransaction(
         isPgError(contactResult.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-          ? removalBusy()
+          ? memberCleanupBusy()
           : contactResult.error,
       );
     }
@@ -949,7 +950,7 @@ const clearMemberTimeEntryApprovals = async ({
     if (Result.isError(pending)) {
       abortTransaction(
         isPgError(pending.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-          ? removalBusy()
+          ? memberCleanupBusy()
           : pending.error,
       );
     }
@@ -1014,7 +1015,7 @@ const clearMemberRequestReceipts = async ({
         userId,
       });
       if (locked.status === "busy") {
-        abortTransaction(removalBusy());
+        abortTransaction(memberCleanupBusy());
       }
       if (locked.rows.length === 0) {
         return;
@@ -1288,7 +1289,7 @@ export const tryLockAccountMemberCleanup = async (
     (await tryLockAccountChatOwnerStoredContentTransitionsOnTx(tx, userId)) ===
     "busy"
   ) {
-    abortTransaction(removalBusy());
+    abortTransaction(memberCleanupBusy());
   }
   // The account's timers precede its memberships and matters, as in timer
   // writes and organization removal.

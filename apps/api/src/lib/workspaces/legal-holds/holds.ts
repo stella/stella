@@ -11,12 +11,14 @@ import {
   chatSubagentRuns,
   chatThreadCompactions,
   chatThreads,
+  desktopEditHandoffs,
   desktopEditSessions,
   documentProcessingRuns,
   docxSuggestions,
   entities,
   entityVersions,
   fields,
+  fileChatThreads,
   folioCollabRooms,
   legalHolds,
   pdfSigningSessions,
@@ -256,6 +258,13 @@ export const settleOrganizationHoldRead = async ({
 const holdIsOnMatter = (workspaceIds: SQL) =>
   sql`public.stella_hold_is_on_matter(${legalHolds.id}, ${workspaceIds})`;
 
+/**
+ * Whether the hold row in scope is on the one matter the record in scope
+ * belongs to, which also names the record's organization.
+ */
+const holdIsOnOwnMatter = (workspaceId: PgColumn) =>
+  sql`${legalHolds.organizationId} = (SELECT w.organization_id FROM ${workspaces} w WHERE w.id = ${workspaceId}) AND ${holdIsOnMatter(sql`ARRAY[${workspaceId}]::uuid[]`)}`;
+
 /** {@link holdIsOnMatter} for a record's own matter and those it draws on. */
 const holdIsOnRecordMatter = (record: {
   workspaceId: PgColumn;
@@ -331,7 +340,31 @@ const docxSuggestionRetained = sql`${legalHolds.organizationId} = (SELECT w.orga
  * scope: its document is in the held matter. The row says who was asked to
  * sign which version, when, and with which certificate.
  */
-const pdfSigningSessionRetained = sql`${legalHolds.organizationId} = (SELECT w.organization_id FROM ${workspaces} w WHERE w.id = ${pdfSigningSessions.workspaceId}) AND ${holdIsOnMatter(sql`ARRAY[${pdfSigningSessions.workspaceId}]::uuid[]`)}`;
+const pdfSigningSessionRetained = holdIsOnOwnMatter(
+  pdfSigningSessions.workspaceId,
+);
+
+/** Whether the hold row in scope is on the matter of the row in scope. */
+const desktopEditHandoffRetained = holdIsOnOwnMatter(
+  desktopEditHandoffs.workspaceId,
+);
+const desktopEditSessionRetained = holdIsOnOwnMatter(
+  desktopEditSessions.workspaceId,
+);
+const folioCollabRoomRetained = holdIsOnOwnMatter(folioCollabRooms.workspaceId);
+const pendingUploadRetained = holdIsOnOwnMatter(pendingUploads.workspaceId);
+
+/**
+ * Whether the hold row in scope retains the `file_chat_threads` row in scope:
+ * it retains the chat, whose link says which matter the chat was about.
+ */
+const fileChatThreadRetained = sql`${legalHolds.organizationId} = ${fileChatThreads.organizationId} AND ${retainsChatThreads(sql`ARRAY[${fileChatThreads.chatThreadId}]`)}`;
+
+/**
+ * Whether the hold row in scope retains the `user_files` row in scope: it
+ * retains the chat the file was added to, which names the organization.
+ */
+const userFileRetained = sql`${legalHolds.organizationId} = (SELECT ct.organization_id FROM ${chatThreads} ct WHERE ct.id = ${userFiles.threadId}) AND ${retainsChatThreads(sql`ARRAY[${userFiles.threadId}]`)}`;
 
 /**
  * Whether the hold row in scope retains the `skill_blind_tests` row in scope:
@@ -378,6 +411,24 @@ export const pdfSigningSessionHeld = retainedByActiveHold(
  * as a column of a statement over that table.
  */
 export const skillBlindTestHeld = retainedByActiveHold(skillBlindTestRetained);
+
+/**
+ * Whether an active legal hold retains the row in scope, as a column of a
+ * statement over its table. A person's departure ends their open exchanges
+ * and expires the tokens, then deletes every row but these.
+ */
+export const desktopEditHandoffHeld = retainedByActiveHold(
+  desktopEditHandoffRetained,
+);
+export const desktopEditSessionHeld = retainedByActiveHold(
+  desktopEditSessionRetained,
+);
+export const fileChatThreadHeld = retainedByActiveHold(fileChatThreadRetained);
+export const folioCollabRoomHeld = retainedByActiveHold(
+  folioCollabRoomRetained,
+);
+export const pendingUploadHeld = retainedByActiveHold(pendingUploadRetained);
+export const userFileHeld = retainedByActiveHold(userFileRetained);
 
 /** Whether an active legal hold is on the `workspaces` row in scope, itself or
  *  through a document in it. */
@@ -513,11 +564,14 @@ const matterDeletionPredicate = (workspaceId: SafeId<"workspace">) =>
 const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   SELECT 1 WHERE ${retainsChatThreads(sql`ARRAY(SELECT ${chatThreads.id} FROM ${chatThreads} WHERE ${chatThreads.userId} = ${userId})`)}
   UNION ALL SELECT 1 FROM ${chatSubagentRuns} WHERE ${chatSubagentRuns.userId} = ${userId} AND (${subagentRunMatterPredicate})
-  UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.seed_claimed_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[r.workspace_id]`)}
-  UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.created_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[d.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${userFiles} WHERE ${userFiles.userId} = ${userId} AND ${userFileRetained}
+  UNION ALL SELECT 1 FROM ${fileChatThreads} WHERE ${fileChatThreads.userId} = ${userId} AND ${fileChatThreadRetained}
+  UNION ALL SELECT 1 FROM ${folioCollabRooms} WHERE ${folioCollabRooms.seedClaimedBy} = ${userId} AND ${folioCollabRoomRetained}
+  UNION ALL SELECT 1 FROM ${desktopEditSessions} WHERE ${desktopEditSessions.createdBy} = ${userId} AND ${desktopEditSessionRetained}
+  UNION ALL SELECT 1 FROM ${desktopEditHandoffs} WHERE ${desktopEditHandoffs.createdBy} = ${userId} AND ${desktopEditHandoffRetained}
   UNION ALL SELECT 1 FROM ${pdfSigningSessions} WHERE ${pdfSigningSessions.createdBy} = ${userId} AND ${pdfSigningSessionRetained}
   UNION ALL SELECT 1 FROM ${skillBlindTests} WHERE ${skillBlindTests.userId} = ${userId} AND ${skillBlindTestRetained}
-  UNION ALL SELECT 1 FROM ${pendingUploads} p WHERE p.user_id = ${userId} AND ${holdIsOnMatter(sql`ARRAY[p.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${pendingUploads} WHERE ${pendingUploads.userId} = ${userId} AND ${pendingUploadRetained}
   UNION ALL SELECT 1 FROM ${aiMemories} WHERE (${aiMemories.userId} = ${userId} OR ${aiMemories.createdBy} = ${userId}) AND ${aiMemoryRetained}
 )`;
 
@@ -761,23 +815,29 @@ export const requireNoHoldAcross = async (
   );
 };
 
-export const heldMatterIdsForAccount = async ({
-  tx,
-  organizationIds,
-  userId,
-}: {
+type AccountHoldOptions = {
   tx: Transaction;
+  /** The organizations the account is a member of. */
   organizationIds: readonly SafeId<"organization">[];
   userId: SafeId<"user">;
-}) => {
+};
+
+/** Every organization whose holds can concern the account, as a condition. */
+const holdsAccountContent = ({
+  organizationIds,
+  userId,
+}: Omit<AccountHoldOptions, "tx">) => {
   // Account erasure is system-scoped: former memberships must not hide retained evidence.
   const accountOrganizations = sql`SELECT organization_id FROM ${chatThreads} WHERE user_id = ${userId}
+    UNION SELECT ct.organization_id FROM ${chatThreads} ct JOIN ${userFiles} uf ON uf.thread_id = ct.id WHERE uf.user_id = ${userId}
+    UNION SELECT organization_id FROM ${fileChatThreads} WHERE user_id = ${userId}
     UNION SELECT organization_id FROM ${chatSubagentRuns} WHERE user_id = ${userId}
     UNION SELECT organization_id FROM ${aiMemories} WHERE user_id = ${userId} OR created_by = ${userId}
     UNION SELECT organization_id FROM ${pendingUploads} WHERE user_id = ${userId}
     UNION SELECT organization_id FROM ${skillBlindTests} WHERE user_id = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} r ON r.workspace_id = w.id WHERE r.seed_claimed_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditSessions} d ON d.workspace_id = w.id WHERE d.created_by = ${userId}
+    UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditHandoffs} h ON h.workspace_id = w.id WHERE h.created_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${pdfSigningSessions} p ON p.workspace_id = w.id WHERE p.created_by = ${userId}`;
   const membershipOrganizations =
     organizationIds.length === 0
@@ -786,15 +846,90 @@ export const heldMatterIdsForAccount = async ({
           organizationIds.map((id) => sql`${id}`),
           sql`, `,
         )})`;
+  return sql`${organization.id} IN (SELECT id FROM ${organization} WHERE ${membershipOrganizations} UNION SELECT id FROM ${organization} WHERE ${organization.id} IN (${accountOrganizations}))`;
+};
+
+/**
+ * Open an account's erasure: take the exclusive hold fence of every
+ * organization that can hold content of it, then read the matters a hold
+ * retains some of that content for.
+ */
+export const heldMatterIdsForAccount = async ({
+  tx,
+  ...account
+}: AccountHoldOptions) => {
   const organizations = await lockLegalHoldOrganizations({
     tx,
-    predicate: sql`${organization.id} IN (SELECT id FROM ${organization} WHERE ${membershipOrganizations} UNION SELECT id FROM ${organization} WHERE ${organization.id} IN (${accountOrganizations}))`,
+    predicate: holdsAccountContent(account),
   });
-  if (organizations.length === 0) {
+  const { fences } = holdStateOf(tx);
+  for (const { id } of organizations) {
+    fences.set(id, "update");
+  }
+  return await readHeldMatterIdsForAccount({
+    tx,
+    organizationIds: organizations.map(({ id }) => id),
+    userId: account.userId,
+  });
+};
+
+/** Whether this transaction holds the fence of each of the organizations. */
+export const holdsLegalHoldFences = ({
+  tx,
+  organizationIds,
+}: {
+  tx: Transaction;
+  organizationIds: readonly string[];
+}): boolean => {
+  const { fences } = holdStateOf(tx);
+  return organizationIds.every((id) => fences.has(id));
+};
+
+/**
+ * Close an account's erasure: the matters a hold retained content for, read
+ * from the content that is left. `unfenced` when the account reaches an
+ * organization whose fence the erasure did not take when it opened; waiting
+ * for that fence now would invert the lock order.
+ */
+export const retainedMatterIdsForAccount = async ({
+  tx,
+  ...account
+}: AccountHoldOptions): Promise<
+  { type: "unfenced" } | { type: "read"; workspaceIds: SafeId<"workspace">[] }
+> => {
+  const organizationIds = (
+    await tx
+      .select({ id: organization.id })
+      .from(organization)
+      .where(holdsAccountContent(account))
+  ).map(({ id }) => id);
+  if (!holdsLegalHoldFences({ tx, organizationIds })) {
+    return { type: "unfenced" };
+  }
+  return {
+    type: "read",
+    workspaceIds: await readHeldMatterIdsForAccount({
+      tx,
+      organizationIds,
+      userId: account.userId,
+    }),
+  };
+};
+
+const readHeldMatterIdsForAccount = async ({
+  tx,
+  organizationIds,
+  userId,
+}: {
+  tx: Transaction;
+  organizationIds: readonly string[];
+  userId: SafeId<"user">;
+}) => {
+  if (organizationIds.length === 0) {
     return [];
   }
   const ids = sql.join(
-    organizations.map(({ id }) => sql`${id}`),
+    organizationIds.map((id) => sql`${id}`),
     sql`, `,
   );
   const userContent = accountMatterPredicate(userId);

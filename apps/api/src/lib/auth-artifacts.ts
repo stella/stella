@@ -47,7 +47,10 @@ import {
   isSyntheticPrincipal,
   SYNTHETIC_SESSION_PREFIX,
 } from "@/api/lib/synthetic-principal/constants";
-import { pdfSigningSessionHeld } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  desktopEditHandoffHeld,
+  pdfSigningSessionHeld,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 /** A statement that is awaited for its effect; no caller here reads the rows. */
 type ExecutableWhereStep = {
@@ -277,6 +280,7 @@ const MEMBER_CREDENTIAL_REVOCATION = {
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
+    // A handoff a hold retains stays, its token expired by the removal.
     await tx
       .delete(desktopEditHandoffs)
       .where(
@@ -286,6 +290,7 @@ const MEMBER_CREDENTIAL_REVOCATION = {
             desktopEditHandoffs.workspaceId,
             workspaceIdsForOrganization(organizationId),
           ),
+          not(desktopEditHandoffHeld),
         ),
       );
   },
