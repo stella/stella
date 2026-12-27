@@ -563,7 +563,8 @@ export const extractRawChunks = ($: cheerio.CheerioAPI): RawChunk[] => {
     if (
       pendingSpace &&
       /\S$/u.test(inlinesToPlainText(inlineBuffer.slice(-1))) &&
-      /^\S/u.test(inlinesToPlainText(inlines))
+      // A sheet number continues its docket: `1/2007` `-123`.
+      /^(?!-\d)\S/u.test(inlinesToPlainText(inlines))
     ) {
       inlineBuffer.push({ type: "text", text: " " });
     }

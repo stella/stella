@@ -271,6 +271,15 @@ test(
   propertyTestTimeout(30_000),
 );
 
+test("a sheet number in an element of its own stays with its docket", () => {
+  const { blocks } = parseBody(
+    "<b>1 Tdo 1/2007</b> <b>-123 ROZSUDEK</b>",
+  ).documentAst;
+  expect(
+    blocks.map((block) => "plainText" in block && block.plainText),
+  ).toEqual(["1 Tdo 1/2007-123", "ROZSUDEK"]);
+});
+
 test.each([
   ["<b>s o u d</b> v Brně", "soud v Brně"],
   ["v <b>B r n ě</b>", "v Brně"],
