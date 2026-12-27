@@ -10,7 +10,7 @@ final class KeyboardViewController: UIInputViewController {
     let timersRoute = "timers"
   }
 
-  private enum Mode: Equatable {
+  enum Mode: Equatable {
     case noFullAccess
     case cold
     case ready
@@ -20,7 +20,7 @@ final class KeyboardViewController: UIInputViewController {
     case stalled
   }
 
-  private enum Notice: Equatable {
+  enum Notice: Equatable {
     case silent
     case failed
     case offerApp
@@ -29,7 +29,7 @@ final class KeyboardViewController: UIInputViewController {
     case timerSetup, timerDenied, timerOffline, timerUnknown, timerFailed
   }
 
-  private enum ActionKind: Equatable {
+  enum ActionKind: Equatable {
     case none
     case cancel
     case undo
@@ -39,8 +39,8 @@ final class KeyboardViewController: UIInputViewController {
   private static let holdToTalk: TimeInterval = 0.35
   private static let startWindowMs: Int64 = 3000
 
-  private let strings = KeyboardStrings.current
-  private let haptics = KeyboardHaptics()
+  let strings = KeyboardStrings.current
+  let haptics = KeyboardHaptics()
   private var configuration: Configuration?
   private var store: KeyboardDictationStore?
   private var language = KeyboardDictationBridge.languages[0]
@@ -49,13 +49,13 @@ final class KeyboardViewController: UIInputViewController {
   private var insertionTarget: (jobId: String, document: UUID)?
   private var sessionId: UUID?
   private let dictateInApp = UIButton(type: .system)
-  private var changingTimer = false
-  private var timerTarget: (generation: UUID, id: UUID, paused: Bool)?
+  var changingTimer = false
+  var timerTarget: (generation: UUID, id: UUID, paused: Bool)?
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
   private var lastUndo: KeyboardDictationUndo?
-  private var notice: Notice?
-  private var noticeTimer: Timer?
+  var notice: Notice?
+  var noticeTimer: Timer?
   private var mode: Mode = .cold
   private var actionKind: ActionKind = .none
   private var lastRenderedMode: Mode?
@@ -71,7 +71,7 @@ final class KeyboardViewController: UIInputViewController {
   private let leftControls = UIStackView()
   private var pinMenuLease: UUID?
   private let pinsButton = UIButton(type: .system)
-  private let timerButton = UIButton(type: .system)
+  let timerButton = UIButton(type: .system)
   private let chooseTimerButton = UIButton(type: .system)
   private let cancelButton = UIButton(type: .system)
   private let noticeLabel = UILabel()
@@ -169,7 +169,7 @@ final class KeyboardViewController: UIInputViewController {
     )
   }
 
-  private func render() {
+  func render() {
     syncPreferencesFromStore()
     let now = KeyboardDictationBridge.now()
     guard let store else {
@@ -224,7 +224,7 @@ final class KeyboardViewController: UIInputViewController {
     )
   }
 
-  private func showNotice(_ next: Notice) {
+  func showNotice(_ next: Notice) {
     notice = next
     noticeTimer?.invalidate()
     noticeTimer = Timer.scheduledTimer(
@@ -383,77 +383,6 @@ final class KeyboardViewController: UIInputViewController {
     case .timerFailed: return strings.timerFailed
     case nil: return nil
     }
-  }
-
-  private func updateTimerButton() {
-    guard let target = timerTarget else {
-      timerButton.configuration = Self.iconCapsuleConfig(symbol: "timer")
-      timerButton.accessibilityLabel = strings.timers
-      return
-    }
-    timerButton.configuration = Self
-      .iconCapsuleConfig(symbol: target.paused ? "play.fill" : "pause.fill")
-    timerButton.accessibilityLabel = target.paused ? strings.resumeTimer : strings.pauseTimer
-  }
-
-  @objc private func timerTapped() {
-    haptics.keyTap()
-    guard !changingTimer else { return }
-    guard hasFullAccess, let configuration = TimerActionsStore.load() else {
-      showNotice(.timerSetup)
-      render()
-      return
-    }
-    if let target = timerTarget, target.generation != configuration.generation {
-      timerTarget = nil
-      updateTimerButton()
-      showNotice(.timerChoose)
-      render()
-      return
-    }
-    let action = timerTarget.map { $0.paused ? "quickResume" : "quickPause" } ?? "quick"
-    guard let request = configuration.request(
-      action: action, timerId: timerTarget?.id.uuidString.lowercased()
-    ) else {
-      showNotice(.timerSetup)
-      render()
-      return
-    }
-    noticeTimer?.invalidate()
-    notice = nil
-    changingTimer = true
-    render()
-    TimerActionTransport.session.dataTask(with: request) { [weak self] data, response, error in
-      let outcome = KeyboardTimerOutcome(data: data, response: response, error: error)
-      if outcome == .setup { TimerActionsStore.invalidate(configuration) }
-      DispatchQueue.main.async {
-        guard let self else { return }
-        self.changingTimer = false
-        defer { self.updateTimerButton(); self.render() }
-        self.timerTarget = nil
-        guard self.hasFullAccess,
-              TimerActionsStore.load()?.generation == configuration.generation
-        else {
-          self.showNotice(.timerSetup)
-          return
-        }
-        switch outcome {
-        case let .changed(id, operation):
-          self.timerTarget = (configuration.generation, id, operation == .pause)
-          switch operation {
-          case .start: self.showNotice(.timerStarted)
-          case .pause: self.showNotice(.timerPaused)
-          case .resume: self.showNotice(.timerResumed)
-          }
-        case .choose: self.showNotice(.timerChoose)
-        case .setup: self.showNotice(.timerSetup)
-        case .denied: self.showNotice(.timerDenied)
-        case .offline: self.showNotice(.timerOffline)
-        case .uncertain: self.showNotice(.timerUnknown)
-        case .refused: self.showNotice(.timerFailed)
-        }
-      }
-    }.resume()
   }
 
   @objc private func micDown() {
@@ -786,7 +715,7 @@ final class KeyboardViewController: UIInputViewController {
     )
   }
 
-  private static func iconCapsuleConfig(symbol: String) -> UIButton.Configuration {
+  static func iconCapsuleConfig(symbol: String) -> UIButton.Configuration {
     var config = UIButton.Configuration.filled()
     config.cornerStyle = .capsule
     config.baseBackgroundColor = KeyboardPalette.accessoryCapsule
