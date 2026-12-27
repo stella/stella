@@ -3,74 +3,63 @@ import type { InvoiceLanguage } from "@stll/api-contract";
 type DepartingTimerText = {
   /** The narrative of a timer that had none. */
   recordedTime: string;
-  /** The day of the work, on an entry that could not be dated on it. */
-  workedInLockedMonth: (workedOn: string) => string;
+  /** The day of the work, on an entry that stands on another one. It may reach
+   *  the client's invoice, so it gives no reason; the audit has it. */
+  dateWorked: (workedOn: string) => string;
 };
 
 /** What an entry made from a timer says, in the language it is billed in. */
 export const DEPARTING_TIMER_TEXT = {
   ar: {
     recordedTime: "وقت مسجل",
-    workedInLockedMonth: (workedOn) => `تاريخ العمل: ${workedOn} (شهر مقفل)`,
+    dateWorked: (workedOn) => `تاريخ العمل: ${workedOn}`,
   },
   cs: {
     recordedTime: "Zaznamenaný čas",
-    workedInLockedMonth: (workedOn) =>
-      `Datum práce: ${workedOn} (uzamčený měsíc)`,
+    dateWorked: (workedOn) => `Datum práce: ${workedOn}`,
   },
   de: {
     recordedTime: "Erfasste Zeit",
-    workedInLockedMonth: (workedOn) =>
-      `Tag der Tätigkeit: ${workedOn} (gesperrter Monat)`,
+    dateWorked: (workedOn) => `Tag der Tätigkeit: ${workedOn}`,
   },
   en: {
     recordedTime: "Recorded time",
-    workedInLockedMonth: (workedOn) =>
-      `Date worked: ${workedOn} (locked month)`,
+    dateWorked: (workedOn) => `Date worked: ${workedOn}`,
   },
   es: {
     recordedTime: "Tiempo registrado",
-    workedInLockedMonth: (workedOn) =>
-      `Fecha del trabajo: ${workedOn} (mes bloqueado)`,
+    dateWorked: (workedOn) => `Fecha del trabajo: ${workedOn}`,
   },
   et: {
     recordedTime: "Salvestatud aeg",
-    workedInLockedMonth: (workedOn) =>
-      `Töö kuupäev: ${workedOn} (lukustatud kuu)`,
+    dateWorked: (workedOn) => `Töö kuupäev: ${workedOn}`,
   },
   fr: {
     recordedTime: "Temps enregistré",
-    workedInLockedMonth: (workedOn) =>
-      `Date du travail : ${workedOn} (mois verrouillé)`,
+    dateWorked: (workedOn) => `Date du travail : ${workedOn}`,
   },
   hu: {
     recordedTime: "Rögzített idő",
-    workedInLockedMonth: (workedOn) =>
-      `A munkavégzés napja: ${workedOn} (zárolt hónap)`,
+    dateWorked: (workedOn) => `A munkavégzés napja: ${workedOn}`,
   },
   lt: {
     recordedTime: "Užfiksuotas laikas",
-    workedInLockedMonth: (workedOn) =>
-      `Darbo data: ${workedOn} (užrakintas mėnuo)`,
+    dateWorked: (workedOn) => `Darbo data: ${workedOn}`,
   },
   lv: {
     recordedTime: "Reģistrētais laiks",
-    workedInLockedMonth: (workedOn) =>
-      `Darba datums: ${workedOn} (bloķēts mēnesis)`,
+    dateWorked: (workedOn) => `Darba datums: ${workedOn}`,
   },
   pl: {
     recordedTime: "Zarejestrowany czas",
-    workedInLockedMonth: (workedOn) =>
-      `Data pracy: ${workedOn} (zablokowany miesiąc)`,
+    dateWorked: (workedOn) => `Data pracy: ${workedOn}`,
   },
   "pt-BR": {
     recordedTime: "Tempo registrado",
-    workedInLockedMonth: (workedOn) =>
-      `Data do trabalho: ${workedOn} (mês bloqueado)`,
+    dateWorked: (workedOn) => `Data do trabalho: ${workedOn}`,
   },
   sk: {
     recordedTime: "Zaznamenaný čas",
-    workedInLockedMonth: (workedOn) =>
-      `Dátum práce: ${workedOn} (uzamknutý mesiac)`,
+    dateWorked: (workedOn) => `Dátum práce: ${workedOn}`,
   },
 } as const satisfies Record<InvoiceLanguage, DepartingTimerText>;

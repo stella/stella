@@ -512,13 +512,36 @@ describe.each(DEPARTURES)("timers after %s", (_name, depart) => {
             ...SUBMITTED,
             dateWorked: "2026-01-01",
             durationMinutes: 45,
-            narrative:
-              "Research\nDatum práce: 15. prosince 2025 (uzamčený měsíc)",
+            narrative: "Research\nDatum práce: 15. prosince 2025",
           }),
         ]);
         await expectOwnersDecide(person);
       },
     );
+  });
+
+  test("its date is written day first in English, as on the invoice", async () => {
+    const person = await createPerson();
+    await startTimer({
+      organizationId: ids.orgA,
+      pausedAfterSeconds: 45 * 60,
+      startedAt: new Date("2025-12-15T10:00:00.000Z"),
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+
+    await withBilling(
+      { invoiceLanguage: "en", timeLockedThroughMonth: "2025-12-31" },
+      async () => {
+        expect(await depart(person)).toBe(true);
+      },
+    );
+
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining({
+        narrative: "Research\nDate worked: 15 December 2025",
+      }),
+    ]);
   });
 
   test("one without a text says so in the organization's language", async () => {

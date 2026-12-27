@@ -122,11 +122,13 @@ const entryNarrative = ({
   if (movedFrom === null) {
     return text;
   }
-  const workedOn = new Intl.DateTimeFormat(language, {
+  // Day first in English, as the invoice prints its own dates.
+  const locale = language === "en" ? "en-GB" : language;
+  const workedOn = new Intl.DateTimeFormat(locale, {
     dateStyle: "long",
     timeZone: "UTC",
   }).format(new Date(`${movedFrom}T00:00:00Z`));
-  return `${text}\n${DEPARTING_TIMER_TEXT[language].workedInLockedMonth(workedOn)}`;
+  return `${text}\n${DEPARTING_TIMER_TEXT[language].dateWorked(workedOn)}`;
 };
 
 type RecordDepartingTimersOptions = {
