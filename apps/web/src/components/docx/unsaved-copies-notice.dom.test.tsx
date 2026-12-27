@@ -177,9 +177,33 @@ test("earlier copies are available from the newest notice's menu", async () => {
   const { view, menuItem } = mount({ earlier: [earlier] });
   await view.findByText(folio.unsavedCopySafe);
   expect(view.queryByText(/Earlier\.docx/u)).toBeNull();
-  fireEvent.click(await menuItem(messages.common.showMore));
+  fireEvent.click(await menuItem(folio.unsavedCopyShowEarlier));
   await view.findByText(/Earlier\.docx/u);
-  expect(view.getAllByText(folio.unsavedCopySafe)).toHaveLength(2);
+  expect(view.getAllByText(folio.unsavedCopySafe)).toHaveLength(1);
+  await view.findByText(/Earlier copy,/u);
+  expect(
+    view.getAllByRole("button", { name: messages.clauses.saveAsVersion }),
+  ).toHaveLength(1);
+});
+
+test("an earlier main file offers a new version only in its menu", async () => {
+  const earlier = {
+    ...copy,
+    id: toSafeId<"unsavedDocumentCopy">("019a0000-0000-7000-8000-000000000106"),
+    revision: 1,
+  };
+  const { view, menuItem, button } = mount({ earlier: [earlier] });
+  fireEvent.click(await menuItem(folio.unsavedCopyShowEarlier));
+  await view.findByText(/Earlier copy,/u);
+  await button(folio.unsavedCopySaveSeparately);
+  expect(
+    view.getAllByRole("button", { name: messages.clauses.saveAsVersion }),
+  ).toHaveLength(1);
+  const more =
+    view.getAllByRole("button", { name: messages.common.actions }).at(1) ??
+    panic("Missing earlier copy menu");
+  fireEvent.click(more);
+  await view.findByRole("menuitem", { name: messages.clauses.saveAsVersion });
 });
 
 test("another file column offers recovery without replacing the main file", async () => {
@@ -233,10 +257,43 @@ test("a copy in the editor's own form is downloaded as a Word file", async () =>
   const file = await waitFor(() => downloads.singleBlob(copy.fileName));
   expect(file.type).toBe(DOCX_MIME_TYPE);
   expect(warned.mock.calls.map(([{ title }]): unknown => title)).toEqual([
-    folio.unsavedCopyWordsOnly,
+    folio.unsavedCopyDownloadText,
   ]);
   expect(calls).toContain(`GET ${path}/${copy.id}`);
   expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+});
+
+test("a copy whose Word file cannot be built downloads only its words and stays stored", async () => {
+  using downloads = observeDownloads();
+  const warned = spyOn(stellaToast, "add").mockReturnValue("words");
+  const document = encodeState(
+    createEmptyDocument({ initialText: "Still here" }),
+  );
+  const { button, calls } = mount({
+    reply: () => Response.json({ version: 1, lines: ["", ""], document }),
+  });
+  const NativeFile = globalThis.File;
+  try {
+    globalThis.File = class extends NativeFile {
+      constructor(...args: ConstructorParameters<typeof File>) {
+        super(...args);
+        if (this.type === DOCX_MIME_TYPE) {
+          throw new Error("Cannot write Word");
+        }
+      }
+    };
+    fireEvent.click(await button(messages.common.download));
+    const file = await waitFor(() =>
+      downloads.singleBlob(`${copy.fileName}.txt`),
+    );
+    expect(await file.text()).toBe("Still here");
+    expect(warned.mock.calls.map(([{ title }]): unknown => title)).toContain(
+      folio.unsavedCopyDownloadText,
+    );
+    expect(calls.every((call) => call.startsWith("GET"))).toBe(true);
+  } finally {
+    globalThis.File = NativeFile;
+  }
 });
 
 test("a refresh keeps the pending version save locked", async () => {

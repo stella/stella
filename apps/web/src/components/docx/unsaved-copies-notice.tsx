@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { CircleCheckIcon, MoreHorizontalIcon } from "@stll/ui/icons";
@@ -20,6 +21,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
+import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { api } from "@/lib/api";
 import { apiUrl } from "@/lib/api-url";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -57,11 +59,13 @@ class UnsavedCopyActionError extends TaggedError("UnsavedCopyActionError")<{
 
 type DocumentTarget = { workspaceId: string; entityId: string };
 
-/** A copy as a Word file, whichever form the server has it in. */
+type TextDownload = { holds: "text"; file: File };
+
+/** A stored copy remains downloadable even if it cannot become a Word file. */
 const fetchCopy = async (
   { workspaceId, entityId }: DocumentTarget,
   copy: UnsavedCopy,
-): Promise<Result<RestoredCopy, unknown>> => {
+): Promise<Result<RestoredCopy | TextDownload, unknown>> => {
   const fetched = await fetchAuthenticatedDownload({
     url: apiUrl(
       `/entities/${encodeURIComponent(workspaceId)}/entity/${encodeURIComponent(entityId)}/unsaved-copies/${encodeURIComponent(copy.id)}?revision=${copy.revision}`,
@@ -71,6 +75,11 @@ const fetchCopy = async (
     return Result.err(fetched.error);
   }
   const { blob } = fetched.value;
+  if (blob.size === 0) {
+    return Result.err(
+      new UnsavedCopyActionError({ message: "Empty recovery file" }),
+    );
+  }
   switch (copy.format) {
     case "docx":
       return Result.ok({
@@ -183,6 +192,7 @@ const KeptCopies = ({ before, copyInHand, ...target }: CopyPageProps) => {
       <CopyNotice
         key={first.id}
         copy={first}
+        earlier={before !== undefined || first.id !== copies.at(0)?.id}
         {...target}
         toggle={toggle}
         expanded={expanded}
@@ -190,7 +200,9 @@ const KeptCopies = ({ before, copyInHand, ...target }: CopyPageProps) => {
       {showAll &&
         visible
           .slice(1)
-          .map((copy) => <CopyNotice key={copy.id} copy={copy} {...target} />)}
+          .map((copy) => (
+            <CopyNotice key={copy.id} copy={copy} earlier {...target} />
+          ))}
       {showAll &&
         nextCursor &&
         (showNext ? (
@@ -213,6 +225,7 @@ type CopyNoticeProps = Omit<UnsavedCopiesNoticeProps, "copyInHand"> & {
   copy: UnsavedCopy;
   toggle?: (() => void) | undefined;
   expanded?: boolean;
+  earlier: boolean;
 };
 
 const useCopyActions = ({
@@ -270,11 +283,27 @@ const useCopyActions = ({
       description: t("folio.unsavedCopyActionFailedDescription"),
     });
 
-  const withFile = async (use: (restored: RestoredCopy) => Promise<void>) => {
+  const withFile = async (
+    use: (restored: RestoredCopy) => Promise<void>,
+    downloadText?: (file: File) => void,
+  ) => {
     const done = await Result.tryPromise(async () => {
       const restored = await fetchCopy(target, copy);
       if (Result.isError(restored)) {
         actionFailed(restored.error);
+        return;
+      }
+      if (restored.value.holds !== "document") {
+        reportActionFailure("docx-editor");
+      }
+      if (restored.value.holds === "text") {
+        if (downloadText) {
+          downloadText(restored.value.file);
+        } else {
+          actionFailed(
+            new UnsavedCopyActionError({ message: "Word file unavailable" }),
+          );
+        }
         return;
       }
       await use(restored.value);
@@ -295,12 +324,23 @@ const useCopyActions = ({
 
   return {
     remove,
-    download: async () =>
+    download: async () => {
+      const downloadText = (file: File) => {
+        downloadFile(file, file.name);
+        stellaToast.add({
+          title: t("folio.unsavedCopyDownloadText"),
+          type: "warning",
+        });
+      };
       await withFile(async (restored) => {
-        downloadFile(restored.file, restored.file.name);
-        noteWordsOnly(restored);
+        if (restored.holds === "words") {
+          downloadText(restored.file);
+        } else {
+          downloadFile(restored.file, restored.file.name);
+        }
         await Promise.resolve();
-      }),
+      }, downloadText);
+    },
     saveAsVersion: async () =>
       await withFile(async (restored) => {
         if (finishEditing !== null && !(await finishEditing())) {
@@ -362,7 +402,7 @@ const useCopyActions = ({
 };
 
 const CopyNotice = (props: CopyNoticeProps) => {
-  const { canEdit, copy } = props;
+  const { canEdit, copy, earlier } = props;
   const t = useTranslations();
   const format = useFormatter();
   const flight = useSingleFlight();
@@ -374,6 +414,7 @@ const CopyNotice = (props: CopyNoticeProps) => {
     return "done" as const;
   };
   const [deleting, setDeleting] = useState<number | null>(null);
+  const downloadVariant = canEdit ? "outline" : "default";
   const primary = copy.isMainFile
     ? actions.saveAsVersion
     : actions.saveSeparately;
@@ -391,35 +432,53 @@ const CopyNotice = (props: CopyNoticeProps) => {
     >
       <ReviewOutOfDateNotice
         tone="muted"
-        reasons={[
-          {
-            id: "kept",
-            label: (
-              <div className="text-foreground flex items-center gap-1.5 text-sm font-medium">
-                <CircleCheckIcon
-                  aria-hidden
-                  className="text-success size-4 shrink-0"
-                />
-                {t("folio.unsavedCopySafe")}
-              </div>
-            ),
-          },
-          {
-            id: "details",
-            label: (
-              <span className="wrap-anywhere">
-                {t("folio.unsavedCopyDetails", {
-                  target: copy.isMainFile ? "main" : "other",
-                  file: `\u2068${copy.fileName}\u2069`,
-                  time,
-                })}
-              </span>
-            ),
-          },
-        ]}
+        reasons={
+          earlier
+            ? [
+                {
+                  id: "earlier",
+                  label: (
+                    <div className="text-foreground text-sm font-medium wrap-anywhere">
+                      {t("folio.unsavedCopyEarlier", { time })}
+                      {!copy.isMainFile && (
+                        <BidiText className="text-muted-foreground block text-xs font-normal">
+                          {copy.fileName}
+                        </BidiText>
+                      )}
+                    </div>
+                  ),
+                },
+              ]
+            : [
+                {
+                  id: "kept",
+                  label: (
+                    <div className="text-foreground flex items-center gap-1.5 text-sm font-medium">
+                      <CircleCheckIcon
+                        aria-hidden
+                        className="text-success size-4 shrink-0"
+                      />
+                      {t("folio.unsavedCopySafe")}
+                    </div>
+                  ),
+                },
+                {
+                  id: "details",
+                  label: (
+                    <span className="wrap-anywhere">
+                      {t("folio.unsavedCopyDetails", {
+                        target: copy.isMainFile ? "main" : "other",
+                        file: `\u2068${copy.fileName}\u2069`,
+                        time,
+                      })}
+                    </span>
+                  ),
+                },
+              ]
+        }
         secondaryAction={
           <>
-            {canEdit && (
+            {canEdit && !earlier && (
               <Button
                 className="@3xl/notice:order-last"
                 loading={flight.pending}
@@ -436,10 +495,20 @@ const CopyNotice = (props: CopyNoticeProps) => {
               disabledReason={t("common.loading")}
               onClick={() => run(actions.download)}
               size="xs"
-              variant={canEdit ? "outline" : "default"}
+              variant={earlier ? "ghost" : downloadVariant}
             >
               {t("common.download")}
             </Button>
+            {earlier && canEdit && (
+              <Button
+                variant="ghost"
+                loading={flight.pending}
+                size="xs"
+                onClick={() => run(actions.saveSeparately)}
+              >
+                {t("folio.unsavedCopySaveSeparately")}
+              </Button>
+            )}
             <Menu>
               <MenuTrigger
                 render={
@@ -459,13 +528,23 @@ const CopyNotice = (props: CopyNoticeProps) => {
                   <MenuItem onClick={props.toggle}>
                     {props.expanded
                       ? t("common.showLess")
-                      : t("common.showMore")}
+                      : t("folio.unsavedCopyShowEarlier")}
                   </MenuItem>
                 )}
                 {canEdit && copy.isMainFile && (
                   <>
-                    <MenuItem onClick={() => run(actions.saveSeparately)}>
-                      {t("folio.unsavedCopySaveSeparately")}
+                    <MenuItem
+                      onClick={() =>
+                        run(
+                          earlier
+                            ? actions.saveAsVersion
+                            : actions.saveSeparately,
+                        )
+                      }
+                    >
+                      {earlier
+                        ? t("clauses.saveAsVersion")
+                        : t("folio.unsavedCopySaveSeparately")}
                     </MenuItem>
                     <MenuSeparator />
                   </>

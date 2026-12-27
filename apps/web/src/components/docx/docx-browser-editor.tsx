@@ -8,6 +8,7 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { FolioUIProvider, FormattingBar } from "@stll/folio-react";
 import type {
   DocxCompatibility,
@@ -841,6 +842,11 @@ const DraftConflictDialog = ({
           <AlertDialogTitle>{t("folio.editSaveFailedTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
             {t("workspaces.files.desktopEdit.draftConflict")}
+            {downloadRequested && file.type === PLAIN_TEXT_MIME_TYPE && (
+              <span className="block">
+                {t("folio.unsavedCopyDownloadText")}
+              </span>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
