@@ -59,7 +59,7 @@ final class KeyboardCaptureWriter {
   private let format: AVAudioFormat
   private let rules: KeyboardChunkRules
   /// The piece being written; nil once it is handed over or deleted.
-  private var open: (file: AVAudioFile, url: URL)?
+  private var open: OpenPiece?
   private var index = 0
   private var pieceFrames: Int64 = 0
   private var totalFrames: Int64 = 0
@@ -80,24 +80,26 @@ final class KeyboardCaptureWriter {
     self.folder = folder
     self.format = format
     self.rules = rules
-    open = try Self.create(folder: folder, jobId: jobId, index: 0, format: format)
+    open = try OpenPiece(folder: folder, jobId: jobId, index: 0, format: format)
   }
 
-  /// AAC in an MP4 container, what the transcription takes from the phone.
-  private static func create(folder: URL, jobId: String, index: Int, format: AVAudioFormat) throws
-    -> (file: AVAudioFile, url: URL)
-  {
-    let url = folder.appendingPathComponent("\(jobId.lowercased())-\(index).m4a")
-    let file = try AVAudioFile(
-      forWriting: url,
-      settings: [
-        AVFormatIDKey: kAudioFormatMPEG4AAC,
-        AVSampleRateKey: format.sampleRate,
-        AVNumberOfChannelsKey: format.channelCount,
-      ],
-      commonFormat: format.commonFormat, interleaved: format.isInterleaved
-    )
-    return (file, url)
+  private struct OpenPiece {
+    let file: AVAudioFile
+    let url: URL
+
+    /// AAC in an MP4 container, what the transcription takes from the phone.
+    init(folder: URL, jobId: String, index: Int, format: AVAudioFormat) throws {
+      url = folder.appendingPathComponent("\(jobId.lowercased())-\(index).m4a")
+      file = try AVAudioFile(
+        forWriting: url,
+        settings: [
+          AVFormatIDKey: kAudioFormatMPEG4AAC,
+          AVSampleRateKey: format.sampleRate,
+          AVNumberOfChannelsKey: format.channelCount,
+        ],
+        commonFormat: format.commonFormat, interleaved: format.isInterleaved
+      )
+    }
   }
 
   private func milliseconds(_ frames: Int64) -> Int64 {
@@ -156,7 +158,7 @@ final class KeyboardCaptureWriter {
     consecutiveSpeechBuffers = 0
     heardSpeechInPiece = false
     do {
-      open = try Self.create(folder: folder, jobId: jobId, index: index + 1, format: format)
+      open = try OpenPiece(folder: folder, jobId: jobId, index: index + 1, format: format)
       index += 1
     } catch {
       return [done, marked()]
