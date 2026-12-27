@@ -150,6 +150,21 @@ dated-waiver inventory and healing checks enforce its seven-day deadline.
 4. Open a pull request against `main`.
 5. Fill in the PR template and link a related issue.
 
+### Windows scripts
+
+Run the static analyzer locally:
+
+```powershell
+pwsh -NoProfile -File ./scripts/ci/check-powershell-scripts.ps1
+```
+
+The script installs PSScriptAnalyzer 1.25.0 from PowerShell Gallery when that
+version is not already available, analyzes every tracked `.ps1` file without
+executing it, and reports parse errors, warnings, and errors with their file,
+line, rule, and message. The first run needs network access to PowerShell
+Gallery. CI also runs the existing Bun smoke tests through
+`scripts/ci/test-windows-scripts.ps1`.
+
 ### Reading a CI failure
 
 When CI fails, the `ci-result` check lists every failed step as one

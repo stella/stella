@@ -1871,6 +1871,7 @@ export const OUTPUT_RULES = {
     scopeRule(facts, "windows_scripts_required", ({ p }) =>
       bool(
         p([
+          "*.ps1",
           "packages/scripts/*",
           // The agent's process tree on Windows, which only runs there.
           "packages/agent-engine/src/harness/process-tree.ts",
