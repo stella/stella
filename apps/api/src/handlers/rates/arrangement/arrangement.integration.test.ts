@@ -53,13 +53,15 @@ const workspaceId = createSafeId<"workspace">();
 const secondWorkspaceId = createSafeId<"workspace">();
 const testWorkspaceIds = [workspaceId, secondWorkspaceId];
 const entryId = createSafeId<"timeEntry">();
-const capped = {
-  revision: 0,
+const cappedTerms = {
   mode: "hourly",
   currency: "USD",
   capAmount: 10_000,
   alertThresholdBps: 8000,
 } as const;
+// Revision zero names an absent arrangement. The first stored revision is one.
+const capped = { ...cappedTerms, revision: 0 } as const;
+const storedCapped = { ...cappedTerms, revision: 1 } as const;
 
 beforeAll(async () => {
   const fixture = await getRlsFixture();
@@ -300,9 +302,7 @@ test("mixed-currency approved work remains recordable but cap status is unavaila
       (row) => row.metadata?.["event"] === "billing_currency_mismatch",
     ),
   ).toHaveLength(1);
-  expect(
-    await set({ ...capped, revision: 1, capAmount: 20_000 }),
-  ).toMatchObject({
+  expect(await set({ ...storedCapped, capAmount: 20_000 })).toMatchObject({
     code: 409,
     response: { code: "billing_currency_mismatch" },
   });
@@ -356,7 +356,7 @@ test("another organization cannot read or replace an arrangement under a foreign
         user: { id: ids.userAdmin },
       }),
     ),
-  ).toMatchObject({ arrangement: capped });
+  ).toMatchObject({ arrangement: storedCapped });
 });
 
 test("batched matter reconciliation keeps currencies separate and emits each upward boundary once", async () => {
@@ -364,8 +364,8 @@ test("batched matter reconciliation keeps currencies separate and emits each upw
     testWorkspaceIds.map((id) => ({
       workspaceId: id,
       organizationId: ids.orgA,
-      ...capped,
-      capAmount: cents(capped.capAmount),
+      ...storedCapped,
+      capAmount: cents(storedCapped.capAmount),
     })),
   );
   await seedApproved(8000);
@@ -518,8 +518,8 @@ test("an audit failure rolls back crossing state and its audit rows together", a
   await db.insert(billingArrangements).values({
     workspaceId: secondWorkspaceId,
     organizationId: ids.orgA,
-    ...capped,
-    capAmount: cents(capped.capAmount),
+    ...storedCapped,
+    capAmount: cents(storedCapped.capAmount),
   });
   await db.insert(timeEntries).values({
     id: createSafeId<"timeEntry">(),
@@ -659,11 +659,11 @@ test("legacy draft time reservations are counted once before and after line mate
     remainingInvoiceCapMinutes: "40",
     remainingWipCapMinutes: "40",
   });
-  expect(await set({ ...capped, revision: 1, capMinutes: 59 })).toMatchObject({
+  expect(await set({ ...storedCapped, capMinutes: 59 })).toMatchObject({
     code: 409,
     response: { code: "billing_cap_below_reserved" },
   });
-  expect(await set({ ...capped, revision: 1, capAmount: 7999 })).toMatchObject({
+  expect(await set({ ...storedCapped, capAmount: 7999 })).toMatchObject({
     code: 409,
     response: { code: "billing_cap_below_reserved" },
   });

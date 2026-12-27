@@ -224,12 +224,19 @@ test("the stored type is read under the column's lock, as it stands then", async
     act: async (connection) =>
       await connection
         .update(properties)
-        .set({ content: contents.file })
+        .set({
+          content: contents.file,
+          updatedAt: new Date("2026-01-01T10:00:01.000Z"),
+        })
         .where(eq(properties.id, ids.propertyA1)),
   });
   await db
     .update(properties)
-    .set({ content: contents.text, name: "Notes" })
+    .set({
+      content: contents.text,
+      name: "Notes",
+      updatedAt: new Date("2026-01-01T10:00:00.000Z"),
+    })
     .where(eq(properties.id, ids.propertyA1));
 
   const { changes, result } = await changedRows(db, {

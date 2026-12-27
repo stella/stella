@@ -24,13 +24,16 @@ test("clears a task name and queues the new title for search", async () => {
   const taskId = createSafeId<"entity">();
   const workspaceId = createSafeId<"workspace">();
   const userId = mintAuthProviderId<"user">();
+  const updatedAt = new Date("2026-01-01T10:00:00.000Z");
   const writtenNames: unknown[] = [];
   const queuedTables: unknown[] = [];
   const { safeDb } = createScopedDbMock({
     select: () => ({
       from: (table: unknown) =>
         createSelectQueryMock(
-          table === entities ? [{ id: taskId, name: "Prepare filing" }] : [],
+          table === entities
+            ? [{ id: taskId, name: "Prepare filing", updatedAt }]
+            : [],
         ).from(),
     }),
     update: () => ({
@@ -58,7 +61,11 @@ test("clears a task name and queues the new title for search", async () => {
           workspaceId,
           userId,
           recordAuditEvent: async () => {},
-          body: v.parse(updateTaskBodySchema, { taskId, name: "" }),
+          body: v.parse(updateTaskBodySchema, {
+            taskId,
+            name: "",
+            expectedUpdatedAt: updatedAt.toISOString(),
+          }),
           features: TASK_FEATURES_DISABLED,
         }),
       ),
