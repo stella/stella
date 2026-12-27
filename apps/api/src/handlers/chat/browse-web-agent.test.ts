@@ -298,6 +298,7 @@ const browseScenario = ({
     }
     const messages = processor.getMessages();
     const suspended = await prepareSuspendedBrowseRuns({
+      browserTool: undefined,
       boundary: { type: "raw" },
       messages: asTestRaw<ChatMessage[]>(messages),
       workspaceIds: [],

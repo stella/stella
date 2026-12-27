@@ -461,6 +461,7 @@ export const runSubagent = async (
   const preparedMessages = await prepareMessagesForThirdParty({
     boundary: options.thirdPartyBoundary,
     messages: options.messages,
+    tools: options.tools,
   });
   if (Result.isError(preparedMessages)) {
     throw preparedMessages.error;

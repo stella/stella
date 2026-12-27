@@ -24,6 +24,7 @@ import {
   resolveStellaSandboxRun,
   type StellaSandboxRunInput,
 } from "@stll/agent-engine";
+import type { SchemaPlace } from "@stll/agent-input";
 import type { ModelTask, ReasoningEffort } from "@stll/ai-catalog";
 import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
 import {
@@ -125,6 +126,7 @@ import type {
 import {
   CHAT_RUN_MODE,
   type ChatRunMode,
+  interruptAnswerSchema,
 } from "@/api/handlers/chat/chat-schema";
 import { createChatToolCallMetrics } from "@/api/handlers/chat/chat-tool-call-metrics";
 import {
@@ -236,6 +238,7 @@ import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-bou
 import {
   boundaryRestorationOf,
   deanonymizeUnknownStringsFromBoundary,
+  declaredPlacesOf,
   prepareMcpToolSourceForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
@@ -295,6 +298,7 @@ import {
 } from "@/api/lib/chat/chat-request";
 import {
   type ChatTool,
+  type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
 import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
@@ -591,12 +595,26 @@ export class ChatTurnFailureResponse extends Response {
   }
 }
 
+const itemPlacesOfAnswers = (tools: ChatToolMap): SchemaPlace[] =>
+  [
+    interruptAnswerSchema,
+    ...Object.values(tools).flatMap((tool) =>
+      tool !== undefined && tool.execute === undefined
+        ? [tool.outputSchema]
+        : [],
+    ),
+  ]
+    .flatMap(declaredPlacesOf)
+    .map(({ root, schema }) => ({ root, schema: { items: schema } }));
+
 export const prepareResumeForThirdParty = async ({
   boundary,
   resume,
+  tools,
 }: {
   boundary: ChatThirdPartyBoundary;
   resume: RunAgentResumeItem[] | undefined;
+  tools: ChatToolMap;
 }): Promise<
   Result<RunAgentResumeItem[] | undefined, AnonymizationRefusalError>
 > => {
@@ -610,6 +628,9 @@ export const prepareResumeForThirdParty = async ({
   });
   const payloads = await prepareUnknownForThirdParty({
     boundary,
+    // An answer is a decision, an error, or the output of a tool the member's
+    // side runs; the run reads it by the field names those declare.
+    places: itemPlacesOfAnswers(tools),
     value: resumePayloads,
   });
   if (Result.isError(payloads)) {
@@ -1099,6 +1120,7 @@ export const streamChat = async ({
     boundary: thirdPartyBoundary,
     continuedMessageId: owningAssistantMessageId,
     messages,
+    tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     withheldMatterIds,
   });
   if (Result.isError(turnHistory)) {
@@ -1111,6 +1133,7 @@ export const streamChat = async ({
   const preparedResumeResult = await prepareResumeForThirdParty({
     boundary: thirdPartyBoundary,
     resume,
+    tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
   });
   if (Result.isError(preparedResumeResult)) {
     return {
@@ -2345,6 +2368,7 @@ const prepareBrowseTurn = async ({
   }
   const history = await prepareSuspendedBrowseRuns({
     boundary,
+    browserTool,
     messages,
     workspaceIds,
   });

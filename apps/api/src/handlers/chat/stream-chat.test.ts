@@ -5988,6 +5988,7 @@ describe("native continuation third-party boundary", () => {
     };
 
     const prepared = await prepareResumeForThirdParty({
+      tools: {},
       boundary,
       resume: [
         {

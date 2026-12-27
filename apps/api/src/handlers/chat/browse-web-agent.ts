@@ -355,10 +355,12 @@ const childChatMessages = (part: ChatSubagentPart): ChatMessage[] =>
  */
 export const prepareSuspendedBrowseRuns = async ({
   boundary,
+  browserTool,
   messages,
   workspaceIds,
 }: {
   boundary: ChatThirdPartyBoundary;
+  browserTool: ChatTool | undefined;
   messages: readonly ChatMessage[];
   workspaceIds: readonly SafeId<"workspace">[];
 }): Promise<Result<SuspendedBrowseHistory, AnonymizationRefusalError>> => {
@@ -379,6 +381,7 @@ export const prepareSuspendedBrowseRuns = async ({
     const prepared = await prepareMessagesForThirdParty({
       boundary,
       messages: childChatMessages(part),
+      tools: { [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     });
     if (Result.isError(prepared)) {
       return Result.err(prepared.error);

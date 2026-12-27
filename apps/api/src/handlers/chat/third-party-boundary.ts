@@ -1,3 +1,4 @@
+import { convertSchemaToJsonSchema } from "@tanstack/ai";
 import type {
   AnyServerTool,
   MCPToolSource,
@@ -5,6 +6,8 @@ import type {
 } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 
+import { itemsAt, propertyAt } from "@stll/agent-input";
+import type { SchemaPlace } from "@stll/agent-input";
 import { createPipelineContext } from "@stll/anonymize";
 import type { PipelineContext } from "@stll/anonymize";
 import {
@@ -15,8 +18,10 @@ import type {
   ChatSendMode,
   ChatTransportErrorCode,
 } from "@stll/anonymize-chat";
+import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
+import { isUuid } from "@stll/uuid-codec";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -54,6 +59,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { parseDataUrl, toDataUrl } from "@/api/lib/data-url";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
+import { isRecord } from "@/api/lib/type-guards";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
 import { protectValuesForAnonymization } from "@/api/mcp/field-markers";
 
@@ -477,6 +484,7 @@ const allocatePlaceholder = (
   } while (
     boundary.sourcePlaceholders.has(placeholder) ||
     boundary.redactionMap.has(placeholder) ||
+    boundary.historicalRedactionMap.has(placeholder) ||
     batch.has(placeholder)
   );
   boundary.placeholderOffsets.set(label, index);
@@ -808,12 +816,16 @@ const restoreStrings = (
   if (typeof value !== "object" || value === null) {
     return value;
   }
-  return Object.fromEntries(
-    Object.entries(value).map(
-      ([key, nested]) =>
-        [restore(key), restoreStrings(nested, restore)] as const,
-    ),
-  );
+  const restored = new Map<string, unknown>();
+  for (const [key, nested] of Object.entries(value)) {
+    const restoredKey = restore(key);
+    // Two placeholders of one value: the second key keeps its own spelling.
+    restored.set(
+      restored.has(restoredKey) ? key : restoredKey,
+      restoreStrings(nested, restore),
+    );
+  }
+  return Object.fromEntries(restored);
 };
 
 type BoundaryRefusal = AnonymizationRefusalError;
@@ -1236,10 +1248,12 @@ const preparePartForThirdParty = ({
   boundary,
   part,
   replacements,
+  toolOfCall,
 }: {
   boundary: ChatThirdPartyBoundary;
   part: ChatMessage["parts"][number];
   replacements: TextReplacement[];
+  toolOfCall: (callId: string) => ChatTool | undefined;
 }): Result<ChatMessage["parts"][number], BoundaryRefusal> => {
   if (boundary.type === "raw") {
     return Result.ok(part);
@@ -1264,7 +1278,12 @@ const preparePartForThirdParty = ({
         : refuseUnpreparedPart(part.type);
     case "tool-call":
     case "tool-result":
-      return anonymizeToolPart({ boundary, part, replacements });
+      return anonymizeToolPart({
+        boundary,
+        part,
+        replacements,
+        tool: toolOfCall(part.type === "tool-call" ? part.id : part.toolCallId),
+      });
     case "structured-output":
       return anonymizeStructuredOutputPart({ boundary, part, replacements });
     // Presentation-only parts are removed before preparation; one that still
@@ -1335,6 +1354,7 @@ const anonymizeStructuredOutputPart = ({
             prepared.raw = stringifyPreparedJson(value);
           },
           boundary,
+          places: [],
           replacements,
           value: raw.value,
         });
@@ -1357,6 +1377,7 @@ const anonymizeStructuredOutputPart = ({
           prepared.data = value;
         },
         boundary,
+        places: [],
         replacements,
         value: part.data,
       });
@@ -1368,6 +1389,7 @@ const anonymizeStructuredOutputPart = ({
           prepared.partial = value;
         },
         boundary,
+        places: [],
         replacements,
         value: part.partial,
       });
@@ -1539,9 +1561,12 @@ export const withContinuedMessageParts = ({
 export const prepareMessagesForThirdParty = async ({
   boundary,
   messages,
+  tools,
 }: {
   boundary: ChatThirdPartyBoundary;
   messages: ChatMessage[];
+  /** The tools whose stored calls keep the field names they declare. */
+  tools: ChatToolMap;
 }): Promise<Result<ChatMessage[], BoundaryRefusal>> => {
   const providerVisibleMessages = providerVisibleMessagesOf(boundary, messages);
 
@@ -1554,6 +1579,15 @@ export const prepareMessagesForThirdParty = async ({
     messages: providerVisibleMessages,
   });
 
+  const calledTools = new Map<string, ChatTool | undefined>();
+  for (const { parts } of providerVisibleMessages) {
+    for (const part of parts) {
+      if (part.type === "tool-call") {
+        calledTools.set(part.id, tools[part.name]);
+      }
+    }
+  }
+
   return await Result.gen(async function* () {
     const prepared: ChatMessage[] = [];
     const replacements: TextReplacement[] = [];
@@ -1563,7 +1597,12 @@ export const prepareMessagesForThirdParty = async ({
 
       for (const part of message.parts) {
         parts.push(
-          yield* preparePartForThirdParty({ boundary, part, replacements }),
+          yield* preparePartForThirdParty({
+            boundary,
+            part,
+            replacements,
+            toolOfCall: (callId) => calledTools.get(callId),
+          }),
         );
       }
 
@@ -1631,20 +1670,85 @@ const shouldPreserveStructuredString = (
   );
 };
 
+/** A uuid names a record, not a person, unless it is one the boundary hides. */
+const isOpenId = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  key: string,
+): boolean => isUuid(key) && !containsForcedBoundaryValue(boundary, key);
+
+/** One property of a prepared object: the key it was read under, and what it
+ *  is sent as. */
+type PreparedEntry = { key: string; source: string; value: unknown };
+
+/**
+ * Write every entry into `output`, in order. Keys the anonymizer gives one
+ * placeholder stay apart: only the one it restores to keeps it, and each other
+ * is sent under a placeholder of its own.
+ */
+const writeEntries = ({
+  boundary,
+  entries,
+  output,
+}: {
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  entries: readonly PreparedEntry[];
+  output: object;
+}): void => {
+  for (const key of Object.keys(output)) {
+    Reflect.deleteProperty(output, key);
+  }
+  const times = new Map<string, number>();
+  for (const { key } of entries) {
+    times.set(key, (times.get(key) ?? 0) + 1);
+  }
+  for (const entry of entries) {
+    if (
+      times.get(entry.key) !== 1 &&
+      deanonymizeFromBoundary({ boundary, text: entry.key }) !== entry.source
+    ) {
+      entry.key = ownPlaceholder(boundary, entry);
+    }
+    Reflect.set(output, entry.key, entry.value);
+  }
+};
+
+/** The placeholder that names exactly the key `source`. */
+const ownPlaceholder = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  { key, source }: PreparedEntry,
+): string => {
+  for (const [placeholder, original] of boundary.redactionMap) {
+    if (original === source) {
+      return placeholder;
+    }
+  }
+  const shared = INDEXED_PLACEHOLDER_ANYWHERE.exec(key)?.at(0) ?? "";
+  const placeholder = allocatePlaceholder(boundary, {
+    batch: boundary.redactionMap,
+    label: parseIndexedPlaceholder(shared)?.label ?? KEY_LABEL,
+  });
+  boundary.redactionMap.set(placeholder, source);
+  return placeholder;
+};
+
+/** Labels a key's own placeholder when the key it repeats holds none. */
+const KEY_LABEL = "KEY";
+
 const anonymizeUnknownStrings = ({
-  anonymizeStructuredKeys = false,
   apply,
   boundary,
   encodeClaimedPlaceholders = false,
   key,
+  places,
   replacements,
   value,
 }: {
-  anonymizeStructuredKeys?: boolean | undefined;
   apply?: ((value: unknown) => void) | undefined;
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   encodeClaimedPlaceholders?: boolean | undefined;
   key?: string | undefined;
+  /** The declared schemas `value` is read against; empty when it has none. */
+  places: readonly SchemaPlace[];
   replacements: TextReplacement[];
   value: unknown;
 }): Result<unknown, BoundaryRefusal> => {
@@ -1672,6 +1776,7 @@ const anonymizeUnknownStrings = ({
   if (Array.isArray(value)) {
     return Result.gen(function* () {
       const output: unknown[] = [];
+      const itemPlaces = itemsAt(places);
 
       for (let index = 0; index < value.length; index += 1) {
         const item: unknown = value.at(index);
@@ -1680,10 +1785,10 @@ const anonymizeUnknownStrings = ({
             output[index] = next;
             apply?.(output);
           },
-          anonymizeStructuredKeys,
           boundary,
           encodeClaimedPlaceholders,
           key,
+          places: itemPlaces,
           replacements,
           value: item,
         });
@@ -1699,58 +1804,72 @@ const anonymizeUnknownStrings = ({
 
   return Result.gen(function* () {
     const output = {};
+    const entries: PreparedEntry[] = [];
+    const openKeys = new Set<PreparedEntry>();
 
     for (const [nestedKey, nestedValue] of Object.entries(value)) {
-      let preparedKey = encodeClaimedPlaceholders
-        ? encodeLateLiteralPlaceholders(boundary, nestedKey)
-        : nestedKey;
-      let preparedValue: unknown;
+      const property = propertyAt(places, nestedKey);
+      const entry: PreparedEntry = {
+        key:
+          encodeClaimedPlaceholders && !property.declared
+            ? encodeLateLiteralPlaceholders(boundary, nestedKey)
+            : nestedKey,
+        source: nestedKey,
+        value: undefined,
+      };
+      entries.push(entry);
       if (
-        anonymizeStructuredKeys ||
-        containsForcedBoundaryValue(boundary, nestedKey)
+        !property.declared &&
+        nestedKey.length > 0 &&
+        !isOpenId(boundary, nestedKey)
       ) {
-        queueTextReplacement(replacements, preparedKey, (next) => {
-          Reflect.deleteProperty(output, preparedKey);
-          preparedKey = next;
-          Reflect.set(output, preparedKey, preparedValue);
-          apply?.(output);
+        openKeys.add(entry);
+        queueTextReplacement(replacements, entry.key, (next) => {
+          entry.key = next;
+          openKeys.delete(entry);
+          if (openKeys.size === 0) {
+            writeEntries({ boundary, entries, output });
+            apply?.(output);
+          }
         });
       }
-      const nestedPrepared = yield* anonymizeUnknownStrings({
-        anonymizeStructuredKeys,
+      entry.value = yield* anonymizeUnknownStrings({
         apply: (next) => {
-          preparedValue = next;
-          Reflect.set(output, preparedKey, next);
-          apply?.(output);
+          entry.value = next;
+          if (openKeys.size === 0) {
+            Reflect.set(output, entry.key, next);
+            apply?.(output);
+          }
         },
         boundary,
         encodeClaimedPlaceholders,
         key: nestedKey,
+        places: property.places,
         replacements,
         value: nestedValue,
       });
-      preparedValue = nestedPrepared;
-      Reflect.set(output, preparedKey, nestedPrepared);
     }
 
+    writeEntries({ boundary, entries, output });
     return Result.ok(output);
   });
 };
 
 /**
  * Prepare an arbitrary application value for a third-party model boundary.
- * Every user-bearing string is anonymized in one batch, while structured
- * technical identifiers retain the same preservation rules as tool payloads.
+ * Every user-bearing string is anonymized in one batch, object keys included.
+ * The field names its schema declares stay, and structured technical identifiers retain the same preservation rules as tool payloads.
  */
 export const prepareUnknownForThirdParty = async ({
-  anonymizeStructuredKeys = false,
   boundary,
   encodeClaimedPlaceholders = false,
+  places = [],
   value,
 }: {
-  anonymizeStructuredKeys?: boolean;
   boundary: ChatThirdPartyBoundary;
   encodeClaimedPlaceholders?: boolean;
+  /** The schemas that declare the value's field names, if any do. */
+  places?: readonly SchemaPlace[] | undefined;
   value: unknown;
 }): Promise<Result<unknown, BoundaryRefusal>> => {
   if (boundary.type === "raw") {
@@ -1762,12 +1881,12 @@ export const prepareUnknownForThirdParty = async ({
   const replacements: TextReplacement[] = [];
   let preparedValue: unknown;
   const anonymized = anonymizeUnknownStrings({
-    anonymizeStructuredKeys,
     apply: (next) => {
       preparedValue = next;
     },
     boundary,
     encodeClaimedPlaceholders,
+    places,
     replacements,
     value,
   });
@@ -1787,6 +1906,35 @@ export const prepareUnknownForThirdParty = async ({
   return Result.ok(preparedValue);
 };
 
+/** Per schema, since a turn reads the same tools' many times over. */
+const placesBySchema = new WeakMap<object, readonly SchemaPlace[]>();
+
+/** Where a value `schema` describes starts being read. */
+export const declaredPlacesOf = (
+  schema: ToolSchemaInput | undefined,
+): readonly SchemaPlace[] => {
+  if (schema === undefined) {
+    return [];
+  }
+  const known = placesBySchema.get(schema);
+  if (known !== undefined) {
+    return known;
+  }
+  const root = convertSchemaToJsonSchema(schema);
+  const places = isRecord(root) ? [{ root, schema: root }] : [];
+  placesBySchema.set(schema, places);
+  return places;
+};
+
+/** The schemas whose field names stay as they are. A connector writes its own
+ *  schemas, which are prepared as data, so its calls are too. */
+const declaredSchemasOf = (
+  tool: ChatTool | undefined,
+): Pick<ChatTool, "inputSchema" | "outputSchema"> =>
+  tool === undefined || externalMcpConnectorSlugOf(tool.name) !== null
+    ? {}
+    : tool;
+
 type ToolLikePart = Extract<ChatMessage["parts"][number], { state: string }>;
 type ToolResultPart = Extract<
   ChatMessage["parts"][number],
@@ -1796,13 +1944,17 @@ const anonymizeToolPart = ({
   boundary,
   part,
   replacements,
+  tool,
 }: {
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   part: ToolLikePart;
   replacements: TextReplacement[];
+  /** The tool called, when this turn offers it. */
+  tool: ChatTool | undefined;
 }): Result<ToolLikePart, BoundaryRefusal> =>
   Result.gen(function* () {
     const prepared: ToolLikePart = { ...part };
+    const declared = declaredSchemasOf(tool);
 
     if (part.type === "tool-call") {
       const parsedArguments = safeParseToolArguments(part.arguments);
@@ -1811,6 +1963,7 @@ const anonymizeToolPart = ({
           Reflect.set(prepared, "arguments", safeStringifyToolArguments(value));
         },
         boundary,
+        places: declaredPlacesOf(declared.inputSchema),
         replacements,
         value: parsedArguments,
       });
@@ -1828,6 +1981,7 @@ const anonymizeToolPart = ({
         },
         boundary,
         content: part.content,
+        places: declaredPlacesOf(declared.outputSchema),
         replacements,
       });
       Reflect.set(prepared, "content", content);
@@ -1839,6 +1993,7 @@ const anonymizeToolPart = ({
           Reflect.set(prepared, "input", value);
         },
         boundary,
+        places: declaredPlacesOf(declared.inputSchema),
         replacements,
         value: part.input,
       });
@@ -1851,6 +2006,7 @@ const anonymizeToolPart = ({
           Reflect.set(prepared, "output", value);
         },
         boundary,
+        places: declaredPlacesOf(declared.outputSchema),
         replacements,
         value: part.output,
       });
@@ -1891,11 +2047,13 @@ const anonymizeToolResultContent = ({
   apply,
   boundary,
   content,
+  places,
   replacements,
 }: {
   apply: (value: ToolResultPart["content"]) => void;
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   content: ToolResultPart["content"];
+  places: readonly SchemaPlace[];
   replacements: TextReplacement[];
 }): Result<ToolResultPart["content"], BoundaryRefusal> => {
   if (typeof content === "string") {
@@ -1903,6 +2061,7 @@ const anonymizeToolResultContent = ({
       apply,
       boundary,
       content,
+      places,
       replacements,
     });
   }
@@ -1952,6 +2111,7 @@ const anonymizeToolResultContent = ({
         apply(prepared);
       },
       boundary,
+      places: [],
       replacements,
       value: preparedPart.metadata,
     });
@@ -1968,11 +2128,13 @@ const anonymizeToolResultTextContent = ({
   apply,
   boundary,
   content,
+  places,
   replacements,
 }: {
   apply: (value: string) => void;
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   content: string;
+  places: readonly SchemaPlace[];
   replacements: TextReplacement[];
 }): Result<string, BoundaryRefusal> => {
   const parsed = parseToolResultContent(content);
@@ -1996,6 +2158,7 @@ const anonymizeToolResultTextContent = ({
       apply(prepared);
     },
     boundary,
+    places,
     replacements,
     value: parsed.value,
   });
@@ -2168,6 +2331,7 @@ export const prepareToolsForThirdParty = ({
         const anonymized = await anonymizeToolOutputForThirdParty({
           boundary,
           outputValue: executed.value,
+          places: declaredPlacesOf(declaredSchemasOf(current).outputSchema),
         });
         if (Result.isError(anonymized)) {
           throw anonymized.error;
@@ -2318,7 +2482,6 @@ const prepareMcpProviderMetadataForThirdParty = async ({
   const providerValue: unknown = Reflect.get(prepared, field);
   if (providerValue !== undefined) {
     const preparedMetadata = await prepareUnknownForThirdParty({
-      anonymizeStructuredKeys: true,
       boundary,
       encodeClaimedPlaceholders: true,
       value: providerValue,
@@ -2416,6 +2579,7 @@ const prepareMcpServerToolForThirdParty = async (
       const anonymized = await anonymizeToolOutputForThirdParty({
         boundary,
         outputValue,
+        places: [],
       });
       // The tool runtime reports a failed call by the error its execute
       // function throws.
@@ -2430,9 +2594,11 @@ const prepareMcpServerToolForThirdParty = async (
 const anonymizeToolOutputForThirdParty = async ({
   boundary,
   outputValue,
+  places,
 }: {
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   outputValue: unknown;
+  places: readonly SchemaPlace[];
 }): Promise<Result<unknown, BoundaryRefusal>> => {
   reservePlaceholdersWithin(boundary, outputValue);
   const replacements: TextReplacement[] = [];
@@ -2443,6 +2609,7 @@ const anonymizeToolOutputForThirdParty = async ({
     },
     boundary,
     encodeClaimedPlaceholders: true,
+    places,
     replacements,
     value: outputValue,
   });

@@ -144,7 +144,7 @@ const filterBranchesByDiscriminator = (
 };
 
 /** Expand `$ref`, `anyOf`, `oneOf`, and `allOf` through `schema.ts`'s `branchesOf`. */
-const schemaBranches = (
+export const schemaBranches = (
   schema: Record<string, unknown>,
   root: Record<string, unknown>,
   discriminator?: Readonly<Record<string, string>>,

@@ -90,6 +90,7 @@ import { closeRefusedCall } from "@/api/handlers/chat/chat-turn-settlement";
 import { subagentChildTool } from "@/api/handlers/chat/tools/chat-subagents";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
+import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { CHAT_TOOL_SCOPE } from "@/api/handlers/chat/tools/tool-scope";
 import type {
   ChatMention,
@@ -1509,6 +1510,10 @@ const approvalResumePayloadSchema = v.strictObject({ approved: v.boolean() });
 const clientToolErrorPayloadSchema = v.strictObject({
   error: v.pipe(v.string(), v.minLength(1)),
 });
+/** The answers to an interrupt that are not a tool's own output. */
+export const interruptAnswerSchema = toTanStackToolSchema(
+  v.union([approvalResumePayloadSchema, clientToolErrorPayloadSchema]),
+);
 
 /**
  * The calls a suspended sub-agent awaits, each moved by its answer. The page
