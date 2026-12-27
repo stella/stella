@@ -1032,6 +1032,9 @@ const TableFileField = ({
 
 /** The end of a name that always shows: "…_2018", "…le_4". */
 const FILE_NAME_END_LENGTH = 5;
+const fileNameGraphemes = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
 
 type TableFileNameProps = { fileName: string; propertyId: string };
 
@@ -1053,7 +1056,9 @@ const TableFileName = ({ fileName, propertyId }: TableFileNameProps) => {
   }
   const extension = /\.[a-z0-9]{2,5}$/iu.exec(fileName)?.at(0) ?? "";
   const name = fileName.slice(0, fileName.length - extension.length);
-  const cut = Math.max(0, name.length - FILE_NAME_END_LENGTH);
+  const cut =
+    Array.from(fileNameGraphemes.segment(name)).at(-FILE_NAME_END_LENGTH)
+      ?.index ?? 0;
   return (
     <BidiText
       as="span"

@@ -17,6 +17,8 @@ import { propertyAiCellState } from "@/components/workspaces/ai-cell-state.logic
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
   getEntityName,
+  getFieldValue,
+  getFileFromFields,
   getFirstFile,
 } from "@/components/workspaces/entity-utils";
 import { FieldValue } from "@/components/workspaces/field-value";
@@ -24,6 +26,7 @@ import {
   HighlightedText,
   useTableFindHighlight,
 } from "@/components/workspaces/table/find-highlight";
+import { splitByMatch } from "@/components/workspaces/table/find-highlight.logic";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import type { WorkspaceProperty } from "@/lib/types";
 import { usePortraitRevealed } from "@/lib/workspaces/portrait-reveal-store";
@@ -53,6 +56,7 @@ type TablePhoneListProps = {
   onLoadMore: () => void;
   /** The view's visible columns, in the view's order. */
   properties: readonly WorkspaceProperty[];
+  taskDetails: (id: string) => ReactNode;
   view: PortraitRevealRef;
 };
 
@@ -68,6 +72,7 @@ export const TablePhoneList = ({
   isFetchingNextPage,
   onLoadMore,
   properties,
+  taskDetails,
   view,
 }: TablePhoneListProps) => {
   const t = useTranslations();
@@ -93,6 +98,7 @@ export const TablePhoneList = ({
                   entities={section}
                   first={start === 0}
                   properties={properties}
+                  taskDetails={taskDetails}
                   viewport={viewport}
                   workspaceId={view.workspaceId}
                 />
@@ -123,9 +129,10 @@ const PhoneSection = ({
   entities,
   first,
   properties,
+  taskDetails,
   viewport,
   workspaceId,
-}: Pick<TablePhoneListProps, "entities" | "properties"> & {
+}: Pick<TablePhoneListProps, "entities" | "properties" | "taskDetails"> & {
   first: boolean;
   viewport: HTMLDivElement | null;
   workspaceId: string;
@@ -158,6 +165,7 @@ const PhoneSection = ({
             <PhoneRow
               entity={entity}
               properties={properties}
+              taskDetails={taskDetails}
               workspaceId={workspaceId}
             />
           </li>
@@ -169,15 +177,39 @@ const PhoneSection = ({
 type PhoneRowProps = {
   entity: TableTreeNode;
   properties: readonly WorkspaceProperty[];
+  taskDetails: (id: string) => ReactNode;
   workspaceId: string;
 };
 
-const PhoneRow = ({ entity, properties, workspaceId }: PhoneRowProps) => {
+const PhoneRow = ({
+  entity,
+  properties,
+  taskDetails,
+  workspaceId,
+}: PhoneRowProps) => {
   const displayName = usePropertyDisplayName();
-  const file = getFirstFile(entity);
-  const taskName = useTaskDisplayName(entity.name);
-  const name = entity.kind === "task" ? taskName.label : getEntityName(entity);
   const highlight = useTableFindHighlight();
+  const match =
+    highlight && entity.kind !== "task"
+      ? getFileFromFields(
+          properties.flatMap(({ id }) => {
+            const field = entity.fields[id];
+            return highlight.columnIds.has(id) &&
+              field?.content.type === "file" &&
+              splitByMatch(field.content.fileName, highlight.term).some(
+                (segment) => segment.matched,
+              )
+              ? [field]
+              : [];
+          }),
+        )
+      : null;
+  const file = match ?? getFirstFile(entity);
+  const taskName = useTaskDisplayName(entity.name);
+  const name =
+    entity.kind === "task"
+      ? taskName.label
+      : (match?.fileName ?? getEntityName(entity));
   // During Find a later column can explain why this row matched.
   const facts = [];
   for (const property of properties) {
@@ -185,7 +217,8 @@ const PhoneRow = ({ entity, properties, workspaceId }: PhoneRowProps) => {
     if (
       !field ||
       field.content.type === "file" ||
-      propertyAiCellState(field).type !== "done"
+      propertyAiCellState(field).type !== "done" ||
+      getFieldValue(field).trim() === ""
     ) {
       continue;
     }
@@ -261,6 +294,7 @@ const PhoneRow = ({ entity, properties, workspaceId }: PhoneRowProps) => {
           )}
         </TruncatedText>
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {entity.kind === "task" && taskDetails(entity.entityId)}
           {facts.map(({ field, property }) => {
             const value = (
               <FieldValue

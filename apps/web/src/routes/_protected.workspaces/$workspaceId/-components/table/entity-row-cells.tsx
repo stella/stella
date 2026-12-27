@@ -762,7 +762,7 @@ const getEntityCellContentClasses = (
     case "expanded":
       return {
         frame:
-          "border-border/80 bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-0 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
+          "border-border/80 bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-40 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
         items: "flex min-w-0 flex-1 items-start gap-1.5",
       };
     default:

@@ -118,8 +118,13 @@ export const fileHasThumbnail = (content: {
   thumbnailFileId?: string | null | undefined;
 }): boolean => Boolean(content.thumbnailFileId) && content.encrypted !== true;
 
-export const getFirstFile = (entity: WorkspaceEntity) => {
-  for (const field of Object.values(entity.fields)) {
+export const getFirstFile = (entity: WorkspaceEntity) =>
+  getFileFromFields(Object.values(entity.fields));
+
+export const getFileFromFields = (
+  fields: readonly (WorkspaceField | undefined)[],
+) => {
+  for (const field of fields) {
     if (!field) {
       continue;
     }

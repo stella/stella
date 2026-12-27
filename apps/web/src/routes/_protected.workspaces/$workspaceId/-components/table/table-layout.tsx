@@ -4,7 +4,7 @@ import {
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useTable } from "@tanstack/react-table";
+import { flexRender, useTable } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
@@ -13,7 +13,10 @@ import { useMountEffect } from "@stll/ui/effects";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { useAIKeyGate } from "@/components/require-ai-key";
-import { toTableEntities } from "@/components/workspaces/entity-utils";
+import {
+  getInternalPropertyId,
+  toTableEntities,
+} from "@/components/workspaces/entity-utils";
 import { useSyncJustificationChunks } from "@/components/workspaces/hooks/use-sync-justifications";
 import { FindHighlightScope } from "@/components/workspaces/table/find-highlight";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
@@ -97,6 +100,12 @@ export const TableLayout = ({ workspaceId, view }: TableLayoutProps) => {
     </CitedPagesShown>
   );
 };
+
+const TASK_DETAILS = new Set<string>([
+  getInternalPropertyId("status"),
+  getInternalPropertyId("priority"),
+  getInternalPropertyId("due-date"),
+]);
 
 const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   const t = useTranslations();
@@ -219,6 +228,17 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
         onLoadMore={() => {
           detached(fetchNextPage(), "table-layout.phone-list-next-page");
         }}
+        taskDetails={(id) =>
+          table
+            .getRowModel()
+            .rowsById[id]?.getVisibleCells()
+            .filter((cell) => TASK_DETAILS.has(cell.column.id))
+            .map((cell) => (
+              <span className="text-muted-foreground text-xs" key={cell.id}>
+                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              </span>
+            ))
+        }
         properties={getOrderedColumns({
           startColumns: table.getStartLeafColumns(),
           centerColumns: table.getCenterLeafColumns(),
