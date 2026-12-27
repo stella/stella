@@ -140,6 +140,7 @@ const openPage = async () => {
   const startEditing = () => {
     act(() => {
       page().actionsRef.current = {
+        holdsUnsavedWork: () => false,
         flushPendingChanges: async () => await Promise.resolve(),
         leave,
         print: () => undefined,

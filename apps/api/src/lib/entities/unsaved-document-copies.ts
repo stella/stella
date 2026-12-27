@@ -67,12 +67,12 @@ type AuthorScope = CopyScope & {
 };
 
 /**
- * Whether the author may open the document at this moment. The access stays
+ * Whether the author may open the matter at this moment. The access stays
  * held for the transaction, so a removal cannot slip in before the answer.
  */
-const authorMayOpen = async (
+const holdAuthorAccess = async (
   tx: Transaction,
-  { organizationId, workspaceId, entityId, userId }: AuthorScope,
+  { organizationId, workspaceId, userId }: AuthorScope,
   authority?: AuthorizedMemberRole,
 ): Promise<boolean> => {
   const access = await holdMemberAccessOnTx(tx, {
@@ -83,7 +83,16 @@ const authorMayOpen = async (
       permission: { authority, required: { entity: ["update"] } },
     }),
   });
-  if (access.type !== "held" || !access.workspaceIds.includes(workspaceId)) {
+  return access.type === "held" && access.workspaceIds.includes(workspaceId);
+};
+
+const authorMayOpen = async (
+  tx: Transaction,
+  scope: AuthorScope,
+  authority?: AuthorizedMemberRole,
+): Promise<boolean> => {
+  const { workspaceId, entityId } = scope;
+  if (!(await holdAuthorAccess(tx, scope, authority))) {
     return false;
   }
   const rows = await tx
@@ -107,7 +116,8 @@ export const listOwnUnsavedCopies = async (
   tx: Transaction,
   scope: AuthorScope,
 ) => {
-  if (!(await authorMayOpen(tx, scope))) {
+  // The join below checks the document in that matter in the list read.
+  if (!(await holdAuthorAccess(tx, scope))) {
     return [];
   }
   const copies = await tx
@@ -124,7 +134,13 @@ export const listOwnUnsavedCopies = async (
       parentId: entities.parentId,
     })
     .from(unsavedDocumentCopies)
-    .innerJoin(entities, eq(entities.id, unsavedDocumentCopies.entityId))
+    .innerJoin(
+      entities,
+      and(
+        eq(entities.id, unsavedDocumentCopies.entityId),
+        eq(entities.workspaceId, unsavedDocumentCopies.workspaceId),
+      ),
+    )
     .where(allOf(ownCopies(scope)))
     .orderBy(desc(unsavedDocumentCopies.keptAt), desc(unsavedDocumentCopies.id))
     .limit(MAX_UNSAVED_COPIES_PER_DOCUMENT);
@@ -201,9 +217,6 @@ type KeepUnsavedCopyOptions = OwnCopy & {
   cleanupIntentId: SafeId<"pendingUpload">;
 };
 
-/** Every lost round means that another request of the same run got through. */
-const MAX_ROUNDS = 10;
-
 const putCopyRow = async (
   tx: Transaction,
   {
@@ -226,7 +239,28 @@ const putCopyRow = async (
     eq(unsavedDocumentCopies.sessionId, copy.sessionId),
     eq(unsavedDocumentCopies.propertyId, copy.propertyId),
   ];
-  for (let round = 0; round < MAX_ROUNDS; round += 1) {
+  const rows = await tx
+    .select({
+      fileId: unsavedDocumentCopies.fileId,
+      format: unsavedDocumentCopies.format,
+      revision: unsavedDocumentCopies.revision,
+    })
+    .from(unsavedDocumentCopies)
+    .where(allOf(ownRow))
+    .limit(1);
+  const current = rows.at(0);
+  if (current) {
+    if (current.revision >= copy.revision) {
+      return KEEP_COPY_OUTCOME.alreadyKept;
+    }
+    await tx
+      .update(unsavedDocumentCopies)
+      .set({ ...copy, keptAt })
+      .where(allOf(ownRow));
+    await tx
+      .insert(bufferObjectCleanupIntents)
+      .values(orphanedObject({ ...current, organizationId, workspaceId }));
+  } else {
     const held = await tx
       .select({ total: count() })
       .from(unsavedDocumentCopies)
@@ -234,71 +268,28 @@ const putCopyRow = async (
     const isFull =
       (held.at(0)?.total ?? panic("A count answered no row")) >=
       MAX_UNSAVED_COPIES_PER_DOCUMENT;
-    if (!isFull) {
-      const inserted = await tx
-        .insert(unsavedDocumentCopies)
-        .values({
-          ...copy,
-          id: copyId,
-          workspaceId,
-          entityId,
-          createdBy: userId,
-          createdAt: keptAt,
-          keptAt,
-        })
-        .onConflictDoNothing({ target: unsavedDocumentCopies.id })
-        .returning({ id: unsavedDocumentCopies.id });
-      if (inserted.length > 0) {
-        await recordAuditEvent(tx, event);
-        return KEEP_COPY_OUTCOME.kept;
-      }
+    if (isFull) {
+      return KEEP_COPY_OUTCOME.tooMany;
     }
-    const rows = await tx
-      .select({
-        fileId: unsavedDocumentCopies.fileId,
-        format: unsavedDocumentCopies.format,
-        revision: unsavedDocumentCopies.revision,
+    const inserted = await tx
+      .insert(unsavedDocumentCopies)
+      .values({
+        ...copy,
+        id: copyId,
+        workspaceId,
+        entityId,
+        createdBy: userId,
+        createdAt: keptAt,
+        keptAt,
       })
-      .from(unsavedDocumentCopies)
-      .where(allOf(ownRow))
-      .limit(1);
-    const current = rows.at(0);
-    if (current === undefined) {
-      if (isFull) {
-        return KEEP_COPY_OUTCOME.tooMany;
-      }
-      const taken = await tx
-        .select({ id: unsavedDocumentCopies.id })
-        .from(unsavedDocumentCopies)
-        .where(eq(unsavedDocumentCopies.id, copyId))
-        .limit(1);
-      if (taken.length > 0) {
-        return KEEP_COPY_OUTCOME.foreign;
-      }
-      // It ended since the insert met it, and this state may be newer.
-      continue;
-    }
-    if (current.revision >= copy.revision) {
-      return KEEP_COPY_OUTCOME.alreadyKept;
-    }
-    // Replaces only the object just read: another request may have put its own
-    // there meanwhile, and that one would never be removed.
-    const replaced = await tx
-      .update(unsavedDocumentCopies)
-      .set({ ...copy, keptAt })
-      .where(
-        allOf([...ownRow, eq(unsavedDocumentCopies.fileId, current.fileId)]),
-      )
+      .onConflictDoNothing({ target: unsavedDocumentCopies.id })
       .returning({ id: unsavedDocumentCopies.id });
-    if (replaced.length > 0) {
-      await tx
-        .insert(bufferObjectCleanupIntents)
-        .values(orphanedObject({ ...current, organizationId, workspaceId }));
-      await recordAuditEvent(tx, event);
-      return KEEP_COPY_OUTCOME.kept;
+    if (inserted.length === 0) {
+      return KEEP_COPY_OUTCOME.foreign;
     }
   }
-  return panic("An unsaved copy never settled");
+  await recordAuditEvent(tx, event);
+  return KEEP_COPY_OUTCOME.kept;
 };
 
 /**
@@ -320,13 +311,13 @@ export const keepUnsavedCopy = async (
     organizationId,
     mode: "key share",
   });
-  // A deletion of the document names its copies' objects under the document's
-  // own lock, so none may appear between that and the end of its row.
+  // Keeps and removals serialize on the document. The count and previous
+  // object stay current until the replacement and cleanup intent commit.
   await withAggregateLock({
     tx,
     aggregate: "entity",
     id: { id: entityId, workspaceId },
-    mode: "key share",
+    mode: "no key update",
   });
   await lockObjectCleanupIntentsForWriter(tx, [cleanupIntentId]);
 
@@ -358,7 +349,13 @@ export const endUnsavedCopy = async (
   if (!canEndCopy(current, decision)) {
     return false;
   }
-  // Another tab may replace this object between the read and the delete.
+  await withAggregateLock({
+    tx,
+    aggregate: "entity",
+    id: { id: scope.entityId, workspaceId: scope.workspaceId },
+    mode: "no key update",
+  });
+  // Another tab may have replaced this object before the lock was taken.
   const ended = await tx
     .delete(unsavedDocumentCopies)
     .where(

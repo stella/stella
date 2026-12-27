@@ -231,8 +231,12 @@ const useCopyActions = ({
 
   const withFile = async (use: (restored: RestoredCopy) => Promise<void>) => {
     const done = await Result.tryPromise(async () => {
-      const restored = (await fetchCopy(target, copy)).unwrap();
-      await use(restored);
+      const restored = await fetchCopy(target, copy);
+      if (Result.isError(restored)) {
+        actionFailed(restored.error);
+        return;
+      }
+      await use(restored.value);
     });
     if (Result.isError(done)) {
       actionFailed(done.error);

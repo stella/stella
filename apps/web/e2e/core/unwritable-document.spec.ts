@@ -163,6 +163,14 @@ test("text a document cannot hold outlives closing, a reload and a second tab", 
     await opened.show(second);
     await expect(second.getByText(copy.notice)).toBeVisible(ready);
     await picture(second, "second-tab");
+    await second
+      .getByRole("button", { name: messages.inspector.moveToMain, exact: true })
+      .click(ready);
+    await expect(
+      second.locator('[data-slot="inspector-panel-header"]'),
+    ).toBeHidden(ready);
+    await expect(second.getByText(copy.notice)).toBeVisible(ready);
+    await picture(second, "wide-copy");
     await second.close();
   });
   await test.step("closing says what happened and changes nothing", async () => {
@@ -182,6 +190,8 @@ test("text a document cannot hold outlives closing, a reload and a second tab", 
   await test.step("it can be downloaded", async () => {
     const downloading = page.waitForEvent("download", ready);
     await page
+      .getByRole("status")
+      .filter({ hasText: copy.notice })
       .getByRole("button", {
         exact: true,
         name: messages.common.download,

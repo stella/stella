@@ -318,7 +318,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await hasCopies(author)).toBe(false);
   });
 
-  test("only its author reads it, and only while they may open the document", async () => {
+  test("a colleague sees only their own copy of the same document", async () => {
     const { author, colleagueId, keep, seen, download, drop } = fixture;
     const mine = copyId();
     const theirs = copyId();
@@ -333,7 +333,13 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     // The id of a colleague's copy cannot be taken over either.
     expect(await keep(colleagueId, mine, 2, second)).toBe(409);
     expect(await download(author, mine)).toEqual(first);
+  });
 
+  test("losing the matter closes a copy until the assignment returns", async () => {
+    const { colleagueId, keep, seen, download, drop } = fixture;
+    const theirs = copyId();
+    expect(await keep(colleagueId, theirs, 1, second)).toBe(200);
+    expect(await seen(colleagueId)).toEqual([{ id: theirs, revision: 1 }]);
     await fixture.leaveMatter(colleagueId);
     expect(await seen(colleagueId)).toEqual([]);
     expect(await download(colleagueId, theirs)).toBe(404);
@@ -342,6 +348,46 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     // Closed, not lost: it is there again with the access.
     await fixture.joinMatter();
     expect(await download(colleagueId, theirs)).toEqual(second);
+  });
+
+  test("leaving the organization closes copies even with a prior matter assignment", async () => {
+    const { colleagueId, keep, seen, download, rows } = fixture;
+    const id = copyId();
+    expect(await keep(colleagueId, id, 1, first)).toBe(200);
+    expect(await seen(colleagueId)).toEqual([{ id, revision: 1 }]);
+    await rootDb.delete(member).where(eq(member.userId, colleagueId));
+    expect(await seen(colleagueId)).toEqual([]);
+    expect(await download(colleagueId, id)).toBe(404);
+    expect((await rows()).map((row) => row.id)).toEqual([id]);
+  });
+
+  test("switching organizations closes the list even for the same author and pinned matter", async () => {
+    const { author, keep, listInput, seen } = fixture;
+    const other = storedDocumentConsumerFixture();
+    await other.seed();
+    try {
+      await rootDb.insert(member).values({
+        id: mintAuthProviderIdValue(),
+        organizationId: other.organizationId,
+        userId: author,
+        role: "owner",
+        createdAt: new Date(clock.now()),
+      });
+      const id = copyId();
+      expect(await keep(author, id, 1, first)).toBe(200);
+      const input = listInput(author);
+      const answer = await listCopies.handler({
+        ...input,
+        session: {
+          ...input.session,
+          activeOrganizationId: other.organizationId,
+        },
+      });
+      expect(answer).toEqual({ copies: [] });
+      expect(await seen(author)).toEqual([{ id, revision: 1 }]);
+    } finally {
+      await other.dispose();
+    }
   });
 
   test("the database refuses a change of a colleague's row", async () => {
@@ -638,6 +684,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       fixture;
     expect(await keep(author, copyId(), 1, first)).toBe(200);
     expect(await keep(colleagueId, copyId(), 1, second)).toBe(200);
+    expect(await fixture.seen(author)).toHaveLength(1);
     const keys = (await rows()).map(keyOf);
     expect(keys).toHaveLength(2);
     const deleted = await Result.gen(() =>
@@ -653,6 +700,8 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       }),
     );
     expect(Result.isOk(deleted)).toBe(true);
+    expect(await fixture.seen(author)).toEqual([]);
+    expect(await fixture.seen(colleagueId)).toEqual([]);
     expect(await rows()).toEqual([]);
     const requests = await rootDb
       .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })

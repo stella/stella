@@ -12,6 +12,7 @@ import { useTranslations } from "use-intl";
 import { signatureFormatCandidate } from "@stll/api-contract/document-format";
 import type { LegalFileFormatKind } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { useLatestCallback } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
@@ -338,7 +339,8 @@ type DocxFilePreviewProps = Pick<
   | "tab"
 > & {
   scaleOffset: FileTabDisplayState["scaleOffset"];
-  zoom: ReactNode;
+  onResetZoom: (() => void) | undefined;
+  onZoom: ((direction: "in" | "out") => void) | undefined;
 };
 
 const DocxFilePreview = ({
@@ -349,9 +351,10 @@ const DocxFilePreview = ({
   isEditingNativeDocx,
   scaleOffset,
   tab,
-  zoom,
+  onResetZoom,
+  onZoom,
 }: DocxFilePreviewProps) => {
-  const bindings = { ...docxEditor.bindings, zoomOverlay: zoom };
+  const bindings = { ...docxEditor.bindings, onResetZoom, onZoom };
   const docxDocument = {
     entityId: tab.entityId,
     fileFieldId: tab.id,
@@ -436,9 +439,10 @@ const FileTabViewerComponent = ({
   const refusal = entity.query.data?.emailFilingRefusal;
   const handlePdfWheelZoom = (deltaY: number) =>
     handleWheelZoom(tab.id, deltaY);
-  const handleReset = () => handleResetZoom(tab.id);
-  const handleZoomDirection = (direction: "in" | "out") =>
-    handleZoom(tab.id, direction);
+  const handleReset = useLatestCallback(() => handleResetZoom(tab.id));
+  const handleZoomDirection = useLatestCallback((direction: "in" | "out") =>
+    handleZoom(tab.id, direction),
+  );
   const zoomOverlay = (
     colorControl: ReturnType<typeof getPeekPDFColorControl>,
   ) => (
@@ -590,7 +594,8 @@ const FileTabViewerComponent = ({
             isEditingNativeDocx={isEditingNativeDocx}
             scaleOffset={scaleOffset}
             tab={tab}
-            zoom={isZoomOverlayVisible ? zoomOverlay(pdfColorControl) : null}
+            onResetZoom={isZoomOverlayVisible ? handleReset : undefined}
+            onZoom={isZoomOverlayVisible ? handleZoomDirection : undefined}
           />
         );
       case "pdf":

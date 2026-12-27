@@ -23,6 +23,7 @@ import { unsavedCopyRevisionSchema } from "./schema";
 
 const config = {
   effect: "write",
+  aggregateMutation: { type: "aggregate", aggregates: ["entity"] },
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: noResourceSetUpdates("Only its author sees an unsaved copy"),

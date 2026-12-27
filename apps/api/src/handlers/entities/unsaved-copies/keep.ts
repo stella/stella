@@ -53,6 +53,7 @@ const DELETE_TIMEOUT_MS = 10_000;
 
 const config = {
   effect: "write",
+  aggregateMutation: { type: "aggregate", aggregates: ["entity"] },
   // Not a replacement of what somebody read: the one editor that owns the copy
   // counts its states, and a state never takes the place of a later one.
   contract: "patch",
