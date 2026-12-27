@@ -100,6 +100,7 @@
     "mention": "Sie wurden in einem Kommentar erwähnt",
     "requestAccepted": "Ihre Anfrage wurde angenommen",
     "requestDeclined": "Ihre Anfrage wurde abgelehnt",
+    "requestReopened": "Ihre Anfrage ist wieder offen",
     "taskAssigned": "Ihnen wurde eine Aufgabe zugewiesen"
   },
   "reportExportStatus": {

@@ -8,8 +8,10 @@ import { assertProperty } from "@stll/property-testing";
 import {
   amountDueCents,
   invoiceAmountDue,
+  invoiceCreditPreview,
   invoicePaymentAmounts,
   invoicePaymentState,
+  invoiceReceivableTotals,
   invoiceSettlement,
   isInvoiceSettled,
   paidAmountOf,
@@ -186,4 +188,135 @@ describe("invoice payment amounts properties", () => {
       ),
     );
   });
+});
+
+test("open and overdue amounts reconcile per currency in any invoice order", () => {
+  assertProperty(
+    "open and overdue amounts reconcile per currency in any invoice order",
+    fc.property(
+      fc.array(
+        fc.record({
+          currency: fc.constantFrom("CZK", "EUR", "USD"),
+          dueDate: fc.constantFrom(
+            null,
+            "2024-02-29",
+            "2024-03-01",
+            "2024-03-02",
+          ),
+          outstandingAmount: fc.integer({ min: 1, max: 1_000_000 }),
+        }),
+      ),
+      (items) => {
+        const today = "2024-03-01";
+        const overdue = items.filter(({ dueDate }) => dueDate === "2024-02-29");
+        const totals = (rows: typeof items) =>
+          [...new Set(rows.map(({ currency }) => currency))]
+            .toSorted()
+            .map((currency) => {
+              let amount = 0;
+              for (const row of rows) {
+                if (row.currency === currency) {
+                  amount += row.outstandingAmount;
+                }
+              }
+              return { currency, amountCents: cents(amount) };
+            });
+        const expected = {
+          amounts: totals(items),
+          overdueAmounts: totals(overdue),
+          overdueCount: overdue.length,
+        };
+        expect(invoiceReceivableTotals(items, today)).toEqual(expected);
+        expect(invoiceReceivableTotals(items.toReversed(), today)).toEqual(
+          expected,
+        );
+      },
+    ),
+  );
+});
+
+test("a draft credit reduces the original balance before adding to its excess", () => {
+  assertProperty(
+    "a draft credit reduces the original balance before adding to its excess",
+    fc.property(
+      fc.integer({ min: 1, max: 10_000_000 }),
+      nonNegativeCentsArb,
+      nonNegativeCentsArb,
+      nonNegativeCentsArb,
+      (credit, priorCredit, remaining, payment) => {
+        const totalAmount = priorCredit + credit + remaining;
+        const paidAmount = Math.min(totalAmount, payment);
+        const preview = invoiceCreditPreview({
+          original: {
+            status: "sent",
+            totalAmount,
+            paidAmount,
+            creditedAmount: priorCredit,
+            refundedAmount: 0,
+          },
+          creditAmount: -credit,
+        });
+        expect(preview?.current.outstandingAmount).toBe(
+          cents(Math.max(0, credit + remaining - paidAmount)),
+        );
+        expect(preview?.projected.outstandingAmount).toBe(
+          cents(Math.max(0, remaining - paidAmount)),
+        );
+        expect(preview?.projected.paidAmount).toBe(cents(paidAmount));
+        if (paidAmount > remaining) {
+          expect(preview?.projected.settlement).toEqual({
+            kind: "overpaid",
+            refundAmount: cents(paidAmount - remaining),
+          });
+        } else {
+          expect(preview?.projected.settlement.kind).not.toBe("overpaid");
+        }
+      },
+    ),
+  );
+});
+
+test("a credit preview requires an issued, evidenced original and a bounded negative credit", () => {
+  const original = {
+    totalAmount: Number.MAX_SAFE_INTEGER,
+    paidAmount: 0,
+    creditedAmount: Number.MAX_SAFE_INTEGER - 1,
+    refundedAmount: 0,
+    status: "sent",
+  } as const;
+  expect(
+    invoiceCreditPreview({ original, creditAmount: -1 })?.projected.settlement
+      .kind,
+  ).toBe("credited");
+  for (const creditAmount of [
+    0,
+    1,
+    -0.5,
+    -2,
+    Number.NEGATIVE_INFINITY,
+    Number.NaN,
+  ]) {
+    expect(invoiceCreditPreview({ original, creditAmount })).toBeNull();
+  }
+  for (const status of ["draft", "void", "paid"] as const) {
+    expect(
+      invoiceCreditPreview({
+        original: { ...original, status },
+        creditAmount: -1,
+      }),
+    ).toBeNull();
+  }
+  for (const unsupported of [
+    { refundedAmount: 1 },
+    { creditedAmount: -1 },
+    { totalAmount: Number.MAX_SAFE_INTEGER + 1 },
+    { paidAmount: -1 },
+  ]) {
+    expect(
+      invoiceCreditPreview({
+        original: { ...original, ...unsupported },
+        creditAmount: -1,
+      }),
+    ).toBeNull();
+  }
 });

@@ -1,9 +1,15 @@
 import { panic, Result } from "better-result";
 import { eq, getColumns, inArray, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import type * as v from "valibot";
+import type { SQL, SQLWrapper } from "drizzle-orm";
+import * as v from "valibot";
 
-import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
+import { LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES } from "@stll/api-contract/legislation-expression";
+import {
+  allowsClaimCutoff,
+  CLAIM_CUTOFF_COUNTRIES,
+  isPublicLegislationCountry,
+} from "@stll/api-contract/legislation-publication";
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import {
   isRepeatableSearchOutcome,
   SEARCH_PAGE_END,
@@ -103,10 +109,7 @@ import {
   legislationCorpusWorkCanRecur,
   servedLegislationCorpusProjection,
 } from "@/api/lib/legal-search/legislation-corpus-projection";
-import {
-  isCurrentVersionOfWork,
-  legislationDocumentStatusToday,
-} from "@/api/lib/legal-search/legislation-current-version";
+import { isCurrentVersionOfWork } from "@/api/lib/legal-search/legislation-current-version";
 import { legislationCorpusQuery } from "@/api/lib/legal-search/legislation-query";
 import {
   publishedLegislationCountryFor,
@@ -116,15 +119,16 @@ import {
 import {
   eligibleExpression,
   inForceOn,
-  inForceToday,
   legalDayAt,
   legislationStatusToday,
-  type LegislationVersionRef,
-  legislationVersionRef,
-  legislationVersionRefAt,
+  type LegislationVersionRow,
+  legislationVersionRow,
+  legislationVersionRowAt,
   notWithdrawn,
   openedBy,
+  statedInForceOn,
   versionSortKey,
+  winnerClaimEnded,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   collapseLegislationHitsByWork,
@@ -245,8 +249,10 @@ const toNullableString = (x: unknown): string | null => {
 
 const headlineRegconfig = sql`'public.stella_unaccent'::regconfig`;
 
-/** `legislationStatusToday` for the `d` alias the Postgres search reads. */
-const statusTodayAtD = legislationStatusToday(legislationVersionRefAt("d"));
+const searchClaims = ({ jurisdiction }: SearchLegislationBody) =>
+  jurisdiction === undefined || allowsClaimCutoff(jurisdiction)
+    ? "stored"
+    : "none";
 
 /** The engine query for this request, under this process's clock. */
 const corpusQueryNow = (
@@ -325,12 +331,33 @@ type RehydrateLegislationCandidatesOptions = CorpusCandidateRankingInput & {
  * restricts matches to the consolidation actually in force on that date, so a
  * version whose publisher states no window status never matches one. */
 const legislationSearchWindow = (
-  ref: LegislationVersionRef,
-  asOf: string | undefined,
-): SQL =>
-  asOf === undefined
-    ? openedBy(ref, legalDayAt(ref.country))
-    : inForceOn(ref, sql`${asOf}::date`);
+  ref: LegislationVersionRow,
+  body: SearchLegislationBody,
+): SQL => {
+  const { asOf, jurisdiction, status: filter } = body;
+  const today = legalDayAt(ref.country);
+  const day = asOf === undefined ? today : sql`${asOf}::date`;
+  if (searchClaims(body) === "none") {
+    return asOf === undefined
+      ? openedBy(ref, today)
+      : statedInForceOn(ref, day);
+  }
+  // CASE keeps the correlated winner probe out of other countries' plans
+  // at execution time, even when the planner reorders WHERE conjuncts.
+  const ended = (on: SQLWrapper) => {
+    const winner = winnerClaimEnded(ref, on);
+    return jurisdiction === undefined
+      ? sql`(CASE WHEN ${inArray(sql`${ref.country}`, CLAIM_CUTOFF_COUNTRIES)} THEN ${winner} ELSE false END)`
+      : sql`(SELECT ${winner})`;
+  };
+  const window =
+    asOf === undefined
+      ? openedBy(ref, today)
+      : sql`(${inForceOn(ref, day)} AND NOT ${ended(day)})`;
+  return filter === "current"
+    ? sql`(${window} AND NOT ${ended(today)})`
+    : window;
+};
 
 /** The request filters a stored version must satisfy to stand for a hit. */
 const legislationRequestFilters = (body: SearchLegislationBody): SQL[] => {
@@ -338,11 +365,8 @@ const legislationRequestFilters = (body: SearchLegislationBody): SQL[] => {
     publishedLegislationDocumentFor("search"),
     // A withdrawn version stays openable by id, never found by a search,
     // including while its index entry still waits to be erased.
-    notWithdrawn(legislationVersionRef(legislationDocuments)),
-    legislationSearchWindow(
-      legislationVersionRef(legislationDocuments),
-      body.asOf,
-    ),
+    notWithdrawn(documentRef),
+    legislationSearchWindow(documentRef, body),
   ];
   if (body.jurisdiction) {
     filters.push(eq(legislationDocuments.country, body.jurisdiction));
@@ -351,7 +375,9 @@ const legislationRequestFilters = (body: SearchLegislationBody): SQL[] => {
     filters.push(eq(legislationDocuments.documentType, body.documentType));
   }
   if (body.status) {
-    filters.push(sql`${legislationDocumentStatusToday} = ${body.status}`);
+    filters.push(
+      sql`${legislationStatusToday(documentRef, searchClaims(body))} = ${body.status}`,
+    );
   }
   if (body.source) {
     filters.push(eq(legislationDocuments.sourceId, body.source));
@@ -383,21 +409,23 @@ type LegislationSearchRow = {
   statusValue: string;
   effectiveDate: string | null;
   versionValidFrom: string | null;
+  claimCutoff?: string | null;
+  windowDispositionBasis?: LegislationHit["windowDispositionBasis"];
   versionValidTo: string | null;
   sourceUrl: string | null;
   citationAuthority: number;
 };
 
-const documentRef = legislationVersionRef(legislationDocuments);
+const documentRef = legislationVersionRow(legislationDocuments);
 
 type LegislationWorkRepresentativesQueryOptions = {
   works: readonly LegislationWorkRef[];
-  filters: readonly SQL[];
+  body: SearchLegislationBody;
 };
 
 /**
  * Per Work, the version a hit shows: the current version when the Work has
- * one (`inForceToday` and `isCurrentVersionOfWork`, the definition the
+ * one (`statedInForceOn` and `isCurrentVersionOfWork`, the definition the
  * listing uses), else its latest eligible version, else its latest version.
  * Only versions the request filters admit are considered.
  *
@@ -407,8 +435,9 @@ type LegislationWorkRepresentativesQueryOptions = {
  */
 export const legislationWorkRepresentativesQuery = ({
   works,
-  filters,
+  body,
 }: LegislationWorkRepresentativesQueryOptions): SQL => {
+  const claims = searchClaims(body);
   const workPayload = JSON.stringify(
     works.map((work) => ({
       source_id: work.sourceId,
@@ -429,7 +458,7 @@ export const legislationWorkRepresentativesQuery = ({
       r.status,
       r.effective_date,
       r.version_valid_from,
-      r.version_valid_to,
+      r.version_valid_to,${claims === "none" ? sql`` : sql` r.claim_cutoff, r.window_disposition_basis,`}
       r.source_url,
       r.citation_authority,
       r.is_current
@@ -444,13 +473,19 @@ export const legislationWorkRepresentativesQuery = ({
         ${legislationDocuments.country} AS country,
         ${legislationDocuments.language} AS language,
         ${legislationDocuments.documentType} AS document_type,
-        ${legislationDocumentStatusToday} AS status,
+        ${legislationStatusToday(documentRef, claims)} AS status,
         ${legislationDocuments.effectiveDate}::text AS effective_date,
         ${legislationDocuments.versionValidFrom}::text AS version_valid_from,
-        ${legislationDocuments.versionValidTo}::text AS version_valid_to,
+        ${legislationDocuments.versionValidTo}::text AS version_valid_to,${
+          claims === "none"
+            ? sql``
+            : sql`
+        ${legislationDocuments.claimCutoff}::text AS claim_cutoff,
+        ${legislationDocuments.windowDispositionBasis} AS window_disposition_basis,`
+        }
         ${legislationDocuments.sourceUrl} AS source_url,
         ${legislationDocuments.citationAuthority} AS citation_authority,
-        (${inForceToday(documentRef)} AND ${isCurrentVersionOfWork}) AS is_current,
+        (${statedInForceOn(documentRef, legalDayAt(documentRef.country))} AND ${isCurrentVersionOfWork}) AS is_current,
         ${eligibleExpression(documentRef)} AS eligible,
         ${versionSortKey(legislationDocuments.versionValidFrom)} AS sort_key
       FROM ${legislationDocuments}
@@ -459,7 +494,7 @@ export const legislationWorkRepresentativesQuery = ({
       WHERE ${legislationDocuments.sourceId} = work.source_id
         AND ${legislationDocuments.eli} = work.eli
         AND ${legislationDocuments.language} = work.language
-        AND ${allOf(filters)}
+        AND ${allOf(legislationRequestFilters(body))}
       ORDER BY is_current DESC, eligible DESC, sort_key DESC, id DESC
       LIMIT 1
     ) AS r
@@ -473,10 +508,14 @@ const requireString = (row: RawRow, column: string): string => {
     : panic(`Representative row has no ${column}`);
 };
 
+const dispositionBasis = v.nullable(
+  v.picklist(LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES),
+);
+
 type RepresentativeRow = LegislationSearchRow & { isCurrent: boolean };
 
-const representativeRow = (row: RawRow): RepresentativeRow => ({
-  id: toSafeId<"legislationDocument">(requireString(row, "id")),
+const searchRow = (row: RawRow, id: SafeId<"legislationDocument">) => ({
+  id,
   sourceId: toSafeId<"legislationSource">(requireString(row, "source_id")),
   eli: requireString(row, "eli"),
   slug: toNullableString(row["slug"]),
@@ -488,8 +527,17 @@ const representativeRow = (row: RawRow): RepresentativeRow => ({
   effectiveDate: toNullableString(row["effective_date"]),
   versionValidFrom: toNullableString(row["version_valid_from"]),
   versionValidTo: toNullableString(row["version_valid_to"]),
+  claimCutoff: toNullableString(row["claim_cutoff"]),
+  windowDispositionBasis: v.parse(
+    dispositionBasis,
+    row["window_disposition_basis"] ?? null,
+  ),
   sourceUrl: toNullableString(row["source_url"]),
   citationAuthority: Number(row["citation_authority"]) || 0,
+});
+
+const representativeRow = (row: RawRow): RepresentativeRow => ({
+  ...searchRow(row, toSafeId<"legislationDocument">(requireString(row, "id"))),
   isCurrent: row["is_current"] === true,
 });
 
@@ -537,7 +585,7 @@ export const createLegislationHydrationMemo = (): LegislationHydrationMemo => ({
 const readLegislationWorkRepresentatives = async (
   tx: LegislationReadTransaction,
   works: readonly LegislationWorkRef[],
-  filters: readonly SQL[],
+  body: SearchLegislationBody,
 ): Promise<RepresentativeRow[]> => {
   const unique = new Map(
     works.map((work) => [
@@ -552,7 +600,7 @@ const readLegislationWorkRepresentatives = async (
     await tx.execute(
       legislationWorkRepresentativesQuery({
         works: [...unique.values()],
-        filters,
+        body,
       }),
     ),
   ).flatMap((row) => (isRecord(row) ? [representativeRow(row)] : []));
@@ -574,27 +622,35 @@ export const legislationCandidateRowsStatement = (
   tx: LegislationReadTransaction,
   { ids, generation, body }: LegislationCandidateRowsOptions,
 ) => {
+  const fields = {
+    id: legislationDocuments.id,
+    sourceId: legislationDocuments.sourceId,
+    eli: legislationDocuments.eli,
+    slug: legislationDocuments.slug,
+    title: legislationDocuments.title,
+    country: legislationDocuments.country,
+    language: legislationDocuments.language,
+    documentType: legislationDocuments.documentType,
+    statusValue: legislationStatusToday(documentRef, searchClaims(body)).as(
+      "status_value",
+    ),
+    effectiveDate: legislationDocuments.effectiveDate,
+    versionValidFrom: legislationDocuments.versionValidFrom,
+    versionValidTo: legislationDocuments.versionValidTo,
+    sourceUrl: legislationDocuments.sourceUrl,
+    citationAuthority: legislationDocuments.citationAuthority,
+    canRecur: legislationCorpusWorkCanRecur(generation).as("can_recur"),
+    // The copy a page's snippet is read from.
+    appliedRevision:
+      legislationCorpusAppliedRevision(generation).as("applied_revision"),
+  };
+  const withClaims = {
+    ...fields,
+    claimCutoff: legislationDocuments.claimCutoff,
+    windowDispositionBasis: legislationDocuments.windowDispositionBasis,
+  };
   const eligibleRows = tx
-    .select({
-      id: legislationDocuments.id,
-      sourceId: legislationDocuments.sourceId,
-      eli: legislationDocuments.eli,
-      slug: legislationDocuments.slug,
-      title: legislationDocuments.title,
-      country: legislationDocuments.country,
-      language: legislationDocuments.language,
-      documentType: legislationDocuments.documentType,
-      statusValue: legislationDocumentStatusToday.as("status_value"),
-      effectiveDate: legislationDocuments.effectiveDate,
-      versionValidFrom: legislationDocuments.versionValidFrom,
-      versionValidTo: legislationDocuments.versionValidTo,
-      sourceUrl: legislationDocuments.sourceUrl,
-      citationAuthority: legislationDocuments.citationAuthority,
-      canRecur: legislationCorpusWorkCanRecur(generation).as("can_recur"),
-      // The copy a page's snippet is read from.
-      appliedRevision:
-        legislationCorpusAppliedRevision(generation).as("applied_revision"),
-    })
+    .select(searchClaims(body) === "none" ? fields : withClaims)
     .from(legislationDocuments)
     .innerJoin(
       legislationSources,
@@ -654,14 +710,14 @@ const readCursorWork = async (
 const readMemoizedWorkRepresentatives = async (
   tx: LegislationReadTransaction,
   works: readonly LegislationWorkRef[],
-  filters: readonly SQL[],
+  body: SearchLegislationBody,
   hydration: LegislationHydrationMemo,
 ): Promise<void> => {
   const unread = works.filter(
     (work) => !hydration.representatives.has(legislationWorkRefKey(work)),
   );
   if (unread.length > 0) {
-    const read = await readLegislationWorkRepresentatives(tx, unread, filters);
+    const read = await readLegislationWorkRepresentatives(tx, unread, body);
     for (const work of unread) {
       hydration.representatives.set(legislationWorkRefKey(work), null);
     }
@@ -831,10 +887,6 @@ export const rehydrateLegislationCandidates = async ({
       const row = hydration.rows.get(id);
       return row === null || row === undefined ? [] : [row];
     });
-  // Reapply the request filters against the current rows: a stale corpus hit
-  // (metadata changed, async re-index/delete pending) must not satisfy filters
-  // it no longer matches.
-  const requestFilters = legislationRequestFilters(body);
 
   const rankRead = (read: HydratedLegislationCandidates) =>
     rankHydratedLegislation({
@@ -889,7 +941,7 @@ export const rehydrateLegislationCandidates = async ({
           await readMemoizedWorkRepresentatives(
             tx,
             [...knownRows(), ...named],
-            requestFilters,
+            body,
             hydration,
           );
         };
@@ -1030,6 +1082,11 @@ export const readLegislationSearchHits = definePublicLawSharedQuery(
       },
     });
 
+    const claims = searchClaims(body);
+    const statusTodayAtD = legislationStatusToday(
+      legislationVersionRowAt("d"),
+      claims,
+    );
     const filters = sql`
     ${body.jurisdiction ? sql`AND d.country = ${body.jurisdiction}` : sql``}
     ${body.documentType ? sql`AND d.document_type = ${body.documentType}` : sql``}
@@ -1096,8 +1153,8 @@ export const readLegislationSearchHits = definePublicLawSharedQuery(
       WHERE ${ftsSearch.predicate}
         AND ${publishedLegislationCountryFor(sql`d.country`, "search")}
         AND sd.retry_after IS NULL
-        AND ${notWithdrawn(legislationVersionRefAt("d"))}
-        AND ${legislationSearchWindow(legislationVersionRefAt("d"), body.asOf)}
+        AND ${notWithdrawn(legislationVersionRowAt("d"))}
+        AND ${legislationSearchWindow(legislationVersionRowAt("d"), body)}
         ${filters}
     ),
     best AS (
@@ -1136,7 +1193,7 @@ export const readLegislationSearchHits = definePublicLawSharedQuery(
       ${statusTodayAtD} AS status,
       d.effective_date::text AS effective_date,
       d.version_valid_from::text AS version_valid_from,
-      d.version_valid_to::text AS version_valid_to,
+      d.version_valid_to::text AS version_valid_to,${claims === "none" ? sql`` : sql` d.claim_cutoff::text AS claim_cutoff, d.window_disposition_basis,`}
       d.source_url,
       CASE WHEN page.matched AND page.page_row <= ${limit} THEN ts_headline(
         ${headlineRegconfig},
@@ -1170,32 +1227,14 @@ const pgWorkRow = (row: RawRow): PgWorkRow => {
   const keyId = toSafeId<"legislationDocument">(
     requireString(row, "document_id"),
   );
-  const sourceId = toSafeId<"legislationSource">(
-    requireString(row, "source_id"),
-  );
-  const eli = requireString(row, "eli");
-  const language = requireString(row, "language");
+  const version = searchRow(row, keyId);
+  const { sourceId, eli, language } = version;
   return {
     keyId,
     work: { sourceId, eli, language },
     score: Number(row["score"]) || 0,
     matched: row["matched"] === true,
-    version: {
-      id: keyId,
-      sourceId,
-      eli,
-      slug: toNullableString(row["slug"]),
-      title: requireString(row, "title"),
-      country: requireString(row, "country"),
-      language,
-      documentType: toNullableString(row["document_type"]),
-      statusValue: requireString(row, "status"),
-      effectiveDate: toNullableString(row["effective_date"]),
-      versionValidFrom: toNullableString(row["version_valid_from"]),
-      versionValidTo: toNullableString(row["version_valid_to"]),
-      sourceUrl: toNullableString(row["source_url"]),
-      citationAuthority: 0,
-    },
+    version,
     headline: toNullableString(row["headline"]),
   };
 };
@@ -1224,7 +1263,7 @@ const pgSearch = async (
   const configs = await (
     dependencies.loadSearchConfigs ?? loadPublicFtsSearchConfigs
   )();
-  const requestFilters = legislationRequestFilters(body);
+
   const read = await legislationDb(async (tx) => {
     const named = await readNamedLegislationWorks(tx, {
       query: body.query,
@@ -1233,7 +1272,7 @@ const pgSearch = async (
     const namedRepresentatives = await readLegislationWorkRepresentatives(
       tx,
       named,
-      requestFilters,
+      body,
     );
     const namedByKey = new Map(
       namedRepresentatives.map((row) => [legislationWorkRefKey(row), row]),
@@ -1278,7 +1317,7 @@ const pgSearch = async (
     const representatives = await readLegislationWorkRepresentatives(
       tx,
       pageRows.filter((row) => row.matched).map((row) => row.work),
-      requestFilters,
+      body,
     );
     return {
       hasMore: rows.length > limit,
@@ -1334,23 +1373,12 @@ const pgSearch = async (
     // The matched version's excerpt is shown only under that version: another
     // version's wording may not contain it.
     const headline = shown.id === row.keyId ? row.headline : null;
-    return {
-      match: { type: "strict" },
-      documentId: shown.id,
-      eli: shown.eli,
-      slug: shown.slug,
-      title: shown.title,
-      country: shown.country,
-      language: shown.language,
-      documentType: shown.documentType,
-      status: shown.statusValue,
-      effectiveDate: shown.effectiveDate,
-      versionValidFrom: shown.versionValidFrom,
-      versionValidTo: shown.versionValidTo,
-      sourceUrl: shown.sourceUrl,
+    return projectSearchRow({
+      row: shown,
+      matchType: "strict",
       headline: headline ? escapeAndHighlight(headline) : null,
       score: row.score,
-    };
+    });
   });
   return {
     hits,
@@ -1378,19 +1406,19 @@ export const legislationQueryFingerprint = (
     ]),
   );
 
-type ProjectCorpusLegislationHitOptions = {
+type ProjectSearchRowOptions = {
   row: LegislationSearchRow;
   matchType: CorpusSearchPhase["type"];
   headline: string | null;
   score: number;
 };
 
-const projectCorpusLegislationHit = ({
+const projectSearchRow = ({
   row,
   matchType,
   headline,
   score,
-}: ProjectCorpusLegislationHitOptions): LegislationHit => ({
+}: ProjectSearchRowOptions): LegislationHit => ({
   match: { type: matchType },
   documentId: row.id,
   eli: row.eli,
@@ -1402,6 +1430,8 @@ const projectCorpusLegislationHit = ({
   status: row.statusValue,
   effectiveDate: toNullableString(row.effectiveDate),
   versionValidFrom: toNullableString(row.versionValidFrom),
+  claimCutoff: row.claimCutoff ?? null,
+  windowDispositionBasis: row.windowDispositionBasis ?? null,
   versionValidTo: toNullableString(row.versionValidTo),
   sourceUrl: toNullableString(row.sourceUrl),
   headline,
@@ -1690,7 +1720,7 @@ const corpusIndexSearch = async ({
         return panic("Ranked legislation hit has no hydrated row");
       }
       return [
-        projectCorpusLegislationHit({
+        projectSearchRow({
           row,
           matchType: active.type,
           headline: page.snippetById.get(hit.id) ?? null,
@@ -1960,6 +1990,14 @@ export const legislationSearchCoalescingKey = (
   hashSha256Hex(
     canonicalCorpusJson({
       family: "legislation",
+      ...(searchClaims(body) === "none"
+        ? {}
+        : {
+            legalDay:
+              body.jurisdiction === undefined
+                ? CLAIM_CUTOFF_COUNTRIES.map(legalToday)
+                : legalToday(body.jurisdiction),
+          }),
       serving,
       request: {
         ...body,

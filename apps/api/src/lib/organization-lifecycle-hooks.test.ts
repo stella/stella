@@ -65,13 +65,12 @@ describe("organization lifecycle hooks", () => {
     const member = { organizationId: orgId, userId };
 
     await hooks.afterAddMember({ member });
-    await hooks.afterAcceptInvitation({ member });
     await hooks.afterCreateOrganization({
       organization: { id: orgId, name: "Acme Legal" },
       user: { id: userId },
     });
 
-    expect(seedMemberDefaults.mock.calls).toEqual([[member], [member]]);
+    expect(seedMemberDefaults.mock.calls).toEqual([[member]]);
   });
 
   test("afterCreateOrganization records the access state and the creator's professional-use acceptance, seeds document types, then names the group", async () => {

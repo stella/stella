@@ -2105,6 +2105,7 @@
     "showFullProvision": "عرض الحكم كاملًا",
     "showInText": "عرض في النص",
     "sortNeedsYear": "اختر سنة في عوامل التصفية للفرز حسب هذا العمود.",
+    "statedUntil": "مذكور حتى {date}",
     "statedWindow": "التواريخ التي ذكرها الناشر: {range}",
     "status": {
       "current": "نافذ",
@@ -2143,6 +2144,7 @@
     "versionChangesNone": "الصياغة دون تغيير",
     "versionChangesRemoved": "{count, plural, zero {لا مواد محذوفة} one {مادة واحدة محذوفة} two {مادتان محذوفتان} few {# مواد محذوفة} many {# مادةً محذوفة} other {# مادة محذوفة}}",
     "versionChangesWords": "{inserted, plural, zero {لا كلمات مضافة} one {كلمة واحدة مضافة} two {كلمتان مضافتان} few {# كلمات مضافة} many {# كلمةً مضافة} other {# كلمة مضافة}}، {deleted, plural, zero {لا كلمات محذوفة} one {كلمة واحدة محذوفة} two {كلمتان محذوفتان} few {# كلمات محذوفة} many {# كلمةً محذوفة} other {# كلمة محذوفة}}",
+    "wordingStatedUntil": "من {from}، مذكور حتى {date}",
     "wordingVersionUnknown": "تاريخ نسخة الصياغة غير متاح"
   }
 }

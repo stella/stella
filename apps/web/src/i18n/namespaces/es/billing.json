@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Añada al menos un concepto a la factura.",
       "addSellerProfile": "Añada un perfil de vendedor en la configuración de facturación",
+      "aiNote": {
+        "anonymization": "anonimización",
+        "assistant": "tareas del asistente",
+        "background": "tareas en segundo plano",
+        "chat": "en el chat",
+        "count": "{kind} {count, plural, one {# vez} many {# veces} other {# veces}}",
+        "privateLine": "Solo tú ves esto: {details} en {month}",
+        "research": "investigación",
+        "subtotal": "Subtotal sin impuestos",
+        "title": "Nota sobre IA",
+        "transcription": "transcripción"
+      },
       "billedHours": "Horas facturadas",
       "buyer": "Cliente (comprador)",
       "continueToDetails": "Continuar con los datos",
@@ -251,8 +263,11 @@
         "full": "En su totalidad",
         "none": "Sin abonar"
       },
+      "creditExcess": "Pago en exceso de {amount}",
       "creditFor": "Nota de crédito de {invoiceNumber}",
       "creditNotes": "Notas de crédito",
+      "creditPreview": "Factura original ahora · {current}. Tras emitir la nota de crédito · {projected}.",
+      "creditPreviewUnavailable": "No se puede calcular el efecto de este borrador sobre la factura original.",
       "creditedInFull": "Abonada en su totalidad",
       "deduction": {
         "advanceDeducted": "Una factura descuenta este anticipo. Anule primero esa factura o quite el descuento de su borrador.",

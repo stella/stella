@@ -2771,6 +2771,7 @@ const CONTRACT_CORPUS = {
             eli: "/eli/cz/sb/2012/89",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            claimCutoff: null,
             documentStatus: "current",
             expressionKind: "consolidation",
             windowDisposition: "effective",

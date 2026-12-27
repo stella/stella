@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Twój raport jest gotowy",
       "requestAccepted": "<bdi>{actorName}</bdi>: Twoja prośba została zaakceptowana",
       "requestDeclined": "<bdi>{actorName}</bdi>: Twoja prośba została odrzucona",
+      "requestReopened": "<bdi>{actorName}</bdi>: Twoja prośba została ponownie otwarta",
       "taskAssigned": "<bdi>{actorName}</bdi>: nowe zadanie dla Ciebie"
     },
     "loadFailed": "Nie udało się wczytać Twoich powiadomień.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "Gdy ktoś odrzuci Twoją prośbę.",
           "title": "Odrzucone prośby"
+        },
+        "requestReopened": {
+          "description": "Gdy ktoś ponownie otworzy Twoją prośbę.",
+          "title": "Ponownie otwarte prośby"
         },
         "taskAssigned": {
           "description": "Gdy ktoś przypisze Ci zadanie.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Poprawiony tekst jest zapisywany w tym języku, niezależnie od języka, w którym dyktujesz.",
     "dictationTranslateOff": "Nie tłumacz",
     "lockScreenTitle": "Ekran blokady",
+    "manageProfile": "Zarządzaj profilem w przeglądarce",
     "server": "Serwer",
     "signOut": "Wyloguj się",
     "signOutFailed": "Nie udało się wylogować. Spróbuj ponownie.",

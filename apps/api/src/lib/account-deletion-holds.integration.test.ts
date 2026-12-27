@@ -487,7 +487,7 @@ describe("account deletion reads holds where it deletes", () => {
           .from(folioCollabRooms)
           .where(eq(folioCollabRooms.id, id))
       ).at(0),
-    ).toMatchObject(room);
+    ).toEqual(expect.objectContaining(room));
     expect(
       await database.$count(
         bufferObjectCleanupIntents,

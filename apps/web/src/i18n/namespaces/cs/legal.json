@@ -2105,6 +2105,7 @@
     "showFullProvision": "Zobrazit celé ustanovení",
     "showInText": "Zobrazit v textu",
     "sortNeedsYear": "Pro řazení podle tohoto sloupce zvolte ve filtrech rok.",
+    "statedUntil": "uvedeno do {date}",
     "statedWindow": "Data uvedená vydavatelem: {range}",
     "status": {
       "current": "Účinné",
@@ -2143,6 +2144,7 @@
     "versionChangesNone": "Znění beze změny",
     "versionChangesRemoved": "{count, plural, one {# vypuštěné ustanovení} few {# vypuštěná ustanovení} many {# vypuštěného ustanovení} other {# vypuštěných ustanovení}}",
     "versionChangesWords": "{inserted, plural, one {# vložené slovo} few {# vložená slova} many {# vloženého slova} other {# vložených slov}}, {deleted, plural, one {# vypuštěné slovo} few {# vypuštěná slova} many {# vypuštěného slova} other {# vypuštěných slov}}",
+    "wordingStatedUntil": "od {from}, uvedeno do {date}",
     "wordingVersionUnknown": "Datum verze znění není k dispozici"
   }
 }

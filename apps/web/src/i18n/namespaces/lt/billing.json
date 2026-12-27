@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Pridėkite bent vieną sąskaitos faktūros eilutę.",
       "addSellerProfile": "Pridėkite pardavėjo profilį atsiskaitymo nustatymuose",
+      "aiNote": {
+        "anonymization": "nuasmeninimas",
+        "assistant": "asistento užduotys",
+        "background": "foninės užduotys",
+        "chat": "pokalbis",
+        "count": "{kind} {count, plural, one {# kartą} few {# kartus} many {# karto} other {# kartų}}",
+        "privateLine": "Matote tik jūs: {details} ({month})",
+        "research": "tyrimas",
+        "subtotal": "Tarpinė suma be mokesčių",
+        "title": "Pastaba apie DI",
+        "transcription": "transkripcija"
+      },
       "billedHours": "Apmokamos valandos",
       "buyer": "Klientas (pirkėjas)",
       "continueToDetails": "Tęsti į duomenis",
@@ -251,8 +263,11 @@
         "full": "Visa suma",
         "none": "Nekredituoti"
       },
+      "creditExcess": "Permoka {amount}",
       "creditFor": "Kreditinė sąskaita sąskaitai {invoiceNumber}",
       "creditNotes": "Kreditinės sąskaitos",
+      "creditPreview": "Pradinė sąskaita dabar · {current}. Išrašius kreditinę sąskaitą · {projected}.",
+      "creditPreviewUnavailable": "Negalima apskaičiuoti šio juodraščio poveikio pradinei sąskaitai.",
       "creditedInFull": "Kredituota visa suma",
       "deduction": {
         "advanceDeducted": "Šį avansą įskaito sąskaita. Pirmiausia anuliuokite tą sąskaitą arba pašalinkite įskaitymą iš jos juodraščio.",

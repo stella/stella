@@ -65,6 +65,8 @@ type OpenOptions = {
   answer?: (route: Route, pathname: string) => Promise<void>;
 };
 
+const foot = (page: Page) => page.locator("footer");
+
 /** The pane's page; it is named after the email the pane shows. */
 const emailInView = (page: Page, { subject }: { subject: string }) =>
   page.getByRole("region", { exact: true, name: subject });
@@ -108,13 +110,13 @@ const OPENINGS = {
   hover: async (page: Page) =>
     await page
       .getByRole("button", {
-        name: "Answers use this email and the matter's documents",
+        name: "How answers are made",
       })
       .hover(),
   keyboard: async (page: Page) => {
     await page
       .getByRole("button", {
-        name: "Answers use this email and the matter's documents",
+        name: "How answers are made",
       })
       .focus();
     await page.keyboard.press("Enter");
@@ -122,7 +124,7 @@ const OPENINGS = {
   press: async (page: Page) =>
     await page
       .getByRole("button", {
-        name: "Answers use this email and the matter's documents",
+        name: "How answers are made",
       })
       .click(),
 } as const;
@@ -167,6 +169,11 @@ test("the matters load again after a failure, and every one can be reached", asy
   const search = page.getByRole("searchbox", { name: "Search matters" });
   await search.fill(`matter ${String(MATTER_COUNT - 1)}`);
   await expect(last).toBeVisible();
+  await expect(
+    foot(page).getByRole("button", {
+      name: "Supply agreement Answers can draw on documents in this matter.",
+    }),
+  ).toBeVisible();
   await search.fill("zeta");
   await expect(page.getByText(/^No matter matches/u)).toBeVisible();
 
@@ -627,6 +634,29 @@ test("the former email stays, out of reach, until the next one is read", async (
     page.getByRole("button", { exact: true, name: "Summarize" }),
   ).not.toHaveAttribute("aria-disabled", "true");
   expect(writes).toEqual([]);
+});
+
+test("choosing a matter after a summary explains the new source for questions", async ({
+  page,
+}) => {
+  await openMailPane(page, {
+    messages: [LUNCH],
+    answer: async (route, pathname) =>
+      await answerJson(
+        route,
+        pathname.includes("/ai/")
+          ? { ranOn: { target: "cloud" }, summary: "Lunch at noon." }
+          : MATTERS,
+      ),
+  });
+  await page.getByRole("button", { name: "Summarize" }).click();
+  await expect(page.getByText("Lunch at noon.")).toBeVisible();
+  await expect(foot(page).getByText("Answers use this email")).toBeVisible();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  await page.getByRole("button", { name: /^Supply agreement/u }).click();
+  await expect(
+    foot(page).getByText("Answers can draw on documents in this matter."),
+  ).toBeVisible();
 });
 
 test("a question folds the matter to one row, which opens again", async ({

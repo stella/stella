@@ -101,6 +101,7 @@ import {
   type LegislationCutCounts,
   loadCorpusProjectionPayload,
   loadCorpusProjectionRevisionBlock,
+  projectionReadWindows,
   settleCorpusProjectionReservations,
   settleRejectedCorpusProjectionMaterials,
   validateCorpusProjectionPayloadPolicy,
@@ -2015,14 +2016,18 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     const failures: CorpusProjectionReservationFailureOfLease[] = [];
     let pageBytes = 0;
     for await (const { material, built } of streamWithConcurrency({
-      items: readyMaterials,
+      items: projectionReadWindows(
+        readyMaterials,
+        this.#plan.payloadReadConcurrency,
+      ),
       limit: this.#plan.payloadReadConcurrency,
       lookAhead: this.#plan.payloadReadConcurrency,
-      operation: async (ready) => ({
+      operation: async ({ material: ready, readTombstones }) => ({
         material: ready,
         built: await loadCorpusProjectionRevisionBlock({
           runInTransaction,
           material: ready,
+          readTombstones,
           nowMs: this.#monotonicMs,
           recordBuildMs: (elapsedMs) => timer.move("build", elapsedMs),
           payloadReader,

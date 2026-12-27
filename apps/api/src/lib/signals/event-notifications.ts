@@ -35,6 +35,7 @@ const SIGNAL_EVENT_NEWS = {
   [SIGNAL_EVENT_TYPE.ASSIGNED]: NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
   [SIGNAL_EVENT_TYPE.ACCEPTED]: NOTIFICATION_KIND.REQUEST_ACCEPTED,
   [SIGNAL_EVENT_TYPE.DISMISSED]: NOTIFICATION_KIND.REQUEST_DECLINED,
+  [SIGNAL_EVENT_TYPE.REOPENED]: NOTIFICATION_KIND.REQUEST_REOPENED,
 } as const satisfies Record<SignalEventType, NewNotification["kind"] | null>;
 
 type OweSignalEventOptions = {
@@ -101,6 +102,21 @@ const stillWith = and(
   sql`${signalEvents.id} = ${lastChangeOfHolder}`,
 );
 
+const decision = alias(signalEvents, "decision");
+
+/** Decided, reopened and decided again, only the last of these is news. */
+const lastDecision = sql`(
+  SELECT ${decision.id} FROM ${signalEvents} ${sql.identifier("decision")}
+  WHERE ${decision.signalId} = ${signals.id}
+    AND ${inArray(decision.type, [
+      SIGNAL_EVENT_TYPE.ACCEPTED,
+      SIGNAL_EVENT_TYPE.DISMISSED,
+      SIGNAL_EVENT_TYPE.REOPENED,
+    ])}
+  ORDER BY ${decision.createdAt} DESC, ${decision.id} DESC
+  LIMIT 1
+)`;
+
 const stillDecided = and(
   or(
     and(
@@ -111,8 +127,13 @@ const stillDecided = and(
       eq(signalEvents.type, SIGNAL_EVENT_TYPE.DISMISSED),
       eq(signals.status, SIGNAL_STATUS.DISMISSED),
     ),
+    and(
+      eq(signalEvents.type, SIGNAL_EVENT_TYPE.REOPENED),
+      inArray(signals.status, [SIGNAL_STATUS.NEW, SIGNAL_STATUS.SNOOZED]),
+    ),
   ),
   eq(signals.kind, SIGNAL_KIND.REQUEST_SUBMITTED),
+  sql`${signalEvents.id} = ${lastDecision}`,
 );
 
 /**

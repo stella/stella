@@ -3450,6 +3450,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Repeat changed tests
+        id: repeat_changed_tests
         if: >-
           !cancelled()
           && github.event_name == 'pull_request'
@@ -3468,6 +3469,21 @@ jobs:
           ${{ needs.ci-plan.outputs.changed_files }}
           CHANGED_FILES_JSON
           CHANGED_FILES_PATH="$RUNNER_TEMP/changed-files.json" bun scripts/flake-gate.ts --blocking
+
+      - name: Upload the repeats for the flaky-test history
+        if: ${{ !cancelled() && steps.repeat_changed_tests.outputs.failed-tests == 'true' }}
+        # Reporting only: a failed upload never turns a passing job red.
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flake-gate-report
+          # A later attempt of the run replaces the report of an earlier one.
+          overwrite: true
+          path: flake-gate-report.json
+          # Keep the oldest day available through the seven-day history scan.
+          retention-days: 8
+          if-no-files-found: error
 
       - name: Upload quarantined test outcomes
         if: >-

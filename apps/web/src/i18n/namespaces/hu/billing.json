@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Adjon hozzá legalább egy számlatételt.",
       "addSellerProfile": "Hozzon létre eladói profilt a számlázási beállításokban",
+      "aiNote": {
+        "anonymization": "anonimizálás",
+        "assistant": "asszisztensi feladatok",
+        "background": "háttérfeladatok",
+        "chat": "csevegés",
+        "count": "{kind} {count, plural, one {# alkalommal} other {# alkalommal}}",
+        "privateLine": "Csak Ön látja: {details} ({month})",
+        "research": "kutatás",
+        "subtotal": "Adó nélküli részösszeg",
+        "title": "Megjegyzés az AI használatáról",
+        "transcription": "átírás"
+      },
       "billedHours": "Számlázott órák",
       "buyer": "Ügyfél (vevő)",
       "continueToDetails": "Tovább az adatokhoz",
@@ -251,8 +263,11 @@
         "full": "Teljes összegben",
         "none": "Nincs jóváírás"
       },
+      "creditExcess": "Túlfizetés {amount}",
       "creditFor": "Jóváírás a(z) {invoiceNumber} számlához",
       "creditNotes": "Jóváírások",
+      "creditPreview": "Eredeti számla most · {current}. A jóváíró számla kiállítása után · {projected}.",
+      "creditPreviewUnavailable": "Nem számítható ki, hogyan érintené ez a tervezet az eredeti számlát.",
       "creditedInFull": "Teljes összegben jóváírva",
       "deduction": {
         "advanceDeducted": "Egy számla levonja ezt az előleget. Előbb érvénytelenítse azt a számlát, vagy törölje a levonást a piszkozatából.",

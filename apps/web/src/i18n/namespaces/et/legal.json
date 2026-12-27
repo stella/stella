@@ -2105,6 +2105,7 @@
     "showFullProvision": "Näita kogu sätet",
     "showInText": "Näita tekstis",
     "sortNeedsYear": "Selle veeru järgi sortimiseks valige filtrites aasta.",
+    "statedUntil": "märgitud kuni {date}",
     "statedWindow": "Väljaandja esitatud kuupäevad: {range}",
     "status": {
       "current": "Kehtiv",
@@ -2143,6 +2144,7 @@
     "versionChangesNone": "Sõnastus muutmata",
     "versionChangesRemoved": "{count, plural, one {# säte välja jäetud} other {# sätet välja jäetud}}",
     "versionChangesWords": "{inserted, plural, one {# sõna lisatud} other {# sõna lisatud}}, {deleted, plural, one {# sõna kustutatud} other {# sõna kustutatud}}",
+    "wordingStatedUntil": "alates {from}, märgitud kuni {date}",
     "wordingVersionUnknown": "Sõnastuse versiooni kuupäev pole teada"
   }
 }

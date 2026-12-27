@@ -20,6 +20,8 @@ export const readerMessages = (hostLocale: string | undefined) => {
       headnoteFromSource: messages["caseLaw.viewer.headnoteFromSource"],
       courtWordsPublished: messages["caseLaw.viewer.courtWordsPublished"],
       provisionEffectiveFrom: messages["statutes.provisionEffectiveFrom"],
+      wordingStatedUntil: messages["statutes.wordingStatedUntil"],
+      statedUntil: messages["statutes.statedUntil"],
       provisionPartTextUnavailable:
         messages["statutes.provisionPartTextUnavailable"],
       openWithQuote: messages["legalReader.annotations.openWithQuote"],
@@ -52,6 +54,8 @@ export const readerMessages = (hostLocale: string | undefined) => {
         bdi: (children) => <bdi>{children}</bdi>,
       }),
     provisionEffectiveFrom: (date) => t("provisionEffectiveFrom", { date }),
+    wordingStatedUntil: (dates) => t("wordingStatedUntil", dates),
+    statedUntil: (date) => t("statedUntil", { date }),
     openWithQuote: (label, quote) => t("openWithQuote", { label, quote }),
     textGapPage: (page) => t("textGapPage", { page }),
     provisionPartTextUnavailable: (provisionLabel) =>

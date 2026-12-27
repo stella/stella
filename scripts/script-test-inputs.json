@@ -351,6 +351,7 @@
     "scripts/flake-gate-rust-census.test.ts": ["**"],
     "scripts/flake-gate-rust.test.ts": ["**"],
     "scripts/flake-gate.test.ts": ["**"],
+    "scripts/flaky-test-evidence.test.ts": ["**"],
     "scripts/flaky-test-history.test.ts": ["**"],
     "scripts/flaky-test-quarantine-action.test.ts": ["**"],
     "scripts/flaky-test-quarantine-preload.test.ts": ["**"],
@@ -395,6 +396,10 @@
     "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
+    "scripts/legislation-window-readers.test.ts": [
+      "apps/*/src/**",
+      "packages/*/src/**"
+    ],
     "scripts/lint.test.ts": ["**"],
     "scripts/load-verdict-tables.test.ts": [
       "apps/api/scripts/**",
@@ -680,7 +685,10 @@
     "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
+      "packages/scripts/src/code-quality-partition.ts",
       "packages/scripts/src/generated-files.ts",
+      "scripts/ci/check-sources.sh",
+      "scripts/ci/source-tools.sh",
       "scripts/design-lint-baseline.json",
       "scripts/generated-files.ts",
       "scripts/product-frontend-files.ts",

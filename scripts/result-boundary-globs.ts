@@ -397,7 +397,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/auth/review-account-plugin.ts",
   "apps/api/src/lib/auth/request-budget-hooks.ts",
   // Better Auth consumes adapter failures through Promise rejection.
+  "apps/api/src/lib/auth/organization-membership-writes.ts",
   "apps/api/src/lib/auth/registration-adapter.ts",
+  "apps/api/src/lib/auth/address-proof.ts",
   // The OAuth provider consumes a client discovery's refusal as a rejected
   // APIError, which the stale-if-error wrapper passes through unchanged.
   "apps/api/src/lib/auth/cimd-stale-if-error.ts",

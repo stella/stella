@@ -143,7 +143,7 @@
     "deletionOnly": "Saved activity cannot be opened because the key that unlocks it is no longer on this computer. You can erase saved activity and unfinished drafts to start again.",
     "detailsManaged": "Your organization has turned off window titles and documents on this computer. App names are still recorded.",
     "detailsUnavailable": "Details are unavailable on this device. App names are still recorded.",
-    "detectCalls": "Record calls",
+    "detectCalls": "Track time on calls",
     "detectCallsDescription": "Counts microphone time in supported call apps and browsers. Audio is never recorded.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "The audio is sent to stella and to the provider of the model chosen in Dictation settings for transcription. stella does not store it.",
       "cloudDescriptionModel": "The audio is sent to stella and to the provider of {model} for transcription. stella does not store it.",
+      "cloudDescriptionProvider": "With stella AI, stella sends your audio to a transcription service that uses {model} by {provider}. stella does not store your audio.",
       "loadingModel": "Checking the stella AI transcription model…",
       "localDescription": "The recording stays on this computer.",
       "localMissing": "Download the speech model in Settings, under Dictation, to transcribe on this computer.",

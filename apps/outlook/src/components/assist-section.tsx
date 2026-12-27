@@ -20,6 +20,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { SkillMark } from "@stll/ui/skill-mark";
 
 import { AssistTurnView } from "@/components/assist-turn";
+import type { MatterView } from "@/components/filing-section";
 import { RowMark } from "@/components/panel";
 import type { Translate } from "@/components/panel";
 import { SkillPicker } from "@/components/skill-picker";
@@ -35,6 +36,8 @@ import type { MailSnapshot } from "@/types";
 type AssistSectionProps = {
   /** What stands above the conversation: the matter. */
   children: ReactNode;
+  /** Only the full matter card already explains what questions can use. */
+  answerSource: { view: MatterView; name: string } | null;
   isBusy: boolean;
   /** The pane still shows the former email: nothing here can be pressed. */
   isCatchingUp: boolean;
@@ -74,6 +77,16 @@ const readyMessage = (turn: AssistTurn | undefined, t: Translate): string => {
   return turn.kind === "draft" ? t("draftReady") : t("answerReady");
 };
 
+const answerLabel = (
+  source: AssistSectionProps["answerSource"],
+  t: Translate,
+): string => {
+  if (source === null) {
+    return t("answersUseEmail");
+  }
+  return source.view === "card" ? t("answersNoticeTitle") : t("answersUse");
+};
+
 /**
  * The pane's page and the box at its foot. Before the first question the page
  * offers what to ask for; from then on it holds the conversation, the newest
@@ -81,6 +94,7 @@ const readyMessage = (turn: AssistTurn | undefined, t: Translate): string => {
  */
 export const AssistSection = ({
   children,
+  answerSource,
   isBusy,
   isCatchingUp,
   onAsk,
@@ -105,7 +119,6 @@ export const AssistSection = ({
     pickedSkill?.chat.workspaceId === workspaceId ? pickedSkill : null;
   const typed = text.trim();
   const hasRequest = typed !== "" || skill !== null;
-  const hasMatter = workspaceId !== null;
   const canSummarize = snapshot.bodyText.trim().length > 0;
   const isReply = snapshot.draftKind === "reply";
   const draftLabel = isReply ? t("draftReply") : t("draftEmail");
@@ -368,10 +381,19 @@ export const AssistSection = ({
         </div>
         <p className="text-muted-foreground px-1 text-xs">
           <DottedDetail
-            detail={hasMatter ? t("answersNotice") : t("answersNoticeEmail")}
+            detail={
+              answerSource !== null
+                ? t("answersNotice")
+                : t("answersNoticeEmail")
+            }
             title={t("answersNoticeTitle")}
           >
-            {hasMatter ? t("answersUse") : t("answersUseEmail")}
+            {answerSource?.view === "picker" ? (
+              <bdi className="block font-medium wrap-anywhere">
+                {answerSource.name}
+              </bdi>
+            ) : null}
+            {answerLabel(answerSource, t)}
           </DottedDetail>
         </p>
       </footer>

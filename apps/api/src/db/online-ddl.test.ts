@@ -817,12 +817,14 @@ describe("online ACCESS EXCLUSIVE statements", () => {
         },
       }),
     );
-    expect(rejection).toMatchObject({
-      reason: "exhausted",
-      attempts: 2,
-      lockTimeoutMs: 250,
-      cause: lockFailure,
-    });
+    expect(rejection).toEqual(
+      expect.objectContaining({
+        reason: "exhausted",
+        attempts: 2,
+        lockTimeoutMs: 250,
+        cause: lockFailure,
+      }),
+    );
     expect(statements.filter((text) => text.startsWith("DO "))).toHaveLength(2);
     expect(statements.slice(-2)).toEqual([
       "SET lock_timeout = '0'",

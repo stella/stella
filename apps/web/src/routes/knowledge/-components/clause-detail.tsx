@@ -89,6 +89,7 @@ import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import {
   clauseFieldsScopeId,
+  type ClauseRevision,
   type ClauseVersion,
   createClauseVersion,
   useUpdateClause,
@@ -256,20 +257,17 @@ export const ClauseDetailView = ({
 
 // ── Detail Content ───────────────────────────────────
 
-export type ClauseHead = {
-  body: ClauseParagraph[];
+export type ClauseHead = ClauseRevision & {
   currentVersion: number;
-  updatedAt: string;
 };
 
 const postClauseBody = async (
   clauseId: string,
-  expectedUpdatedAt: string,
   write: ClauseBodyWrite,
 ): Promise<ClauseHead> => {
   const saved = unwrapApiResponse(
     await invokeCapability("clauses.update", async (request) =>
-      api.clauses({ clauseId }).post({ ...write, expectedUpdatedAt }, request),
+      api.clauses({ clauseId }).post(write, request),
     ),
   );
   return { ...saved, body: write.body };
@@ -295,7 +293,7 @@ type ClauseVersionRestore = {
 
 export type ClauseDetailTransport = {
   save: (write: ClauseBodyWrite) => Promise<ClauseHead>;
-  read: () => Promise<ClauseParagraph[]>;
+  read: () => Promise<ClauseRevision>;
   restore: (
     versionId: string,
     expectedBody: ClauseParagraph[],
@@ -333,11 +331,11 @@ export const DetailContent = ({
   const queryClient = useQueryClient();
   const options = clauseDetailOptions(organizationId, clauseId);
   const [directiveRefusal, setDirectiveRefusal] = useState(false);
-  // Only an acknowledged local edit or an explicit conflict read can move
-  // the base of this session. A background refetch must not advance it.
-  const [version] = useState(() => createClauseVersion(detail.updatedAt));
+  // Field and text saves share the revision adopted by the editor.
+  const [version] = useState(() =>
+    createClauseVersion({ body: detail.body, updatedAt: detail.updatedAt }),
+  );
   const cacheHead = async (head: ClauseHead) => {
-    version.acknowledge(head.updatedAt);
     setDirectiveRefusal(false);
     await queryClient.cancelQueries({
       queryKey: options.queryKey,
@@ -356,7 +354,7 @@ export const DetailContent = ({
     mutationFn: async (write: ClauseBodyWrite) => {
       const head = transport
         ? await transport.save(write)
-        : await postClauseBody(clauseId, version.read(), write);
+        : await postClauseBody(clauseId, write);
       await cacheHead(head);
       return head;
     },
@@ -368,7 +366,7 @@ export const DetailContent = ({
     mutationFn: async (write: ClauseBodyWrite) => {
       const head = transport
         ? await transport.save(write)
-        : await postClauseBody(clauseId, version.read(), write);
+        : await postClauseBody(clauseId, write);
       await cacheHead(head);
       return head;
     },
@@ -378,12 +376,11 @@ export const DetailContent = ({
       mutation: "publishClauseVersion",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async ({ body, expectedBody }: ClauseBodyWrite) => {
+      mutationFn: async (write: ClauseBodyWrite) => {
         const head = transport
-          ? await transport.promote(body, expectedBody)
-          : await postClauseBody(clauseId, version.read(), {
-              body,
-              expectedBody,
+          ? await transport.promote(write.body, write.expectedBody)
+          : await postClauseBody(clauseId, {
+              ...write,
               snapshotVersion: true,
             });
         await cacheHead(head);
@@ -427,24 +424,22 @@ export const DetailContent = ({
     });
   };
   const bodySave = useClauseBodySave({
-    initialBody: detail.body,
+    initialHead: detail,
+    version,
     persist: async (write) =>
       write.snapshotVersion === true
         ? await publishBody(write)
         : await saveBody(write),
     readHead: async () => {
-      let body: ClauseParagraph[];
-      if (transport) {
-        body = await transport.read();
-      } else {
-        const read = unwrapApiResponse(await api.clauses({ clauseId }).get());
-        version.acknowledge(read.updatedAt);
-        body = read.body;
-      }
+      const head = transport
+        ? await transport.read()
+        : unwrapApiResponse(await api.clauses({ clauseId }).get());
       queryClient.setQueryData(options.queryKey, (previous) =>
-        previous ? { ...previous, body } : previous,
+        previous
+          ? { ...previous, body: head.body, updatedAt: head.updatedAt }
+          : previous,
       );
-      return body;
+      return head;
     },
     onError: reportBodyError,
   });
@@ -464,23 +459,24 @@ export const DetailContent = ({
     if (!bodyActionAllowed()) {
       return false;
     }
-    return bodySave.sequenceHead(async (expectedBody) => {
-      const head = await promoteVariant.mutateAsync({ body, expectedBody });
-      return head.body;
-    });
+    return bodySave.sequenceHead(
+      async ({ body: expectedBody, updatedAt: expectedUpdatedAt }) =>
+        await promoteVariant.mutateAsync({
+          body,
+          expectedBody,
+          expectedUpdatedAt,
+        }),
+    );
   };
 
   const restoreBody = async (versionId: string) => {
     if (!bodyActionAllowed()) {
       return false;
     }
-    return bodySave.sequenceHead(async (expectedBody) => {
-      const head = await restoreVersion.mutateAsync({
-        versionId,
-        expectedBody,
-      });
-      return head.body;
-    });
+    return bodySave.sequenceHead(
+      async ({ body: expectedBody }) =>
+        await restoreVersion.mutateAsync({ versionId, expectedBody }),
+    );
   };
 
   // The clause language autosaves on pick; clearing it saves `null`.

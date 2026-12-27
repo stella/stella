@@ -1,18 +1,24 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { INLINE_FIELD_SAVE } from "@/routes/knowledge/-components/use-last-field-save";
 
+export type ClauseRevision = {
+  body: ClauseParagraph[];
+  updatedAt: string;
+};
+
 /** Shared by the fields and text of one mounted clause editor. */
-export const createClauseVersion = (opened: string) => {
+export const createClauseVersion = (opened: ClauseRevision) => {
   let value = opened;
   return {
     read: () => value,
-    acknowledge: (updatedAt: string) => {
-      value = updatedAt;
+    acknowledge: (next: ClauseRevision) => {
+      value = next;
     },
   };
 };
@@ -38,14 +44,18 @@ export const clauseFieldsScopeId = (clauseId: string) =>
 export const useUpdateClause = (clauseId: string, version: ClauseVersion) => {
   const queryClient = useQueryClient();
   const postFields = async (patch: ClauseFieldsPatch) => {
+    const base = version.read();
     const saved = unwrapApiResponse(
       await invokeCapability("clauses.update", async (request) =>
         api
           .clauses({ clauseId })
-          .post({ ...patch, expectedUpdatedAt: version.read() }, request),
+          .post({ ...patch, expectedUpdatedAt: base.updatedAt }, request),
       ),
     );
-    version.acknowledge(saved.updatedAt);
+    // A field-only write keeps the body it was conditional on.
+    if (version.read() === base) {
+      version.acknowledge({ body: base.body, updatedAt: saved.updatedAt });
+    }
     return saved;
   };
   const updateClause = resourceMutation({

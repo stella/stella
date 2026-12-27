@@ -182,20 +182,22 @@ describe("audit details follow feature enrolment", () => {
             contextFor({ resourceType, enrolled }),
           ),
         );
-        expect(result).toMatchObject({
-          items: [
-            {
-              userId: PRINCIPAL.userId,
-              createdAt: CREATED_AT,
-              action: AUDIT_ACTION.UPDATE,
-              resourceType,
-              resourceId: "resource_test",
-              changes: enrolled ? CHANGES : null,
-              changesStatus,
-            },
-          ],
-          nextCursor: null,
-        });
+        expect(result).toEqual(
+          expect.objectContaining({
+            items: [
+              expect.objectContaining({
+                userId: PRINCIPAL.userId,
+                createdAt: CREATED_AT,
+                action: AUDIT_ACTION.UPDATE,
+                resourceType,
+                resourceId: "resource_test",
+                changes: enrolled ? CHANGES : null,
+                changesStatus,
+              }),
+            ],
+            nextCursor: null,
+          }),
+        );
       });
 
       test(`${resourceType} export details are ${changesStatus}`, async () => {

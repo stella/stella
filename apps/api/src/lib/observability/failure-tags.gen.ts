@@ -400,6 +400,7 @@ export const FAILURE_TAGS = [
   "LegislationAmendmentObservationError",
   "LegislationCorpusReadError",
   "LegislationCountryChangeRefused",
+  "LegislationCutoffRefused",
   "LegislationFacetsError",
   "LegislationShelfError",
   "LetterheadApplicationError",

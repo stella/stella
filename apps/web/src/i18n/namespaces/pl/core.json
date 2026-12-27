@@ -135,7 +135,10 @@
     "customize": "Dostosuj",
     "date": "Data",
     "datePicker": {
+      "hint": "Na przykład 3.4 lub jutro",
+      "invalid": "Wpisz prawidłową datę.",
       "label": "Wybór daty",
+      "monthLimit": "W roku {year} miesiąc {month} ma tylko {days} dni.",
       "nextDecade": "Następna dekada",
       "nextMonth": "Następny miesiąc",
       "nextYear": "Następny rok",

@@ -97,6 +97,7 @@ const statute = (
   sections: null,
   slug: SLUG,
   sourceUrl: null,
+  claimCutoff: null,
   status: "current",
   title: "89/2012 Sb., občanský zákoník",
   updatedAt: "2026-01-01T00:00:00.000Z",
@@ -412,6 +413,7 @@ describe("a version or a day that cannot be read as in force", () => {
       windowGap: [
         {
           basis: "reversed",
+          claimCutoff: null,
           id: REVERSED_ID,
           language: "cs",
           versionValidFrom: "2022-01-01",

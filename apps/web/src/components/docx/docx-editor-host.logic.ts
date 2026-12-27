@@ -23,6 +23,7 @@ import type { RefObject } from "react";
 
 import type { DocxCompatibility } from "@stll/folio-react";
 
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import type { DocumentPane } from "@/components/inspector/document-pane";
@@ -81,7 +82,7 @@ export type DocxEditorSlotBindings = {
   onError?: ((error: Error) => void) | undefined;
   /** The edit ended in a new version; told instead of `onClose`. */
   onSaved?: ((fieldId: string) => void) | undefined;
-  onScrollTopChange?: ((scrollTop: number) => void) | undefined;
+  onScrollTopChange?: ((position: DocxReadingPosition) => void) | undefined;
   onUnlockedChange?: ((unlocked: boolean) => void) | undefined;
   /** The editor-command handles the slot's own chrome reads. */
   actionsKey?: string | undefined;
@@ -114,7 +115,7 @@ export type DocxEditorClaim =
   | (DocxEditorClaimBase & {
       slot: typeof DOCX_EDITOR_SLOT.inspector;
       surface: "inspector";
-      initialScrollTop: number | undefined;
+      initialPosition: DocxReadingPosition | undefined;
     });
 
 export type DocxEditorHostEntry = {
@@ -217,7 +218,7 @@ const sameDocxEditorClaim = (
   sameDocxEditorDocument(left.document, right.document) &&
   (left.slot === DOCX_EDITOR_SLOT.inspector &&
   right.slot === DOCX_EDITOR_SLOT.inspector
-    ? left.initialScrollTop === right.initialScrollTop
+    ? left.initialPosition === right.initialPosition
     : true);
 
 /**

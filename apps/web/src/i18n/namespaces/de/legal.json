@@ -2105,6 +2105,7 @@
     "showFullProvision": "Ganze Vorschrift anzeigen",
     "showInText": "Im Text anzeigen",
     "sortNeedsYear": "Wählen Sie in den Filtern ein Jahr, um nach dieser Spalte zu sortieren.",
+    "statedUntil": "angegeben bis {date}",
     "statedWindow": "Vom Herausgeber angegebene Daten: {range}",
     "status": {
       "current": "In Kraft",
@@ -2143,6 +2144,7 @@
     "versionChangesNone": "Wortlaut unverändert",
     "versionChangesRemoved": "{count, plural, one {# Vorschrift gestrichen} other {# Vorschriften gestrichen}}",
     "versionChangesWords": "{inserted, plural, one {# Wort eingefügt} other {# Wörter eingefügt}}, {deleted, plural, one {# Wort gestrichen} other {# Wörter gestrichen}}",
+    "wordingStatedUntil": "ab {from}, angegeben bis {date}",
     "wordingVersionUnknown": "Datum der Wortlautversion nicht verfügbar"
   }
 }

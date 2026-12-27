@@ -100,6 +100,7 @@
     "mention": "تمت الإشارة إليك في تعليق",
     "requestAccepted": "تم قبول طلبك",
     "requestDeclined": "تم رفض طلبك",
+    "requestReopened": "أُعيد فتح طلبك",
     "taskAssigned": "تم إسناد مهمة إليك"
   },
   "reportExportStatus": {

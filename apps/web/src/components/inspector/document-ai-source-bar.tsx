@@ -15,6 +15,7 @@ import {
   activeDocxKey,
   useActiveDocxStore,
 } from "@/components/ai-suggestions/active-docx-store";
+import { docxFontsLoading } from "@/components/docx/docx-font-layout";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
@@ -543,12 +544,26 @@ const useFolioBlockPage = (
   // nothing) is read from the editor itself.
   const subscribe = (onLayoutChange: () => void) => {
     const editor = editorRef?.current ?? null;
-    return editor === null
-      ? noLayoutSubscription
-      : editor.onLayoutChange(onLayoutChange);
+    if (!editor) {
+      return noLayoutSubscription;
+    }
+    const stop = editor.onLayoutChange(onLayoutChange);
+    const fonts = document.fonts;
+    if (!("fonts" in document)) {
+      return stop;
+    }
+    fonts.addEventListener("loading", onLayoutChange);
+    fonts.addEventListener("loadingdone", onLayoutChange);
+    return () => {
+      stop();
+      fonts.removeEventListener("loading", onLayoutChange);
+      fonts.removeEventListener("loadingdone", onLayoutChange);
+    };
   };
   const readPage = () =>
-    editorRef?.current?.getBlockRect(blockId)?.page ?? null;
+    !editorRef?.current || docxFontsLoading(document)
+      ? null
+      : (editorRef.current.getBlockRect(blockId)?.page ?? null);
   return useSyncExternalStore(subscribe, readPage, readPage);
 };
 

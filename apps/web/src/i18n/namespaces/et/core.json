@@ -135,7 +135,10 @@
     "customize": "Kohanda",
     "date": "Kuupäev",
     "datePicker": {
+      "hint": "Näiteks 3.4 või homme",
+      "invalid": "Sisestage kehtiv kuupäev.",
       "label": "Kuupäevavalija",
+      "monthLimit": "Kuus {month} on aastal {year} kokku {days} päeva.",
       "nextDecade": "Järgmine kümnend",
       "nextMonth": "Järgmine kuu",
       "nextYear": "Järgmine aasta",

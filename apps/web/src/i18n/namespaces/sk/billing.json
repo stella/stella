@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Pridajte aspoň jednu položku faktúry.",
       "addSellerProfile": "Pridajte profil dodávateľa v nastaveniach fakturácie",
+      "aiNote": {
+        "anonymization": "anonymizácia",
+        "assistant": "úlohy asistenta",
+        "background": "úlohy na pozadí",
+        "chat": "v chate",
+        "count": "{kind} {count, plural, one {#×} few {#×} many {#×} other {#×}}",
+        "privateLine": "Vidíte len vy: {details} ({month})",
+        "research": "rešerš",
+        "subtotal": "Medzisúčet bez dane",
+        "title": "Poznámka o AI",
+        "transcription": "prepis"
+      },
       "billedHours": "Účtované hodiny",
       "buyer": "Klient (odberateľ)",
       "continueToDetails": "Pokračovať na údaje",
@@ -251,8 +263,11 @@
         "full": "V plnej výške",
         "none": "Nedobropisovať"
       },
+      "creditExcess": "Preplatok {amount}",
       "creditFor": "Dobropis k faktúre {invoiceNumber}",
       "creditNotes": "Dobropisy",
+      "creditPreview": "Pôvodná faktúra teraz · {current}. Po vystavení dobropisu · {projected}.",
+      "creditPreviewUnavailable": "Pri tomto návrhu nemožno vypočítať vplyv na pôvodnú faktúru.",
       "creditedInFull": "Dobropisované v plnej výške",
       "deduction": {
         "advanceDeducted": "Túto zálohu odpočítava faktúra. Najprv tú faktúru zrušte alebo odpočet odstráňte z jej konceptu.",

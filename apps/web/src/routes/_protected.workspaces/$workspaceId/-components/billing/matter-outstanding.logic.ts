@@ -1,11 +1,16 @@
 import type { InvoiceStatus } from "@stll/api-contract";
+import {
+  invoicePastDue,
+  invoiceReceivableTotals,
+} from "@stll/invoicing/payment-amounts";
 
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 
-import { totalsByCurrency } from "./entry-days.logic";
 import { invoiceTakesPayments } from "./invoice-payments.logic";
 
 type InvoiceBalance = {
+  id: string;
+  dueDate: string | null;
   currency: string;
   documentType: InvoiceDocumentType;
   /** This matter's part of the total; the whole of it on the matter's own
@@ -30,16 +35,16 @@ export const isOwed = ({
 export const isOverdue = (
   invoice: Pick<
     InvoiceBalance,
-    "documentType" | "outstandingAmount" | "status"
-  > & {
-    dueDate: string | null;
-  },
+    "documentType" | "outstandingAmount" | "status" | "dueDate"
+  >,
   today: string,
 ): boolean =>
-  invoice.dueDate !== null && invoice.dueDate < today && isOwed(invoice);
+  isOwed(invoice) && invoicePastDue({ dueDate: invoice.dueDate, today });
 
 type MatterOutstanding =
-  | { type: "known"; amounts: { currency: string; amount: number }[] }
+  | ({ type: "known" } & NonNullable<
+      ReturnType<typeof invoiceReceivableTotals>
+    >)
   | { type: "unknown" };
 
 /**
@@ -53,22 +58,18 @@ type MatterOutstanding =
  */
 export const matterOutstanding = (
   invoices: readonly InvoiceBalance[],
-  { complete }: { complete: boolean },
+  { complete, today }: { complete: boolean; today: string },
 ): MatterOutstanding => {
-  if (!complete) {
+  if (
+    !complete ||
+    new Set(invoices.map(({ id }) => id)).size !== invoices.length
+  ) {
     return { type: "unknown" };
   }
   const owed = invoices.filter(isOwed);
   if (owed.some((invoice) => invoice.matterShare !== invoice.totalAmount)) {
     return { type: "unknown" };
   }
-  return {
-    type: "known",
-    amounts: totalsByCurrency(
-      owed.map(({ currency, outstandingAmount }) => ({
-        currency,
-        amount: outstandingAmount,
-      })),
-    ),
-  };
+  const totals = invoiceReceivableTotals(owed, today);
+  return totals ? { type: "known", ...totals } : { type: "unknown" };
 };

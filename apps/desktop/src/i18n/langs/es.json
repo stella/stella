@@ -143,7 +143,7 @@
     "deletionOnly": "La actividad guardada no se puede abrir porque la clave que la desbloquea ya no está en este ordenador. Puede borrar la actividad guardada y los borradores sin terminar para empezar de nuevo.",
     "detailsManaged": "Tu organización ha desactivado los títulos de ventanas y los documentos en este ordenador. Los nombres de las aplicaciones se siguen registrando.",
     "detailsUnavailable": "Los detalles no están disponibles en este dispositivo. Los nombres de las aplicaciones se siguen registrando.",
-    "detectCalls": "Registrar llamadas",
+    "detectCalls": "Medir el tiempo en llamadas",
     "detectCallsDescription": "El tiempo en que una aplicación de llamadas compatible o un navegador usa tu micrófono cuenta como llamada. Nunca se graba audio.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella IA",
       "cloudDescription": "El audio se envía a stella y al proveedor del modelo elegido en la configuración de Dictado para transcribirlo. stella no lo guarda.",
       "cloudDescriptionModel": "El audio se envía a stella y al proveedor de {model} para transcribirlo. stella no lo guarda.",
+      "cloudDescriptionProvider": "Con la IA de stella, stella envía el audio a un servicio de transcripción que usa {model} de {provider}. stella no guarda el audio.",
       "loadingModel": "Comprobando el modelo de transcripción de stella IA…",
       "localDescription": "La grabación se queda en este ordenador.",
       "localMissing": "Descarga el modelo de voz en Configuración, en Dictado, para transcribir en este ordenador.",

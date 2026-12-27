@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Jūsų ataskaita paruošta",
       "requestAccepted": "<bdi>{actorName}</bdi> priėmė jūsų prašymą",
       "requestDeclined": "<bdi>{actorName}</bdi> atmetė jūsų prašymą",
+      "requestReopened": "<bdi>{actorName}</bdi> iš naujo atidarė jūsų prašymą",
       "taskAssigned": "<bdi>{actorName}</bdi> jums priskyrė užduotį"
     },
     "loadFailed": "Nepavyko įkelti jūsų pranešimų.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "Kai kas nors atmeta jūsų prašymą.",
           "title": "Atmesti prašymai"
+        },
+        "requestReopened": {
+          "description": "Kai kas nors iš naujo atidaro jūsų prašymą.",
+          "title": "Iš naujo atidaryti prašymai"
         },
         "taskAssigned": {
           "description": "Kai kas nors jums priskiria užduotį.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Pataisytas tekstas rašomas šia kalba, kad ir kokia kalba diktuotumėte.",
     "dictationTranslateOff": "Neversti",
     "lockScreenTitle": "Užrakinimo ekranas",
+    "manageProfile": "Tvarkyti profilį internete",
     "server": "Serveris",
     "signOut": "Atsijungti",
     "signOutFailed": "Nepavyko atsijungti. Bandykite dar kartą.",

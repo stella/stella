@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Lisage vähemalt üks arverida.",
       "addSellerProfile": "Lisage müüja profiil arvelduse seadetes",
+      "aiNote": {
+        "anonymization": "anonüümimine",
+        "assistant": "assistendi ülesanded",
+        "background": "taustülesanded",
+        "chat": "vestlus",
+        "count": "{kind} {count, plural, one {# kord} other {# korda}}",
+        "privateLine": "Ainult Teile nähtav: {details} ({month})",
+        "research": "uurimistöö",
+        "subtotal": "Vahesumma enne makse",
+        "title": "Märkus tehisintellekti kohta",
+        "transcription": "transkriptsioon"
+      },
       "billedHours": "Arveldatavad tunnid",
       "buyer": "Klient (ostja)",
       "continueToDetails": "Jätka andmetega",
@@ -251,8 +263,11 @@
         "full": "Täies ulatuses",
         "none": "Ei krediteerita"
       },
+      "creditExcess": "Enammakse {amount}",
       "creditFor": "Kreeditarve arvele {invoiceNumber}",
       "creditNotes": "Kreeditarved",
+      "creditPreview": "Algne arve praegu · {current}. Pärast kreeditarve väljastamist · {projected}.",
+      "creditPreviewUnavailable": "Selle mustandi mõju algsele arvele ei saa arvutada.",
       "creditedInFull": "Täies ulatuses krediteeritud",
       "deduction": {
         "advanceDeducted": "Selle ettemaksu arvab maha üks arve. Tühista esmalt see arve või eemalda mahaarvamine selle mustandist.",

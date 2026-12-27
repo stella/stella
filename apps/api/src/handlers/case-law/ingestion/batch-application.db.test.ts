@@ -76,6 +76,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/item-build-failure-hold";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   processResultForCorpusOutcome,
@@ -645,6 +646,41 @@ const decisionRows = async (sourceId: SafeId<"caseLawSource">) =>
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.sourceId, sourceId))
     .orderBy(asc(caseLawDecisions.sourceDocumentId));
+
+test("an ordinary write reports a takedown when text is withdrawn during transfer", async () => {
+  const sourceId = await recordSource();
+  const textWithdrawnAt = new Date("2026-01-02T00:00:00Z");
+  const { corpus } = landingTransfer(async () => {
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt })
+      .where(eq(caseLawDecisions.sourceId, sourceId));
+  });
+  const result = await processDecision({
+    input: record(1),
+    sourceId,
+    scopedDb,
+    observedAt: new Date("2026-01-01T00:00:00Z"),
+    observationOrder: 1n,
+    corpus,
+  });
+  expect(result.unwrap()).toMatchObject({
+    status: PROCESS_DECISION_STATUS.COMPLETE,
+    inserted: false,
+    kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
+  });
+  expect(
+    await db
+      .select({
+        textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
+        text: caseLawDecisions.textS3Key,
+        normalized: caseLawDecisions.normalizedS3Key,
+        ast: caseLawDecisions.astS3Key,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId)),
+  ).toEqual([{ textWithdrawnAt, text: null, normalized: null, ast: null }]);
+});
 
 const ledgerRows = async (sourceId: SafeId<"caseLawSource">) =>
   await db

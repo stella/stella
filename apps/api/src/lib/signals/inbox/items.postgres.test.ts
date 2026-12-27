@@ -7,19 +7,22 @@ import {
   INBOX_ITEM_TYPE,
   INBOX_LIST,
 } from "@stll/api-contract/inbox";
-import { SIGNAL_KIND } from "@stll/api-contract/signals";
+import { SIGNAL_KIND, SIGNAL_STATUS } from "@stll/api-contract/signals";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
 import { user } from "@/api/db/auth-schema";
-import { workspaces } from "@/api/db/schema";
+import type { SafeDb } from "@/api/db/safe-db";
+import { signals, workspaces } from "@/api/db/schema";
+import reopenSignal from "@/api/handlers/signals/reopenings/create";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   markInboxItemSeen,
   putInboxItemOff,
 } from "@/api/lib/signals/inbox/marks";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   FIRM_PEOPLE,
   hearingEvidence,
@@ -165,6 +168,101 @@ if (!databaseUrl || !runPostgres) {
       expect(ids(await firm.inbox("bob", NEEDS_YOU, TODAY))).toEqual([signal]);
     });
 
+    test("a reopened hearing waits again until each reader sees it again", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob"],
+      });
+      const signalId = await firm.signal({
+        matter,
+        evidence: hearingEvidence(`${TODAY}T08:30:00.000Z`),
+      });
+      const see = async () =>
+        (
+          await firm.write(
+            "alice",
+            async (tx) =>
+              await markInboxItemSeen({
+                tx,
+                reader: firm.reader("alice", TODAY),
+                item: { type: INBOX_ITEM_TYPE.SIGNAL, signalId },
+                seen: true,
+                recordAuditEvent: async () => await Promise.resolve(),
+              }),
+          )
+        )
+          .unwrap()
+          .unwrap();
+      await see();
+      expect(ids(await firm.inbox("alice", DONE, TODAY))).toEqual([signalId]);
+      await firm.decide("bob", signalId, null);
+      const request = firm.request("bob", {
+        method: "POST",
+        route: "/v1/signals/:signalId/reopenings",
+      });
+      await reopenSignal.handler(
+        createTestHandlerContext<Parameters<typeof reopenSignal.handler>[0]>({
+          ...request,
+          params: { signalId },
+        }),
+      );
+      expect(ids(await firm.inbox("alice", NEEDS_YOU, TODAY))).toEqual([
+        signalId,
+      ]);
+      expect(await firm.inbox("alice", DONE, TODAY)).toEqual([]);
+      expect((await firm.counts("alice", TODAY)).needsYou).toBe(1);
+      await see();
+      expect(await firm.inbox("alice", NEEDS_YOU, TODAY)).toEqual([]);
+      expect(ids(await firm.inbox("alice", DONE, TODAY))).toEqual([signalId]);
+      expect(ids(await firm.inbox("bob", NEEDS_YOU, TODAY))).toEqual([
+        signalId,
+      ]);
+    });
+
+    test("a decision just after reopening does not replace the answer to reopening", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob"],
+      });
+      const signalId = await firm.signal({
+        matter,
+        evidence: requestEvidence("Check the lease."),
+      });
+      await firm.decide("alice", signalId, null);
+      const request = firm.request("alice", {
+        method: "POST",
+        route: "/v1/signals/:signalId/reopenings",
+      });
+      let decided = false;
+      const safeDb: SafeDb = async (operation, retry) => {
+        const answer = await request.safeDb(operation, retry);
+        if (!decided && answer.isOk()) {
+          decided = true;
+          await firm.decide("bob", signalId, null);
+        }
+        return answer;
+      };
+      const answer = await reopenSignal.handler(
+        createTestHandlerContext<Parameters<typeof reopenSignal.handler>[0]>({
+          ...request,
+          safeDb,
+          params: { signalId },
+        }),
+      );
+      expect(answer).toMatchObject({
+        status: SIGNAL_STATUS.NEW,
+        resolvedAt: null,
+      });
+      expect(
+        await db
+          .select({ status: signals.status })
+          .from(signals)
+          .where(eq(signals.id, signalId)),
+      ).toEqual([{ status: SIGNAL_STATUS.DISMISSED }]);
+    });
+
     test("a request belongs to the person asked, and to the asker as waiting", async () => {
       const firm = await newFirm();
       const matter = await firm.matter({
@@ -211,6 +309,9 @@ if (!databaseUrl || !runPostgres) {
         },
       });
       expect(ids(await firm.inbox("alice", NEEDS_YOU, TODAY))).toEqual([task]);
+      await firm.finish(task);
+      expect(await firm.inbox("alice", NEEDS_YOU, TODAY)).toEqual([]);
+      expect((await firm.counts("alice", TODAY)).needsYou).toBe(0);
     });
 
     test("work passed on without a date is on the colleague's list, and with others until done", async () => {

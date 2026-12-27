@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Dodaj co najmniej jedną pozycję faktury.",
       "addSellerProfile": "Dodaj profil sprzedawcy w ustawieniach rozliczeń",
+      "aiNote": {
+        "anonymization": "anonimizacja",
+        "assistant": "zadania asystenta",
+        "background": "zadania w tle",
+        "chat": "czat",
+        "count": "{kind} {count, plural, one {# raz} few {# razy} many {# razy} other {# razy}}",
+        "privateLine": "Tylko Ty to widzisz: {details} ({month})",
+        "research": "analiza",
+        "subtotal": "Suma częściowa netto",
+        "title": "Informacja o AI",
+        "transcription": "transkrypcja"
+      },
       "billedHours": "Rozliczane godziny",
       "buyer": "Klient (nabywca)",
       "continueToDetails": "Przejdź do danych",
@@ -251,8 +263,11 @@
         "full": "W całości",
         "none": "Bez korekty"
       },
+      "creditExcess": "Nadpłata {amount}",
       "creditFor": "Faktura korygująca do {invoiceNumber}",
       "creditNotes": "Faktury korygujące",
+      "creditPreview": "Faktura pierwotna teraz · {current}. Po wystawieniu faktury korygującej · {projected}.",
+      "creditPreviewUnavailable": "Nie można obliczyć wpływu tego projektu na fakturę pierwotną.",
       "creditedInFull": "Skorygowano w całości",
       "deduction": {
         "advanceDeducted": "Tę zaliczkę rozlicza faktura. Najpierw unieważnij tę fakturę albo usuń rozliczenie z jej wersji roboczej.",

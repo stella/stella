@@ -9,6 +9,7 @@ import type { statuteVersionsOptions } from "@/features/statutes/queries/statute
 
 type CitedStatuteFixture = Omit<
   ResolvedCitedStatute,
+  | "claimCutoff"
   | "expressionKind"
   | "status"
   | "windowDisposition"
@@ -23,6 +24,7 @@ type CitedStatuteFixture = Omit<
 export const citedStatute = ({ asOf, ...statute }: CitedStatuteFixture) => {
   const version = {
     ...statute,
+    claimCutoff: null,
     status: "current",
     expressionKind: "consolidation",
     windowDisposition: "effective",

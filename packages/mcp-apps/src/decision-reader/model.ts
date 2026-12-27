@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { DecisionParagraphRange } from "@stll/api-contract/decision-paragraph-range";
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { blockSchema } from "@stll/legal-ast/document-ast";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
@@ -28,8 +29,21 @@ export const parseReaderPage = (payload: unknown) => {
 };
 export const parseProvisionPreview = (payload: unknown) => {
   const parsed = v.safeParse(APP_PROVISION_PREVIEW_SCHEMA, payload);
-  return parsed.success ? parsed.output : undefined;
+  if (!parsed.success) {
+    return undefined;
+  }
+  return {
+    ...parsed.output,
+    windowEnd: legislationWindowEnd({
+      versionValidTo: null,
+      windowDispositionBasis: null,
+      claimCutoff: parsed.output.windowEnd?.on ?? null,
+    }),
+  };
 };
+export type ReaderProvisionPreview = NonNullable<
+  ReturnType<typeof parseProvisionPreview>
+>;
 
 export const isReaderCursorConflict = (
   result: Pick<AppToolResult, "isError" | "structuredContent">,

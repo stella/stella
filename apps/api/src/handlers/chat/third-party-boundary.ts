@@ -40,6 +40,13 @@ import {
   isChatAttachmentPart,
   isProviderVisibleChatPart,
 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  type KnownValue,
+  knownValueRangesIn,
+  type KnownValues,
+  knownValuesOf,
+} from "@/api/handlers/chat/known-value-forms";
+import { sharedSpellingOf, valueKey } from "@/api/handlers/chat/same-value";
 import { stripLazyToolFlag } from "@/api/handlers/chat/tools/lazy-tool-flag";
 import { isRawModeOnlyChatTool } from "@/api/handlers/chat/tools/raw-mode-only-tools";
 import {
@@ -243,6 +250,10 @@ const hasMapValue = (
   return false;
 };
 
+type ExistingPlaceholder = { original: string; placeholder: string };
+
+/** The placeholder a value has under `label`, with the spelling it stands for:
+ *  the value's own, or one that shares the placeholder. */
 const findExistingPlaceholderInMap = ({
   boundary,
   entries,
@@ -253,9 +264,11 @@ const findExistingPlaceholderInMap = ({
   entries: ReadonlyMap<string, string>;
   label: string;
   original: string;
-}): string | null => {
+}): ExistingPlaceholder | null => {
+  const spelling = sharedSpellingOf(original);
+  let shared: ExistingPlaceholder | null = null;
   for (const [placeholder, mappedOriginal] of entries) {
-    if (mappedOriginal !== original) {
+    if (sharedSpellingOf(mappedOriginal) !== spelling) {
       continue;
     }
     if (
@@ -265,18 +278,22 @@ const findExistingPlaceholderInMap = ({
       continue;
     }
     const parsed = parseIndexedPlaceholder(placeholder);
-    if (parsed?.label === label) {
-      return placeholder;
+    if (parsed?.label !== label) {
+      continue;
     }
+    if (mappedOriginal === original) {
+      return { original, placeholder };
+    }
+    shared ??= { original: mappedOriginal, placeholder };
   }
-  return null;
+  return shared;
 };
 
 const findExistingPlaceholder = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   label: string,
   original: string,
-): string | null =>
+): ExistingPlaceholder | null =>
   findExistingPlaceholderInMap({
     boundary,
     entries: boundary.redactionMap,
@@ -505,14 +522,10 @@ const rewriteBoundaryPlaceholders = (
       continue;
     }
 
-    const existingPlaceholder = findExistingPlaceholder(
-      boundary,
-      parsed.label,
-      original,
-    );
-    if (existingPlaceholder !== null) {
-      replacements.set(placeholder, existingPlaceholder);
-      redactionMap.set(existingPlaceholder, original);
+    const existing = findExistingPlaceholder(boundary, parsed.label, original);
+    if (existing !== null) {
+      replacements.set(placeholder, existing.placeholder);
+      redactionMap.set(existing.placeholder, existing.original);
       continue;
     }
 
@@ -992,8 +1005,15 @@ export const prepareTextForThirdParty = async ({
   return Result.ok(prepared);
 };
 
-type EarlierMapping =
-  { type: "named"; placeholder: string } | { type: "unnamed"; label: string };
+/** `personOrder` is the lowest number a value was sent under as a person, if it
+ *  ever was: numbers only grow, so it tells whom the thread knew first. */
+type EarlierMapping = { personOrder: number | undefined } & (
+  | { type: "named"; label: string | undefined; placeholder: string }
+  | { type: "unnamed"; label: string }
+);
+
+/** The label the detector gives people's names. */
+const PERSON_LABEL = "PERSON";
 
 const PLACEHOLDER_TOKEN_SPLIT = /(\[[A-Z][A-Z0-9_]*\])/u;
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -1016,25 +1036,75 @@ const earlierMappingsByOriginal = (
     ...boundary.redactionMap,
     ...boundary.historicalRedactionMap,
   ]) {
-    if (
-      byOriginal.get(original)?.type === "named" ||
-      !HAS_LETTER_OR_DIGIT.test(original)
-    ) {
+    if (!HAS_LETTER_OR_DIGIT.test(original)) {
+      continue;
+    }
+    const parsed = parseIndexedPlaceholder(placeholder);
+    const earlier = byOriginal.get(original);
+    let personOrder = earlier?.personOrder;
+    if (parsed?.label === PERSON_LABEL) {
+      personOrder = Math.min(personOrder ?? parsed.index, parsed.index);
+    }
+    if (earlier !== undefined) {
+      earlier.personOrder = personOrder;
+    }
+    if (earlier?.type === "named") {
       continue;
     }
     if (
       !boundary.sourcePlaceholders.has(placeholder) ||
       aliased.has(placeholder)
     ) {
-      byOriginal.set(original, { type: "named", placeholder });
-      continue;
-    }
-    const parsed = parseIndexedPlaceholder(placeholder);
-    if (parsed !== null && !byOriginal.has(original)) {
-      byOriginal.set(original, { type: "unnamed", label: parsed.label });
+      byOriginal.set(original, {
+        type: "named",
+        label: parsed?.label,
+        personOrder,
+        placeholder,
+      });
+    } else if (parsed !== null && earlier === undefined) {
+      byOriginal.set(original, {
+        type: "unnamed",
+        label: parsed.label,
+        personOrder,
+      });
     }
   }
   return byOriginal;
+};
+
+/** What each boundary last looked for, since most batches know no more. A
+ *  boundary serves one request, and so do the words read into it. */
+const knownValuesByBoundary = new WeakMap<
+  object,
+  { known: KnownValues; values: ReadonlyMap<string, KnownValue> }
+>();
+
+const knownValuesOfBoundary = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  byOriginal: ReadonlyMap<string, EarlierMapping>,
+): KnownValues => {
+  const values = new Map<string, KnownValue>();
+  for (const [value, { personOrder }] of byOriginal) {
+    values.set(value, {
+      order: personOrder ?? 0,
+      type: personOrder === undefined ? "other" : "person",
+      value,
+    });
+  }
+  const last = knownValuesByBoundary.get(boundary);
+  // The maps list the same values in another order from batch to batch.
+  if (
+    last?.values.size === values.size &&
+    [...values.values()].every(({ order, type, value }) => {
+      const earlier = last.values.get(value);
+      return earlier?.type === type && earlier.order === order;
+    })
+  ) {
+    return last.known;
+  }
+  const known = knownValuesOf([...values.values()]);
+  knownValuesByBoundary.set(boundary, { known, values });
+  return known;
 };
 
 /**
@@ -1058,37 +1128,69 @@ const applyEarlierMappings = (
   if (byOriginal.size === 0) {
     return { fields: [...fields], used };
   }
-  const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}_])(?:${[...byOriginal.keys()]
-      .toSorted((a, b) => b.length - a.length)
-      .map(escapeRegex)
-      .join("|")})(?![\\p{L}\\p{N}_])`,
-    "gu",
-  );
-  const replaceOriginals = (segment: string) =>
-    segment.replaceAll(pattern, (original) => {
-      const mapping = byOriginal.get(original);
-      if (mapping === undefined) {
-        return original;
-      }
-      const placeholder =
-        mapping.type === "named"
-          ? mapping.placeholder
-          : allocatePlaceholder(boundary, {
-              batch: batchRedactionMap,
-              label: mapping.label,
-            });
-      byOriginal.set(original, { type: "named", placeholder });
-      used.set(placeholder, original);
-      return placeholder;
+  const known = knownValuesOfBoundary(boundary, byOriginal);
+  // A spelling that shares no placeholder has one of its own, so it is
+  // restored as it was written.
+  const bySpelling = new Map<
+    string,
+    { original: string; placeholder: string }
+  >();
+  const labelByKey = new Map<string, string>();
+  for (const [original, mapping] of byOriginal) {
+    const spelling = sharedSpellingOf(original);
+    if (mapping.type === "named" && !bySpelling.has(spelling)) {
+      bySpelling.set(spelling, { original, placeholder: mapping.placeholder });
+    }
+    const key = valueKey(original);
+    if (mapping.label !== undefined && !labelByKey.has(key)) {
+      labelByKey.set(key, mapping.label);
+    }
+  }
+  const placeholderOf = (written: string): string => {
+    const mapping = byOriginal.get(written);
+    if (mapping?.type === "named") {
+      used.set(mapping.placeholder, written);
+      return mapping.placeholder;
+    }
+    const spelling = sharedSpellingOf(written);
+    const shared = bySpelling.get(spelling);
+    if (shared !== undefined) {
+      used.set(shared.placeholder, shared.original);
+      return shared.placeholder;
+    }
+    const label =
+      mapping?.label ?? labelByKey.get(valueKey(written)) ?? PERSON_LABEL;
+    const placeholder = allocatePlaceholder(boundary, {
+      batch: batchRedactionMap,
+      label,
     });
+    byOriginal.set(written, {
+      type: "named",
+      label,
+      personOrder: mapping?.personOrder,
+      placeholder,
+    });
+    bySpelling.set(spelling, { original: written, placeholder });
+    used.set(placeholder, written);
+    return placeholder;
+  };
+  const replaceKnown = (segment: string): string => {
+    let replaced = "";
+    let from = 0;
+    for (const { end, start } of knownValueRangesIn(segment, known)) {
+      replaced += segment.slice(from, start);
+      replaced += placeholderOf(segment.slice(start, end));
+      from = end;
+    }
+    return replaced + segment.slice(from);
+  };
   return {
     fields: fields.map((field) =>
       field
         .split(PLACEHOLDER_TOKEN_SPLIT)
         .map((segment, index) =>
           // Odd indices are the captured placeholder tokens.
-          index % 2 === 1 ? segment : replaceOriginals(segment),
+          index % 2 === 1 ? segment : replaceKnown(segment),
         )
         .join(""),
     ),
@@ -1801,9 +1903,9 @@ const ownPlaceholder = ({
   const label = parseIndexedPlaceholder(shared)?.label ?? KEY_LABEL;
   const existing = findExistingPlaceholder(boundary, label, source);
   const placeholder =
-    existing === null || taken.has(existing)
+    existing?.original !== source || taken.has(existing.placeholder)
       ? allocatePlaceholder(boundary, { batch: taken, label })
-      : existing;
+      : existing.placeholder;
   boundary.redactionMap.set(placeholder, source);
   return placeholder;
 };

@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
 import { INVOICE_STATUS, type InvoiceStatus } from "@stll/api-contract/billing";
-import { cents, type CentsAmount } from "@stll/money";
+import { cents, type CentsAmount, MoneyTotals } from "@stll/money";
 
 import type { InvoiceDocumentType } from "./types";
 
@@ -159,4 +159,112 @@ export const paidAmountOf = (
     }
   }
   return paid;
+};
+
+/** Compare ISO calendar dates in the caller's billing day. An undated
+ * receivable contributes to the balance, never to the overdue subset. */
+export const invoicePastDue = ({
+  dueDate,
+  today,
+}: {
+  dueDate: string | null;
+  today: string;
+}) => dueDate !== null && dueDate < today;
+
+type OpenReceivable = {
+  currency: string;
+  dueDate: string | null;
+  outstandingAmount: number;
+};
+
+/** Sum open client balances after attribution and credits. The caller
+ * determines which documents are owed. Refunds cannot offset receivables. */
+export const invoiceReceivableTotals = (
+  balances: readonly OpenReceivable[],
+  today: string,
+) => {
+  const outstanding = new MoneyTotals();
+  const overdue = new MoneyTotals();
+  let overdueCount = 0;
+  // MoneyTotals requires safe sums. Only inspect the running currency
+  // balance for sets large enough to overflow. Overdue is a subset.
+  const limit = Math.floor(
+    Number.MAX_SAFE_INTEGER / Math.max(1, balances.length),
+  );
+  const checkRunning = balances.some((row) => row.outstandingAmount > limit);
+  for (const { currency, dueDate, outstandingAmount } of balances) {
+    if (
+      !currency ||
+      !Number.isSafeInteger(outstandingAmount) ||
+      outstandingAmount <= 0
+    ) {
+      return null;
+    }
+    if (checkRunning) {
+      for (const current of outstanding.entries()) {
+        if (
+          current.currency === currency &&
+          outstandingAmount > Number.MAX_SAFE_INTEGER - current.amountCents
+        ) {
+          return null;
+        }
+      }
+    }
+    const amount = cents(outstandingAmount);
+    outstanding.add(currency, amount);
+    if (invoicePastDue({ dueDate, today })) {
+      overdue.add(currency, amount);
+      overdueCount += 1;
+    }
+  }
+  return {
+    amounts: outstanding.entries(),
+    overdueAmounts: overdue.entries(),
+    overdueCount,
+  };
+};
+
+/**
+ * The original's position if this signed draft were its next issued credit.
+ * After refunds an effective credit can include a historical adjustment. It
+ * is no longer safe to add a draft to that figure. A legacy paid mark alone
+ * also supplies no payment amount to project from.
+ */
+export const invoiceCreditPreview = ({
+  original,
+  creditAmount,
+}: {
+  original: InvoiceSettlementInput & { refundedAmount: number };
+  creditAmount: number;
+}) => {
+  const { status, totalAmount, creditedAmount, paidAmount, refundedAmount } =
+    original;
+  if (
+    (status !== INVOICE_STATUS.FINALIZED &&
+      status !== INVOICE_STATUS.SENT &&
+      status !== INVOICE_STATUS.PAID) ||
+    ![totalAmount, paidAmount, creditedAmount, creditAmount].every(
+      Number.isSafeInteger,
+    ) ||
+    totalAmount <= 0 ||
+    paidAmount < 0 ||
+    creditedAmount < 0 ||
+    refundedAmount !== 0 ||
+    creditAmount >= 0 ||
+    -creditAmount > totalAmount - creditedAmount ||
+    (status === INVOICE_STATUS.PAID &&
+      (paidAmount === 0 || paidAmount < totalAmount - creditedAmount))
+  ) {
+    return null;
+  }
+
+  return {
+    current: invoicePaymentAmounts(original),
+    projected: invoicePaymentAmounts({
+      totalAmount,
+      paidAmount,
+      status,
+      creditedAmount: creditedAmount - creditAmount,
+    }),
+  };
 };

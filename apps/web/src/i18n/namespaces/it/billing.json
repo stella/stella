@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Aggiungi almeno una voce alla fattura.",
       "addSellerProfile": "Aggiungi un profilo emittente nelle impostazioni di fatturazione",
+      "aiNote": {
+        "anonymization": "anonimizzazione",
+        "assistant": "attività dell’assistente",
+        "background": "attività in background",
+        "chat": "conversazione",
+        "count": "{kind} {count, plural, one {# volta} many {# volte} other {# volte}}",
+        "privateLine": "Solo tu vedi questi dati: {details} ({month})",
+        "research": "ricerca",
+        "subtotal": "Subtotale al netto delle imposte",
+        "title": "Nota sull’uso dell’AI",
+        "transcription": "trascrizione"
+      },
       "billedHours": "Ore fatturate",
       "buyer": "Cliente (committente)",
       "continueToDetails": "Continua con i dettagli",
@@ -251,8 +263,11 @@
         "full": "Per intero",
         "none": "Non stornata"
       },
+      "creditExcess": "Pagamento in eccesso di {amount}",
       "creditFor": "Nota di credito per {invoiceNumber}",
       "creditNotes": "Note di credito",
+      "creditPreview": "Fattura originale ora · {current}. Dopo l’emissione della nota di credito · {projected}.",
+      "creditPreviewUnavailable": "Non è possibile calcolare l’effetto di questa bozza sulla fattura originale.",
       "creditedInFull": "Stornata per intero",
       "deduction": {
         "advanceDeducted": "Una fattura detrae questo acconto. Prima annulla quella fattura o rimuovi la detrazione dalla sua bozza.",

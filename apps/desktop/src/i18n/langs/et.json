@@ -143,7 +143,7 @@
     "deletionOnly": "Salvestatud tegevust ei saa avada, sest seda avavat võtit pole enam selles arvutis. Uuesti alustamiseks saate kustutada salvestatud tegevuse ja lõpetamata mustandid.",
     "detailsManaged": "Teie organisatsioon on selles arvutis akende pealkirjade ja dokumentide salvestamise välja lülitanud. Rakenduste nimesid salvestatakse edasi.",
     "detailsUnavailable": "Üksikasjad pole selles seadmes saadaval. Rakenduste nimed salvestatakse endiselt.",
-    "detectCalls": "Salvesta kõned",
+    "detectCalls": "Mõõda kõnedele kuluvat aega",
     "detectCallsDescription": "Aeg, mil toetatud kõnerakendus või brauser kasutab mikrofoni, loetakse kõneks. Heli ei salvestata kunagi.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "Heli saadetakse transkribeerimiseks rakendusele stella ja dikteerimise seadetes valitud mudeli pakkujale. stella seda ei salvesta.",
       "cloudDescriptionModel": "Heli saadetakse transkribeerimiseks rakendusele stella ja mudeli {model} pakkujale. stella seda ei salvesta.",
+      "cloudDescriptionProvider": "Kui kasutad stella AI-d, saadab stella heli transkriptsiooniteenusele, mis kasutab ettevõtte {provider} mudelit {model}. stella heli ei salvesta.",
       "loadingModel": "stella AI transkribeerimismudeli kontrollimine…",
       "localDescription": "Salvestis jääb sellesse arvutisse.",
       "localMissing": "Selles arvutis transkribeerimiseks laadige seadetes jaotises Dikteerimine alla kõnemudel.",

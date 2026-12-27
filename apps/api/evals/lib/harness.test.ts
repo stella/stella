@@ -1088,12 +1088,14 @@ describe("parseEvalCliArgs", () => {
         defaultModels: ["model-a"],
         flags: ["out-dir", "variant"],
       }).unwrap(),
-    ).toMatchObject({
-      flags: new Map([
-        ["out-dir", "/tmp/out"],
-        ["variant", null],
-      ]),
-    });
+    ).toEqual(
+      expect.objectContaining({
+        flags: new Map([
+          ["out-dir", "/tmp/out"],
+          ["variant", null],
+        ]),
+      }),
+    );
   });
 
   test("--rescore names a recorded file and needs no model", () => {

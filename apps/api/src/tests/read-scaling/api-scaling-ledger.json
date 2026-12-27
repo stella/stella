@@ -4394,6 +4394,12 @@
       }
     },
     {
+      "id": "POST /v1/signals/:signalId/reopenings",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/signals/:signalId/snoozes",
       "reason": {
         "type": "awaits-write-harness"

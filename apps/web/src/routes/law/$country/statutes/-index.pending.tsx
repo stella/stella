@@ -63,8 +63,9 @@ export const StatuteListLayout = ({
   toolbar: ReactNode;
 }) => (
   <div
+    data-law-list=""
     aria-busy={pending || undefined}
-    className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+    className="group/results flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4"
   >
     {feedback}
     <StatutesIndexTitle>{title}</StatutesIndexTitle>
