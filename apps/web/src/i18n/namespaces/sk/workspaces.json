@@ -698,6 +698,7 @@
       "moveOption": "Presunúť (vymazať originál)",
       "moved": "Presunuté do spisu",
       "noOtherMatters": "Žiadne ďalšie spisy nie sú k dispozícii",
+      "notMovedCount": "{count, plural, one {# položka nebola presunutá} few {# položky neboli presunuté} many {# položky nebolo presunutých} other {# položiek nebolo presunutých}}",
       "operation": "Operácia",
       "rootFolder": "(Koreňový priečinok)",
       "sourceChanged": "Položka sa počas presunu zmenila. Skúste to znova.",
@@ -705,10 +706,16 @@
       "sourceInUse": "Položka sa práve používa. Dokončite spracovanie, úpravy, spoluprácu alebo podpisovanie a skúste to znova.",
       "sourceListItem": "Táto položka patrí do zoznamu, preto ju nemožno skopírovať ani presunúť. Vytvorte ju v zozname, kde ju potrebujete.",
       "sourceReferenced": "Táto položka je prepojená s časovými záznamami alebo výdavkami a nedá sa presunúť.",
+      "sourceUnavailable": "Túto položku teraz nemožno presunúť. Môžete ju namiesto toho skopírovať.",
       "sourceVersionLimit": "Táto položka má príliš veľa verzií alebo hodnôt polí a nedá sa presunúť.",
       "targetFolder": "Cieľový priečinok (voliteľné)",
       "targetMatter": "Cieľový spis",
-      "title": "Kopírovať do spisu"
+      "title": "Kopírovať do spisu",
+      "unsavedColleagueDraft": "{editorName} má v dokumente \"{documentName}\" úpravy, ktoré nie sú uložené ako verzia. Požiadajte o ich uloženie alebo zahodenie a potom dokument presuňte znova.",
+      "unsavedOwnDesktopEdit": "Vaše úpravy dokumentu \"{documentName}\" z desktopovej aplikácie stella nie sú uložené ako verzia. Dokončite úpravy v aplikácii. Ak to nejde, nahrajte kópiu z počítača ako novú verziu a dokument presuňte neskôr.",
+      "unsavedOwnDraft": "V dokumente \"{documentName}\" máte úpravy, ktoré nie sú uložené ako verzia. Otvorte ho, úpravy uložte alebo zahoďte a potom ho presuňte znova.",
+      "unsavedRecoveryDraft": "Dokument \"{documentName}\" má uložený koncept v stĺpci \"{columnName}\", ktorý v druhom spise chýba. Pridajte tam tento stĺpec na súbory a potom dokument presuňte znova.",
+      "unsavedSharedEdit": "V dokumente \"{documentName}\" sú spoločné úpravy, ktoré nie sú uložené ako verzia. Otvorte ho, uložte ich ako verziu a potom ho presuňte znova."
     },
     "create": {
       "matterName": "Názov spisu",

@@ -805,6 +805,7 @@
       "ssoProviderUnreachable": "Nie udało się połączyć z dostawcą tożsamości. Spróbuj ponownie za chwilę.",
       "ssoSamlMetadataInvalidDocument": "Plik lub adres nie zawiera prawidłowych metadanych SAML.",
       "ssoSeatLimitReached": "Osiągnięto limit miejsc. Zwiększ go, aby zatwierdzić kolejne osoby.",
+      "ssoSignInMethodRequired": "Twoja organizacja wymaga SSO, a to jedyny sposób, w jaki możesz się do niej zalogować. Najpierw poproś administratora o ustawienie SSO jako opcji.",
       "usageLimitExceeded": "Osiągnięto limit użycia.",
       "validationInvalid": "Pole zawiera wartość, której nie można zapisać.",
       "validationRequired": "Wymagane pole jest puste.",

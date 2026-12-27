@@ -41,6 +41,11 @@ import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-erro
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createRequestBudget } from "@/api/lib/load/request-budget";
 import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
+import {
+  type DocumentPrompt,
+  documentPrompt,
+  promptDirective,
+} from "@/api/lib/prompt-safety";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -83,7 +88,7 @@ const buildPrompt = ({
   instruction,
   usageNotes,
   title,
-}: BuildPromptArgs): string => {
+}: BuildPromptArgs): DocumentPrompt => {
   const context: string[] = [];
   if (title) {
     context.push(`Clause title: ${title}`);
@@ -94,8 +99,8 @@ const buildPrompt = ({
     );
   }
   const prefix = context.length > 0 ? `${context.join("\n")}\n\n` : "";
-  return `${prefix}Revise the clause below according to this instruction:
-${instruction}
+  return documentPrompt`${prefix}Revise the clause below according to this instruction:
+${promptDirective(instruction)}
 
 Return revised text ONLY for the numbered paragraphs you actually change, each as { index, text } reusing the SAME index. Omit paragraphs you leave unchanged. Keep every {{ ... }} marker verbatim, and do not add or remove paragraphs.
 
@@ -229,7 +234,7 @@ export const createRewriteClause = (
                   instruction: body.instruction,
                   usageNotes: body.usageNotes,
                   title: body.title,
-                }),
+                }) satisfies DocumentPrompt,
                 outputSchema: rewriteOutputSchema,
                 serviceTier: "standard",
                 deadlineMs,

@@ -105,6 +105,13 @@
     },
     "deleteSelected": "Elimina selezionate",
     "duration": "Durata",
+    "durationField": {
+      "hint": "Per esempio 1:30, 1,5 o 90 min",
+      "notWhole": "Non corrisponde a minuti interi.",
+      "pick": "Scegli ore e minuti",
+      "tooLong": "Una voce può contenere al massimo 24 ore.",
+      "unclear": "Scrivi una durata come 1:30, 1,5 o 90 min."
+    },
     "editEntry": "Modifica voce",
     "elapsed": "Trascorso",
     "enterNarrative": "Inserisci prima una descrizione.",
