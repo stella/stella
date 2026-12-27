@@ -451,3 +451,31 @@ test.each([true, false])(
     }
   },
 );
+
+test("a first mark after repagination cannot become the old destination", async () => {
+  const fonts = pendingFonts();
+  try {
+    const { container, root, show } = reader();
+    show([800, 600, 900]);
+    let height = 2300;
+    Object.defineProperty(root, "scrollHeight", { get: () => height });
+    const place = createDocxReadingPlace(container);
+    const release = place.attach("file", undefined);
+    let reveals = 0;
+    place.navigated(() => {
+      reveals += 1;
+    });
+    await nextPaint();
+    fonts.finish();
+    height = 1900;
+    const line = document.createElement("span");
+    line.className = "folio-passage-highlight";
+    root.append(line);
+    root.dispatchEvent(new Event("scrollend"));
+    await nextPaint();
+    expect(reveals).toBe(1);
+    release();
+  } finally {
+    fonts.reset();
+  }
+});

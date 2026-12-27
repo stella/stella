@@ -111,8 +111,16 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
     }
   };
   // Folio schedules the first scroll on a frame. A nearby jump may be smooth.
-  const frame = requestAnimationFrame(capture);
+  let repaginating = false;
+  const frame = requestAnimationFrame(() => {
+    if (!repaginating) {
+      capture();
+    }
+  });
   const arrived = () => {
+    if (repaginating && !docxFontsLoading(root.ownerDocument)) {
+      return;
+    }
     finished = true;
     capture();
   };
@@ -121,6 +129,7 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
   // before Folio's loadingdone listener repaginates and clamps the viewport.
   const fonts = root.ownerDocument.fonts;
   const snapshot = () => {
+    repaginating = true;
     if (!before) {
       capture();
     }
