@@ -655,6 +655,7 @@
       "read": "Nur lesen",
       "releaseRequest": "Eine andere Person möchte dieses Dokument bearbeiten. Möchten Sie die Bearbeitung beenden, damit sie beginnen kann?",
       "resumed": "Sie haben eine unvollendete Bearbeitung dieses Dokuments; sie wird fortgesetzt. Was Sie gerade getippt haben, wurde nicht übernommen.",
+      "resumedBehind": "Sie haben eine unvollendete Bearbeitung dieses Dokuments; sie wird fortgesetzt. Sie beruht auf Version {baseVersion}; aktuell ist inzwischen Version {currentVersion}. Was Sie gerade getippt haben, wurde nicht übernommen.",
       "saved": "Gespeichert",
       "saving": "Wird gespeichert…",
       "start": "Direkt bearbeiten",
