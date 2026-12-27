@@ -82,7 +82,7 @@ const showComment = (editor: ScrollEditor, commentKey: string): boolean => {
 
 const createBlockScroll = (
   onCommentGone: () => void,
-  navigated: (() => void) | undefined,
+  navigated: ((reveal?: () => void) => void) | undefined,
 ) => {
   let editor: ScrollEditor | null = null;
   let pending: Target | null = null;
@@ -128,7 +128,11 @@ const createBlockScroll = (
     switch (target.type) {
       case "block":
         if (showBlock(editor, target)) {
-          navigated?.();
+          navigated?.(() => {
+            if (editor) {
+              showBlock(editor, target);
+            }
+          });
         }
         if (target.seq !== undefined) {
           useInspectorCommandStore

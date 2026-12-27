@@ -219,3 +219,119 @@ test("a shorter save retires the missing page for the tab and the next editor", 
   expect(reports).toEqual([0]);
   release();
 });
+
+const pendingFonts = () => {
+  const fonts = new EventTarget();
+  let loading = true;
+  Object.defineProperty(fonts, "status", {
+    get: () => (loading ? "loading" : "loaded"),
+  });
+  const previous = Object.getOwnPropertyDescriptor(document, "fonts");
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: fonts,
+  });
+  return {
+    finish: () => {
+      loading = false;
+      fonts.dispatchEvent(new Event("loadingdone"));
+    },
+    reset: () => {
+      if (previous) {
+        Object.defineProperty(document, "fonts", previous);
+      } else {
+        Reflect.deleteProperty(document, "fonts");
+      }
+    },
+  };
+};
+
+test("a return opens immediately and holds the page fraction through font layout once", async () => {
+  const fonts = pendingFonts();
+  try {
+    const { container, root, show } = reader();
+    show([400, 300, 450]);
+    const stop = restoreDocxPosition(container, "file", {
+      page: 1,
+      fraction: 0.25,
+    });
+    expect(root.scrollTop).toBe(495);
+    show([800, 600, 900]);
+    fonts.finish();
+    await nextPaint();
+    expect(root.scrollTop).toBe(970);
+    root.scrollTop = 70;
+    fonts.finish();
+    await nextPaint();
+    expect(root.scrollTop).toBe(70);
+    stop?.();
+  } finally {
+    fonts.reset();
+  }
+});
+
+test.each([
+  "settle",
+  "failed",
+  "wheel",
+  "pointerdown",
+  "keydown",
+  "beforeinput",
+])("a passage through a font load with %s", async (action) => {
+  const fonts = pendingFonts();
+  try {
+    const { container, root, show } = reader();
+    show([800, 600, 900]);
+    const line = document.createElement("span");
+    line.className = "folio-passage-highlight";
+    let y = 1100;
+    line.getBoundingClientRect = () =>
+      new DOMRect(0, y - root.scrollTop, 100, 10);
+    root.append(line);
+    root.scrollTop = 750;
+    const place = createDocxReadingPlace(container);
+    const release = place.attach("file", undefined);
+    place.navigated(() => {
+      throw new Error("The mark is still visible");
+    });
+    await nextPaint();
+    expect(root.scrollTop).toBe(750);
+    const input = action !== "settle" && action !== "failed";
+    if (input) {
+      root.dispatchEvent(new Event(action, { bubbles: true }));
+      root.scrollTop = 80;
+    }
+    if (action !== "failed") {
+      y += 120;
+    }
+    fonts.finish();
+    await nextPaint();
+    const expected = action === "settle" ? 870 : 750;
+    expect(root.scrollTop).toBe(input ? 80 : expected);
+    release();
+  } finally {
+    fonts.reset();
+  }
+});
+
+test("scrolling after a return cancels the later font adjustment", async () => {
+  const fonts = pendingFonts();
+  try {
+    const { container, root, show } = reader();
+    show([400, 300, 450]);
+    const stop = restoreDocxPosition(container, "file", {
+      page: 1,
+      fraction: 0.25,
+    });
+    expect(root.scrollTop).toBe(495);
+    root.dispatchEvent(new Event("wheel", { bubbles: true }));
+    root.scrollTop = 70;
+    show([800, 600, 900]);
+    fonts.finish();
+    await nextPaint();
+    expect(root.scrollTop).toBe(70);
+    stop?.();
+  } finally {
+    fonts.reset();
+  }
+});

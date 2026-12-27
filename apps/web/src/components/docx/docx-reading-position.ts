@@ -5,6 +5,12 @@ import { fitWidthZoom } from "@stll/folio-core/paged-layout/fitWidthZoom";
 import { cssPixels } from "@/components/collection-toolbar.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 
+import {
+  afterDocxFontLayout,
+  docxFontsLoading,
+  keepDocxPassage,
+} from "./docx-font-layout";
+
 export type DocxReadingPosition = { page: number; fraction: number } | number;
 
 const rootSelector = "[data-folio-scroll]";
@@ -133,7 +139,9 @@ export const restoreDocxPosition = (
       if (!page?.matches(pageSelector)) {
         // A visible layout has all page shells, even when virtualized.
         root.scrollTop = 0;
-        onMissingPage?.();
+        if (!docxFontsLoading(root.ownerDocument)) {
+          onMissingPage?.();
+        }
         return true;
       }
       const rect = page.getBoundingClientRect();
@@ -154,12 +162,18 @@ export const restoreDocxPosition = (
     }
     return true;
   };
+  const keepPage = () =>
+    afterDocxFontLayout(container, () => {
+      restore();
+    });
   if (restore()) {
-    return undefined;
+    return keepPage();
   }
+  let stopFonts: (() => void) | undefined;
   const retry = () => {
     if (restore()) {
       stop();
+      stopFonts = keepPage();
     }
   };
   const observer = new MutationObserver(retry);
@@ -182,7 +196,10 @@ export const restoreDocxPosition = (
     attributes: true,
     attributeFilter: ["style", "inert"],
   });
-  return stop;
+  return () => {
+    stop();
+    stopFonts?.();
+  };
 };
 
 // A host survives both slot moves and replacements of the keyed editor inside
@@ -227,7 +244,12 @@ export const createDocxReadingPlace = (container: HTMLElement) => {
       last = position;
     },
     mounted,
-    navigated: cancel,
+    navigated: (reveal?: () => void) => {
+      cancel();
+      if (reveal) {
+        stop = keepDocxPassage(container, reveal);
+      }
+    },
   };
 };
 
