@@ -105,10 +105,13 @@ export const SkillCitationReview = ({
         ),
     }),
     onSuccess: ({ checkedAt }) => setRecent(checkedAt),
-    onError: async (error) => {
-      notifyUserError(error, t("failed"));
-      await cache.invalidateQueries({ queryKey: options.queryKey });
-    },
+    onError: (error) => notifyUserError(error, t("failed")),
+    // Wait for the next key before enabling another decision.
+    onSettled: async () =>
+      await cache.invalidateQueries({
+        queryKey: options.queryKey,
+        exact: true,
+      }),
   });
   const remaining = review.items.filter((item) => item.checkedAt === null);
   const checked = review.items.filter((item) => item.checkedAt !== null);

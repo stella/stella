@@ -95,6 +95,7 @@ export const skillCitationReviewOptions = (
     }),
     {
       resources: [RESOURCE_TYPE.AGENT_SKILL],
+      keptCurrentBy: ["decideSkillCitation"],
       scope: { type: "organization", organizationId, userId },
     },
   );
