@@ -457,7 +457,6 @@ const featureUnavailableToolResult = ({
 };
 
 type McpToolCallArgs = {
-  runHandler?: typeof runToolHandlerCall;
   args: Record<string, unknown>;
   context: McpRequestResources;
   mode?: McpMode;
@@ -744,7 +743,6 @@ const dispatchCurrentMcpToolCall = async ({
   mode = "default",
   toolName,
   dependencies,
-  runHandler = runToolHandlerCall,
 }: McpToolCallArgs & {
   argumentRefusal?: ArgumentRefusal;
   singleRead?: McpDeprecatedSingleRead;
@@ -834,7 +832,7 @@ const dispatchCurrentMcpToolCall = async ({
     return refuse.unknownTool(unknownToolResult(toolName));
   }
 
-  return await runHandler({
+  return await runToolHandlerCall({
     toolName,
     caller: authorizedContext,
     signal: authorizedContext.request?.signal,
@@ -1031,7 +1029,6 @@ const handleAnyMcpToolCall = async ({
   mode = "default",
   toolName,
   dependencies,
-  runHandler = runToolHandlerCall,
 }: McpToolCallArgs): Promise<CallToolResult> => {
   const run = async () =>
     await runWithStatementCeiling({
@@ -1044,7 +1041,6 @@ const handleAnyMcpToolCall = async ({
           toolName,
           run: async () =>
             await dispatchMcpToolCall({
-              runHandler,
               args,
               context,
               mode,

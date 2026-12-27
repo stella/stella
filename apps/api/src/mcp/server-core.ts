@@ -135,7 +135,6 @@ import {
 import {
   getServedMcpToolDefinition,
   listServedMcpToolDefinitions,
-  MCP_PUBLIC_CORPUS_CLASS,
   type RegisteredMcpToolName,
   resolveMcpToolName,
   type UncheckedMcpToolName,
@@ -277,7 +276,6 @@ type McpServerDependencies = {
     args: Record<string, unknown>;
     context: McpRequestResources;
     mode?: McpMode;
-    runHandler?: typeof runToolHandlerCall;
     /** A name read from the request, through `resolveMcpToolName`. */
     toolName: RegisteredMcpToolName | UncheckedMcpToolName;
   }) => Promise<CallToolResult>;
@@ -1151,14 +1149,6 @@ const monitorLegacyStream = ({
   });
 };
 
-/** The HTTP entry point already owns a public read's slot and scope. */
-const heldPublicReadRunner = (
-  toolName: string,
-): { runHandler?: typeof runToolHandlerCall } =>
-  Object.hasOwn(MCP_PUBLIC_CORPUS_CLASS, toolName)
-    ? { runHandler: async ({ run }) => await run() }
-    : {};
-
 type DispatchToolCallOptions<T, E> = {
   toolName: string;
   metricToolName: string;
@@ -1356,7 +1346,6 @@ export const createMcpHttpRequestHandler = ({
         context,
         mode,
         toolName: resolveMcpToolName(toolName),
-        ...heldPublicReadRunner(toolName),
       });
       const decoratedResult =
         toolName === MCP_WEB_HANDOFF_TOOL || mode === "anonymized"
