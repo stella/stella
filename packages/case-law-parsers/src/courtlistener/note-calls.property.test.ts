@@ -387,3 +387,20 @@ test("long whitespace and repeated note labels stay bounded", () => {
     expect(parsed.status).toBe("parsed");
   }
 }, 15_000);
+
+test("duplicated destinations cannot supply reciprocal returns", () => {
+  const note =
+    '<footnote_body><sup id="n"><a href="#r">1</a></sup> Costs.</footnote_body>';
+  const parsed = html(
+    `<p>Held<sup id="r"><a href="#n">1</a></sup></p>${note}${note}`,
+  );
+  if (parsed.status !== "parsed") {
+    panic("Missing notes");
+  }
+  expect(readCalls(parsed).links).toEqual([]);
+  const text = parsed.text.units
+    .flatMap((u) => u.blocks)
+    .map((b) => b.plainText)
+    .join("");
+  expect(text.replace(/\s/gu, "")).toBe("Held11Costs.1Costs.");
+});
