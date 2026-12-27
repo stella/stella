@@ -166,6 +166,7 @@ const listEmailSkills = createSafeRootHandler(
     const skills = yield* Result.await(
       listAvailableChatSkillMetadata({
         bindingScope,
+        forActiveSkill: query.purpose === "chat",
         organizationId: session.activeOrganizationId,
         safeDb,
         userId: user.id,

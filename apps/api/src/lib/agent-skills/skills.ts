@@ -415,10 +415,13 @@ const resolveInstalledActiveSkill = async ({
 
 export const listAvailableChatSkillMetadata = async ({
   bindingScope,
+  forActiveSkill = false,
   organizationId,
   safeDb,
   userId,
-}: ChatSkillContext): Promise<Result<AvailableChatSkill[], SafeDbError>> => {
+}: ChatSkillContext & { forActiveSkill?: boolean }): Promise<
+  Result<AvailableChatSkill[], SafeDbError>
+> => {
   const rows = await safeDb((tx) =>
     tx
       .select({
@@ -451,7 +454,29 @@ export const listAvailableChatSkillMetadata = async ({
     return Result.err(rows.error);
   }
 
-  return Result.ok(resolveSkillPrecedence(rows.value));
+  const skills = resolveSkillPrecedence(rows.value);
+  if (!forActiveSkill) {
+    return Result.ok(skills);
+  }
+  // An active built-in is selected by name. Like resolveActiveSkillContext,
+  // check shadowing before applying the matter binding. An installed row
+  // outside this matter must neither be selected nor stand in for a built-in.
+  const installed = await findInstalledSkills({
+    bindingScope: ANY_READABLE_BINDING,
+    organizationId,
+    safeDb,
+    skillNames: skills.flatMap((skill) =>
+      skill.source === CHAT_SKILL_SOURCE.builtIn ? [skill.name] : [],
+    ),
+    userId,
+  });
+  return installed.map((byName) =>
+    skills.filter(
+      (skill) =>
+        skill.source === CHAT_SKILL_SOURCE.installed ||
+        resolvesToBuiltInSkill(skill.name, byName),
+    ),
+  );
 };
 
 /** A skill the caller can load right now, with the source it came from. */

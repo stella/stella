@@ -20,7 +20,7 @@ test("the current menu supplies the selected skill and matter", async () => {
   expect(
     await resolveChatLink(v.parse(newChatSearch, link), async (workspaceId) => {
       expect(workspaceId).toBe(matter);
-      return { skills: [entry], unavailableHere: [], unavailable: [] };
+      return { skills: [entry] };
     }),
   ).toEqual({
     type: "selected",
@@ -40,29 +40,19 @@ test("a foreign matter, removed skill, different organization and unavailable to
     }),
   ).toEqual(refused);
   for (const menu of [
-    { skills: [], unavailableHere: [], unavailable: [] },
+    { skills: [] },
     {
       skills: [{ ...entry, chat: { id: "b".repeat(64), workspaceId: matter } }],
-      unavailableHere: [],
-      unavailable: [],
     },
-    {
-      skills: [entry],
-      unavailableHere: [],
-      unavailable: [{ skillId: entry.installedId }],
-    },
-    {
-      skills: [entry],
-      unavailableHere: [{ skillId: entry.installedId }],
-      unavailable: [],
-    },
+    { skills: [{ ...entry, needs: "tools" as const }] },
+    { skills: [{ ...entry, needs: "files" as const }] },
   ]) {
     expect(await resolveChatLink(link, async () => menu)).toEqual(refused);
   }
   expect(
     await resolveChatLink(
       { ...link, matter: "10000000-0000-4000-8000-000000000003" },
-      async () => ({ skills: [entry], unavailableHere: [], unavailable: [] }),
+      async () => ({ skills: [entry] }),
     ),
   ).toEqual(refused);
 });
@@ -71,7 +61,7 @@ test("ordinary new chats and malformed links never request a menu", async () => 
   let reads = 0;
   const read = async () => {
     reads += 1;
-    return { skills: [], unavailableHere: [], unavailable: [] };
+    return { skills: [] };
   };
   expect(await resolveChatLink(v.parse(newChatSearch, {}), read)).toEqual({
     type: "empty",
@@ -99,8 +89,6 @@ test("a built-in in a global chat has no installed id", async () => {
   expect(
     await resolveChatLink({ skill }, async () => ({
       skills: [builtIn],
-      unavailableHere: [],
-      unavailable: [],
     })),
   ).toEqual({
     type: "selected",

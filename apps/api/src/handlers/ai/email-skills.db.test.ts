@@ -49,6 +49,11 @@ beforeAll(async () => {
     slug: "of-the-matter",
   });
   await insertTestSkill(testDb, {
+    ...mine,
+    binding: { boundClientId: null, boundWorkspaceId: ids.wsA1 },
+    slug: "skill-builder",
+  });
+  await insertTestSkill(testDb, {
     organizationId: ids.orgA,
     slug: "of-a-colleague",
     userId: ids.userA2,
@@ -115,6 +120,24 @@ describe("the skills the add-in lists", () => {
 
   test("include a matter's skill with that matter open", async () => {
     expect((await listed(ids.wsA1))?.has("of-the-matter")).toBe(true);
+  });
+
+  test("a built-in hidden by a matter-bound installation cannot start a different chat", async () => {
+    const read = async (workspaceId?: SafeId<"workspace">) => {
+      const result = await listEmailSkills.handler({
+        ...context(),
+        getWorkspaceAccess: async (id) =>
+          id === ids.wsA1 ? { id, status: "active" } : null,
+        query: { purpose: "chat", ...(workspaceId ? { workspaceId } : {}) },
+      });
+      if (!("skills" in result)) {
+        return panic("expected a chat menu");
+      }
+      return result.skills.find((item) => item.slug === "skill-builder");
+    };
+    expect((await listed())?.has("skill-builder")).toBe(true);
+    expect(await read()).toBeUndefined();
+    expect((await read(ids.wsA1))?.installedId).toBeString();
   });
 
   test("archived matters allow email reads but cannot start a chat", async () => {

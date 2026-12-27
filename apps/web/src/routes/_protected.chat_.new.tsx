@@ -15,7 +15,6 @@ import { chatThreadRoute, createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
-import { chatUnavailableSkillsOptions } from "@/lib/knowledge/queries";
 import { pageTitle } from "@/lib/page-title";
 import { toSafeId } from "@/lib/safe-id";
 import { redirectRouteComponent } from "@/routes/-route-pending-view";
@@ -37,7 +36,7 @@ export const Route = createFileRoute("/_protected/chat_/new")({
       if (deps.skill === undefined && deps.matter === undefined) {
         return null;
       }
-      const { user, queryClient } = context;
+      const { user } = context;
       const selection = await resolveChatLink(deps, async (workspaceId) => {
         const matter =
           workspaceId === null
@@ -49,16 +48,7 @@ export const Route = createFileRoute("/_protected/chat_/new")({
             fetch: { signal: abortController.signal },
           }),
         );
-        const { unavailable, unavailableHere } = await queryClient.query({
-          ...chatUnavailableSkillsOptions(user.activeOrganizationId, user.id, {
-            ...matter,
-            anonymized: false,
-            browserExtension: false,
-            webSearch: false,
-          }),
-          staleTime: 0,
-        });
-        return { skills, unavailable, unavailableHere };
+        return { skills };
       });
       return {
         selection,
