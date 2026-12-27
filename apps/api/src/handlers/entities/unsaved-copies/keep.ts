@@ -72,6 +72,7 @@ const config = {
   }),
   body: v.strictObject({
     file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),
+    sessionId: resourceIdSchema("desktopEditSession"),
     propertyId: resourceIdSchema("property"),
     format: v.picklist(UNSAVED_COPY_FORMATS),
     revision: unsavedCopyRevisionFieldSchema,
@@ -228,7 +229,8 @@ const keepUnsavedCopyHandler = createSafeHandler(
     safeDb,
     workspaceId,
     params: { copyId, entityId },
-    body: { file, format, revision, propertyId },
+    body: { file, format, revision, propertyId, sessionId },
+    memberRole,
     user,
     session,
     recordAuditEvent,
@@ -270,6 +272,7 @@ const keepUnsavedCopyHandler = createSafeHandler(
     const stored = await safeDb(
       async (tx) =>
         await keepUnsavedCopy(tx, {
+          authority: memberRole,
           recordAuditEvent,
           organizationId,
           workspaceId,
@@ -279,6 +282,7 @@ const keepUnsavedCopyHandler = createSafeHandler(
           cleanupIntentId: intentId,
           copy: {
             fileName,
+            sessionId,
             propertyId,
             revision,
             format,

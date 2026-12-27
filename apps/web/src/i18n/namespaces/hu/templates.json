@@ -495,6 +495,7 @@
     "unlockForEditing": "Feloldás szerkesztéshez",
     "unsavedCopyActionFailedDescription": "Továbbra is megvan. Próbálja újra.",
     "unsavedCopyActionFailedTitle": "A másolatot nem sikerült felhasználni",
+    "unsavedCopyCheckFailed": "Nem sikerült ellenőrizni, hogy vannak-e helyreállítási másolatok.",
     "unsavedCopyDelete": "Másolat törlése",
     "unsavedCopyDeleteDescription": "A benne lévő módosítások nem állíthatók vissza. A dokumentum változatlan marad.",
     "unsavedCopyDeleteTitle": "Törli ezt a másolatot?",

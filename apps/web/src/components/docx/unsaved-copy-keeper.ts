@@ -34,6 +34,7 @@ const isRefusedForm = (error: APIError): boolean =>
 type UnsavedCopyKeeperOptions = {
   workspaceId: string;
   entityId: string;
+  sessionId: string;
   propertyId: string;
   fileName: string;
 };
@@ -46,6 +47,7 @@ type UnsavedCopyKeeperOptions = {
 export const createUnsavedCopyKeeper = ({
   workspaceId,
   entityId,
+  sessionId,
   propertyId,
   fileName,
 }: UnsavedCopyKeeperOptions) => {
@@ -64,6 +66,7 @@ export const createUnsavedCopyKeeper = ({
           .entity({ entityId: toSafeId<"entity">(entityId) });
         const response = await document["unsaved-copies"]({ copyId: id }).put({
           file: copy.file,
+          sessionId: toSafeId<"desktopEditSession">(sessionId),
           propertyId: toSafeId<"property">(propertyId),
           format: copy.format,
           revision,

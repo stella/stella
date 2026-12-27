@@ -4461,6 +4461,7 @@
   "folio.unlockForEditing": "Unlock to edit",
   "folio.unsavedCopyActionFailedDescription": "It is still here. Try again.",
   "folio.unsavedCopyActionFailedTitle": "The copy could not be used",
+  "folio.unsavedCopyCheckFailed": "Could not check for recovery copies.",
   "folio.unsavedCopyDelete": "Delete copy",
   "folio.unsavedCopyDeleteDescription": "The changes in it cannot be brought back. The document stays as it is.",
   "folio.unsavedCopyDeleteTitle": "Delete this copy?",

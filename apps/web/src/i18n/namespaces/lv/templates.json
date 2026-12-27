@@ -495,6 +495,7 @@
     "unlockForEditing": "Atbloķēt rediģēšanai",
     "unsavedCopyActionFailedDescription": "Tā joprojām ir šeit. Mēģiniet vēlreiz.",
     "unsavedCopyActionFailedTitle": "Kopiju neizdevās izmantot",
+    "unsavedCopyCheckFailed": "Neizdevās pārbaudīt, vai ir atkopšanas kopijas.",
     "unsavedCopyDelete": "Dzēst kopiju",
     "unsavedCopyDeleteDescription": "Tajā esošās izmaiņas nevarēs atjaunot. Dokuments paliks tāds, kāds tas ir.",
     "unsavedCopyDeleteTitle": "Vai dzēst šo kopiju?",

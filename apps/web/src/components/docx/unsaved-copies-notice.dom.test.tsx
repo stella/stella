@@ -28,7 +28,8 @@ const { UnsavedCopiesNotice } = await import("./unsaved-copies-notice");
 
 const workspaceId = "019a0000-0000-7000-8000-000000000101";
 const entityId = "019a0000-0000-7000-8000-000000000102";
-const path = `/v1/entities/${workspaceId}/entity/${entityId}/unsaved-copies`;
+const documentPath = `/v1/entities/${workspaceId}/entity/${entityId}`;
+const path = `${documentPath}/unsaved-copies`;
 const user = {
   activeOrganizationId: "organization",
   email: "member@example.test",
@@ -63,6 +64,8 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 type MountOptions = {
+  hasUnsavedCopies?: boolean;
+  refuseOnce?: "document" | "list";
   isMainFile?: boolean;
   canEdit?: boolean;
   copyInHand?: UnsavedCopy["id"];
@@ -71,6 +74,8 @@ type MountOptions = {
 };
 
 const mount = ({
+  hasUnsavedCopies = true,
+  refuseOnce,
   isMainFile = true,
   canEdit = true,
   copyInHand,
@@ -89,6 +94,21 @@ const mount = ({
         const request = new Request(input, init);
         const { pathname } = new URL(request.url);
         calls.push(`${request.method} ${pathname}`);
+        if (
+          request.method === "GET" &&
+          (pathname === path || pathname === documentPath)
+        ) {
+          const check = pathname === path ? "list" : "document";
+          if (
+            check === refuseOnce &&
+            calls.filter((call) => call === `GET ${pathname}`).length === 1
+          ) {
+            return Response.json({ message: "Not found" }, { status: 404 });
+          }
+          if (pathname === documentPath) {
+            return Response.json({ hasUnsavedCopies });
+          }
+        }
         return request.method === "GET" && pathname === path
           ? Response.json({ copies: [{ ...copy, isMainFile }] })
           : reply(request);
@@ -119,8 +139,27 @@ const mount = ({
     fireEvent.click(await button(messages.common.actions));
     return await view.findByRole("menuitem", { name });
   };
-  return { button, calls, view, menuItem };
+  return { button, calls, view, menuItem, client };
 };
+
+test("opening without a copy needs only the document read", async () => {
+  const { calls, client, view } = mount({ hasUnsavedCopies: false });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(calls).toEqual([`GET ${documentPath}`]);
+  expect(view.queryByText(folio.unsavedCopySafe)).toBeNull();
+});
+
+test.each([{ refuseOnce: "document" }, { refuseOnce: "list" }] as const)(
+  "a failed $refuseOnce check offers another try",
+  async ({ refuseOnce }) => {
+    const { button, view } = mount({ refuseOnce });
+    await view.findByText(folio.unsavedCopyCheckFailed);
+    expect(view.queryByText(folio.unsavedCopySafe)).toBeNull();
+    fireEvent.click(await button(messages.common.retry));
+    await view.findByText(folio.unsavedCopySafe);
+    expect(view.queryByText(folio.unsavedCopyCheckFailed)).toBeNull();
+  },
+);
 
 test("another file column offers recovery without replacing the main file", async () => {
   const { button, view } = mount({ isMainFile: false });
@@ -153,7 +192,9 @@ test("somebody who may only read can take the copy out, not save it", async () =
 
 test("the text the open editor still shows is not offered as a copy", async () => {
   const { calls, view } = mount({ copyInHand: copy.id });
-  await waitFor(() => expect(calls).toEqual([`GET ${path}`]));
+  await waitFor(() =>
+    expect(calls).toEqual([`GET ${documentPath}`, `GET ${path}`]),
+  );
   expect(view.queryByText(folio.unsavedCopySafe)).toBeNull();
 });
 
@@ -175,6 +216,47 @@ test("a copy in the editor's own form is downloaded as a Word file", async () =>
   ]);
   expect(calls).toContain(`GET ${path}/${copy.id}`);
   expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+});
+
+test("a refresh keeps the pending version save locked", async () => {
+  const finished = Promise.withResolvers<boolean>();
+  const finishEditing = mock(async () => await finished.promise);
+  const { button, client, view } = mount({
+    finishEditing,
+    reply: () =>
+      Response.json({
+        version: 1,
+        lines: ["Text"],
+        document: encodeState(createEmptyDocument({ initialText: "Text" })),
+      }),
+  });
+  fireEvent.click(await button(messages.clauses.saveAsVersion));
+  await waitFor(() => expect(finishEditing).toHaveBeenCalledTimes(1));
+  client.setQueriesData(
+    { predicate: (query) => query.queryKey.includes("unsaved-copies") },
+    [{ ...copy, revision: copy.revision + 1, isMainFile: false }],
+  );
+  const next = await button(folio.unsavedCopySaveSeparately);
+  const locked = isDisabledControl(next);
+  finished.resolve(false);
+  await waitFor(() => expect(isDisabledControl(next)).toBe(false));
+  expect(locked).toBe(true);
+  await view.findByText(folio.unsavedCopySafe);
+});
+
+test("a newer copy cancels an open delete confirmation", async () => {
+  const { menuItem, calls, view, client } = mount();
+  fireEvent.click(await menuItem(folio.unsavedCopyDelete));
+  await view.findByText(folio.unsavedCopyDeleteTitle);
+  client.setQueriesData(
+    { predicate: (query) => query.queryKey.includes("unsaved-copies") },
+    [{ ...copy, revision: copy.revision + 1 }],
+  );
+  await waitFor(() =>
+    expect(view.queryByText(folio.unsavedCopyDeleteTitle) === null).toBe(true),
+  );
+  expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+  await view.findByRole("button", { name: messages.common.actions });
 });
 
 test("deleting asks first and names the state the person saw", async () => {

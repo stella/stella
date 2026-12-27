@@ -22,6 +22,7 @@ import { createScopedDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import { checkpointDesktopEditSessionHandler } from "@/api/handlers/entities/checkpoint-desktop-edit-session";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
+import readEntity from "@/api/handlers/entities/get";
 import openDesktopEditSession from "@/api/handlers/entities/open-desktop-edit-session";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -127,16 +128,19 @@ const prepare = async () => {
       ...copyInput(as, copyId),
       query: { revision },
     });
+  const run = createSafeId<"desktopEditSession">();
   const keepInput = (
     as: Author,
     copyId: CopyId,
     revision: number,
     bytes: Uint8Array,
     format: "docx" | "editor-state" = "docx",
+    sessionId = run,
   ) =>
     createTestHandlerContext<Parameters<typeof keepCopy.handler>[0]>({
       ...copyInput(as, copyId),
       body: {
+        sessionId,
         propertyId,
         file: new File([new Uint8Array(bytes)], "Retainer.docx"),
         format,
@@ -179,6 +183,17 @@ const prepare = async () => {
     keyOf,
     joinMatter,
     listInput,
+    hasCopies: async (as: Author) => {
+      const answer = await readEntity.handler(
+        createTestHandlerContext<Parameters<typeof readEntity.handler>[0]>({
+          ...context(as),
+          params: { workspaceId: f.workspaceId, entityId },
+        }),
+      );
+      return isHttpStatusResponse(answer)
+        ? answer.code
+        : answer.hasUnsavedCopies;
+    },
     downloadInput,
     scopedFor,
     stored: (key: string) => store.objects.has(`${envBase.S3_BUCKET}/${key}`),
@@ -233,6 +248,7 @@ const prepare = async () => {
       let { sessionToken } = opened;
       let latest = sessionToken;
       return {
+        sessionId: opened.sessionId,
         save: async (
           bytes: Uint8Array,
           held?: { id: CopyId; revision: number },
@@ -289,6 +305,17 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
   });
   afterEach(async () => {
     await fixture.dispose();
+  });
+
+  test("the document reports only the current reader's copies", async () => {
+    const { author, colleagueId, keep, hasCopies, drop } = fixture;
+    const id = copyId();
+    expect(await hasCopies(author)).toBe(false);
+    expect(await keep(author, id, 1, first)).toBe(200);
+    expect(await hasCopies(author)).toBe(true);
+    expect(await hasCopies(colleagueId)).toBe(false);
+    expect(await drop(author, id, 1)).toBe(200);
+    expect(await hasCopies(author)).toBe(false);
   });
 
   test("only its author reads it, and only while they may open the document", async () => {
@@ -420,28 +447,45 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
 
     // Another tab or device of the author, which never had this text.
     const anotherTab = await edit(author);
-    expect(await anotherTab.save(base)).toBe(200);
+    expect(await anotherTab.save(base, { id: mine, revision: 3 })).toBe(200);
     expect(await sorted()).toEqual(kept);
 
     // The same run, with a draft from before the kept state.
     const session = await edit(author);
-    expect(await session.save(first, { id: mine, revision: 2 })).toBe(200);
+    expect(await keep(author, mine, 4, first, "docx", session.sessionId)).toBe(
+      409,
+    );
+    const own = copyId();
+    expect(await keep(author, own, 5, first, "docx", session.sessionId)).toBe(
+      200,
+    );
+    kept.unshift({ id: own, revision: 5 });
+    expect(await session.save(first, { id: own, revision: 2 })).toBe(200);
     expect(await sorted()).toEqual(kept);
 
-    expect(await session.save(second, { id: mine, revision: 3 })).toBe(200);
-    expect(await seen(author)).toEqual([{ id: other, revision: 1 }]);
+    expect(
+      await session.save(await docx("First. New terms."), {
+        id: own,
+        revision: 5,
+      }),
+    ).toBe(200);
+    expect(await sorted()).toEqual(kept.slice(1));
   });
 
-  test("a save repeated after a lost answer ends the copy as well", async () => {
+  test("a replay or unchanged draft cannot end a later copy", async () => {
     const { author, edit, keep, seen } = fixture;
     const id = copyId();
     const session = await edit(author);
     expect(await session.save(first)).toBe(200);
-    expect(await keep(author, id, 1, first)).toBe(200);
+    expect(await keep(author, id, 1, second, "docx", session.sessionId)).toBe(
+      200,
+    );
     expect(
       await session.save(first, { id, revision: 1 }, { replay: true }),
     ).toBe(200);
-    expect(await seen(author)).toEqual([]);
+    expect(await seen(author)).toEqual([{ id, revision: 1 }]);
+    expect(await session.save(first, { id, revision: 1 })).toBe(200);
+    expect(await seen(author)).toEqual([{ id, revision: 1 }]);
   });
 
   test("a refused save leaves it", async () => {
@@ -473,6 +517,25 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await keep(author, id, 2, second)).toBeGreaterThanOrEqual(500);
     expect((await rows()).map(({ revision }) => revision)).toEqual([1]);
     expect(await download(author, id)).toEqual(first);
+  });
+
+  test("a role change during upload preserves the earlier copy", async () => {
+    const { colleagueId, keep, rows, store } = fixture;
+    const id = copyId();
+    expect(await keep(colleagueId, id, 1, first)).toBe(200);
+    const held = store.holdNext({ method: "PUT", keyIncludes: "/" });
+    const writing = keep(colleagueId, id, 2, second);
+    await held.reached;
+    try {
+      await rootDb
+        .update(member)
+        .set({ role: "external" })
+        .where(eq(member.userId, colleagueId));
+    } finally {
+      held.release();
+    }
+    expect(await writing).toBe(404);
+    expect((await rows()).map(({ revision }) => revision)).toEqual([1]);
   });
 
   test("a file whose row never came is recorded for removal", async () => {
@@ -631,6 +694,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
           id: copyId(),
           workspaceId: f.workspaceId,
           entityId,
+          sessionId: createSafeId<"desktopEditSession">(),
           propertyId: createSafeId<"property">(),
           createdBy: author,
           fileName: "Retainer.docx",

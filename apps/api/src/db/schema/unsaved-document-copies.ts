@@ -52,6 +52,8 @@ export const unsavedDocumentCopies = p.pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     entityId: safeUuid<"entity">("entity_id").notNull(),
+    /** Retained after the editing session closes or expires. */
+    sessionId: safeUuid<"desktopEditSession">("session_id").notNull(),
     /** Original file column, retained even if the column goes away. */
     propertyId: safeUuid<"property">("property_id").notNull(),
     /**

@@ -15,6 +15,7 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useSingleFlight } from "@/hooks/use-single-flight";
@@ -38,6 +39,7 @@ import {
   uploadFileEntitiesBatched,
   useBatchUploadLabels,
 } from "@/lib/workspaces/mutations/use-create-file-entities";
+import { entitiesKeys, entityOptions } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import {
   unsavedCopiesKeys,
@@ -91,34 +93,81 @@ type UnsavedCopiesNoticeProps = DocumentTarget & {
   finishEditing: (() => Promise<boolean>) | null;
 };
 
+const CopyCheckFailed = ({ retry }: { retry: () => Promise<unknown> }) => {
+  const t = useTranslations();
+  return (
+    <div
+      role="status"
+      className="text-muted-foreground flex items-center gap-2 px-3 pt-3 text-sm"
+    >
+      {t("folio.unsavedCopyCheckFailed")}
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => detached(retry(), "unsaved-copies-notice.retry")}
+      >
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+};
+
 /**
  * Above a document whose author has text of it that was never saved into it.
  * Only they are told, and only they decide: the document stays as it is until
  * they choose.
  */
-export const UnsavedCopiesNotice = ({
-  copyInHand,
-  ...target
-}: UnsavedCopiesNoticeProps) => {
-  const { activeOrganizationId, id } = useAuthenticatedUser();
-  const view = queryView(
-    useQuery(
-      unsavedCopiesOptions({
-        workspaceId: target.workspaceId,
-        entityId: target.entityId,
-        organizationId: activeOrganizationId,
-        userId: id,
-      }),
-    ),
-  );
-  useQueryViewError(view, "UnsavedCopiesNotice:list");
-  // A refusal after a change of access also hides what was loaded before.
-  if (view.type !== "items" || queryViewError(view) !== undefined) {
+export const UnsavedCopiesNotice = (props: UnsavedCopiesNoticeProps) => {
+  const document = useQuery({
+    ...entityOptions(props.workspaceId, props.entityId),
+    refetchOnWindowFocus: "always",
+  });
+  const view = queryView(document);
+  useQueryViewError(view, "UnsavedCopiesNotice:document");
+  if (queryViewError(view) !== undefined) {
+    return <CopyCheckFailed retry={document.refetch} />;
+  }
+  if (
+    view.type !== "items" ||
+    (Object.hasOwn(view.items, "hasUnsavedCopies") &&
+      !view.items.hasUnsavedCopies)
+  ) {
     return null;
   }
-  return view.items
-    .filter((copy) => copy.id !== copyInHand)
-    .map((copy) => <CopyNotice key={copy.id} copy={copy} {...target} />);
+  // An older server may omit the hint. Only an explicit negative skips the list.
+  return <KeptCopies {...props} />;
+};
+
+const KeptCopies = ({ copyInHand, ...target }: UnsavedCopiesNoticeProps) => {
+  const { activeOrganizationId, id } = useAuthenticatedUser();
+  const query = useQuery(
+    unsavedCopiesOptions({
+      workspaceId: target.workspaceId,
+      entityId: target.entityId,
+      organizationId: activeOrganizationId,
+      userId: id,
+    }),
+  );
+  const view = queryView(query);
+  useQueryViewError(view, "UnsavedCopiesNotice:list");
+  // A refusal after a change of access also hides what was loaded before.
+  if (queryViewError(view) !== undefined) {
+    return <CopyCheckFailed retry={query.refetch} />;
+  }
+  if (view.type !== "items") {
+    return null;
+  }
+  const copies = view.items.filter((copy) => copy.id !== copyInHand);
+  if (copies.length === 0) {
+    return null;
+  }
+  return (
+    <ScrollArea axis="vertical" className="h-auto max-h-1/2 flex-none">
+      {copies.map((copy) => (
+        <CopyNotice key={copy.id} copy={copy} {...target} />
+      ))}
+    </ScrollArea>
+  );
 };
 
 type CopyNoticeProps = Omit<UnsavedCopiesNoticeProps, "copyInHand"> & {
@@ -138,9 +187,15 @@ const useCopyActions = ({
   const target = { workspaceId, entityId };
 
   const listAgain = async () =>
-    await queryClient.invalidateQueries({
-      queryKey: unsavedCopiesKeys.all(target),
-    });
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: entitiesKeys.detail(workspaceId, entityId),
+        exact: true,
+      }),
+      queryClient.invalidateQueries({
+        queryKey: unsavedCopiesKeys.all(target),
+      }),
+    ]);
 
   /** Deletes exactly the text the person saw; a newer one stays. */
   const remove = async () => {
@@ -273,7 +328,7 @@ const CopyNotice = (props: CopyNoticeProps) => {
     await actions.remove();
     return "done" as const;
   };
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState<number | null>(null);
   const primary = copy.isMainFile
     ? actions.saveAsVersion
     : actions.saveSeparately;
@@ -364,7 +419,7 @@ const CopyNotice = (props: CopyNoticeProps) => {
                   </>
                 )}
                 <MenuItem
-                  onClick={() => setDeleting(true)}
+                  onClick={() => setDeleting(copy.revision)}
                   variant="destructive"
                 >
                   {t("folio.unsavedCopyDelete")}
@@ -382,8 +437,8 @@ const CopyNotice = (props: CopyNoticeProps) => {
         }
         description={t("folio.unsavedCopyDeleteDescription")}
         onConfirm={confirmDelete}
-        open={deleting}
-        onOpenChange={setDeleting}
+        open={deleting === copy.revision}
+        onOpenChange={(open) => setDeleting(open ? copy.revision : null)}
         title={t("folio.unsavedCopyDeleteTitle")}
       />
     </div>

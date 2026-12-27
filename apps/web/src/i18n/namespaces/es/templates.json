@@ -495,6 +495,7 @@
     "unlockForEditing": "Desbloquear para editar",
     "unsavedCopyActionFailedDescription": "Sigue aquí. Inténtelo de nuevo.",
     "unsavedCopyActionFailedTitle": "No se pudo usar la copia",
+    "unsavedCopyCheckFailed": "No se pudo comprobar si hay copias de recuperación.",
     "unsavedCopyDelete": "Eliminar copia",
     "unsavedCopyDeleteDescription": "Los cambios que contiene no se podrán recuperar. El documento queda como está.",
     "unsavedCopyDeleteTitle": "¿Eliminar esta copia?",

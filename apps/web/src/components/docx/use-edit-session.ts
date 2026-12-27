@@ -32,6 +32,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { selectStableArrayBuffer } from "@/lib/files/array-buffer-utils";
 import { filesKeys } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
+import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { unsavedCopiesKeys } from "@/lib/workspaces/queries/unsaved-copies";
 
@@ -306,6 +307,7 @@ export const useEditSession = ({
       held,
     });
     const copies = createUnsavedCopyKeeper({
+      sessionId,
       workspaceId,
       entityId,
       propertyId,
@@ -393,6 +395,13 @@ export const useEditSession = ({
     const kept = await session.copies.keep(editor);
     switch (kept.type) {
       case "kept":
+        detached(
+          queryClient.invalidateQueries({
+            queryKey: entitiesKeys.detail(workspaceId, entityId),
+            exact: true,
+          }),
+          "use-edit-session.kept-copy",
+        );
         return {
           type: "kept",
           end: localOnly.current === null ? null : giveUpSession,

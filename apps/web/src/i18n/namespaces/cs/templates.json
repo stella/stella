@@ -495,6 +495,7 @@
     "unlockForEditing": "Odemknout pro možnost úprav",
     "unsavedCopyActionFailedDescription": "Kopie tu stále je. Zkuste to znovu.",
     "unsavedCopyActionFailedTitle": "Kopii se nepodařilo použít",
+    "unsavedCopyCheckFailed": "Nepodařilo se ověřit, zda máte uložené kopie pro obnovení.",
     "unsavedCopyDelete": "Smazat kopii",
     "unsavedCopyDeleteDescription": "Změny v ní už nepůjde obnovit. Dokument zůstane, jak je.",
     "unsavedCopyDeleteTitle": "Smazat tuto kopii?",

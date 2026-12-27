@@ -84,9 +84,9 @@ const deleteUnsavedCopy = createSafeHandler(
         }
         const ended = await endUnsavedCopy(tx, {
           ...scope,
-          throughRevision: revision,
+          current,
           recordAuditEvent,
-          reason: "deleted",
+          decision: { reason: "deleted", revision },
         });
         if (!ended) {
           return Result.err(

@@ -188,7 +188,10 @@ const Editor = ({
       isCollaborativeEditing: false,
       isUnlocked,
       keepUnwritten: async () =>
-        await editSession.keepUnwritten(createCopiedEditor(TYPED)),
+        await editSession.keepUnwritten({
+          ...createCopiedEditor(TYPED),
+          ...editorRef.current,
+        }),
       record: editSession.record,
       saveCheckpoint: editSession.saveCheckpoint,
       draft: activeDraft(editSession.state),
@@ -1582,6 +1585,50 @@ test("closing waits for the server to confirm the copy before reporting it kept"
   });
   expect(pending).toBe("syncing");
   expect(server.autosaveStatuses).toContain("kept");
+});
+
+test("closing keeps changes made while an earlier copy was in flight", async () => {
+  const server = mount(FINALIZED, undefined, unwritableEditor().editor);
+  const session = await server.opened();
+  const reply = Promise.withResolvers<Response>();
+  server.copyAnswers.push(reply.promise);
+  let leaving = Promise.resolve(false);
+  act(() => {
+    leaving = session().handleFinalize();
+  });
+  await waitFor(() => expect(server.copies).toHaveLength(1));
+  await act(async () => {
+    session().handleChange();
+    reply.resolve(Response.json({ ok: true }));
+    expect(await leaving).toBe(true);
+  });
+  expect(server.copies).toHaveLength(2);
+});
+
+test("closing notices a changed document before the editor reports it", async () => {
+  const { editor } = unwritableEditor();
+  let shown = createCopiedEditor(TYPED);
+  let current = shown.getEditorRef()?.getState() ?? null;
+  const server = mount(FINALIZED, undefined, {
+    ...editor,
+    getEditorRef: () => ({ getState: () => current }),
+    getDocument: () => shown.getDocument(),
+  });
+  const session = await server.opened();
+  const reply = Promise.withResolvers<Response>();
+  server.copyAnswers.push(reply.promise);
+  let leaving = Promise.resolve(false);
+  act(() => {
+    leaving = session().handleFinalize();
+  });
+  await waitFor(() => expect(server.copies).toHaveLength(1));
+  await act(async () => {
+    shown = createCopiedEditor("Final edit");
+    current = shown.getEditorRef()?.getState() ?? null;
+    reply.resolve(Response.json({ ok: true }));
+    expect(await leaving).toBe(true);
+  });
+  expect(server.copies).toHaveLength(2);
 });
 
 test("a copy that reaches no server keeps the document open", async () => {

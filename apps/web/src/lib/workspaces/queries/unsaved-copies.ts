@@ -3,7 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
@@ -41,7 +41,7 @@ export const unsavedCopiesOptions = ({
       // Another tab or device may have kept or settled one meanwhile.
       staleTime: 0,
       refetchOnWindowFocus: "always",
-      retry: false,
+      retry: shouldRetryAPIRequest,
       queryFn: async ({ signal }) => {
         const document = api
           .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })

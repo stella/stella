@@ -495,6 +495,7 @@
     "unlockForEditing": "Ava muutmiseks",
     "unsavedCopyActionFailedDescription": "See on endiselt alles. Proovige uuesti.",
     "unsavedCopyActionFailedTitle": "Koopiat ei õnnestunud kasutada",
+    "unsavedCopyCheckFailed": "Taastekoopiate olemasolu ei saanud kontrollida.",
     "unsavedCopyDelete": "Kustuta koopia",
     "unsavedCopyDeleteDescription": "Selles olevaid muudatusi ei saa taastada. Dokument jääb selliseks, nagu see on.",
     "unsavedCopyDeleteTitle": "Kas kustutada see koopia?",

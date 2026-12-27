@@ -1,8 +1,10 @@
 import type { DocxEditorRef } from "@stll/folio-react";
 
+import type { CopiedEditor } from "./unsaved-copy-file";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
-export type SnapshotEditor = Pick<DocxEditorRef, "hasPendingChanges" | "save">;
+export type SnapshotEditor = Pick<DocxEditorRef, "hasPendingChanges" | "save"> &
+  Partial<CopiedEditor>;
 
 /**
  * Whether the editor holds changes it has not written, the ones it has not
@@ -163,7 +165,16 @@ export const storeEditorDocument = async <TContent>({
   const buffer = await writing;
   if (!buffer) {
     // The document itself still lacks the text, kept or not.
-    return { type: "unwritten", text: await keepUnwritten() };
+    // A failed write leaves hasPendingChanges true even for the state just
+    // kept. The immutable document changes immediately, before onChange.
+    const shown = () => editor.getEditorRef?.()?.getState()?.doc;
+    const before = shown();
+    const text = await keepUnwritten();
+    if (wasChanged() || shown() !== before) {
+      record.markUnsaved();
+      return { type: "superseded" };
+    }
+    return { type: "unwritten", text };
   }
   const checkpoint = await upload(buffer, content);
   if (checkpoint === null) {

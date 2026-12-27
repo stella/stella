@@ -51,6 +51,7 @@ const prepareRefusal = async (page: Page) => {
 };
 
 type Opened = {
+  documentPath: string;
   /** Shows the document in a page, for reading. */
   show: (page: Page) => Promise<void>;
   /** Types into the document while it cannot be written. */
@@ -79,7 +80,9 @@ const test = base.extend<{ opened: Opened }>({
         },
       );
       const show = async (tab: Page) => {
-        await tab.goto(`/workspaces/${workspace.id}/${workspace.viewId}`);
+        await tab.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
+          waitUntil: "domcontentloaded",
+        });
         await openSavedView(tab, "Table", ready);
         await tab
           .getByRole("grid")
@@ -93,6 +96,7 @@ const test = base.extend<{ opened: Opened }>({
       };
       await show(page);
       await provide({
+        documentPath: `/v1/entities/${workspace.id}/entity/${entityId}`,
         show,
         typeUnwritable: async () => {
           const line = page.locator(".layout-run-text", {
@@ -170,7 +174,7 @@ test("text a document cannot hold outlives closing, a reload and a second tab", 
     expect(await opened.storedText()).not.toContain(typed);
   });
   await test.step("the text is there after a reload", async () => {
-    await page.reload();
+    await page.reload({ waitUntil: "domcontentloaded" });
     await opened.show(page);
     await expect(page.getByText(copy.notice)).toBeVisible(ready);
     await picture(page, "reopened");
@@ -253,11 +257,19 @@ test("the next good save of the same edit ends the copy", async ({
   await expect
     .poll(async () => await opened.storedText(), ready)
     .toContain(typed);
-  await page.reload();
-  const listed = page.waitForResponse(
-    (response) => response.url().endsWith("/unsaved-copies"),
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const requests: string[] = [];
+  page.on("request", (request) =>
+    requests.push(new URL(request.url()).pathname),
+  );
+  const document = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === opened.documentPath,
     ready,
   );
   await opened.show(page);
-  expect(await (await listed).json()).toEqual({ copies: [] });
+  expect(await (await document).json()).toMatchObject({
+    hasUnsavedCopies: false,
+  });
+  expect(requests).not.toContain(`${opened.documentPath}/unsaved-copies`);
+  await expect(page.getByText(copy.notice)).toBeHidden(ready);
 });

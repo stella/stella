@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, count, desc, eq, inArray, lte } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
@@ -24,7 +24,12 @@ import {
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { readDocumentFile } from "@/api/lib/entities/document-file-name";
+import {
+  canEndCopy,
+  type CopyDecision,
+} from "@/api/lib/entities/unsaved-copy-decision";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 /**
  * A bound against abuse, far above what a person meets: every copy is one run
@@ -68,11 +73,15 @@ type AuthorScope = CopyScope & {
 const authorMayOpen = async (
   tx: Transaction,
   { organizationId, workspaceId, entityId, userId }: AuthorScope,
+  authority?: AuthorizedMemberRole,
 ): Promise<boolean> => {
   const access = await holdMemberAccessOnTx(tx, {
     organizationId,
     userId,
     workspaceIds: [workspaceId],
+    ...(authority && {
+      permission: { authority, required: { entity: ["update"] } },
+    }),
   });
   if (access.type !== "held" || !access.workspaceIds.includes(workspaceId)) {
     return false;
@@ -141,6 +150,8 @@ export const readOwnUnsavedCopy = async (tx: Transaction, scope: OwnCopy) => {
   }
   const rows = await tx
     .select({
+      sessionId: unsavedDocumentCopies.sessionId,
+      propertyId: unsavedDocumentCopies.propertyId,
       fileId: unsavedDocumentCopies.fileId,
       fileName: unsavedDocumentCopies.fileName,
       format: unsavedDocumentCopies.format,
@@ -173,9 +184,11 @@ export type KeepCopyOutcome =
   (typeof KEEP_COPY_OUTCOME)[keyof typeof KEEP_COPY_OUTCOME];
 
 type KeepUnsavedCopyOptions = OwnCopy & {
+  authority: AuthorizedMemberRole;
   recordAuditEvent: AuditRecorder;
   copy: Pick<
     typeof unsavedDocumentCopies.$inferSelect,
+    | "sessionId"
     | "propertyId"
     | "fileName"
     | "revision"
@@ -197,7 +210,7 @@ const putCopyRow = async (
     copy,
     recordAuditEvent,
     ...scope
-  }: Omit<KeepUnsavedCopyOptions, "cleanupIntentId">,
+  }: Omit<KeepUnsavedCopyOptions, "cleanupIntentId" | "authority">,
 ): Promise<KeepCopyOutcome> => {
   const { copyId, entityId, organizationId, userId, workspaceId } = scope;
   const keptAt = new Date();
@@ -207,7 +220,12 @@ const putCopyRow = async (
     resourceId: entityId,
     metadata: { unsavedCopyId: copyId, unsavedCopy: "kept" },
   } as const;
-  const ownRow = [...ownCopies(scope), eq(unsavedDocumentCopies.id, copyId)];
+  const ownRow = [
+    ...ownCopies(scope),
+    eq(unsavedDocumentCopies.id, copyId),
+    eq(unsavedDocumentCopies.sessionId, copy.sessionId),
+    eq(unsavedDocumentCopies.propertyId, copy.propertyId),
+  ];
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const held = await tx
       .select({ total: count() })
@@ -290,10 +308,10 @@ const putCopyRow = async (
  */
 export const keepUnsavedCopy = async (
   tx: Transaction,
-  { copy, cleanupIntentId, ...scope }: KeepUnsavedCopyOptions,
+  { copy, cleanupIntentId, authority, ...scope }: KeepUnsavedCopyOptions,
 ): Promise<KeepCopyOutcome> => {
   const { entityId, organizationId, workspaceId } = scope;
-  if (!(await authorMayOpen(tx, scope))) {
+  if (!(await authorMayOpen(tx, scope, authority))) {
     return KEEP_COPY_OUTCOME.unavailable;
   }
   await lockActiveWorkspaceForBufferIntent({
@@ -324,9 +342,8 @@ export const keepUnsavedCopy = async (
 
 type EndUnsavedCopyOptions = OwnCopy & {
   recordAuditEvent: AuditRecorder;
-  reason: "deleted" | "checkpointed";
-  /** The copy ends only at this state or an earlier one. */
-  throughRevision: number;
+  current: NonNullable<Awaited<ReturnType<typeof readOwnUnsavedCopy>>>;
+  decision: CopyDecision;
 };
 
 /**
@@ -336,20 +353,19 @@ type EndUnsavedCopyOptions = OwnCopy & {
  */
 export const endUnsavedCopy = async (
   tx: Transaction,
-  {
-    throughRevision,
-    recordAuditEvent,
-    reason,
-    ...scope
-  }: EndUnsavedCopyOptions,
+  { current, recordAuditEvent, decision, ...scope }: EndUnsavedCopyOptions,
 ): Promise<boolean> => {
+  if (!canEndCopy(current, decision)) {
+    return false;
+  }
+  // Another tab may replace this object between the read and the delete.
   const ended = await tx
     .delete(unsavedDocumentCopies)
     .where(
       allOf([
         ...ownCopies(scope),
         eq(unsavedDocumentCopies.id, scope.copyId),
-        lte(unsavedDocumentCopies.revision, throughRevision),
+        eq(unsavedDocumentCopies.fileId, current.fileId),
       ]),
     )
     .returning({
@@ -370,7 +386,7 @@ export const endUnsavedCopy = async (
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
       resourceId: scope.entityId,
-      metadata: { unsavedCopyId: scope.copyId, unsavedCopy: reason },
+      metadata: { unsavedCopyId: scope.copyId, unsavedCopy: decision.reason },
     });
   }
   return ended.length > 0;
