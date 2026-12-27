@@ -453,7 +453,14 @@ describe("consent to less than an app asks for", () => {
 
         const earlier = await codeFor();
         await end(browser, client);
+        const grantingSessions = async () =>
+          await rootDb
+            .select({ sessionId: oauthConsent.grantingSessionId })
+            .from(oauthConsent)
+            .where(eq(oauthConsent.clientId, client.clientId));
+        const before = await grantingSessions();
         const response = await requestOAuthCodeExchange(earlier);
+        expect(await grantingSessions()).toEqual(before);
         expect(response.status).toBe(400);
         expect(await response.json()).toMatchObject({ error: "invalid_grant" });
       });
@@ -597,23 +604,24 @@ describe("an answer that names no permissions", () => {
     expect((await consentInfo(browser, client)).client.type).toBe("unverified");
   });
 
-  test("a request for changes alone gives an unverified app nothing", async () => {
-    const browser = await signedInMember();
-    const client = await registerOAuthClient();
-    const { redirect } = await authorizeOAuthClient(
-      browser,
-      client,
-      WRITE_SCOPE,
-    );
-    const response = await requestOAuthConsent({
-      browser,
-      consentPage: redirect,
-      scopes: "unnamed",
+  for (const requested of [WRITE_SCOPE, `offline_access ${WRITE_SCOPE}`]) {
+    test(`an unverified app gets nothing by default for ${requested}`, async () => {
+      const browser = await signedInMember();
+      const client = await registerOAuthClient();
+      const { redirect } = await authorizeOAuthClient(
+        browser,
+        client,
+        requested,
+      );
+      const response = await requestOAuthConsent({
+        browser,
+        consentPage: redirect,
+        scopes: "unnamed",
+      });
+      expect(response.status).toBe(400);
+      expect((await consentInfo(browser, client)).heldScopes).toEqual([]);
     });
-    expect(response.status).toBe(400);
-    expect((await consentInfo(browser, client)).heldScopes).toEqual([]);
-  });
-
+  }
   test("repeating the request does not add up to more", async () => {
     const browser = await signedInMember();
     const client = await registerOAuthClient();

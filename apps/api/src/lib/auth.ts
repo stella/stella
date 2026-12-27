@@ -3505,6 +3505,11 @@ export const createAuth = (
                     if (input.sessionId !== undefined) {
                       recorded = {
                         grant: await recordOAuthGrantingSession({
+                          requiredScopes:
+                            input.grantType === "authorization_code" &&
+                            input.client.skipConsent !== true
+                              ? input.scopes
+                              : [],
                           clientId: input.client.clientId,
                           userId: input.user.id,
                           referenceId: input.referenceId,
@@ -3714,7 +3719,10 @@ export const createAuth = (
         },
       ),
       // After the provider, whose own hook checks the request's signature.
-      createOAuthConsentAnswerPlugin([env.FRONTEND_URL, getAuthIssuerUrl()]),
+      createOAuthConsentAnswerPlugin(
+        [env.FRONTEND_URL, getAuthIssuerUrl()],
+        valueOrThrow,
+      ),
       oauthUiFragmentBridgePlugin,
       createSocialLinkHintPlugin(getOAuthState),
       createSessionTokenRedactionPlugin(createAuthMiddleware),

@@ -370,8 +370,11 @@ test("coming back to the page shows what the app has by then", async () => {
     heldScopes: () => held,
   });
   const { ui } = await openConsent(
-    consentAddress("stella:read stella:matters_write"),
+    consentAddress("stella:read stella:matters_write stella:documents_write"),
   );
+  expect(await isOn(ui, canChange)).toBe(true);
+  await flip(ui, canChange);
+  await flip(ui, canChange);
   expect(await isOn(ui, canChange)).toBe(true);
   held = [];
   await act(async () => {

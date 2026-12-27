@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, arrayOverlaps, desc, eq, sql } from "drizzle-orm";
+import { and, arrayContains, arrayOverlaps, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -137,13 +137,20 @@ export const recordOAuthGrantingSession = async ({
   userId,
   referenceId,
   sessionId,
-}: FindOAuthGrantIdentityOptions & { sessionId: string }) =>
+  requiredScopes,
+}: FindOAuthGrantIdentityOptions & {
+  sessionId: string;
+  requiredScopes: readonly string[];
+}) =>
   // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
   await rootDb
     .update(oauthConsent)
     .set({ grantingSessionId: sessionId })
     .where(
       and(
+        requiredScopes.length > 0
+          ? arrayContains(oauthConsent.scopes, [...requiredScopes])
+          : undefined,
         eq(oauthConsent.clientId, clientId),
         eq(oauthConsent.userId, userId),
         eq(oauthConsent.referenceId, referenceId),

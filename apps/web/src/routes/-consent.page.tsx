@@ -160,11 +160,17 @@ const useConsentSwitches = ({
 }) => {
   const [choice, setChoice] = useState<{
     moved: ReadonlyMap<OAuthScopeSwitchId, boolean>;
-    organizationId: string | null;
-  }>({ moved: new Map(), organizationId });
-  // A switch moved for one organization says nothing about another.
+    grant: string;
+  }>({ moved: new Map(), grant: "" });
+  // A refreshed grant can change which permissions a switch controls.
+  const grant = JSON.stringify([
+    organizationId,
+    info?.heldScopes,
+    info?.client.type,
+    scopes,
+  ]);
   const moved: typeof choice.moved =
-    choice.organizationId === organizationId ? choice.moved : new Map();
+    choice.grant === grant ? choice.moved : new Map();
   if (!info) {
     return { keptScopes: [...scopes], nothingOn: false, switches: null };
   }
@@ -185,10 +191,11 @@ const useConsentSwitches = ({
       items,
       onSwitch: (id: OAuthScopeSwitchId, on: boolean) => {
         setChoice((current) => ({
-          moved: new Map(
-            current.organizationId === organizationId ? current.moved : [],
-          ).set(id, on),
-          organizationId,
+          moved: new Map(current.grant === grant ? current.moved : []).set(
+            id,
+            on,
+          ),
+          grant,
         }));
       },
       verified,

@@ -7,6 +7,7 @@ import {
   isVerifiedOAuthConsentClient,
   keptOAuthScopes,
   oauthScopeSwitches,
+  reachesStella,
 } from "@stll/api-contract/oauth-consent-scopes";
 
 import {
@@ -29,6 +30,18 @@ type AcceptedConsent = {
   /** Null when the answer names no permissions. */
   keptScopes: string[] | null;
   scopes: string[];
+};
+
+const checkConsentSelection = (requested: string[], kept: string[]) => {
+  if (reachesStella(requested) && !reachesStella(kept)) {
+    return Result.err(
+      new APIError("BAD_REQUEST", {
+        error: "invalid_scope",
+        message: "Choose a permission.",
+      }),
+    );
+  }
+  return Result.ok(undefined);
 };
 
 /** What an accepting answer refers to and grants. */
@@ -143,6 +156,7 @@ export const consentGrantForWrite = (
  */
 export const createOAuthConsentAnswerPlugin = (
   configuredUrls: readonly string[],
+  valueOrThrow: (result: Result<undefined, APIError>) => undefined,
 ) =>
   ({
     id: "stella-oauth-consent-answer",
@@ -161,6 +175,7 @@ export const createOAuthConsentAnswerPlugin = (
             const { clientId, scopes } = answer;
             const { held } = snapshot;
             if (answer.keptScopes !== null) {
+              valueOrThrow(checkConsentSelection(scopes, answer.keptScopes));
               return undefined;
             }
             const client = await ctx.context.adapter.findOne<SchemaClient>({
@@ -183,6 +198,7 @@ export const createOAuthConsentAnswerPlugin = (
                 verified,
               }),
             );
+            valueOrThrow(checkConsentSelection(scopes, kept));
             return { context: { body: { scope: kept.join(" ") } } };
           }),
         },
