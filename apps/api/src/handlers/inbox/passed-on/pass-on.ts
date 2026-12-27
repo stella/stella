@@ -2,10 +2,15 @@ import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
-import { SIGNAL_STATUS } from "@stll/api-contract/signals";
+import { SIGNAL_KIND, SIGNAL_STATUS } from "@stll/api-contract/signals";
 
 import { member } from "@/api/db/auth-schema";
-import { inboxItemMarks, SIGNAL_EVENT_TYPE } from "@/api/db/schema";
+import {
+  entities,
+  inboxItemMarks,
+  SIGNAL_EVENT_TYPE,
+  signals,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -26,6 +31,7 @@ import {
 } from "@/api/lib/signals/inbox/marks";
 import type { InboxItemRef } from "@/api/lib/signals/inbox/marks";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
+import { signalVisibilityCondition } from "@/api/lib/signals/read";
 import { transitionSignal } from "@/api/lib/signals/transition";
 import {
   lockAssignablePeople,
@@ -54,6 +60,20 @@ const cannotOpen = () =>
     status: 400,
     code: "inbox_person_without_access",
     message: "Choose someone who can open this item",
+  });
+
+const cannotFinish = () =>
+  new HandlerError({
+    status: 400,
+    code: "inbox_person_cannot_finish",
+    message: "Choose someone who may finish this item",
+  });
+
+const notPassable = () =>
+  new HandlerError({
+    status: 409,
+    code: "inbox_item_not_passable",
+    message: "This item cannot be passed on",
   });
 
 const notPermitted = () =>
@@ -126,6 +146,58 @@ const ownerStays = async (
   return reached.has(ownerUserId);
 };
 
+/** Whether the colleague's role holds what the item asks of them. */
+const roleAllows = async (
+  { tx, reader, toUserId }: PassOnOptions,
+  permissions: Parameters<typeof rolesGranting>[0],
+) => {
+  const [found] = await tx
+    .select({ userId: member.userId })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, reader.organizationId),
+        eq(member.userId, toUserId),
+        inArray(member.role, rolesGranting(permissions)),
+      ),
+    )
+    .limit(1);
+  return found !== undefined;
+};
+
+/**
+ * The answer when the item no longer waits for the reader: an earlier request
+ * may have given it to the same person. Only while they can still open it.
+ */
+const repeatedOrNotFound = async ({
+  tx,
+  reader,
+  item,
+  toUserId,
+}: PassOnOptions): Promise<Result<PassedOn, HandlerError>> => {
+  const given = and(
+    readersMark(reader, item),
+    eq(inboxItemMarks.passedOnTo, toUserId),
+  );
+  const [mark] =
+    item.type === INBOX_ITEM_TYPE.TASK
+      ? await tx
+          .select({ id: inboxItemMarks.id })
+          .from(inboxItemMarks)
+          .innerJoin(entities, eq(entities.id, inboxItemMarks.entityId))
+          .where(given)
+          .limit(1)
+      : await tx
+          .select({ id: inboxItemMarks.id })
+          .from(inboxItemMarks)
+          .innerJoin(signals, eq(signals.id, inboxItemMarks.signalId))
+          .where(and(given, signalVisibilityCondition(reader.memberRole)))
+          .limit(1);
+  return mark === undefined
+    ? Result.err(inboxItemNotFound())
+    : Result.ok({ toUserId, owed: null });
+};
+
 const passTaskOn = async (
   options: PassOnOptions<Extract<InboxItemRef, { taskId: unknown }>>,
   workspaceId: SafeId<"workspace">,
@@ -142,16 +214,24 @@ const passTaskOn = async (
     workspaceId,
     userIds: [toUserId],
   });
-  if (!assignable.has(toUserId)) {
-    return Result.err(cannotOpen());
-  }
   const obligation = await lockWorkObligation(tx, {
     entityId: item.taskId,
     workspaceId,
   });
-  // Finished or passed on by someone else before the locks were held.
-  if ((await waitingItem(tx, reader, item)) === null) {
-    return Result.err(inboxItemNotFound());
+  // Finished, passed on or archived before the locks were held.
+  const waiting = await waitingItem(tx, reader, item);
+  if (waiting === null) {
+    return await repeatedOrNotFound(options);
+  }
+  if (!waiting.finishable) {
+    return Result.err(notPassable());
+  }
+  if (!assignable.has(toUserId)) {
+    return Result.err(cannotOpen());
+  }
+  // Whoever gets the task has to be able to confirm and finish it.
+  if (!(await roleAllows(options, { entity: ["update"] }))) {
+    return Result.err(cannotFinish());
   }
   if (
     obligation !== undefined &&
@@ -172,12 +252,16 @@ const passTaskOn = async (
       recordAuditEvent,
     });
   }
-  await removeTaskAssignment({
-    tx,
-    workspaceId,
-    entityId: item.taskId,
-    userId: reader.userId,
-  });
+  // The colleague's own row goes too: a new one is what tells them, also when
+  // they were on the task before.
+  for (const userId of [reader.userId, toUserId]) {
+    await removeTaskAssignment({
+      tx,
+      workspaceId,
+      entityId: item.taskId,
+      userId,
+    });
+  }
   const written = await writeTaskAssignments({
     tx,
     assignable,
@@ -201,10 +285,11 @@ const passTaskOn = async (
 };
 
 /** Without a matter, a request is for those who may triage. */
-const maySeeRequest = async (
-  { tx, reader, toUserId }: PassOnOptions,
+const mayOpenRequest = async (
+  options: PassOnOptions,
   workspaceId: SafeId<"workspace"> | null,
 ) => {
+  const { tx, reader, toUserId } = options;
   if (workspaceId !== null) {
     const people = await lockAssignablePeople({
       tx,
@@ -218,31 +303,13 @@ const maySeeRequest = async (
     userIds: [toUserId],
     organizationId: reader.organizationId,
   });
-  if (held === null) {
-    return false;
-  }
-  const [found] = await tx
-    .select({ userId: member.userId })
-    .from(member)
-    .where(
-      and(
-        eq(member.organizationId, reader.organizationId),
-        eq(member.userId, toUserId),
-        inArray(member.role, rolesGranting({ signal: ["triage"] })),
-      ),
-    )
-    .limit(1);
-  return found !== undefined;
+  return held !== null && (await roleAllows(options, { signal: ["triage"] }));
 };
 
 const passSignalOn = async (
   options: PassOnOptions<Extract<InboxItemRef, { signalId: unknown }>>,
-  workspaceId: SafeId<"workspace"> | null,
 ) => {
   const { tx: transaction, reader, item, toUserId, recordAuditEvent } = options;
-  if (!(await maySeeRequest(options, workspaceId))) {
-    return Result.err(cannotOpen());
-  }
   return await withVisibleSignal(
     {
       tx: transaction,
@@ -251,7 +318,27 @@ const passSignalOn = async (
       memberRole: reader.memberRole,
       signalId: item.signalId,
     },
-    async ({ tx, signal, actor, proof, existing }) => {
+    async ({
+      tx,
+      signal,
+      actor,
+      proof,
+      existing,
+    }): Promise<Result<PassedOn, HandlerError>> => {
+      // Asked again under the lock: a request beside this one may have won.
+      if ((await waitingItem(transaction, reader, item)) === null) {
+        return await repeatedOrNotFound(options);
+      }
+      if (existing.kind === SIGNAL_KIND.LAW_CHANGE) {
+        // It is with everyone who manages the skill, and with nobody else.
+        return Result.err(notPassable());
+      }
+      if (!(await mayOpenRequest(options, existing.workspaceId))) {
+        return Result.err(cannotOpen());
+      }
+      if (!(await roleAllows(options, { signal: ["resolve"] }))) {
+        return Result.err(cannotFinish());
+      }
       const moved = await transitionSignal({
         tx,
         visibility: proof,
@@ -284,23 +371,6 @@ const passSignalOn = async (
   );
 };
 
-/** Whether an earlier request already gave the item to the same person. */
-const alreadyPassedOn = async ({
-  tx,
-  reader,
-  item,
-  toUserId,
-}: PassOnOptions) => {
-  const [mark] = await tx
-    .select({ id: inboxItemMarks.id })
-    .from(inboxItemMarks)
-    .where(
-      and(readersMark(reader, item), eq(inboxItemMarks.passedOnTo, toUserId)),
-    )
-    .limit(1);
-  return mark !== undefined;
-};
-
 /**
  * Gives an item of the reader's Inbox to a colleague who can open it. It
  * leaves the reader's list for the colleague's and stays under what is with
@@ -321,21 +391,12 @@ export const passInboxItemOn = async (
   }
   const waiting = await waitingItem(tx, reader, item);
   if (waiting === null) {
-    return (await alreadyPassedOn(options))
-      ? Result.ok({ toUserId, owed: null })
-      : Result.err(inboxItemNotFound());
+    return await repeatedOrNotFound(options);
   }
   if (item.type === INBOX_ITEM_TYPE.SIGNAL) {
-    return await passSignalOn({ ...options, item }, waiting.workspaceId);
+    return await passSignalOn({ ...options, item });
   }
-  if (waiting.workspaceId === null || !waiting.finishable) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "inbox_item_not_changeable",
-        message: "This item can no longer be changed",
-      }),
-    );
-  }
-  return await passTaskOn({ ...options, item }, waiting.workspaceId);
+  return waiting.workspaceId === null
+    ? Result.err(notPassable())
+    : await passTaskOn({ ...options, item }, waiting.workspaceId);
 };

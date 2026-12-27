@@ -3,20 +3,30 @@ import { and, eq } from "drizzle-orm";
 import fc from "fast-check";
 
 import { INBOX_ITEM_TYPE, INBOX_LIST } from "@stll/api-contract/inbox";
+import { SIGNAL_KIND } from "@stll/api-contract/signals";
 import { WORK_OBLIGATION_STATUS } from "@stll/api-contract/workflow-status";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  agentSkills,
   auditLogs,
   owedWork,
   signals,
   taskAssignees,
   workObligations,
+  workspaces,
 } from "@/api/db/schema";
 import { passInboxItemOn } from "@/api/handlers/inbox/passed-on/pass-on";
+import { createSafeId } from "@/api/lib/branded-types";
+import {
+  markInboxItemSeen,
+  putInboxItemOff,
+} from "@/api/lib/signals/inbox/marks";
 import type { InboxItemRef } from "@/api/lib/signals/inbox/marks";
 import {
   FIRM_PEOPLE,
+  hearingEvidence,
   requestEvidence,
   withInboxFirm,
 } from "@/api/tests/helpers/inbox-firm";
@@ -32,9 +42,12 @@ const { NEEDS_YOU, WITH_OTHERS, DONE } = INBOX_LIST;
 
 const PASSED_ON = "passed-on";
 
+type PassOn = { by: FirmPerson; to: FirmPerson; item: InboxItemRef };
+
 const passOn = async (
   firm: InboxFirm,
-  { by, to, item }: { by: FirmPerson; to: FirmPerson; item: InboxItemRef },
+  { by, to, item }: PassOn,
+  reader = firm.reader(by, TODAY),
 ) => {
   const sent = firm.request(by, {
     method: "PUT",
@@ -44,7 +57,7 @@ const passOn = async (
   const answer = await firm.write(by, async (tx) => {
     const result = await passInboxItemOn({
       tx,
-      reader: firm.reader(by, TODAY),
+      reader,
       item,
       toUserId: firm.people[to],
       recordAuditEvent: sent.audit,
@@ -69,6 +82,34 @@ const idsOf = async (
   person: FirmPerson,
   view: "needs-you" | "with-others" | "done",
 ) => (await firm.inbox(person, view, TODAY)).map(({ id }) => id);
+
+/** A person's reader some minutes later on the same day. */
+const minutesLater = (firm: InboxFirm, person: FirmPerson, minutes: number) => {
+  const reader = firm.reader(person, TODAY);
+  return { ...reader, now: new Date(reader.now.getTime() + minutes * 60_000) };
+};
+
+const seeOrPutOff = async (
+  firm: InboxFirm,
+  person: FirmPerson,
+  item: InboxItemRef,
+  { minutes, laterUntil }: { minutes: number; laterUntil?: string },
+) => {
+  const options = {
+    reader: minutesLater(firm, person, minutes),
+    item,
+    recordAuditEvent: firm.request(person, {
+      method: "PUT",
+      route: "/v1/inbox/seen",
+    }).audit,
+  };
+  const written = await firm.write(person, async (tx) =>
+    laterUntil === undefined
+      ? await markInboxItemSeen({ ...options, tx, seen: true })
+      : await putInboxItemOff({ ...options, tx, laterUntil }),
+  );
+  return written.unwrap().isOk();
+};
 
 const lease = async (firm: InboxFirm, assigned: readonly FirmPerson[]) =>
   await firm.matter({ name: "Harbour Lane lease", assigned });
@@ -220,6 +261,284 @@ if (!databaseUrl || !runPostgres) {
         );
         expect(await idsOf(firm, "alice", NEEDS_YOU)).toEqual([request]);
         expect(await idsOf(firm, "petra", WITH_OTHERS)).toEqual([request]);
+      });
+    });
+
+    test("a task goes only to somebody who may finish it", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "iva"]);
+        const task = await firm.task({
+          matter,
+          people: ["alice"],
+          owner: "alice",
+          deadline: "2026-12-30",
+        });
+        const item = { type: INBOX_ITEM_TYPE.TASK, taskId: task } as const;
+        expect(await passOn(firm, { by: "alice", to: "iva", item })).toBe(
+          "inbox_person_cannot_finish",
+        );
+        expect(await idsOf(firm, "alice", NEEDS_YOU)).toEqual([task]);
+      });
+    });
+
+    test("what a colleague saw or put off before is on their list again once it is passed on to them", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "bob"]);
+        const hearing = await firm.signal({
+          matter,
+          evidence: hearingEvidence("2027-01-20T08:30:00.000Z"),
+        });
+        const request = await firm.signal({
+          matter,
+          evidence: requestEvidence("Is the cap still there?"),
+        });
+        const seen = {
+          type: INBOX_ITEM_TYPE.SIGNAL,
+          signalId: hearing,
+        } as const;
+        const later = {
+          type: INBOX_ITEM_TYPE.SIGNAL,
+          signalId: request,
+        } as const;
+        const laterUntil = "2027-01-10";
+        const list = async () =>
+          (await idsOf(firm, "bob", NEEDS_YOU)).toSorted();
+        await seeOrPutOff(firm, "bob", seen, { minutes: 1 });
+        await seeOrPutOff(firm, "bob", later, { minutes: 1, laterUntil });
+        expect(await list()).toEqual([]);
+        for (const item of [seen, later]) {
+          expect(
+            await passOn(
+              firm,
+              { by: "alice", to: "bob", item },
+              minutesLater(firm, "alice", 2),
+            ),
+          ).toBe(PASSED_ON);
+        }
+        expect(await list()).toEqual([hearing, request].toSorted());
+        expect(await idsOf(firm, "bob", DONE)).toEqual([]);
+        // What Bob decides after that counts again, also when it is the same.
+        await seeOrPutOff(firm, "bob", seen, { minutes: 3 });
+        await seeOrPutOff(firm, "bob", later, { minutes: 3, laterUntil });
+        expect(await list()).toEqual([]);
+        expect(await idsOf(firm, "bob", DONE)).toEqual([hearing]);
+      });
+    });
+
+    test("a colleague who was on the task before hears of it when it is passed on to them", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "bob"]);
+        const task = await firm.task({
+          matter,
+          people: ["alice", "bob"],
+          owner: "alice",
+          deadline: "2026-12-30",
+        });
+        const item = { type: INBOX_ITEM_TYPE.TASK, taskId: task } as const;
+        expect(await passOn(firm, { by: "alice", to: "bob", item })).toBe(
+          PASSED_ON,
+        );
+        expect(
+          await firm.db.$count(
+            owedWork,
+            eq(owedWork.organizationId, firm.organizationId),
+          ),
+        ).toBe(1);
+      });
+    });
+
+    test("of two requests at once one decides, and the same request twice counts once", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "bob", "petra"]);
+        const items = async (): Promise<InboxItemRef[]> => [
+          {
+            type: INBOX_ITEM_TYPE.TASK,
+            taskId: await firm.task({
+              matter,
+              people: ["alice"],
+              due: "2026-12-29",
+            }),
+          },
+          {
+            type: INBOX_ITEM_TYPE.SIGNAL,
+            signalId: await firm.signal({
+              matter,
+              evidence: requestEvidence("Is the cap still there?"),
+              assignee: "alice",
+            }),
+          },
+        ];
+        for (const item of await items()) {
+          const answers = await Promise.all([
+            passOn(firm, { by: "alice", to: "bob", item }),
+            passOn(firm, { by: "alice", to: "petra", item }),
+          ]);
+          expect(answers.toSorted()).toEqual([
+            "inbox_item_not_found",
+            PASSED_ON,
+          ]);
+          const id = item.type === "task" ? item.taskId : item.signalId;
+          const winner = answers.at(0) === PASSED_ON ? "bob" : "petra";
+          const loser = winner === "bob" ? "petra" : "bob";
+          expect(await idsOf(firm, winner, NEEDS_YOU)).toContain(id);
+          expect(await idsOf(firm, loser, NEEDS_YOU)).not.toContain(id);
+        }
+        for (const item of await items()) {
+          const same = { by: "alice", to: "bob", item } as const;
+          expect(
+            await Promise.all([passOn(firm, same), passOn(firm, same)]),
+          ).toEqual([PASSED_ON, PASSED_ON]);
+          const id = item.type === "task" ? item.taskId : item.signalId;
+          const once = await firm.db
+            .select({ metadata: auditLogs.metadata })
+            .from(auditLogs)
+            .where(
+              and(
+                eq(auditLogs.organizationId, firm.organizationId),
+                eq(auditLogs.resourceId, id),
+              ),
+            );
+          expect(
+            once.filter(({ metadata }) =>
+              JSON.stringify(metadata).includes("inbox-passed-on"),
+            ),
+          ).toHaveLength(1);
+        }
+      });
+    });
+
+    test("a law change stays with those who manage the skill, and a task of an archived matter stays where it is", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "bob"]);
+        const task = await firm.task({
+          matter,
+          people: ["alice"],
+          due: "2026-12-29",
+        });
+        await firm.db
+          .update(workspaces)
+          .set({ status: WORKSPACE_STATUS.archived })
+          .where(eq(workspaces.id, matter));
+        const skillId = createSafeId<"agentSkill">();
+        await firm.db.insert(agentSkills).values({
+          id: skillId,
+          organizationId: firm.organizationId,
+          userId: firm.people.petra,
+          scope: "team",
+          origin: "authored",
+          publication: "published",
+          slug: `lease-review-${skillId}`,
+          name: "Lease review",
+          description: "Checks a lease against the current rules",
+          metadata: {},
+          contentHash: "0".repeat(64),
+          body: "Read the lease clause by clause.",
+          enabled: true,
+        });
+        const change = await firm.signal({
+          matter: null,
+          evidence: {
+            kind: SIGNAL_KIND.LAW_CHANGE,
+            proposalId: null,
+            skillId,
+            skillName: "Lease review",
+            provision: "Section 1",
+            versionKey: "2026-01-01",
+            passageCount: 1,
+            previously: "Thirty days",
+            now: "Sixty days",
+            inForce: null,
+            transitional: null,
+          },
+        });
+        expect(
+          await passOn(firm, {
+            by: "alice",
+            to: "bob",
+            item: { type: INBOX_ITEM_TYPE.TASK, taskId: task },
+          }),
+        ).toBe("inbox_item_not_passable");
+        expect(
+          await passOn(firm, {
+            by: "petra",
+            to: "alice",
+            item: { type: INBOX_ITEM_TYPE.SIGNAL, signalId: change },
+          }),
+        ).toBe("inbox_item_not_passable");
+        expect(await idsOf(firm, "petra", NEEDS_YOU)).toEqual([change]);
+      });
+    });
+
+    test("a repeated request from somebody who may no longer see the item says no more than for an unknown one", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const request = await firm.signal({
+          matter: null,
+          evidence: requestEvidence("May we act for the seller?"),
+          assignee: "alice",
+        });
+        const same = {
+          by: "alice",
+          to: "bob",
+          item: { type: INBOX_ITEM_TYPE.SIGNAL, signalId: request },
+        } as const;
+        expect(await passOn(firm, same)).toBe(PASSED_ON);
+        expect(await passOn(firm, same)).toBe(PASSED_ON);
+        const { memberRole } = firm.reader("iva", TODAY);
+        expect(
+          await passOn(firm, same, {
+            ...firm.reader("alice", TODAY),
+            memberRole,
+          }),
+        ).toBe("inbox_item_not_found");
+      });
+    });
+
+    test("whatever people saw or put off before, an item passed on is on the list of whoever got it", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const person = fc.constantFrom("petra", "alice", "bob");
+        const step = fc.oneof(
+          fc.record({ type: fc.constant("mark"), by: person }),
+          fc.record({ type: fc.constant("pass"), by: person, to: person }),
+        );
+        await assertProperty(
+          "an item passed on is on the list of whoever got it",
+          fc.asyncProperty(
+            fc.constantFrom("hearing", "request"),
+            fc.array(step, { minLength: 2, maxLength: 8 }),
+            async (kind, steps) => {
+              const matter = await lease(firm, ["petra", "alice", "bob"]);
+              const signalId = await firm.signal({
+                matter,
+                evidence:
+                  kind === "hearing"
+                    ? hearingEvidence("2027-01-20T08:30:00.000Z")
+                    : requestEvidence("Is the cap still there?"),
+              });
+              const item = { type: INBOX_ITEM_TYPE.SIGNAL, signalId } as const;
+              for (const [index, move] of steps.entries()) {
+                const minutes = index + 1;
+                if (!("to" in move)) {
+                  await seeOrPutOff(firm, move.by, item, {
+                    minutes,
+                    ...(kind === "request" && { laterUntil: "2027-01-10" }),
+                  });
+                  continue;
+                }
+                const answer = await passOn(
+                  firm,
+                  { by: move.by, to: move.to, item },
+                  minutesLater(firm, move.by, minutes),
+                );
+                if (answer === PASSED_ON) {
+                  expect(await idsOf(firm, move.to, NEEDS_YOU)).toContain(
+                    signalId,
+                  );
+                }
+              }
+            },
+          ),
+          { numRuns: 25 },
+        );
       });
     });
 

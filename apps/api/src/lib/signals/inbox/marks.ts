@@ -1,5 +1,7 @@
 import { Result } from "better-result";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
@@ -99,6 +101,21 @@ export const markEvent = (
   metadata,
 });
 
+const handedOver = alias(inboxItemMarks, "handed_over");
+
+/** Whether the item was passed on to the reader after a stored moment. */
+const beforeHandOver = (
+  moment: SQLWrapper,
+  reader: InboxReader,
+  item: InboxItemRef,
+) =>
+  sql`${moment} <= (SELECT max(${handedOver.passedOnAt}) FROM ${inboxItemMarks} "handed_over" WHERE ${and(
+    eq(handedOver.passedOnTo, reader.userId),
+    item.type === INBOX_ITEM_TYPE.TASK
+      ? eq(handedOver.entityId, item.taskId)
+      : eq(handedOver.signalId, item.signalId),
+  )})`;
+
 /** Stores a mark; storing the same one again changes and records nothing. */
 const upsertMark = async (
   options: WriteMarkOptions,
@@ -118,17 +135,18 @@ const upsertMark = async (
       entityId: isTask ? item.taskId : null,
       signalId: isTask ? null : item.signalId,
       ...change,
+      updatedAt: reader.now,
     })
     .onConflictDoUpdate({
       target: [
         inboxItemMarks.userId,
         isTask ? inboxItemMarks.entityId : inboxItemMarks.signalId,
       ],
-      set: { ...change, updatedAt: new Date() },
+      set: { ...change, updatedAt: reader.now },
       setWhere:
         change.laterUntil === undefined
-          ? isNull(inboxItemMarks.seenAt)
-          : sql`${inboxItemMarks.laterUntil} IS DISTINCT FROM ${change.laterUntil}::date`,
+          ? sql`(${inboxItemMarks.seenAt} IS NULL OR ${beforeHandOver(inboxItemMarks.seenAt, reader, item)})`
+          : sql`(${inboxItemMarks.laterUntil} IS DISTINCT FROM ${change.laterUntil}::date OR ${beforeHandOver(inboxItemMarks.updatedAt, reader, item)})`,
     })
     .returning({ id: inboxItemMarks.id });
   if (written.length > 0) {
@@ -158,7 +176,7 @@ const clearMark = async (
   const { tx, reader, item, recordAuditEvent } = options;
   const [cleared] = await tx
     .update(inboxItemMarks)
-    .set({ [mark]: null, updatedAt: new Date() })
+    .set({ [mark]: null, updatedAt: reader.now })
     .where(and(readersMark(reader, item), isNotNull(inboxItemMarks[mark])))
     .returning({ workspaceId: inboxItemMarks.workspaceId });
   if (cleared !== undefined) {
