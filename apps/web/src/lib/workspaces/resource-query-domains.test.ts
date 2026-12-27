@@ -157,11 +157,11 @@ test("same-organization foreign-user projections become stale without fetching e
     let reads = 0;
     const read = async () => {
       reads += 1;
-      return { count: reads };
+      return { needsYou: reads, later: 0, withOthers: 0 };
     };
     const options = {
       ...base,
-      initialData: { count: 0 },
+      initialData: { needsYou: 0, later: 0, withOthers: 0 },
       staleTime: Infinity,
       refetchInterval: false as const,
       queryFn: read,
@@ -365,16 +365,19 @@ test("a colleague's new name reaches the task rows and the item history that sho
 test("the Inbox badge counts a signal announced while it is open", async () => {
   const client = createClient();
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(async () => Response.json({ count: 3 }), {
-      preconnect: () => undefined,
-    }),
+    Object.assign(
+      async () => Response.json({ needsYou: 3, later: 0, withOthers: 0 }),
+      {
+        preconnect: () => undefined,
+      },
+    ),
   );
   const count = inboxCountOptions(ORGANIZATION, USER);
-  client.setQueryData(count.queryKey, { count: 2 });
+  client.setQueryData(count.queryKey, { needsYou: 2, later: 0, withOthers: 0 });
   const settled = deferred();
   unsubscribes.push(
     new QueryObserver(client, count).subscribe(({ data }) => {
-      if (data?.count === 3) {
+      if (data?.needsYou === 3) {
         settled.resolve();
       }
     }),
@@ -393,7 +396,7 @@ test("the Inbox badge counts a signal announced while it is open", async () => {
       })),
     );
     await settled.promise;
-    expect(client.getQueryData(count.queryKey)?.count).toBe(3);
+    expect(client.getQueryData(count.queryKey)?.needsYou).toBe(3);
   } finally {
     fetchSpy.mockRestore();
   }

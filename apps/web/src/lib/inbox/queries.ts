@@ -1,12 +1,14 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import type { InboxList } from "@stll/api-contract/inbox";
 import { SIGNAL_VIEWS } from "@stll/api-contract/signals";
 import type { SignalView } from "@stll/api-contract/signals";
 
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -29,17 +31,14 @@ export const inboxKeys = {
     [...inboxKeys.all(organizationId, userId), "detail", signalId] as const,
 };
 
-/**
- * Badge count: open signals plus the caller's tasks due by the organization's
- * calendar day, which the API reads. Polled gently, never suspends.
- */
+/** Tabs and menu share one count on the organization's calendar day. */
 export const inboxCountOptions = (organizationId: string, userId: string) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: inboxKeys.count(organizationId, userId),
       queryFn: async ({ signal }) =>
         unwrapApiResponse(
-          await api.signals.count.get({ query: {}, fetch: { signal } }),
+          await api.inbox.count.get({ query: {}, fetch: { signal } }),
         ),
       staleTime: INBOX_STALE_TIME_MS,
       refetchInterval: STALE_TIME.FIVE.MINUTES,
@@ -92,3 +91,47 @@ export type InboxSignalDetail = NonNullable<Awaited<ReturnType<DetailQueryFn>>>;
 
 /** A signal as lists carry it: without what only its own read answers. */
 export type InboxSignal = Omit<InboxSignalDetail, "waitsForComputerUntil">;
+
+const readPage = async (
+  view: InboxList,
+  cursor: string | undefined | null,
+  signal: AbortSignal,
+) =>
+  unwrapApiResponse(
+    await api.inbox.get({
+      query: { view, ...(cursor ? { cursor } : {}) },
+      fetch: { signal },
+    }),
+  );
+
+export type InboxItem = Awaited<ReturnType<typeof readPage>>["items"][number];
+
+export const inboxPageOptions = (
+  organizationId: string,
+  userId: string,
+  view: InboxList,
+) =>
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...inboxKeys.all(organizationId, userId),
+        "list",
+        view,
+      ] as const,
+      initialPageParam: stringCursorSeed(),
+      queryFn: ({ signal, pageParam }) => readPage(view, pageParam, signal),
+      getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
+      staleTime: INBOX_STALE_TIME_MS,
+      refetchInterval: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );

@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { SUGGESTION_KIND } from "@stll/api-contract/signals";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/inbox" });
@@ -64,6 +65,14 @@ const openTab = () => {
         },
       );
       return {
+        accept: async (dueDate: string) =>
+          await result.current.acceptSignal({
+            signalId: SIGNAL,
+            suggestionKind: SUGGESTION_KIND.CREATE_TASK,
+            dueDate,
+          }),
+        undo: async () =>
+          await result.current.reopenSignal({ signalId: SIGNAL }),
         assign: async (assigneeUserId = COLLEAGUE) => {
           const assigned = await result.current.assignAndAcceptSignal({
             signalId: SIGNAL,
@@ -117,4 +126,36 @@ test("another choice after a failed one is another request", async () => {
   expect(await card.assign(OTHER_COLLEAGUE)).toBe("stored");
   expect(sent).toHaveLength(4);
   expect(new Set(sent.map(({ key }) => key)).size).toBe(4);
+});
+
+test("accept sends the chosen calendar date and Undo replays its own receipt after a lost reply", async () => {
+  const writes: { path: string; body: string; key: string | null }[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      writes.push({
+        path: new URL(request.url).pathname,
+        body: await request.text(),
+        key: request.headers.get("Idempotency-Key"),
+      });
+      return writes.length === 2 ? lostReply() : Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const tab = openTab();
+  const card = tab.mountCard();
+  expect((await card.accept("2027-01-08")).isOk()).toBe(true);
+  expect((await card.undo()).isErr()).toBe(true);
+  card.unmount();
+  expect((await tab.mountCard().undo()).isOk()).toBe(true);
+  const [accepted, undo, retry] = writes;
+  expect(accepted?.path).toBe(`/v1/signals/${SIGNAL}/acceptances`);
+  expect(JSON.parse(accepted?.body ?? "null")).toEqual({
+    suggestionKind: "create-task",
+    dueDate: "2027-01-08",
+  });
+  expect(undo?.path).toBe(`/v1/signals/${SIGNAL}/reopenings`);
+  expect(undo?.key).toBeTruthy();
+  expect(undo?.key).not.toBe(accepted?.key ?? null);
+  expect(retry).toEqual(undo);
 });

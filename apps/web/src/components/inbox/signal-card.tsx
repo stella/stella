@@ -612,11 +612,16 @@ const AssignMenu = ({
 };
 
 type DismissPopoverProps = {
+  showLabel?: boolean;
   disabled: boolean;
   onDismiss: (reason: string | null) => Promise<boolean>;
 };
 
-const DismissPopover = ({ disabled, onDismiss }: DismissPopoverProps) => {
+export const DismissPopover = ({
+  showLabel = false,
+  disabled,
+  onDismiss,
+}: DismissPopoverProps) => {
   const t = useTranslations();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -634,7 +639,7 @@ const DismissPopover = ({ disabled, onDismiss }: DismissPopoverProps) => {
           />
         }
       >
-        <XIcon />
+        {showLabel ? t("common.dismiss") : <XIcon />}
       </PopoverTrigger>
       <PopoverPanel className="w-72" contentClassName="gap-2">
         <Textarea
