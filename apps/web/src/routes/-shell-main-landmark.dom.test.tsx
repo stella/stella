@@ -6,6 +6,7 @@ import { panic, TaggedError } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { createTestState } from "@stll/test-state";
 
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
@@ -48,6 +49,7 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { WorkspaceShell } = await import("@stll/ui/workspace-shell");
 const { DOCUMENT_OCR_AVAILABILITY } =
   await import("@stll/api-contract/document-ocr-availability");
+const { env } = await import("@/env");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { PresentationPrefsProvider } =
@@ -90,6 +92,8 @@ const { RouteErrorLifecycleProvider } =
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
+
+const deployment = createTestState({ file: import.meta.path, config: env });
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -428,15 +432,18 @@ const openRoute = async (
 const shownBy = (
   scope: AppFrameScope,
   state: PageState,
+  isKnowledgePublic = false,
 ): { selector: string } | { text: string } => {
   if (state === "refused") {
     return { text: FAILED_TITLE };
   }
-  // No session is read here, so a signed-in frame keeps its loading picture.
+  // No session is read here, so a signed-in frame keeps its loading picture. A
+  // published page is one of them until Knowledge is open to visitors.
   if (
     state === "loading" ||
     scope === APP_FRAME_SCOPE.member ||
-    scope === APP_FRAME_SCOPE.knowledge
+    scope === APP_FRAME_SCOPE.knowledge ||
+    (scope === APP_FRAME_SCOPE.published && !isKnowledgePublic)
   ) {
     return state === "missing"
       ? { selector: '[data-slot="pending-main"]' }
@@ -492,6 +499,23 @@ test.each(
     shownBy(scope, state),
   );
 });
+
+test.each(statesBut("absent"))(
+  "a published page open to visitors has one main landmark: %s",
+  async (state) => {
+    deployment.setConfig("VITE_PUBLIC_KNOWLEDGE_ENABLED", true);
+    spyOn(console, "error").mockImplementation(() => undefined);
+    spyOn(console, "warn").mockImplementation(() => undefined);
+    const scope = APP_FRAME_SCOPE.published;
+    await expectShownInOneMain(
+      await openRoute(scope, state),
+      // Until the visitor is known, neither frame's loading picture fits.
+      state === "loading"
+        ? { selector: '[role="status"]' }
+        : shownBy(scope, state, true),
+    );
+  },
+);
 
 // The frame follows the page, so the layout it leaves has none around what it
 // shows in the page's place.

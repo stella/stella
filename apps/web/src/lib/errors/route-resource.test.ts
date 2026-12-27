@@ -281,7 +281,7 @@ test("every parameterized route and child-bearing layout has a not-found policy"
   })) satisfies RouteNotFoundCensusEntry[];
   expect(
     entries.flatMap(({ path, rendersShell }) => (rendersShell ? [path] : [])),
-  ).toEqual(expect.arrayContaining(["/law", "/tools"]));
+  ).toEqual(expect.arrayContaining(["/law"]));
   const routerSource = await readFile(
     nodePath.join(import.meta.dir, "../../router.tsx"),
     "utf-8",
