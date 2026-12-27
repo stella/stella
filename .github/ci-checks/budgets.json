@@ -30,7 +30,7 @@
       "p95Seconds": 264,
       "p99Seconds": 264,
       "fullRangeSeconds": 273,
-      "peakRssMiB": 2237
+      "peakRssMiB": 3039
     },
     "Ratchet scanner invariants": {
       "minutes": 5,
