@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import {
   afterAll,
   beforeAll,
+  beforeEach,
   expect,
   expectTypeOf,
   spyOn,
@@ -148,6 +149,13 @@ beforeAll(async () => {
     ALTER TABLE sanctions_contact_screenings ENABLE ROW LEVEL SECURITY; ALTER TABLE sanctions_contact_screenings FORCE ROW LEVEL SECURITY;
     ALTER TABLE sanctions_screening_events ENABLE ROW LEVEL SECURITY; ALTER TABLE sanctions_screening_events FORCE ROW LEVEL SECURITY;
   `);
+}, TIMEOUT);
+
+// Tests count rows and commit theirs, so each one starts from this seed alone.
+beforeEach(async () => {
+  await client.exec(
+    "TRUNCATE organization, sanctions_sources, sanctions_entry_payloads, audit_logs, system_audit_runs CASCADE",
+  );
   await db.insert(organization).values(
     [orgId, otherOrg].map((id) => ({
       id,
@@ -180,7 +188,8 @@ beforeAll(async () => {
     .update(sanctionsSources)
     .set({ activeEditionId: editionId, lastSuccessfulVerifiedAt: new Date() })
     .where(eq(sanctionsSources.id, "eu"));
-}, TIMEOUT);
+});
+
 afterAll(async () => {
   await client.close();
 });
@@ -556,38 +565,41 @@ test(
     await client.exec(`CREATE FUNCTION reject_backfill_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic cursor failure'; END $$;
     CREATE TRIGGER backfill_checkpoint_failure BEFORE UPDATE ON sanctions_monitoring_backfills FOR EACH ROW WHEN (OLD.cursor_contact_id IS DISTINCT FROM NEW.cursor_contact_id) EXECUTE FUNCTION reject_backfill_checkpoint();`);
     const now = futureNow();
-    const attempt = await Result.tryPromise(
-      async () =>
-        await advanceSanctionsMonitoringBackfill({
-          db: scopedDb,
-          organizationId: orgId,
-          sourceId: "eu",
-          now,
-          signal: new AbortController().signal,
-        }),
-    );
-    expect(attempt.isErr()).toBe(true);
-    if (attempt.isErr()) {
-      expect(errorMessages(attempt.error)).toContain(
-        "synthetic cursor failure",
+    try {
+      const attempt = await Result.tryPromise(
+        async () =>
+          await advanceSanctionsMonitoringBackfill({
+            db: scopedDb,
+            organizationId: orgId,
+            sourceId: "eu",
+            now,
+            signal: new AbortController().signal,
+          }),
+      );
+      expect(attempt.isErr()).toBe(true);
+      if (attempt.isErr()) {
+        expect(errorMessages(attempt.error)).toContain(
+          "synthetic cursor failure",
+        );
+      }
+      expect(
+        (await db.select().from(sanctionsMonitoringBackfills)).at(0)
+          ?.cursorContactId,
+      ).toBeNull();
+      expect(
+        await scopedDb(
+          async (tx) =>
+            await tx
+              .select()
+              .from(sanctionsContactScreenings)
+              .where(eq(sanctionsContactScreenings.contactId, contact.id)),
+        ),
+      ).toEqual([]);
+    } finally {
+      await client.exec(
+        "DROP TRIGGER backfill_checkpoint_failure ON sanctions_monitoring_backfills; DROP FUNCTION reject_backfill_checkpoint()",
       );
     }
-    expect(
-      (await db.select().from(sanctionsMonitoringBackfills)).at(0)
-        ?.cursorContactId,
-    ).toBeNull();
-    expect(
-      await scopedDb(
-        async (tx) =>
-          await tx
-            .select()
-            .from(sanctionsContactScreenings)
-            .where(eq(sanctionsContactScreenings.contactId, contact.id)),
-      ),
-    ).toEqual([]);
-    await client.exec(
-      "DROP TRIGGER backfill_checkpoint_failure ON sanctions_monitoring_backfills; DROP FUNCTION reject_backfill_checkpoint()",
-    );
     expect(
       await advanceSanctionsMonitoringBackfill({
         db: scopedDb,
