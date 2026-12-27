@@ -576,7 +576,7 @@ export const startFakeS3 = ({
 
       const id = objectId(bucket, key);
       if (method === "COPY" && copySourceKey !== null) {
-        const sourceId = objectId(copySourceBucket ?? bucket, copySourceKey);
+        const sourceId = objectId(copySourceBucket, copySourceKey);
         const source = objects.get(sourceId);
         if (source === undefined) {
           return errorResponse("NoSuchKey", 404, copySourceKey);
