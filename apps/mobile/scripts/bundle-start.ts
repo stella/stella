@@ -85,7 +85,7 @@ export const linkedModuleNames = (
       for (const file of new Bun.Glob("**/*.{swift,kt}").scanSync(root)) {
         const source = readFileSync(path.join(root, file), "utf-8");
         for (const { groups } of source.matchAll(
-          /^\s*Name\((?:"(?<name>\w+)"|(?<constant>\w+))\)/gmu,
+          /^[ \t]*Name\((?:"(?<name>\w+)"|(?<constant>\w+))\)/gmu,
         )) {
           names.add(
             groups?.["name"] ??
