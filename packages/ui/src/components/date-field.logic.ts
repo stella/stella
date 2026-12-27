@@ -1,5 +1,7 @@
 import { Temporal } from "temporal-polyfill/full";
 
+import { createDigits, digitValue, withPlainDigits } from "./field-digits";
+
 type DateReading =
   | { type: "date"; value: string }
   | { type: "empty" }
@@ -13,8 +15,6 @@ const normalText = (text: string, language: string) =>
     .replace(/[ً-ْ]/gu, "")
     .replaceAll("’", "'")
     .replace(/[\u061c\u200e\u200f]/gu, "")
-    .replace(/[٠-٩]/gu, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
-    .replace(/[۰-۹]/gu, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
     .replace(/\s+/gu, " ");
 
 const dateReading = (day: Temporal.PlainDate): DateReading => ({
@@ -26,7 +26,9 @@ const dateReading = (day: Temporal.PlainDate): DateReading => ({
  * of the numbers, even when those two preferences differ. */
 export const dateReader = (locale: string, language: string) => {
   const relative = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
-  const normalize = (text: string) => normalText(text, language);
+  const digits = createDigits(locale);
+  const normalize = (text: string) =>
+    normalText(withPlainDigits(text, digits), language);
   const { compare } = new Intl.Collator(language, { usage: "search" });
   const todayWord = normalize(relative.format(0, "day"));
   const tomorrowWord = normalize(relative.format(1, "day"));
@@ -86,7 +88,7 @@ export const dateReader = (locale: string, language: string) => {
     }
     const iso = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(text);
     if (iso) {
-      return date(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+      return date(digitValue(iso[1]), digitValue(iso[2]), digitValue(iso[3]));
     }
     const pieces =
       /^(\d{1,4})\s*([./-])\s*(\d{1,2})(?:\s*\2\s*(\d{1,4}))?\.?$/u.exec(text);
@@ -106,17 +108,17 @@ export const dateReader = (locale: string, language: string) => {
         return { type: "invalid" };
       }
       return date(
-        pieces[4] === undefined ? current.year : Number(year),
-        Number(month),
-        Number(day),
+        pieces[4] === undefined ? current.year : digitValue(year),
+        digitValue(month),
+        digitValue(day),
       );
     }
     // A formatted value can be pasted back, or edited in place. Compare
     // complete spellings so that extra text never disappears on blur.
     const numbers = text.match(/\d+/gu);
     if (numbers?.length === 2) {
-      const year = Number(numbers.find((n) => n.length === 4));
-      const day = Number(numbers.find((n) => n.length <= 2));
+      const year = digitValue(numbers.find((n) => n.length === 4));
+      const day = digitValue(numbers.find((n) => n.length <= 2));
       if (year >= 1000 && day >= 1 && day <= 31) {
         for (let month = 1; month <= 12; month++) {
           const candidate = Temporal.PlainDate.from({ year, month, day });

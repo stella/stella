@@ -69,22 +69,21 @@ export const DateField = ({
       return null;
     }
     const invalid = fieldLabels?.invalid ?? "Enter a valid date.";
-    switch (reading.type) {
-      case "empty":
-        return hideClear ? invalid : null;
-      case "invalid":
-        return invalid;
-      case "monthLimit":
-        return fieldLabels?.monthLimit(reading) ?? invalid;
-      case "date": {
-        const next = reading.value;
-        return (minDate && next < minDate) ||
-          (maxDate && next > maxDate) ||
-          isDateDisabled?.(next)
-          ? (outOfRangeLabel ?? "Choose a date within the allowed range.")
-          : null;
-      }
+    if (reading.type === "empty") {
+      return hideClear ? invalid : null;
     }
+    if (reading.type === "invalid") {
+      return invalid;
+    }
+    if (reading.type === "monthLimit") {
+      return fieldLabels?.monthLimit(reading) ?? invalid;
+    }
+    const next = reading.value;
+    return (minDate && next < minDate) ||
+      (maxDate && next > maxDate) ||
+      isDateDisabled?.(next)
+      ? (outOfRangeLabel ?? "Choose a date within the allowed range.")
+      : null;
   };
   const error = problem();
   const failed = error !== null && !active?.editing;

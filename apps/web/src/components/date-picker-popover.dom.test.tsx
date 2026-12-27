@@ -190,7 +190,9 @@ test("an external day supersedes a draft and disabling closes the calendar", asy
           variant="field"
           disabled={disabled}
           value={value}
-          onChange={(next) => picked.push(next)}
+          onChange={(next) => {
+            picked.push(next);
+          }}
         />
       </FormattingProvider>
     </IntlProvider>
