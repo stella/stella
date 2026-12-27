@@ -20,6 +20,7 @@ import { member, scimUser, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/types";
 import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
+import { keepAddressInReplacement } from "@/api/lib/auth/scim-removal-address";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   admitMember,
@@ -458,5 +459,13 @@ export const createScimProvisioningPlugin = ({
       "Managed SCIM schema missing when managedConnections is configured",
     );
   }
-  return plugin;
+  return {
+    ...plugin,
+    endpoints: {
+      ...plugin.endpoints,
+      replaceSCIMUser: keepAddressInReplacement(
+        plugin.endpoints.replaceSCIMUser,
+      ),
+    },
+  };
 };
