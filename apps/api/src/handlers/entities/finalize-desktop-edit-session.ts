@@ -280,9 +280,13 @@ const finalizationAudit = (
   return { recordAuditEvent, bindings };
 };
 
-const PERMISSION_REVOKED = {
+const PERMISSION_REVOKED_BODY = {
   code: "desktop_edit_session_permission_revoked",
   message: "Desktop edit permission was revoked. Reopen the file from stella.",
+} as const;
+
+const PERMISSION_REVOKED = {
+  ...PERMISSION_REVOKED_BODY,
   statusCode: 403,
 } as const;
 
@@ -311,8 +315,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   }
 
   if (authorizedSession.status === "permission-revoked") {
-    const { statusCode, ...body } = PERMISSION_REVOKED;
-    return status(statusCode, body);
+    return status(403, PERMISSION_REVOKED_BODY);
   }
 
   const canonicalMimeType = desktopEditMimeTypeForFileType(
