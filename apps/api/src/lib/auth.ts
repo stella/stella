@@ -236,6 +236,7 @@ import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-re
 import {
   admitOAuthCode,
   admitStoredTokenCode,
+  consentGrantForWrite,
   consentSessionLookup,
   createOAuthConsentAnswerPlugin,
 } from "@/api/lib/auth/oauth-consent-answer";
@@ -484,7 +485,10 @@ import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignme
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { mapMembershipInvariantError } from "@/api/lib/membership-role-invariants";
-import { recordOAuthGrantingSession } from "@/api/lib/oauth-connections";
+import {
+  recordOAuthGrantingSession,
+  settleAnsweredOAuthGrant,
+} from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
   getAllowedClientResourceIdentifiers,
@@ -2175,6 +2179,26 @@ export const createAuth = (
       },
       protectCreate: (raw) => async (args) => {
         const table = requireAuthRetention({ model: args.model });
+        if (args.model === "oauthConsent") {
+          const answer = consentGrantForWrite(
+            tryGetCurrentAuthEndpointContext()?.request,
+            args.data,
+          );
+          if (
+            answer &&
+            answer.declinedScopes.length > 0 &&
+            args.data["referenceId"] === answer.referenceId
+          ) {
+            return await withAggregateTransaction(rootDb, async (tx) => {
+              const created = await drizzleAdapter(
+                tx,
+                AUTH_DATABASE_ADAPTER_OPTIONS,
+              )(options).create(args);
+              await settleAnsweredOAuthGrant(tx, { ...answer, held: null });
+              return created;
+            });
+          }
+        }
         const grant = providerGrantTokenAuthority(args.model, args.data);
         const clientId =
           table === "verification"
@@ -2257,6 +2281,49 @@ export const createAuth = (
       // The hook's preflight cannot hold a lock across this plugin write.
       // Translate the database's final refusal at the adapter boundary.
       update: async <T>(args: Parameters<typeof adapter.update>[0]) => {
+        if (args.model === "oauthConsent") {
+          const answer = consentGrantForWrite(
+            tryGetCurrentAuthEndpointContext()?.request,
+            args.update,
+          );
+          if (answer?.keptScopes.some(isMcpResourceScope)) {
+            return await withAggregateTransaction(rootDb, async (tx) => {
+              const { held } = answer;
+              if (
+                !held ||
+                !args.where.some(
+                  ({ field, value }) => field === "id" && value === held.id,
+                )
+              ) {
+                throw new APIError("BAD_REQUEST", {
+                  message: "Authorization unavailable.",
+                });
+              }
+              // Compare the grant shown to the user in the write itself. A
+              // concurrent change requires a fresh answer.
+              const updated = await drizzleAdapter(
+                tx,
+                AUTH_DATABASE_ADAPTER_OPTIONS,
+              )(options).update<T>({
+                ...args,
+                where: [
+                  ...args.where,
+                  { field: "userId", value: answer.userId },
+                  { field: "clientId", value: answer.clientId },
+                  { field: "referenceId", value: answer.referenceId },
+                  { field: "scopes", value: held.scopes },
+                ],
+              });
+              if (updated === null) {
+                throw new APIError("BAD_REQUEST", {
+                  message: "Authorization unavailable.",
+                });
+              }
+              await settleAnsweredOAuthGrant(tx, answer);
+              return updated;
+            });
+          }
+        }
         const update = await Result.tryPromise({
           try: async () => await adapter.update<T>(args),
           catch: mapMembershipInvariantError,

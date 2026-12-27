@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { oauthConsent } from "@/api/db/auth-schema";
@@ -658,6 +658,35 @@ describe("an unverified app that already has access", () => {
     });
     return { browser, client, grant };
   };
+
+  test("the previous grant survives an unavailable audit log", async () => {
+    const { browser, client, grant } = await connected();
+    const { redirect } = await authorizeOAuthClient(
+      browser,
+      client,
+      READ_SCOPES.join(" "),
+      "consent",
+    );
+    const db = await initAgentAuthTestDb();
+    await db.execute(sql`alter table audit_logs add constraint consent_audit_unavailable
+      check (resource_type <> 'mcp_connection') not valid`);
+    try {
+      const response = await requestOAuthConsent({
+        browser,
+        consentPage: redirect,
+        scopes: READ_SCOPES,
+      });
+      expect(response.ok).toBe(false);
+    } finally {
+      await db.execute(
+        sql`alter table audit_logs drop constraint consent_audit_unavailable`,
+      );
+    }
+    expect(new Set((await consentInfo(browser, client)).heldScopes)).toEqual(
+      new Set(REQUESTED_SCOPES),
+    );
+    expect((await createMatter(grant.accessToken)).error).toBeUndefined();
+  });
 
   test("renews with exactly what it was given", async () => {
     const { browser, client, grant } = await connected();

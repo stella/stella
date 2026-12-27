@@ -220,76 +220,76 @@ type EndOAuthGrantOptions = {
  * tokens stored under it, and through the revocation the signed access tokens
  * that still name it. Returns `null` when the user has no such grant.
  */
-const endOAuthGrant = async ({
-  grant,
-  recordGrantAuditEvent,
-  successor,
-  userId,
-}: EndOAuthGrantOptions): Promise<OAuthGrant | null> =>
-  await withAggregateTransaction(rootDb, async (tx) => {
-    const deleted = await tx
-      .delete(oauthConsent)
-      .where(and(eq(oauthConsent.userId, userId), grant))
-      .returning();
-    const ended = deleted.at(0);
-    if (ended === undefined) {
-      return null;
-    }
-    const { clientId, id, referenceId } = ended;
-    await revokeOAuthClientAuthArtifacts(tx, { userId, clientId, referenceId });
+const endOAuthGrant = async (
+  tx: Transaction,
+  { grant, recordGrantAuditEvent, successor, userId }: EndOAuthGrantOptions,
+): Promise<OAuthGrant | null> => {
+  const deleted = await tx
+    .delete(oauthConsent)
+    .where(and(eq(oauthConsent.userId, userId), grant))
+    .returning();
+  const ended = deleted.at(0);
+  if (ended === undefined) {
+    return null;
+  }
+  const { clientId, id, referenceId } = ended;
+  await revokeOAuthClientAuthArtifacts(tx, { userId, clientId, referenceId });
 
-    const revokedAt = new Date();
+  const revokedAt = new Date();
+  await tx
+    .delete(oauthGrantRevocations)
+    .where(
+      and(
+        eq(oauthGrantRevocations.userId, userId),
+        sql`${oauthGrantRevocations.revokedAt} < CURRENT_TIMESTAMP - ${ACCESS_TOKEN_EXPIRES_IN_SECONDS} * INTERVAL '1 second'`,
+      ),
+    );
+  if (referenceId) {
     await tx
-      .delete(oauthGrantRevocations)
-      .where(
-        and(
-          eq(oauthGrantRevocations.userId, userId),
-          sql`${oauthGrantRevocations.revokedAt} < CURRENT_TIMESTAMP - ${ACCESS_TOKEN_EXPIRES_IN_SECONDS} * INTERVAL '1 second'`,
-        ),
-      );
-    if (referenceId) {
-      await tx
-        .insert(oauthGrantRevocations)
-        .values({
-          organizationId: referenceId,
-          userId,
-          oauthClientId: clientId,
-          grantId: id,
-          revokedAt,
-        })
-        .onConflictDoNothing({
-          target: [
-            oauthGrantRevocations.organizationId,
-            oauthGrantRevocations.userId,
-            oauthGrantRevocations.oauthClientId,
-            oauthGrantRevocations.grantId,
-          ],
-        });
-    }
+      .insert(oauthGrantRevocations)
+      .values({
+        organizationId: referenceId,
+        userId,
+        oauthClientId: clientId,
+        grantId: id,
+        revokedAt,
+      })
+      .onConflictDoNothing({
+        target: [
+          oauthGrantRevocations.organizationId,
+          oauthGrantRevocations.userId,
+          oauthGrantRevocations.oauthClientId,
+          oauthGrantRevocations.grantId,
+        ],
+      });
+  }
 
-    if (successor === "renewed") {
-      await tx
-        .insert(oauthConsent)
-        .values({ ...ended, id: Bun.randomUUIDv7(), grantingSessionId: null });
-    }
-    await recordGrantAuditEvent(tx, ended);
-    return ended;
-  });
+  if (successor === "renewed") {
+    await tx
+      .insert(oauthConsent)
+      .values({ ...ended, id: Bun.randomUUIDv7(), grantingSessionId: null });
+  }
+  await recordGrantAuditEvent(tx, ended);
+  return ended;
+};
 
 /**
  * Whether a token of the app reaches one of the scopes. An earlier release
  * could store an answer narrower than the tokens issued before it.
  */
-const hasRefreshTokenReaching = async ({
-  clientId,
-  referenceId,
-  scopes,
-  userId,
-}: FindOAuthGrantIdentityOptions & { scopes: string[] }): Promise<boolean> => {
+const hasRefreshTokenReaching = async (
+  tx: Transaction,
+  {
+    clientId,
+    referenceId,
+    scopes,
+    userId,
+  }: FindOAuthGrantIdentityOptions & { scopes: string[] },
+): Promise<boolean> => {
   if (scopes.length === 0) {
     return false;
   }
-  const reaching = await rootDb
+  const reaching = await tx
     .select({ id: oauthRefreshToken.id })
     .from(oauthRefreshToken)
     .where(
@@ -328,15 +328,18 @@ type SettleAnsweredOAuthGrantOptions = {
  * the new one. Any other answer ends nothing, so the row goes on naming what
  * the app still has beside what it asked for this time.
  */
-export const settleAnsweredOAuthGrant = async ({
-  clientId,
-  declinedScopes,
-  held,
-  keptScopes,
-  referenceId,
-  request,
-  userId,
-}: SettleAnsweredOAuthGrantOptions) => {
+export const settleAnsweredOAuthGrant = async (
+  tx: Transaction,
+  {
+    clientId,
+    declinedScopes,
+    held,
+    keptScopes,
+    referenceId,
+    request,
+    userId,
+  }: SettleAnsweredOAuthGrantOptions,
+) => {
   const declined = new Set(declinedScopes);
   // An answer the provider did not store changes nothing, such as one it sent
   // back to sign in again first.
@@ -347,7 +350,7 @@ export const settleAnsweredOAuthGrant = async ({
   );
   const endsAccess =
     held?.scopes.some((scope) => declined.has(scope)) ||
-    (await hasRefreshTokenReaching({
+    (await hasRefreshTokenReaching(tx, {
       clientId,
       referenceId,
       scopes: [...declined],
@@ -367,30 +370,28 @@ export const settleAnsweredOAuthGrant = async ({
   } as const;
   if (!endsAccess) {
     if (held !== null && !isCoveredBy(held.scopes, keptScopes)) {
-      await withAggregateTransaction(rootDb, async (tx) => {
-        const [updated] = await tx
-          .update(oauthConsent)
-          .set({ scopes: [...new Set([...keptScopes, ...held.scopes])] })
-          .where(
-            and(
-              // Not one granted anew after a disconnect in between.
-              eq(oauthConsent.id, held.id),
-              eq(oauthConsent.userId, userId),
-              answered,
-            ),
-          )
-          .returning({ id: oauthConsent.id });
-        if (updated) {
-          await recordAuditEvent(tx, update);
-        }
-      });
+      const [updated] = await tx
+        .update(oauthConsent)
+        .set({ scopes: [...new Set([...keptScopes, ...held.scopes])] })
+        .where(
+          and(
+            // Not one granted anew after a disconnect in between.
+            eq(oauthConsent.id, held.id),
+            eq(oauthConsent.userId, userId),
+            answered,
+          ),
+        )
+        .returning({ id: oauthConsent.id });
+      if (updated) {
+        await recordAuditEvent(tx, update);
+      }
     }
     return;
   }
-  await endOAuthGrant({
+  await endOAuthGrant(tx, {
     grant: answered,
-    recordGrantAuditEvent: async (tx) => {
-      await recordAuditEvent(tx, update);
+    recordGrantAuditEvent: async (auditTx) => {
+      await recordAuditEvent(auditTx, update);
     },
     successor: "renewed",
     userId,
@@ -431,35 +432,39 @@ export const disconnectOAuthConnectionForUser = async ({
 > =>
   await Result.tryPromise({
     try: async () => {
-      const ended = await endOAuthGrant({
-        grant: eq(oauthConsent.id, consentId),
-        recordGrantAuditEvent: async (tx, { clientId, referenceId }) => {
-          if (referenceId) {
-            await createAuditRecorder({
-              organizationId: brandPersistedOrganizationId(referenceId),
-              request,
-              server: null,
-              userId,
-              workspaceId: null,
-            })(tx, {
-              action: AUDIT_ACTION.DELETE,
-              resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
-              resourceId: clientId,
-            });
-            return;
-          }
-          await createAuditRecorder({
-            account: { userId },
-            request,
-            server: null,
-          })(tx, {
-            type: "account.oauth_connection.disconnected",
-            resourceId: clientId,
-          });
-        },
-        successor: "none",
-        userId,
-      });
+      const ended = await withAggregateTransaction(
+        rootDb,
+        async (transaction) =>
+          await endOAuthGrant(transaction, {
+            grant: eq(oauthConsent.id, consentId),
+            recordGrantAuditEvent: async (tx, { clientId, referenceId }) => {
+              if (referenceId) {
+                await createAuditRecorder({
+                  organizationId: brandPersistedOrganizationId(referenceId),
+                  request,
+                  server: null,
+                  userId,
+                  workspaceId: null,
+                })(tx, {
+                  action: AUDIT_ACTION.DELETE,
+                  resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
+                  resourceId: clientId,
+                });
+                return;
+              }
+              await createAuditRecorder({
+                account: { userId },
+                request,
+                server: null,
+              })(tx, {
+                type: "account.oauth_connection.disconnected",
+                resourceId: clientId,
+              });
+            },
+            successor: "none",
+            userId,
+          }),
+      );
       return ended === null ? null : { id: ended.id };
     },
     catch: (err) =>

@@ -17,7 +17,6 @@ import {
   type HeldOAuthGrant,
   isCoveredBy,
   readOAuthCodeGrant,
-  settleAnsweredOAuthGrant,
 } from "@/api/lib/oauth-connections";
 import {
   brandPersistedOrganizationId,
@@ -65,6 +64,7 @@ type ConsentSnapshot = {
   userId: string;
   organizationId: string | null;
   held: HeldOAuthGrant | null;
+  requested: string[];
 };
 
 /** The provider overwrites the grant, so keep the one read with the live session. */
@@ -94,9 +94,41 @@ export const consentSessionLookup = (ctx: {
         ? Result.ok(undefined)
         : Result.err(new APIError("UNAUTHORIZED", { message: "Unauthorized" }));
     },
-    remember: (snapshot: Omit<ConsentSnapshot, "clientId">) => {
-      heldBefore.set(request, { clientId, ...snapshot });
+    remember: (snapshot: Omit<ConsentSnapshot, "clientId" | "requested">) => {
+      heldBefore.set(request, {
+        clientId,
+        requested: answer.scopes,
+        ...snapshot,
+      });
     },
+  };
+};
+
+/** Read the scopes the provider is actually storing, after validation. */
+export const consentGrantForWrite = (
+  request: Request | undefined,
+  data: unknown,
+) => {
+  const snapshot = request && heldBefore.get(request);
+  if (!request || !snapshot?.organizationId) {
+    return null;
+  }
+  const scopes = isRecord(data) ? data["scopes"] : undefined;
+  if (
+    !Array.isArray(scopes) ||
+    !scopes.every((scope): scope is string => typeof scope === "string")
+  ) {
+    return panic("An accepted grant must name its scopes");
+  }
+  const kept = new Set(scopes);
+  return {
+    clientId: snapshot.clientId,
+    declinedScopes: snapshot.requested.filter((scope) => !kept.has(scope)),
+    held: snapshot.held,
+    keptScopes: scopes,
+    referenceId: brandPersistedOrganizationId(snapshot.organizationId),
+    request,
+    userId: brandPersistedUserId(snapshot.userId),
   };
 };
 
@@ -105,9 +137,8 @@ export const consentSessionLookup = (ctx: {
  *
  * Before it is stored: the provider reads an answer that names no permissions
  * as a yes to everything, so such an answer is given the ones the page starts
- * with. After it is stored: what the person declined ends wherever the app
- * had it, and a failure there fails the answer, so the app never gets the
- * code while older access stays. Registered after the provider, whose own
+ * with. The adapter settles the grant in the same transaction as the
+ * provider write, before the code is issued. Registered after the provider, whose own
  * hook checks the signature of the request the answer carries.
  */
 export const createOAuthConsentAnswerPlugin = (
@@ -153,46 +184,6 @@ export const createOAuthConsentAnswerPlugin = (
               }),
             );
             return { context: { body: { scope: kept.join(" ") } } };
-          }),
-        },
-      ],
-      after: [
-        {
-          matcher: (ctx: HookEndpointContext) => ctx.path === "/oauth2/consent",
-          handler: createAuthMiddleware(async (ctx) => {
-            const answer = acceptedConsent(ctx.body);
-            const active = ctx.context.session;
-            const referenceId: unknown =
-              active?.session["activeOrganizationId"];
-            if (
-              !answer?.keptScopes ||
-              active === null ||
-              typeof referenceId !== "string" ||
-              referenceId === "" ||
-              ctx.context.returned instanceof Error
-            ) {
-              return;
-            }
-            const snapshot = ctx.request && heldBefore.get(ctx.request);
-            if (
-              !ctx.request ||
-              !snapshot ||
-              snapshot.clientId !== answer.clientId ||
-              snapshot.userId !== active.user.id ||
-              snapshot.organizationId !== referenceId
-            ) {
-              panic("An answer was stored without what came before it");
-            }
-            const kept = new Set(answer.keptScopes);
-            await settleAnsweredOAuthGrant({
-              clientId: answer.clientId,
-              declinedScopes: answer.scopes.filter((scope) => !kept.has(scope)),
-              held: snapshot.held,
-              keptScopes: answer.keptScopes,
-              referenceId: brandPersistedOrganizationId(referenceId),
-              request: ctx.request,
-              userId: brandPersistedUserId(active.user.id),
-            });
           }),
         },
       ],
