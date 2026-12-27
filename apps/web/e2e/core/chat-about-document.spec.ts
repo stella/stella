@@ -145,15 +145,15 @@ test(
     expect(new URL(page.url()).pathname.split("/").at(-1)).toBe(threadId);
 
     const expectedHref = `#stella-entity=${matter.id}:${entityId}`;
+    const readHistory = async () =>
+      await apiGet<ApiOk<"v1/chat/threads/:threadId/messages", "get">>(
+        request,
+        `/chat/threads/${threadId}/messages?workspaceId=${matter.id}`,
+      );
     await expect
       .poll(
         async () => {
-          const history = await apiGet<
-            ApiOk<"v1/chat/threads/:threadId/messages", "get">
-          >(
-            request,
-            `/chat/threads/${threadId}/messages?workspaceId=${matter.id}`,
-          );
+          const history = await readHistory();
           const assistantText = history.messages
             .filter(({ role }) => role === "assistant")
             .flatMap(({ parts }) =>
@@ -185,6 +185,7 @@ test(
         refusedLinks: 1,
       });
 
+    const before = await readHistory();
     const note = "Please check the notice clause.";
     await transcript
       .getByRole("button", { name: "Comment", exact: true })
@@ -206,6 +207,15 @@ test(
     const comments = await apiGet<
       ApiOk<"v1/chat/threads/:threadId/comments", "get">
     >(request, `/chat/threads/${threadId}/comments`);
-    expect(comments.items.map(({ body }) => body)).toEqual([note]);
+    expect(
+      comments.items.map(({ body, messageId }) => ({ body, messageId })),
+    ).toEqual([
+      {
+        body: note,
+        messageId: before.messages.find(({ role }) => role === "assistant")?.id,
+      },
+    ]);
+    const after = await readHistory();
+    expect(after.messages).toEqual(before.messages);
   },
 );
