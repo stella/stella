@@ -48,6 +48,8 @@ export const insertWritingObjectCleanupIntents = async (
 };
 
 type OwedObjectDeletion = {
+  /** Given where the write may be repeated: the same deletion is owed once. */
+  id?: SafeId<"pendingUpload">;
   objectKey: string;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
@@ -56,15 +58,19 @@ type OwedObjectDeletion = {
 /** Leave the deletion of an object nobody writes any more to the cleanup. */
 export const insertOwedObjectDeletion = async (
   tx: Transaction,
-  owed: OwedObjectDeletion,
+  { id, ...owed }: OwedObjectDeletion,
 ): Promise<void> => {
-  await insertObjectCleanupIntents(tx, [
-    {
-      ...owed,
-      id: createSafeId<"pendingUpload">(),
-      status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
-    },
-  ]);
+  // audit: skip - recovery ownership of an exact key; no domain record changes.
+  const insert = tx.insert(bufferObjectCleanupIntents).values({
+    ...owed,
+    id: id ?? createSafeId<"pendingUpload">(),
+    status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+  });
+  if (id === undefined) {
+    await insert;
+    return;
+  }
+  await insert.onConflictDoNothing();
 };
 
 /** Serialize an exact-key writer with organization lifecycle teardown. */

@@ -12,8 +12,10 @@ import { owedWork, type OwedWorkKind, workspaces } from "@/api/db/schema";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { errorTag } from "@/api/lib/errors/utils";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 
@@ -31,6 +33,8 @@ import type { SchedulerDb } from "@/api/lib/scheduler/types";
 const CLAIM_MINUTES = 10;
 const RETRY_BASE_MINUTES = 1;
 const RETRY_MAX_MINUTES = 6 * 60;
+/** The longest wait of work that is tried until its row's last moment. */
+const RETRY_UNTIL_EXPIRY_MAX_MINUTES = 60;
 /** Claims of one row before it is dropped, claims whose process ended included. */
 export const OWED_WORK_MAX_ATTEMPTS = 8;
 
@@ -130,6 +134,12 @@ const OWED_WORK_PAYLOADS = {
       }),
     ),
   }),
+  // Names no matter: a hold keeps the uploads of an archived one too.
+  held_upload: v.strictObject({
+    uploadId: resourceIdSchema("pendingUpload"),
+    /** The deletion it owes, one however often the work is repeated. */
+    cleanupId: resourceIdSchema("pendingUpload"),
+  }),
 } satisfies Record<OwedWorkKind, v.GenericSchema>;
 
 type Payloads = typeof OWED_WORK_PAYLOADS;
@@ -155,6 +165,37 @@ type OwedWorkFirstTry =
 /** Rows per insert, far below the parameters one statement may carry. */
 const OWED_WORK_INSERT_BATCH = 500;
 
+type OwedRows =
+  | { type: "values"; rows: (OwedWorkInput & { runAt: SQL })[] }
+  | { type: "query"; kind: OwedWorkKind; rows: SQL };
+
+const recordRows = async (
+  tx: Pick<Transaction, "insert">,
+  owed: OwedRows,
+): Promise<void> => {
+  // audit: skip - internal coordination; the write that owes the work is audited.
+  const insert = tx.insert(owedWork);
+  await (owed.type === "values"
+    ? insert.values(owed.rows)
+    : insert
+        .select(
+          sql`SELECT ${owed.kind}, owed.source_id, owed.organization_id, owed.payload, 0, owed.run_at, owed.keep_until FROM (${owed.rows}) owed`,
+        )
+        .onConflictDoNothing());
+};
+
+/**
+ * Records one kind's work for every row a query answers, as `source_id`,
+ * `organization_id`, `payload`, `run_at` and `keep_until`. Work a source owes
+ * already stands as it is.
+ */
+export const oweWorkOfRows = async (
+  tx: Pick<Transaction, "insert">,
+  { kind, rows }: { kind: OwedWorkKind; rows: SQL },
+): Promise<void> => {
+  await recordRows(tx, { type: "query", kind, rows });
+};
+
 /** Records many pieces of work in the transaction that causes them. */
 export const oweWorkRows = async (
   tx: Pick<Transaction, "insert">,
@@ -166,14 +207,13 @@ export const oweWorkRows = async (
       ? sql`now()`
       : sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`;
   for (let at = 0; at < rows.length; at += OWED_WORK_INSERT_BATCH) {
-    // audit: skip - internal coordination; the write that owes the work is audited.
-    await tx
-      .insert(owedWork)
-      .values(
-        rows
-          .slice(at, at + OWED_WORK_INSERT_BATCH)
-          .map((row) => ({ ...row, runAt })),
-      );
+    // db-await-in-loop: one insert per batch, below what one statement may carry
+    await recordRows(tx, {
+      type: "values",
+      rows: rows
+        .slice(at, at + OWED_WORK_INSERT_BATCH)
+        .map((row) => ({ ...row, runAt })),
+    });
   }
 };
 
@@ -191,9 +231,18 @@ class OwedWorkUnreadableError extends TaggedError("OwedWorkUnreadableError")<{
   message: string;
 }> {}
 
+/**
+ * How long failing work is tried. `attempts`: `OWED_WORK_MAX_ATTEMPTS` times,
+ * each failure reported. `until-expiry`: to the row's `keep_until`, which the
+ * kind sets on every row; a failure on the way is logged, and the end is
+ * reported once.
+ */
+type OwedWorkRetry = "attempts" | "until-expiry";
+
 /** One kind's work, reading its own payload from the row. */
 export type OwedWork = {
   kind: OwedWorkKind;
+  retry: OwedWorkRetry;
   attempt: (
     row: OwedWorkRow,
     db: SchedulerDb,
@@ -242,8 +291,10 @@ export const defineOwedWork = <const K extends OwedWorkKind>(
     },
     db: SchedulerDb,
   ) => Promise<Result<void, unknown>>,
+  { retry = "attempts" }: { retry?: OwedWorkRetry } = {},
 ): OwedWork => ({
   kind,
+  retry,
   attempt: async (row, db) => {
     const payload = v.safeParse(OWED_WORK_PAYLOADS[kind], row.payload);
     if (!payload.success) {
@@ -325,7 +376,8 @@ const run = async (
   work: OwedWork,
 ): Promise<OwedWorkOutcome> => {
   const ctx = { source: "owed-work", phase: read.kind };
-  if (read.attempts >= OWED_WORK_MAX_ATTEMPTS) {
+  const untilExpiry = work.retry === "until-expiry" && read.keepUntil !== null;
+  if (!untilExpiry && read.attempts >= OWED_WORK_MAX_ATTEMPTS) {
     const removed = await settleRows(db, claimed(read), { type: "remove" });
     if (removed.length === 0) {
       return "taken";
@@ -345,11 +397,22 @@ const run = async (
     return "taken";
   }
   const outcome = await work.attempt(row, db);
-  if (Result.isError(outcome) && row.attempts < OWED_WORK_MAX_ATTEMPTS) {
-    observeFailure(outcome.error, { sink: ATTEMPT_FAILED, ctx });
+  if (
+    Result.isError(outcome) &&
+    (untilExpiry || row.attempts < OWED_WORK_MAX_ATTEMPTS)
+  ) {
+    if (untilExpiry) {
+      logger.warn("owed_work.attempt_deferred", {
+        "error.type": errorTag(outcome.error),
+        "owed_work.kind": row.kind,
+        "owed_work.attempts": row.attempts,
+      });
+    } else {
+      observeFailure(outcome.error, { sink: ATTEMPT_FAILED, ctx });
+    }
     const minutes = Math.min(
       RETRY_BASE_MINUTES * 2 ** row.attempts,
-      RETRY_MAX_MINUTES,
+      untilExpiry ? RETRY_UNTIL_EXPIRY_MAX_MINUTES : RETRY_MAX_MINUTES,
     );
     await settleRows(db, claimed(row), {
       type: "set",
