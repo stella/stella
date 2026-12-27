@@ -739,11 +739,17 @@ export const readDesktopEditSessionEventState = async (
   };
 };
 
+type EditSession = typeof desktopEditSessions.$inferSelect;
+
+/** A browser has no copy of its own: the saved draft is the only one. */
+export const isBrowserDraft = ({
+  fileType,
+  onExpiry,
+}: Pick<EditSession, "fileType" | "onExpiry">) =>
+  onExpiry === "finalize" && fileType === "docx";
+
 type VersionConflictOptions = {
-  session: Pick<
-    typeof desktopEditSessions.$inferSelect,
-    "fileType" | "onExpiry" | "baseVersionId"
-  >;
+  session: Pick<EditSession, "fileType" | "onExpiry" | "baseVersionId">;
   currentVersionId: SafeId<"entityVersion"> | null;
   /** What the document's shared edits hold against a new version. */
   sharedEdit: FolioCollabRoomsOnReplace["type"];
@@ -752,9 +758,8 @@ type VersionConflictOptions = {
 
 /**
  * A draft diverges when the document has a newer version, or when a shared
- * edit holds text that a version of the draft would leave behind. A browser
- * has no local copy. Only a second, explicit request can retire a divergent
- * draft.
+ * edit holds text that a version of the draft would leave behind. Only a
+ * second, explicit request can retire a divergent browser draft.
  */
 export const resolveEditVersionConflict = ({
   session,
@@ -764,8 +769,7 @@ export const resolveEditVersionConflict = ({
 }: VersionConflictOptions) => {
   const diverged =
     session.baseVersionId !== currentVersionId || sharedEdit !== "replaceable";
-  const browser =
-    session.onExpiry === "finalize" && session.fileType === "docx";
+  const browser = isBrowserDraft(session);
   if (onConflict === "discard") {
     return diverged && browser ? "discard" : "stale";
   }
