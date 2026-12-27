@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { classifyFailure } from "@stll/errors";
 
 import { resultTx } from "@/api/db/safe-db";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -93,14 +94,17 @@ const createInvoiceCorrection = createSafeHandler(
         PG_ERROR.UNIQUE_VIOLATION,
         ANY_REPLACEMENT_INDEX,
       )
-        ? new HandlerError({
-            status: 503,
-            code: "service_unavailable",
-            message:
-              "This invoice cannot be corrected again yet: a database update is still running",
-            hint: "Nothing was created. Try again later.",
-            cause: error,
-          })
+        ? classifyFailure(
+            new HandlerError({
+              status: 503,
+              code: "service_unavailable",
+              message:
+                "This invoice cannot be corrected again yet: a database update is still running",
+              hint: "Nothing was created. Try again later.",
+              cause: error,
+            }),
+            "schema_change_pending",
+          )
         : error,
     );
     return Result.ok(corrected);

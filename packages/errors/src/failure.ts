@@ -95,6 +95,10 @@ export const FAILURE_REASON_GRADE = {
   // shape, a repeated identity re-keyed), or one ingestion stored without
   // structure. The row's data needs a reparse; no code is at fault.
   stored_ast_degraded: "anticipated",
+  // parser-output-unchanged: a refusal grade for writes during a schema change; no parser reads it.
+  // A write met a database rule that this release replaces and whose online
+  // migration has not removed yet. The same write succeeds once it has.
+  schema_change_pending: "anticipated",
   generation_cancelled: "anticipated",
   work_cancelled: "anticipated",
   publisher_resource_limit: "anticipated",
