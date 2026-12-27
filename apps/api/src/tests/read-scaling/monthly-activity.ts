@@ -65,7 +65,7 @@ const scenario = (audience: "organization" | "self") => {
           request: new Request("https://example.test/usage/activity/self"),
           server: null,
         }),
-        getActiveWorkspaceIds: async () => [workspaceId],
+        getActiveWorkspaceIds: async () => await Promise.resolve([workspaceId]),
         query: { month: "2026-03" },
       });
       return await runWithMeasuredQueryCounter(async (counter) => {
