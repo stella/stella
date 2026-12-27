@@ -49,9 +49,10 @@ test("the facts share one line under a name that has the whole width", () => {
 
 test("a date alone stands beside the name, and under it with large text", () => {
   expect(rowOf(1)).toContain(
-    `<div class="flex-1">${NAME}</div><span>Dec 26</span>`,
+    `<div class="flex-1">${NAME}</div><div class="pt-0.5"><span>Dec 26</span></div>`,
   );
-  expect(rowOf(1)).toContain("flex-row");
+  // On the first line of a name of two, not between them.
+  expect(rowOf(1)).toContain("flex-row items-start");
   expect(rowOf(1.5)).not.toContain("flex-row");
 });
 

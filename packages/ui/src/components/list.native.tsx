@@ -185,9 +185,10 @@ export const ListItemContent = ({
       {named || isBlank(trailing) ? (
         name
       ) : (
-        <View className={cn(wraps ? "gap-0.5" : "flex-row items-center gap-3")}>
+        // On the name's first line, also when the name takes a second one.
+        <View className={cn(wraps ? "gap-0.5" : "flex-row items-start gap-3")}>
           <View className={wraps ? "" : "flex-1"}>{name}</View>
-          {last}
+          <View className={wraps ? "" : "pt-0.5"}>{last}</View>
         </View>
       )}
       {named ? (

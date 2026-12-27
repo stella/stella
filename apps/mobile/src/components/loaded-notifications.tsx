@@ -282,10 +282,9 @@ const NotificationRow = ({
           >
             <ListItemContent
               title={
-                <View className="flex-row items-center gap-1.5">
-                  {unread ? (
-                    <View className="bg-info size-2 rounded-full" />
-                  ) : null}
+                // The dot ends the first line, so every name and the line
+                // under it start on the same edge, read or not.
+                <View className="flex-row items-start gap-1.5">
                   <View className="flex-1">
                     <Text
                       numberOfLines={name === null ? 3 : 2}
@@ -294,6 +293,9 @@ const NotificationRow = ({
                       {name ?? message ?? t("title")}
                     </Text>
                   </View>
+                  {unread ? (
+                    <View className="bg-info mt-2 size-2 rounded-full" />
+                  ) : null}
                 </View>
               }
               trailing={when}
