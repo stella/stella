@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
+import { createPipelineContext } from "@stll/anonymize";
 import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -1059,6 +1060,134 @@ Continue drafting the termination analysis.
       });
     }
   }
+
+  test("an anonymized thread's summarizer reads no name a step's ledger or answer holds", async () => {
+    const inLedger = "Harbourline";
+    const inAnswer = "Tomáš Vrbický";
+    const output = {
+      success: true,
+      result: `Signed by ${inAnswer}`,
+      [CHAT_STEP_LEDGER_KEY]: {
+        calls: [
+          {
+            tool: "list_documents",
+            queries: [inLedger],
+            filters: [],
+            outcome: "nothingFound",
+            found: [],
+            foundOmitted: 0,
+          },
+        ],
+        callsOmitted: 0,
+      },
+    };
+    const placeholders = new Map([
+      ["[ORGANIZATION_1]", inLedger],
+      ["[PERSON_1]", inAnswer],
+    ]);
+    const mask = (field: string) =>
+      field
+        .replaceAll("Harbourline", "[ORGANIZATION_1]")
+        .replaceAll("Tomáš Vrbický", "[PERSON_1]");
+    const received: unknown[] = [];
+    const adapter = asTestRaw<AnyTextAdapter>({
+      async *chatStream({
+        messages,
+        systemPrompts,
+      }: {
+        messages: unknown;
+        systemPrompts: unknown;
+      }): AsyncIterable<StreamChunk> {
+        received.push({ messages, systemPrompts });
+        yield {
+          type: EventType.RUN_STARTED,
+          runId: "anonymized-compaction",
+          threadId: "compaction-thread",
+        };
+        yield {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "summary",
+          delta: "summary",
+        };
+        yield {
+          type: EventType.RUN_FINISHED,
+          runId: "anonymized-compaction",
+          threadId: "compaction-thread",
+          finishReason: "stop",
+        };
+      },
+    });
+    const organizationId = toSafeId<"organization">("org_compaction");
+
+    const compacted = await compactChatMessagesForModel({
+      abortSignal: AbortSignal.timeout(1000),
+      admission: testModelAdmission(organizationId),
+      boundary: {
+        type: "anonymized",
+        anonymizationScopeId: "workspace-A",
+        anonymizeFields: async ({ fields }) =>
+          Result.ok({
+            entityCount: fields.filter((field) => mask(field) !== field).length,
+            fields: fields.map(mask),
+            redactionMap: placeholders,
+          }),
+        excludedCanonicals: Promise.resolve([]),
+        gazetteerEntries: Promise.resolve([]),
+        historicalRedactionMap: new Map(),
+        literalPlaceholderAliases: new Map(),
+        organizationId,
+        pipelineContext: createPipelineContext(),
+        placeholderOffsets: new Map(),
+        redactionMap: new Map(),
+        sourcePlaceholders: new Set(),
+      },
+      managedAIResidency: "eu",
+      messages: [
+        textMessage({ id: "ask", role: "user", text: "Who signed the lease?" }),
+        asTestRaw<ChatMessage>({
+          id: "answer",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-call",
+              id: "call_step",
+              name: "execute_typescript",
+              arguments: "{}",
+              state: "complete",
+              output,
+            },
+            {
+              type: "tool-result",
+              toolCallId: "call_step",
+              content: JSON.stringify(output),
+              state: "complete",
+            },
+          ],
+        }),
+        textMessage({ id: "latest", role: "user", text: "And when?" }),
+      ],
+      organizationId,
+      orgAIConfig: null,
+      preserveTokens: 1,
+      resolveTextModel: async () =>
+        asTestRaw<ResolvedTanStackTextModel>({
+          adapter,
+          keySource: "instance",
+          modelId: "compaction-model",
+          modelOptions: {},
+          provider: "openai",
+        }),
+      tenantWorkspaceIds: [],
+      triggerTokens: 1,
+    });
+
+    expect(compacted.notice).toBeNull();
+    expect(received).toHaveLength(1);
+    const request = JSON.stringify(received);
+    expect(request).toContain("Signed by [PERSON_1]");
+    expect(request).not.toContain(inAnswer);
+    expect(request).not.toContain(inLedger);
+  });
 
   test("meters model compaction against the fallback model that answers", async () => {
     const requestedModelId = "requested-model";
