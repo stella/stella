@@ -6,6 +6,7 @@ import nodePath from "node:path";
 const MIGRATION_PATHS = [
   "../../../drizzle/20261015090000_matter_access_rule_function/migration.sql",
   "../../../drizzle/20261124200000_matter_visibility/migration.sql",
+  "../../../drizzle/20261227213000_matter_access_from_assignments/migration.sql",
 ].map((migration) => nodePath.resolve(import.meta.dir, migration));
 
 /** The read functions and their argument lists, as granted. */
