@@ -322,6 +322,7 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
               includeHidden: true,
               level: 1,
             }),
+            "the template's page needs a web app with VITE_PUBLIC_KNOWLEDGE_ENABLED=true",
           ).toBeAttached();
         } else {
           await page.goto(destination, { waitUntil: "commit" });
