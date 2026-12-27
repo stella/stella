@@ -3,6 +3,12 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import {
+  SCOUT_KEY,
+  SIGNAL_KIND,
+  SIGNAL_ORIGIN,
+  SIGNAL_SEVERITY,
+} from "@stll/api-contract/signals";
 import { createTestClock } from "@stll/test-kit";
 
 import { ACCOUNT_ERASURE_USER_SETTING } from "@/api/db/account-erasure-policies";
@@ -18,9 +24,11 @@ import {
   chatRunOnUserChoices,
   citationStyleUserChoices,
   feedbackReports,
+  inboxItemMarks,
   legalReaderAnnotations,
   savedSearches,
   savedTimeNarratives,
+  signals,
   templateLookupFormats,
   templateLookupFormatUserDefaults,
   userProfessionalUseAcceptances,
@@ -161,6 +169,55 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
           style: "oscola",
         });
       });
+      const requestIds = [
+        createSafeId<"signal">(),
+        createSafeId<"signal">(),
+      ] as const;
+      await rootDb.insert(signals).values(
+        requestIds.map((id) => ({
+          id,
+          organizationId,
+          kind: SIGNAL_KIND.REQUEST_SUBMITTED,
+          origin: SIGNAL_ORIGIN.MANUAL,
+          scoutKey: SCOUT_KEY.MANUAL_REQUEST,
+          severity: SIGNAL_SEVERITY.NOTICE,
+          title: "Check the rent review clause",
+          summary: "Check the rent review clause",
+          subject: { type: "none" as const },
+          evidence: {
+            kind: SIGNAL_KIND.REQUEST_SUBMITTED,
+            description: "Is the cap still there?",
+            attachments: [],
+          },
+          suggestions: [],
+          dedupeKey: id,
+        })),
+      );
+      await targetDb(async (tx) => {
+        await tx.insert(inboxItemMarks).values({
+          id: createSafeId<"inboxItemMark">(),
+          organizationId,
+          userId: targetUserId,
+          signalId: requestIds[0],
+          laterUntil: "2030-01-01",
+        });
+      });
+      const colleagueDb = createScopedDb(
+        markRlsDatabase(rootDb),
+        [],
+        organizationId,
+        retainedOwnerId,
+      );
+      await colleagueDb(async (tx) => {
+        await tx.insert(inboxItemMarks).values({
+          id: createSafeId<"inboxItemMark">(),
+          organizationId,
+          userId: retainedOwnerId,
+          signalId: requestIds[1],
+          passedOnAt: new Date(clock.now()),
+          passedOnTo: targetUserId,
+        });
+      });
       await rootDb.insert(savedSearches).values({
         id: createSafeId<"savedSearch">(),
         organizationId,
@@ -288,6 +345,14 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
             .select({ style: citationStyleUserChoices.style })
             .from(citationStyleUserChoices)
             .where(eq(citationStyleUserChoices.userId, targetUserId)),
+          // The colleague's mark stays and no longer names the account.
+          inboxMarks: await tx
+            .select({
+              userId: inboxItemMarks.userId,
+              passedOnTo: inboxItemMarks.passedOnTo,
+            })
+            .from(inboxItemMarks)
+            .where(eq(inboxItemMarks.organizationId, organizationId)),
         };
       });
       expect(remaining).toEqual({
@@ -297,6 +362,7 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
         lawSuggestionAnswers: [],
         chatRunOn: [],
         citationStyles: [],
+        inboxMarks: [{ userId: retainedOwnerId, passedOnTo: null }],
       });
       expect(
         await rootDb

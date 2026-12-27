@@ -83,6 +83,7 @@ import {
   fileComparisonUploads,
   folioCollabRooms,
   folioCollabRoomTokens,
+  inboxItemMarks,
   legalReaderAnnotations,
   legalReaderAnswers,
   libraryUsageEvents,
@@ -1957,6 +1958,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   agentSkillLawMemberSettings,
   chatRunOnUserChoices,
   citationStyleUserChoices,
+  inboxItemMarks,
   savedSearches,
   skillBlindTests,
   skillBuilds,
@@ -2018,6 +2020,14 @@ export const deletePersonalRecords = async (
   await tx
     .delete(citationStyleUserChoices)
     .where(eq(citationStyleUserChoices.userId, currentUserId));
+  await tx
+    .delete(inboxItemMarks)
+    .where(eq(inboxItemMarks.userId, currentUserId));
+  // A colleague's item stays with them; only whom they gave it to goes.
+  await tx
+    .update(inboxItemMarks)
+    .set({ passedOnTo: null })
+    .where(eq(inboxItemMarks.passedOnTo, currentUserId));
   await tx.execute(
     sql`SELECT set_config(${ACCOUNT_ERASURE_USER_SETTING}, '', true)`,
   );

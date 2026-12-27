@@ -995,6 +995,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     reason:
       "read fresh by run id, never cached; a run answers only the member who started it",
   },
+  "inbox/count.ts": {
+    kind: "no-web-caller",
+    calls: ["api.inbox.count.get"],
+  },
+  "inbox/list.ts": { kind: "no-web-caller", calls: ["api.inbox.get"] },
   "signals/count.ts": {
     kind: "keyed",
     calls: ["api.signals.count.get"],

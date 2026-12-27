@@ -179,6 +179,7 @@ export const LIMITS = {
   /** Max input documents a single flow run may be launched against. */
   flowRunInputEntitiesMax: FLOW_RUN_INPUT_ENTITIES_MAX,
   /** Inbox feed page sizes. */
+  inboxPageSizeMax: 100,
   signalsPageSizeDefault: 30,
   signalsPageSizeMax: 100,
   /** Attachments per manual request. */

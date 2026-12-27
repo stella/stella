@@ -104,6 +104,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/workspaces/:workspaceId",
     },
   ],
+  generateAnswerMarks: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/workspaces/:workspaceId/bounding-boxes",
+    },
+  ],
   importLinkedRecord: [
     {
       type: "handler-route",

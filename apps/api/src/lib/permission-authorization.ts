@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import type { PermissionInput } from "@stll/permissions";
 import {
   isOrganizationManagementRole,
@@ -178,6 +179,16 @@ export const hasMemberPermission = (
     }
   }
 };
+
+/**
+ * The member roles that grant `permissions` by themselves, for a statement
+ * that asks which other members could act. The caller's own authority goes
+ * through `hasMemberPermission`, which also counts their credential.
+ */
+export const rolesGranting = (permissions: PermissionInput): MemberRole[] =>
+  ORGANIZATION_ROLE_NAMES.filter((role) =>
+    memberHasPermissions({ role, billingAccess: false, permissions }),
+  );
 
 /**
  * Organization management (owner or admin) acting through `permissions`: the

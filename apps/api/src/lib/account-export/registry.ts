@@ -419,6 +419,11 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
   member: { type: "exported" },
+  // Which work rows a person put off, saw or passed on.
+  inbox_item_marks: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   // Which tasks the member silenced: ids and a time, no content of theirs.
   notification_mutes: {
     type: "exempt",
