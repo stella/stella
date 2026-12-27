@@ -722,7 +722,7 @@ const SourceRows = ({
         <TableRow className="max-sm:grid max-sm:grid-cols-2">
           <TableHead
             className={
-              "text-foreground col-span-2 h-auto font-normal whitespace-normal"
+              "text-foreground col-span-2 h-auto font-normal whitespace-normal max-sm:mt-2"
             }
             scope="row"
           >
@@ -776,7 +776,7 @@ const SourceRows = ({
             </span>
             <Delta value={source.addedLastWeek} />
           </TableCell>
-          <TableCell className="col-span-2 whitespace-normal">
+          <TableCell className="col-span-2 whitespace-normal max-sm:mb-2">
             <div className="text-muted-foreground mb-1 text-xs sm:hidden">
               <DottedDetail
                 detail={t("caseLaw.coverage.completenessHelp")}
@@ -791,7 +791,7 @@ const SourceRows = ({
             />
             {source.publisherCensus.type === "unknown" ? (
               <Collapsible className="mt-1">
-                <CollapsibleTrigger>
+                <CollapsibleTrigger className="flex">
                   <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
                     <DirectionalIcon
                       icon={ChevronRightIcon}
