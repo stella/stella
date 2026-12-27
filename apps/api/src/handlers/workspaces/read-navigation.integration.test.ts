@@ -230,7 +230,7 @@ test("the matters open in order of their last activity, with client and first vi
   expect(listed).toEqual(
     expect.objectContaining({
       features: expect.objectContaining({ timeBilling: false }),
-      items: expected.map(({ client, ...rest }) =>
+      items: expected.map(({ client, ...rest }): unknown =>
         expect.objectContaining({
           ...rest,
           client: client === null ? null : expect.objectContaining(client),
