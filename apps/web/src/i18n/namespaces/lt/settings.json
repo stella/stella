@@ -732,7 +732,7 @@
         "firm": "DI naudojimas kontoroje",
         "hidden": "Paslėpta",
         "included": "Įtraukta į planą",
-        "lead": "{month} · DI naudojusių kolegų skaičius yra {people}.",
+        "lead": "{month} · DI naudojo {people, plural, one {# kolega} few {# kolegos} many {# kolegos} other {# kolegų}}.",
         "limited": "Rodomos tik pirmosios 50 bylų.",
         "link": "DI naudojimas",
         "matters": "Kuriose bylose",
