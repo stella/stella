@@ -260,7 +260,7 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
                         v.fallback(
                           v.array(
                             v.fallback(
-                              v.picklist(REREAD_CHANGES),
+                              v.picklist([...REREAD_CHANGES, "unknown"]),
                               "unknown" as const,
                             ),
                           ),

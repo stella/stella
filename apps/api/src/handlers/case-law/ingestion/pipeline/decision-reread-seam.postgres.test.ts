@@ -14,6 +14,8 @@ import { zstdCompressSync } from "node:zlib";
 import * as v from "valibot";
 
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { OBSERVATION_DETAIL } from "@stll/case-law-ingestion-core/partial-observation";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -30,14 +32,21 @@ import {
   caseLawDecisionMassime,
   caseLawDecisionReviews,
   caseLawDecisions,
+  caseLawDecisionSupplements,
   caseLawDroppedCopies,
+  caseLawJudges,
   caseLawRereadItems,
   caseLawRereadRuns,
   caseLawSources,
   corpusIndexProjectionStates as queue,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
+import { backfillCaseLawSlugs } from "@/api/handlers/case-law/decisions/slug-backfill";
 import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
-import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  processDecision,
+  processStoredDecision,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { settleReplacementTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-reread";
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import {
@@ -45,24 +54,39 @@ import {
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
-import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
+import {
+  relinkUnmatchedDecisionJudgesPage,
+  replaceDecisionJudges,
+} from "@/api/handlers/case-law/judges/decision-judges";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createDbAnalysisStore } from "@/api/lib/case-law/analysis-store-core";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { claimNext } from "@/api/lib/case-law/reread-ledger";
 import {
   createSealedRereadRunTx,
   settleRereadItemTx,
 } from "@/api/lib/case-law/reread-store";
 import { currentRowSql } from "@/api/lib/case-law/saved-decision-state";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
+  RAW_LAYOUT_MODE,
+  reconcileCaseLawRawLayoutPage,
+} from "@/api/lib/legal-search/case-law-raw-layout";
+import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
   corpusKeys,
   planCorpusDocumentWrite,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
+import { mirrorSourceRedistributionStep } from "@/api/lib/scheduler/tasks/case-law-source-redistribution-mirror";
+import {
+  TRIM_ROW_COLUMNS,
+  trimColumnRow,
+} from "@/api/scripts/corpus-column-trim";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import {
   guardPostgresSuiteSeeding,
@@ -77,6 +101,8 @@ import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import { czNsAdapter } from "../adapters/cz-ns";
+import { replayCaseLawSource } from "../replay";
+import { REPLAY_ENROLMENT } from "../replay-enrolment";
 import {
   createList,
   listHistory,
@@ -88,8 +114,14 @@ import {
   stopList,
 } from "../reread-list";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
+import { detachSupplementsLeftOut } from "../supplement-composition";
 import { hasPreparedUsableAst } from "./decision-projection";
+import {
+  planStoredDerivations,
+  writeStoredDerivationsTx,
+} from "./decision-stored-derivations";
 import type { CaseLawCorpusDependencies } from "./dependencies";
+import { stampHistoricalPartPresence } from "./document-canary";
 import {
   allocateSourceObservationOrder,
   BULK_LOAD_OBSERVATION,
@@ -309,7 +341,7 @@ if (!databaseUrl || !runPostgresTests) {
         raw: async () =>
           await Promise.resolve(Result.ok(new TextEncoder().encode(sourceRaw))),
       };
-      return { row, ctx };
+      return { row, ctx, objects };
     };
     test("preview excludes a separate parsed original before reading objects", async () => {
       const { row, ctx } = await storedFixture();
@@ -938,6 +970,695 @@ if (!databaseUrl || !runPostgresTests) {
         { numRuns: 6 },
       );
     });
+
+    const decisions = caseLawDecisions;
+    type DecisionId = SafeId<"caseLawDecision">;
+    const decisionRow = async (id: DecisionId) =>
+      (await db.select().from(decisions).where(eq(decisions.id, id))).at(0) ??
+      panic("Missing decision");
+    const replaceBatch = async (size: number) => {
+      const { ctx, corpus, decisionIds } = await storedBatch(size);
+      const worker = { ...ctx, corpus };
+      const { runId } = await seal(worker, decisionIds);
+      expect(await runList(worker, runId, controls)).toBe(0);
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        changed: size,
+      });
+      return { runId, decisionIds };
+    };
+
+    test("sealing refuses foreign membership and overlapping runs atomically", async () => {
+      const other = createSafeId<"caseLawSource">();
+      await db
+        .insert(caseLawSources)
+        .values({ id: other, adapterKey: `other-${other}`, name: "Sbírka" });
+      const { row } = await storedFixture();
+      const foreign = replacementFixture(other, scopedDb).row;
+      try {
+        await insertProjectedFixtureDecisions(db, [foreign]);
+        const create = async (...members: DecisionId[]) =>
+          await scopedDb(
+            async (tx) =>
+              await createSealedRereadRunTx(tx, {
+                sourceId,
+                parserVersion,
+                entries: rereadFixtureEntries(members),
+              }),
+          );
+        expect(await rejectionOf(create(row.id, foreign.id))).toBeInstanceOf(
+          TransactionRollbackError,
+        );
+        const { runId } = await create(row.id);
+        expect(String(await rejectionOf(create(row.id)))).toContain(
+          "Active run",
+        );
+        expect(
+          await db
+            .select({ runId: caseLawRereadRuns.id })
+            .from(caseLawRereadRuns)
+            .where(eq(caseLawRereadRuns.sourceId, sourceId)),
+        ).toEqual([{ runId }]);
+      } finally {
+        await db.delete(decisions).where(eq(decisions.id, foreign.id));
+        await db.delete(caseLawSources).where(eq(caseLawSources.id, other));
+      }
+    });
+
+    test("report bounds malformed stored classes per member", async () => {
+      const { decisionIds } = await storedBatch(3);
+      const entries = rereadFixtureEntries(decisionIds);
+      const outputs = [
+        "invalid",
+        JSON.stringify({ diffClasses: 23 }),
+        JSON.stringify({
+          diffClasses: ["original_aligned", "unrecognized", null],
+        }),
+      ];
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            parserVersion,
+            entries: entries.map((entry, i) => ({
+              ...entry,
+              outputDigest: outputs[i] ?? panic("Missing digest"),
+            })),
+          }),
+      );
+      const [a, b, c] = decisionIds;
+      if (!a || !b || !c) {
+        panic("Missing members");
+      }
+      expect((await reportList(scopedDb, runId, true)).groups).toMatchObject([
+        {
+          diffClasses: {
+            [a]: ["unknown"],
+            [b]: ["unknown"],
+            [c]: ["original_aligned", "unknown", "unknown"],
+          },
+        },
+      ]);
+    });
+
+    test("replay activation stops a running list but leaves reporting and recovery available", async () => {
+      const { ctx, corpus, decisionIds } = await storedBatch(2);
+      const worker = { ...ctx, corpus };
+      const { runId } = await seal(worker, decisionIds);
+      const previous = REPLAY_ENROLMENT["cz-ns"];
+      const first = decisionIds.at(0) ?? panic("Missing member");
+      const prior = await decisionRow(first);
+      let steps = 0;
+      try {
+        expect(
+          await runList(worker, runId, {
+            ...controls,
+            admitted: async () => {
+              if (++steps === 2) {
+                Object.assign(REPLAY_ENROLMENT, {
+                  "cz-ns": REPLAY_ENROLMENT["cz-nss"],
+                });
+              }
+              return await Promise.resolve(true);
+            },
+          }),
+        ).toBe(1);
+        expect(await reportList(scopedDb, runId, true)).toMatchObject({
+          changed: 1,
+          pending: 1,
+          openLeases: 0,
+        });
+        expect(
+          await restoreList(worker, runId, { ...controls, apply: true }),
+        ).toBe(0);
+        expect((await decisionRow(first)).contentHash).toBe(prior.contentHash);
+      } finally {
+        Object.assign(REPLAY_ENROLMENT, { "cz-ns": previous });
+      }
+    });
+
+    test("four reopened mirrors across runs fence even a previously issued lease", async () => {
+      const a = await replaceBatch(2);
+      const b = await replaceBatch(2);
+      const { options, decision, item } = await seed();
+      const lease = await claimNext(scopedDb, options.item.runId, 1);
+      if (typeof lease !== "object") {
+        panic("Missing lease");
+      }
+      const before = await decision();
+      await db
+        .update(decisions)
+        .set({
+          corpusMirrorStatus: "pending",
+          contentHash: null,
+          textS3Key: null,
+          astS3Key: null,
+          normalizedS3Key: null,
+        })
+        .where(inArray(decisions.id, [...a.decisionIds, ...b.decisionIds]));
+      for (const batch of [a, b]) {
+        expect(
+          (await reportList(scopedDb, batch.runId, false)).openMirrors,
+        ).toBe(2);
+      }
+      (
+        await processStoredDecision({ ...options, item: lease }, contract)
+      ).unwrap();
+      expect(await decision()).toEqual(before);
+      expect((await item())?.state).toBe("pending");
+      await db
+        .update(caseLawRereadItems)
+        .set({ leaseUntil: new Date(0) })
+        .where(eq(caseLawRereadItems.runId, lease.runId));
+      expect(await claimNext(scopedDb, lease.runId, 1)).toBe(1);
+      expect((await reportList(scopedDb, lease.runId, false)).stopReason).toBe(
+        "mirrors",
+      );
+    });
+
+    const replacement = async (order: readonly Writer[] = []) => {
+      const fixture = await storedFixture();
+      const {
+        row: { id },
+        ctx,
+      } = fixture;
+      if (order.includes("slug")) {
+        await db
+          .update(decisions)
+          .set({ slug: null })
+          .where(eq(decisions.id, id));
+      }
+      if (order.includes("derivation")) {
+        await db
+          .insert(caseLawCitations)
+          .values({ citingDecisionId: id, citationText: "7 Cdo 100/2026" });
+      }
+      if (order.includes("composition")) {
+        const { caseNumber, court, language, documentAst, sourceHash } =
+          await decisionRow(id);
+        if (!documentAst || !sourceHash) {
+          panic("Missing original");
+        }
+        await db.insert(supplements).values({
+          sourceId,
+          sourceDocumentId: id,
+          decisionId: id,
+          caseNumber,
+          court,
+          language,
+          documentAst,
+          sourceHash,
+          mergedSourceHash: sourceHash,
+          kind: "reasons",
+          judgmentDecisionTypes: ["judgment"],
+          metadata: {},
+          observedAt: new Date("2026-12-28T12:00:00Z"),
+        });
+      }
+      const plan = await prepareReread(ctx, id);
+      if (typeof plan === "string") {
+        return panic(plan);
+      }
+      const before = await decisionRow(id);
+      const { runId } = await seal(ctx, [id]);
+      expect(await runList(ctx, runId, controls)).toBe(0);
+      expect((await decisionRow(id)).contentHash).not.toBe(before.contentHash);
+      return { ...fixture, id, plan, before, runId };
+    };
+    type Replacement = Awaited<ReturnType<typeof replacement>>;
+    const publish = async (
+      { ctx }: Replacement,
+      input: Parameters<typeof processDecision>[0]["input"],
+    ) => {
+      const observationOrder = await allocateSourceObservationOrder({
+        scopedDb,
+        sourceId,
+        leaseToken: BULK_LOAD_OBSERVATION,
+      });
+      const result = (
+        await processDecision(
+          {
+            scopedDb,
+            sourceId,
+            corpus: ctx.corpus,
+            input,
+            observationOrder,
+            observedAt: new Date("2026-12-28T12:00:00Z"),
+          },
+          contract,
+        )
+      ).unwrap();
+      expect(result.status).not.toBe(PROCESS_DECISION_STATUS.RETRYABLE);
+    };
+
+    for (const field of [
+      "fulltext",
+      "decisionDate",
+      "court",
+      "caseNumber",
+    ] as const) {
+      test(`restore refuses after publication changes ${field}`, async () => {
+        const fixture = await replacement();
+        const { id, ctx, plan, runId } = fixture;
+        const current = await decisionRow(id);
+        const third = replacementFixture(
+          sourceId,
+          scopedDb,
+          "Soud žalobě vyhověl.",
+        ).row;
+        const change = {
+          fulltext: {
+            fulltext: third.fulltext ?? panic("Missing publication"),
+            documentAst:
+              third.documentAst ?? panic("Missing publication structure"),
+          },
+          decisionDate: { decisionDate: "2021-06-16" },
+          court: { court: "Vrchní soud v Praze", courtId: undefined },
+          caseNumber: { caseNumber: "26 Cdo 1981/2021" },
+        }[field];
+        const sourceRaw = JSON.stringify(change);
+        const storage = startFakeS3();
+        try {
+          await publish(
+            fixture,
+            plainTextIngestionResult({
+              ...plan.input,
+              ...change,
+              sourceRaw,
+              sourceRawBytes: undefined,
+              sourceRawContentType: "application/json",
+              rawHash: sourceFingerprint({ sourceRaw }),
+            }),
+          );
+          const newer = await decisionRow(id);
+          expect(newer[field]).not.toEqual(current[field]);
+          expect(newer.sourceHash).toBe(sourceFingerprint({ sourceRaw }));
+          const events: unknown[] = [];
+          expect(
+            await restoreList(ctx, runId, {
+              ...controls,
+              apply: true,
+              progress: (value) => {
+                events.push(value);
+              },
+            }),
+          ).toBe(1);
+          expect(events).toContainEqual({ id, reason: "newer_write" });
+          expect(await decisionRow(id)).toEqual(newer);
+        } finally {
+          storage.stop();
+        }
+      });
+    }
+
+    const writerNames = [
+      "slug",
+      "trim",
+      "analysis",
+      "roster",
+      "derivation",
+      "layout",
+      "canary",
+      "redistribution",
+      "listing",
+      "composition",
+    ] as const;
+    type Writer = (typeof writerNames)[number];
+    const supplements = caseLawDecisionSupplements;
+    const readOutgoing = async (id: DecisionId) =>
+      await db
+        .select()
+        .from(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, id));
+    const writeSlug = async ({ id }: Replacement) => {
+      expect((await decisionRow(id)).slug).toBeNull();
+      await backfillCaseLawSlugs(scopedDb);
+      expect((await decisionRow(id)).slug).toBeTruthy();
+    };
+    const writeTrim = async ({ id, objects }: Replacement) => {
+      const storage = startFakeS3();
+      try {
+        for (const [key, bytes] of objects) {
+          storage.put(
+            envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET,
+            key,
+            bytes,
+          );
+        }
+        const [row] = await db
+          .select({
+            ...TRIM_ROW_COLUMNS,
+            updatedAtToken: timestampCasToken(decisions.updatedAt),
+          })
+          .from(decisions)
+          .where(eq(decisions.id, id));
+        if (!row?.fulltext) {
+          panic("Missing inline copy");
+        }
+        const counts = {
+          trimmed: 0,
+          skipped: 0,
+          failed: 0,
+          scanned: 1,
+          failedIds: [],
+        };
+        await trimColumnRow({
+          row,
+          dryRun: false,
+          ingestionDb: scopedDb,
+          counts,
+        });
+        expect(counts.trimmed).toBe(1);
+        expect((await decisionRow(id)).fulltext).toBeNull();
+      } finally {
+        storage.stop();
+      }
+    };
+    const writeAnalysis = async ({ id }: Replacement) => {
+      expect(
+        await createDbAnalysisStore(db).claim({
+          decisionId: id,
+          observed: null,
+          fingerprint: "b".repeat(64),
+        }),
+      ).not.toBeNull();
+      expect((await decisionRow(id)).analysis).not.toBeNull();
+    };
+    const writeRoster = async ({
+      id,
+      row: { country, court },
+    }: Replacement) => {
+      const nameKey = `senat-${id}`;
+      const judgeId = createSafeId<"caseLawJudge">();
+      await db.insert(caseLawDecisionJudges).values({
+        decisionId: id,
+        nameKey,
+        nameAsPrinted: "předseda senátu",
+        position: 1,
+        role: "presiding",
+      });
+      await db.insert(caseLawJudges).values({
+        id: judgeId,
+        country,
+        court,
+        nameKey,
+        fullName: "předseda senátu",
+      });
+      const linked = await scopedDb(
+        async (tx) =>
+          await relinkUnmatchedDecisionJudgesPage(tx, {
+            country,
+            court,
+            after: null,
+            size: 100,
+          }),
+      );
+      expect(linked.unwrap().linked).toBeGreaterThan(0);
+      expect(
+        await db
+          .select()
+          .from(caseLawDecisionJudges)
+          .where(eq(caseLawDecisionJudges.decisionId, id)),
+      ).toMatchObject([{ judgeId }]);
+    };
+    const writeDerivation = async ({ id, plan }: Replacement) => {
+      const current = await decisionRow(id);
+      const derived = (
+        await planStoredDerivations({
+          decisionId: id,
+          scopedDb,
+          country: current.country,
+          identity: plan.input,
+          stored: {
+            identity: {
+              caseNumber: current.caseNumber,
+              caseNumberType: plan.input.caseNumberType,
+              ecli: current.ecli,
+            },
+            metadata: current.metadata ?? {},
+            sections: current.sections ?? panic("Missing sections"),
+            documentAst: current.documentAst,
+          },
+        })
+      ).unwrap();
+      expect(await readOutgoing(id)).toHaveLength(1);
+      await runExclusiveCitationGraphTransaction(
+        scopedDb,
+        async (tx) =>
+          await writeStoredDerivationsTx(tx, derived, {
+            observedAt: new Date("2026-12-28T12:00:00Z"),
+          }),
+      );
+      expect(await readOutgoing(id)).toHaveLength(0);
+      expect((await decisionRow(id)).citationExtractionVersion).toBe(
+        CASE_LAW_CITATION_EXTRACTION_VERSION,
+      );
+    };
+    const writeLayout = async ({ id, plan }: Replacement) => {
+      const storage = startFakeS3();
+      try {
+        const key = `case-law/raw/${sourceId}/${sourceFingerprint({ sourceRaw: new TextDecoder().decode(plan.original) })}`;
+        storage.put(envBase.S3_BUCKET, key, plan.original, "text/html");
+        await db
+          .update(decisions)
+          .set({ sourceRawS3Key: key })
+          .where(eq(decisions.id, id));
+        await reconcileCaseLawRawLayoutPage({
+          scopedDb,
+          sourceId,
+          cursor: null,
+          limit: 1000,
+          mode: RAW_LAYOUT_MODE.APPLY,
+          signal: controls.signal,
+        });
+        expect((await decisionRow(id)).sourceRawS3Key).toBe(
+          plan.sourceRawS3Key,
+        );
+      } finally {
+        storage.stop();
+      }
+    };
+    const writeCanary = async ({ id }: Replacement) => {
+      const lease =
+        (await acquireCaseLawSourceIngestionLease({ sourceId, scopedDb })) ??
+        panic("Missing lease");
+      try {
+        const presence = { notice: "absent", formex: "absent" } as const;
+        const stamped = await stampHistoricalPartPresence({
+          scopedDb,
+          sourceId,
+          leaseToken: lease.leaseToken,
+          evidence: [{ candidate: await decisionRow(id), presence }],
+        });
+        expect(stamped.has(id)).toBe(true);
+      } finally {
+        await lease.release();
+      }
+    };
+    const writeRedistribution = async ({ id }: Replacement) => {
+      const previous = (await decisionRow(id)).sourceRedistribution;
+      const [source] = await db
+        .update(caseLawSources)
+        .set({
+          descriptor: {
+            license: "restricted",
+            attribution: null,
+            allowsRedistribution: false,
+            allowsDerivedAi: false,
+          },
+        })
+        .where(eq(caseLawSources.id, sourceId))
+        .returning({ epoch: caseLawSources.redistributionEpoch });
+      const cursor = JSON.stringify({
+        sourceId,
+        epoch: Number(source?.epoch),
+        writers: [],
+        after: null,
+      });
+      await scopedDb(
+        async (tx) => await mirrorSourceRedistributionStep(tx, cursor, 1000),
+      );
+      expect((await decisionRow(id)).sourceRedistribution).not.toBe(previous);
+    };
+    const writeListing = async (fixture: Replacement) => {
+      const rawHash = sourceFingerprint({ sourceRaw: "Přehled rozhodnutí" });
+      await publish(fixture, {
+        ...fixture.plan.input,
+        observationDetail: OBSERVATION_DETAIL.LISTING_ONLY,
+        rawHash,
+      });
+      expect((await decisionRow(fixture.id)).sourceObservationHash).toBe(
+        rawHash,
+      );
+    };
+    const writeComposition = async ({ id }: Replacement) => {
+      await scopedDb(
+        async (tx) =>
+          await detachSupplementsLeftOut(tx, {
+            sourceId,
+            decisionId: id,
+            supplements: [],
+          }),
+      );
+      expect(
+        await db
+          .select()
+          .from(supplements)
+          .where(eq(supplements.decisionId, id)),
+      ).toHaveLength(0);
+    };
+    const writers = {
+      slug: writeSlug,
+      trim: writeTrim,
+      analysis: writeAnalysis,
+      roster: writeRoster,
+      derivation: writeDerivation,
+      layout: writeLayout,
+      canary: writeCanary,
+      redistribution: writeRedistribution,
+      listing: writeListing,
+      composition: writeComposition,
+    } satisfies Record<Writer, (fixture: Replacement) => Promise<void>>;
+
+    const runWriters = async (order: readonly Writer[]) => {
+      const fixture = await replacement(order);
+      const { id, before, ctx, runId, plan } = fixture;
+
+      try {
+        for (const writer of order) {
+          // db-await-in-loop: each writer must observe the preceding commit.
+          await writers[writer](fixture);
+        }
+        const current = await decisionRow(id);
+        expect(
+          await restoreList(ctx, runId, { ...controls, apply: true }),
+        ).toBe(0);
+        const after = await decisionRow(id);
+        const {
+          projectionEpoch,
+          sourceObservationOrder,
+          updatedAt,
+          contentChangedAt,
+          parsedInputState,
+        } = after;
+        const graph = order.includes("derivation");
+        const expected = {
+          ...before,
+          slug: current.slug,
+          sourceObservationHash: current.sourceObservationHash,
+          sourceObservedAt: current.sourceObservedAt,
+          sourceRedistribution: current.sourceRedistribution,
+          ...(graph
+            ? { citationExtractionVersion: null, reviewExtractionVersion: null }
+            : {}),
+        };
+        expect(after).toEqual({
+          ...expected,
+          projectionEpoch,
+          sourceObservationOrder,
+          updatedAt,
+          contentChangedAt,
+          parsedInputState,
+        });
+        expect(projectionEpoch).toBeGreaterThan(current.projectionEpoch);
+        expect(sourceObservationOrder).toBeGreaterThan(
+          current.sourceObservationOrder ?? 0n,
+        );
+        expect(updatedAt.getTime()).toBeGreaterThanOrEqual(
+          current.updatedAt.getTime(),
+        );
+        expect(contentChangedAt).not.toEqual(current.contentChangedAt);
+        expect(parsedInputState).toBe(before.parsedInputState);
+        expect(await readPrior(ctx, id, after)).toEqual({
+          prior: plan.prior,
+          original: plan.original,
+        });
+        expect(
+          await db
+            .select()
+            .from(caseLawDecisionJudges)
+            .where(eq(caseLawDecisionJudges.decisionId, id)),
+        ).toHaveLength(0);
+        if (order.includes("composition")) {
+          expect(
+            await db
+              .select()
+              .from(supplements)
+              .where(eq(supplements.decisionId, id)),
+          ).toMatchObject([
+            { sourceDocumentId: id, mergedSourceHash: before.sourceHash },
+          ]);
+        }
+        if (graph) {
+          expect(await readOutgoing(id)).toHaveLength(0);
+          const sourceLease =
+            (await acquireCaseLawSourceIngestionLease({
+              sourceId,
+              scopedDb,
+            })) ?? panic("Missing lease");
+          try {
+            const visited: DecisionId[] = [];
+            const result = await replayCaseLawSource({
+              adapter: czNsAdapter,
+              sourceId,
+              scopedDb,
+              sourceLease,
+              scope: { type: "decision", decisionId: id },
+              fieldPreview: false,
+              pageSize: 1,
+              bound: { type: "all" },
+              corpus: ctx.corpus,
+              readStoredRaw: async () => await Promise.resolve(plan.original),
+              onRow: ({ row }) => {
+                visited.push(row.id);
+              },
+            });
+            expect(result.type).toBe("ran");
+            expect(visited).toEqual([id]);
+            expect((await decisionRow(id)).citationExtractionVersion).toBe(
+              CASE_LAW_CITATION_EXTRACTION_VERSION,
+            );
+          } finally {
+            await sourceLease.release();
+          }
+        }
+      } finally {
+        if (order.includes("roster")) {
+          await db
+            .delete(caseLawJudges)
+            .where(eq(caseLawJudges.nameKey, `senat-${id}`));
+        }
+        if (order.includes("redistribution")) {
+          await db
+            .update(caseLawSources)
+            .set({ descriptor: null })
+            .where(eq(caseLawSources.id, sourceId));
+        }
+      }
+    };
+    test.each(writerNames)(
+      "restore after %s",
+      async (writer) => await runWriters([writer]),
+    );
+    // timeout: six independent replacements, each with multiple committed writes and a restore.
+    test(
+      "case-law-reread-writer-orders",
+      async () => {
+        await assertProperty(
+          "case-law-reread-writer-orders",
+          fc.asyncProperty(
+            fc.shuffledSubarray(
+              writerNames.filter(
+                (name) => name !== "derivation" && name !== "redistribution",
+              ),
+              { minLength: 2, maxLength: 3 },
+            ),
+            runWriters,
+          ),
+          { numRuns: 6 },
+        );
+      },
+      { timeout: 30_000 },
+    );
     test("three outstanding leases reserve the source across workers", async () => {
       const { ctx, corpus, decisionIds } = await storedBatch(4);
       const { runId } = await seal({ ...ctx, corpus }, decisionIds);
