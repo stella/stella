@@ -27,6 +27,10 @@ import {
   lockSourceIdentitiesTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { writeDecisionMassime } from "@/api/handlers/case-law/ingestion/pipeline/decision-massime";
+import {
+  admitReplacementTx,
+  settleReplacementTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-reread";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { newDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import {
@@ -766,6 +770,21 @@ const writeDecisionRow = async (
       ) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
+      const replacement =
+        inputProvenance.type === "stored"
+          ? inputProvenance.replacement
+          : undefined;
+      const prior =
+        replacement === undefined
+          ? null
+          : await admitReplacementTx(tx, write, {
+              replacement,
+              set,
+              replacedState,
+            });
+      if (replacement !== undefined && prior === null) {
+        return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
+      }
       // The row and its identifiers change under the resolution write, which
       // reopens what the change answers differently before the citations
       // below are rewritten and settled. A status here ends the write.
@@ -801,6 +820,12 @@ const writeDecisionRow = async (
         projectionLock,
       });
       if (status === DECISION_ROW_WRITE_STATUS.APPLIED) {
+        if (replacement !== undefined && prior !== null) {
+          await settleReplacementTx(tx, replacement.item, {
+            state: "done",
+            priorSnapshot: prior,
+          });
+        }
         await clearOwnedUnreadDetail(tx, unread);
       }
       return status;

@@ -77,6 +77,7 @@ import {
   caseLawReconciliationWalks,
   caseLawReplayBatches,
   caseLawRereadItems,
+  caseLawRereadRuns,
   caseLawSources,
   chatRunLogs,
   chatThreads,
@@ -5321,7 +5322,9 @@ declare const ORGANIZATION_REFERENCE_HELD: unique symbol;
  * opened (`holdOrganizationReference`).
  */
 export type OrganizationReferenceTransaction<TTx extends object = Transaction> =
-  TTx & { readonly [ORGANIZATION_REFERENCE_HELD]: true };
+  TTx & {
+    readonly [ORGANIZATION_REFERENCE_HELD]: true;
+  };
 
 const organizationReferenceTransactions = new WeakSet<object>();
 
@@ -8300,6 +8303,41 @@ export const lockDocxSuggestions = async (
     .limit(limit)
     .for("update");
 
+/** Lock after the decision, in the same order as removal and withdrawal. */
+export const lockPendingReplacementTx = async (
+  tx: Pick<Transaction, "select">,
+  {
+    sourceId,
+    decisionId,
+    item,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    decisionId: SafeId<"caseLawDecision">;
+    item: { runId: SafeId<"caseLawRereadRun">; seq: number };
+  },
+) =>
+  (
+    await tx
+      .select({ seq: caseLawRereadItems.seq })
+      .from(caseLawRereadItems)
+      .innerJoin(
+        caseLawRereadRuns,
+        eq(caseLawRereadRuns.id, caseLawRereadItems.runId),
+      )
+      .where(
+        and(
+          eq(caseLawRereadItems.runId, item.runId),
+          eq(caseLawRereadItems.seq, item.seq),
+          eq(caseLawRereadItems.decisionId, decisionId),
+          eq(caseLawRereadItems.state, "pending"),
+          eq(caseLawRereadRuns.sourceId, sourceId),
+          isNotNull(caseLawRereadRuns.sealedAt),
+        ),
+      )
+      .limit(1)
+      .for("update", { of: caseLawRereadItems })
+  ).length === 1;
+
 /**
  * Lock re-read items holding a kept prior-row snapshot for the given decisions
  * in deterministic `(run_id, seq)` order — matching the decision-mark trigger
@@ -8335,6 +8373,7 @@ export const lockRereadItemsForClearTx = async (
  */
 export const lockExpiredRereadItemsForClearTx = async (
   tx: Pick<Transaction, "select">,
+  candidates: SQL,
   limit: number,
 ) =>
   await tx
@@ -8345,6 +8384,7 @@ export const lockExpiredRereadItemsForClearTx = async (
     .from(caseLawRereadItems)
     .where(
       and(
+        candidates,
         isNotNull(caseLawRereadItems.priorSnapshot),
         sql`${caseLawRereadItems.priorExpiresAt} <= now()`,
       ),
