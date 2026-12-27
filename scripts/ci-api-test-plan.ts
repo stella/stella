@@ -85,24 +85,26 @@ const hasTestDurations = (file: string) =>
   ).unwrapOr(false);
 
 /**
- * A selection needs the generated sources to follow imports and the recorded
- * durations to size its shards. Without either, every test runs.
+ * A selection needs the generated sources to follow imports: without them
+ * every test runs. The recorded durations only size its shards, so without
+ * them the same files run on shards sized by their number.
  */
 export const selectCiApiTests = ({
   changed,
-  durationPath,
+  durationPath = "",
   root,
   runtimeSourcesReady,
 }: SelectCiApiTestsOptions): ApiTestImpact => {
-  if (
-    !runtimeSourcesReady ||
-    durationPath === undefined ||
-    !hasTestDurations(durationPath)
-  ) {
+  if (!runtimeSourcesReady) {
     console.log(
-      "::warning::Generated API sources or test durations are missing; running every API test.",
+      "::warning::Generated API sources are missing; running every API test.",
     );
     return allApiTests();
+  }
+  if (!hasTestDurations(durationPath)) {
+    console.log(
+      "::warning::API test durations are missing; sizing shards by the number of files.",
+    );
   }
   return selectApiTestImpact({
     changed,
