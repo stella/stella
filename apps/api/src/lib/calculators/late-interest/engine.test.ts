@@ -34,6 +34,7 @@ const request = (
   dueDate: "2024-06-20",
   endDate: "2024-08-15",
   payments: [],
+  expenses: [],
   ...overrides,
 });
 

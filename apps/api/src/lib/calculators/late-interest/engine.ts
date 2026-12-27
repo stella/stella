@@ -62,7 +62,7 @@ export type LateInterestRequest = {
    * The creditor's recoverable legal expenses, by the day each arose; Germany
    * only. A payment settles those that arose by its day before interest.
    */
-  expenses?: readonly { date: string; amount: string }[];
+  expenses: readonly { date: string; amount: string }[];
 };
 
 const LATE_INTEREST_ASSUMPTION_CODES = [
@@ -397,15 +397,14 @@ const validate = (
       "A partial payment must fall after the due date and on or before the end date; reduce the principal for one made earlier",
     unusable: "A payment must be a positive decimal with at most two decimals",
   });
-  const requestedExpenses = request.expenses ?? [];
-  if (requestedExpenses.length > 0 && request.jurisdiction !== "DE") {
+  if (request.expenses.length > 0 && request.jurisdiction !== "DE") {
     issues.push({
       path: "expenses",
       code: "not_supported",
       message: "Legal expenses are calculated for Germany only",
     });
   }
-  const expenses = readDatedAmounts(requestedExpenses, {
+  const expenses = readDatedAmounts(request.expenses, {
     ...window,
     path: "expenses",
     outside:
@@ -690,7 +689,7 @@ const germanAssumptions = ({
   relationship,
   currency,
   payments,
-  expenses = [],
+  expenses,
 }: LateInterestRequest): readonly LateInterestAssumption[] => [
   // § 288 Abs. 2 BGB: nine points only on an Entgeltforderung.
   ...(relationship === "commercial"
