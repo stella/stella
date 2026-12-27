@@ -644,6 +644,6 @@ describe("work obligation transitions", () => {
         where: { id: { eq: entityId } },
         columns: { status: true },
       }),
-    ).toEqual({ status: "open" });
+    ).toEqual({ status: "in_progress" });
   });
 });
