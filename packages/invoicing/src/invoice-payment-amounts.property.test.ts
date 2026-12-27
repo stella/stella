@@ -10,6 +10,7 @@ import {
   invoiceAmountDue,
   invoicePaymentAmounts,
   invoicePaymentState,
+  invoiceReceivableTotals,
   invoiceSettlement,
   isInvoiceSettled,
   paidAmountOf,
@@ -186,4 +187,49 @@ describe("invoice payment amounts properties", () => {
       ),
     );
   });
+});
+
+test("open and overdue amounts reconcile per currency in any invoice order", () => {
+  assertProperty(
+    "open and overdue amounts reconcile per currency in any invoice order",
+    fc.property(
+      fc.array(
+        fc.record({
+          currency: fc.constantFrom("CZK", "EUR", "USD"),
+          dueDate: fc.constantFrom(
+            null,
+            "2024-02-29",
+            "2024-03-01",
+            "2024-03-02",
+          ),
+          outstandingAmount: fc.integer({ min: 1, max: 1_000_000 }),
+        }),
+      ),
+      (items) => {
+        const today = "2024-03-01";
+        const overdue = items.filter(({ dueDate }) => dueDate === "2024-02-29");
+        const totals = (rows: typeof items) =>
+          [...new Set(rows.map(({ currency }) => currency))]
+            .toSorted()
+            .map((currency) => {
+              let amount = 0;
+              for (const row of rows) {
+                if (row.currency === currency) {
+                  amount += row.outstandingAmount;
+                }
+              }
+              return { currency, amountCents: cents(amount) };
+            });
+        const expected = {
+          amounts: totals(items),
+          overdueAmounts: totals(overdue),
+          overdueCount: overdue.length,
+        };
+        expect(invoiceReceivableTotals(items, today)).toEqual(expected);
+        expect(invoiceReceivableTotals(items.toReversed(), today)).toEqual(
+          expected,
+        );
+      },
+    ),
+  );
 });
