@@ -411,6 +411,7 @@ const SHARED_KEYBOARD_SOURCES = [
 export const KEYBOARD_SOURCES = [
   ...SHARED_KEYBOARD_SOURCES.map((file) => path.basename(file)),
   "KeyboardViewController.swift",
+  "KeyboardDictationControl.swift",
   "KeyboardRendering.swift",
   "KeyboardViewLayout.swift",
   "KeyboardTimerControl.swift",
