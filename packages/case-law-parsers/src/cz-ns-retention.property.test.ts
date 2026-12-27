@@ -112,17 +112,22 @@ const captionTitleLines = fc.array(
   { minLength: 1, maxLength: 4 },
 );
 
-const parseCaption = (lines: readonly string[]) => {
-  const runs = lines
-    .map((line) => `<font face="Arial CE">${line} </font><br>\n<br>\n`)
-    .join("");
-  return parseNsDecisionHtml({
+const parseBody = (body: string) =>
+  parseNsDecisionHtml({
     documentId: "property-fixture",
     webUrl: "https://example.test/detail",
     printUrl: "https://example.test/print",
     webHtml: "",
-    printHtml: `<html><body><table id="box-table-a"><tr><td>Soud:</td><td>NS</td></tr></table><br><p><br>${runs}<font face="Arial CE">Nejvyšší soud České republiky rozhodl v senátě takto:</font><br></p></body></html>`,
+    printHtml: `<html><body><table id="box-table-a"><tr><td>Soud:</td><td>NS</td></tr></table>${body}</body></html>`,
   });
+
+const parseCaption = (lines: readonly string[]) => {
+  const runs = lines
+    .map((line) => `<font face="Arial CE">${line} </font><br>\n<br>\n`)
+    .join("");
+  return parseBody(
+    `<br><p><br>${runs}<font face="Arial CE">Nejvyšší soud České republiky rozhodl v senátě takto:</font><br></p>`,
+  );
 };
 
 const withoutWhitespace = (text: string): string => text.replaceAll(/\s/gu, "");
@@ -203,3 +208,76 @@ test(
   },
   propertyTestTimeout(30_000),
 );
+
+test(
+  "a title set directly behind the docket stays whole",
+  () => {
+    assertProperty(
+      "a title set directly behind the docket stays whole",
+      fc.property(
+        captionPreamble,
+        captionCaseNumber,
+        fc.constantFrom("", "-123"),
+        fc.constantFrom(
+          "ČESK Á REPUBLIKA ROZSUDEK",
+          "ČESKÁ REPUBLIKA",
+          "ROZSUDEK",
+          "U S N E S E N Í",
+          "JMÉNEM REPUBLIKY",
+        ),
+        (preamble, caseNumber, sheet, title) => {
+          const docket = `${caseNumber}${sheet}`;
+          const { blocks } = parseCaption([
+            `${preamble ?? ""} ${docket}${title}`,
+          ]).documentAst;
+          const at = blocks.findIndex(
+            (block) => "role" in block && block.role === "case-number",
+          );
+          expect(blocks.at(at)?.plainText).toBe(docket);
+          expect(withoutWhitespace(blocks.at(at + 1)?.plainText ?? "")).toBe(
+            withoutWhitespace(title),
+          );
+        },
+      ),
+    );
+  },
+  propertyTestTimeout(30_000),
+);
+
+test(
+  "whitespace between inline elements separates words, not spaced letters",
+  () => {
+    assertProperty(
+      "whitespace between inline elements separates words, not spaced letters",
+      fc.property(
+        // At most three, so single letters stay words of their own.
+        fc.array(fc.constantFrom("a", "v", "řízení", "těchto", ",", "a)"), {
+          minLength: 2,
+          maxLength: 3,
+        }),
+        fc.constantFrom("ROZSUDEK", "takto"),
+        fc.constantFrom("b", "i", "span"),
+        fc.constantFrom(" ", "\n\t", "\u00a0", " \u00a0 "),
+        (words, spaced, tag, gap) => {
+          const read = (parts: readonly string[]) =>
+            parseBody(parts.map((part) => `<${tag}>${part}</${tag}>`).join(gap))
+              .fulltext;
+          expect(read(words)).toBe(words.join(" "));
+          expect(read(spaced.match(/\p{L}/gu) ?? [])).toBe(spaced);
+        },
+      ),
+    );
+  },
+  propertyTestTimeout(30_000),
+);
+
+test.each([
+  ["<b>s o u d</b> v Brně", "soud v Brně"],
+  ["v <b>B r n ě</b>", "v Brně"],
+  ["<b>a</b> <b>z a m í t á</b>", "a zamítá"],
+  ["<b>a&nbsp;</b> <b>v</b>", "a\u00a0v"],
+  ["<b>slovo</b><b>,</b>", "slovo,"],
+  ["<b>První</b> <br> <b>druhý</b>", "První\ndruhý"],
+])("reads the printed spacing of %s", (html, expected) => {
+  expect(parseBody(html).fulltext).toBe(expected);
+});

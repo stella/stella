@@ -450,6 +450,34 @@ const isCentered = (el: cheerio.Cheerio<AnyNode>): boolean => {
   return false;
 };
 
+const SPACED_LETTERS_MIN = 4;
+
+/** Elements of one letter each beside `gap`, with only whitespace between. */
+const letterElementsBeside = (
+  $: cheerio.CheerioAPI,
+  gap: AnyNode,
+  side: "prev" | "next",
+): number => {
+  let count = 0;
+  let node = gap[side];
+  while (node && count < SPACED_LETTERS_MIN) {
+    if (isTag(node) && /^\p{L}$/u.test(visibleHtmlText($(node)))) {
+      count += 1;
+    } else if (!isText(node) || node.data.trim() !== "") {
+      break;
+    }
+    node = node[side];
+  }
+  return count;
+};
+
+/** `<b>R</b> <b>O</b> <b>Z</b> …`: the gap spaces letters, not words. */
+const isLetterGap = ($: cheerio.CheerioAPI, gap: AnyNode): boolean => {
+  const before = letterElementsBeside($, gap, "prev");
+  const after = letterElementsBeside($, gap, "next");
+  return before > 0 && after > 0 && before + after >= SPACED_LETTERS_MIN;
+};
+
 export const extractRawChunks = ($: cheerio.CheerioAPI): RawChunk[] => {
   const chunks: RawChunk[] = [];
 
@@ -514,8 +542,12 @@ export const extractRawChunks = ($: cheerio.CheerioAPI): RawChunk[] => {
   // Flushed on block-level boundaries (<p>, <div>, <table>).
   let inlineBuffer: Inline[] = [];
   let bufferCentered = false;
+  // Whitespace since the last inline, written once another inline follows:
+  // before a break or a block it is only the page's indentation.
+  let pendingSpace = false;
 
   const flushBuffer = () => {
+    pendingSpace = false;
     if (inlineBuffer.length === 0) {
       return;
     }
@@ -528,6 +560,14 @@ export const extractRawChunks = ($: cheerio.CheerioAPI): RawChunk[] => {
     if (centered) {
       bufferCentered = true;
     }
+    if (
+      pendingSpace &&
+      /\S$/u.test(inlinesToPlainText(inlineBuffer.slice(-1))) &&
+      /^\S/u.test(inlinesToPlainText(inlines))
+    ) {
+      inlineBuffer.push({ type: "text", text: " " });
+    }
+    pendingSpace = false;
     pushEach(inlineBuffer, inlines);
   };
 
@@ -536,6 +576,8 @@ export const extractRawChunks = ($: cheerio.CheerioAPI): RawChunk[] => {
       const text = node.data;
       if (text.trim()) {
         appendToBuffer([{ type: "text", text }], parentCentered);
+      } else if (text !== "" && !isLetterGap($, node)) {
+        pendingSpace = true;
       }
       return;
     }
@@ -815,8 +857,20 @@ const shouldMerge = (prev: Block, next: Block): prev is ParagraphBlock => {
   return false;
 };
 
-const EMBEDDED_CASE_NUMBER_RE =
-  /(?<!\w)(?<caseNumber>\d+\s+\w+\s+\d+\/\d{4}\S*)/u;
+/** A word a caption's title opens with, whatever its spacing. */
+const TITLE_START = [
+  ...DECISION_TYPE_WORDS,
+  "ČESKÁREPUBLIKA",
+  "JMÉNEMREPUBLIKY",
+  "JMÉNEMČESKÉREPUBLIKY",
+]
+  .map((word) => word.replaceAll(/(?<=.)(?=.)/gu, () => String.raw`\s*`))
+  .join("|");
+/** The number ends where a title is set directly behind its last digit. */
+const EMBEDDED_CASE_NUMBER_RE = new RegExp(
+  String.raw`(?<!\w)(?<caseNumber>\d+\s+\w+\s+\d+\/\d{4}(?:(?:-\d+)?(?=${TITLE_START})|\S*))`,
+  "u",
+);
 /** Capitals and spaces only, the way a caption prints its title lines. */
 const CAPTION_TITLE_RE = /^[\p{Lu}\s]+$/u;
 const MIN_CAPTION_TITLE_LETTERS = 5;
