@@ -250,6 +250,9 @@ export const useDictation = (
     kept,
     field,
     onText,
+    onPartly: () => {
+      setNotice("failed");
+    },
     disabled,
   });
 
@@ -506,9 +509,6 @@ const settleGathered = ({
 }) => {
   switch (gathered.type) {
     case "text":
-      if (gathered.partly) {
-        setNotice("failed");
-      }
       if (kept === null) {
         deliver(gathered.dictated);
       } else {
@@ -564,27 +564,41 @@ const useKeptControls = ({
   kept,
   field,
   onText,
+  onPartly,
   disabled,
 }: {
   kept: KeptDictations | null;
   field: DictationField;
   onText: (dictated: Dictated) => void;
+  /** Something said is missing from the text, or from a dictation without one. */
+  onPartly: () => void;
   disabled: boolean;
 }) => {
   const [owner] = useState(randomUUID);
   // The latest `onText` and whether the field takes text, for a dictation
   // that ends after a render changed them.
-  const deliver = useLatest(onText);
+  const deliver = useLatest((dictated: Dictated) => {
+    onText(dictated);
+    if (dictated.partly) {
+      onPartly();
+    }
+  });
+  const nothingLeft = useLatest(onPartly);
   const taking = useLatest(!disabled);
   useExternalSyncEffect(
     () =>
-      kept?.own(owner, (dictated) => {
-        if (taking.current) {
-          deliver.current(dictated);
-        }
-        return taking.current;
+      kept?.own(owner, {
+        deliver: (dictated) => {
+          if (taking.current) {
+            deliver.current(dictated);
+          }
+          return taking.current;
+        },
+        onNothingLeft: () => {
+          nothingLeft.current();
+        },
       }),
-    [kept, owner, deliver, taking],
+    [kept, owner, deliver, nothingLeft, taking],
   );
   const views = useSyncExternalStore(
     kept?.subscribe ?? NO_SUBSCRIPTION,
@@ -918,12 +932,7 @@ const nextStop = (current: Run, { durationMillis, metering }: Reading) => {
 
 /** What a finished dictation comes to. */
 type Gathered =
-  /** Its text, `partly` when the system lost a piece on the way. */
-  | {
-      readonly type: "text";
-      readonly dictated: Dictated;
-      readonly partly: boolean;
-    }
+  | { readonly type: "text"; readonly dictated: Dictated }
   | { readonly type: "nothing"; readonly notice: "failed" | "silent" }
   /**
    * A piece could not be transcribed: the dictation is kept, and retries
@@ -962,7 +971,7 @@ const gatherText = async (
           case "failed":
             return [{ type: "audio", uri: outcome.uri }];
           case "lost":
-            return [];
+            return [{ type: "lost" }];
           default:
             outcome satisfies never;
             return panic("A piece came to no known outcome");
@@ -995,7 +1004,7 @@ const gatherText = async (
     joined,
     locale: current.locale,
   });
-  return { type: "text", dictated, partly };
+  return { type: "text", dictated: { ...dictated, partly } };
 };
 
 /**

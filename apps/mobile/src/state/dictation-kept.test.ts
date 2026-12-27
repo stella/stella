@@ -136,6 +136,7 @@ describe("kept dictations", () => {
         type: "recovered",
         text: "Done.",
         names: [],
+        partly: false,
         recoveredAt: 5000,
       },
     };

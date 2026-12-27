@@ -44,7 +44,9 @@ export type KeptPiece =
   /** Transcribed already. */
   | { readonly type: "text"; readonly text: string }
   /** The recording still to transcribe: a file in the dictation's folder. */
-  | { readonly type: "audio"; readonly file: string };
+  | { readonly type: "audio"; readonly file: string }
+  /** Something may have been said that no recording holds. */
+  | { readonly type: "lost" };
 
 /** Why a refused dictation waits, where the person can do more than retry. */
 const KEPT_REFUSALS = ["model"] as const;
@@ -66,6 +68,8 @@ type KeptState =
       readonly text: string;
       /** The matter's names it was transcribed with, for how it is pasted. */
       readonly names: readonly string[];
+      /** Whether something said is missing from it. */
+      readonly partly: boolean;
       readonly recoveredAt: number;
     };
 
@@ -98,6 +102,7 @@ const pieceSchema = v.variant("type", [
     // A file name inside the dictation's own folder, never a path.
     file: v.pipe(v.string(), v.regex(/^[\w.-]+$/u)),
   }),
+  v.object({ type: v.literal("lost") }),
 ]);
 
 export const keptDictationSchema = v.object({
@@ -134,6 +139,8 @@ export const keptDictationSchema = v.object({
       type: v.literal("recovered"),
       text: v.string(),
       names: v.array(v.string()),
+      // Kept before this was: nothing known to be missing.
+      partly: v.optional(v.boolean(), false),
       recoveredAt: v.number(),
     }),
   ]),
@@ -230,7 +237,7 @@ export const withTranscribed = (
   texts: ReadonlyMap<string, string>,
 ): KeptPiece[] =>
   pieces.map((piece) => {
-    if (piece.type === "text") {
+    if (piece.type !== "audio") {
       return piece;
     }
     const text = texts.get(piece.file);
@@ -246,7 +253,13 @@ export const transcribedTexts = (
     if (piece.type === "audio") {
       return null;
     }
-    texts.push(piece.text);
+    if (piece.type === "text") {
+      texts.push(piece.text);
+    }
   }
   return texts;
 };
+
+/** Whether something said is in none of the pieces. */
+export const lacksPiece = (pieces: readonly KeptPiece[]): boolean =>
+  pieces.some(({ type }) => type === "lost");
