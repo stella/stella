@@ -102,11 +102,13 @@ describe("route error lifecycle diagnostics", () => {
     const reported = errors.at(0)?.error;
     expect(reported).toBeInstanceOf(RouteCancelledReadError);
     expect(reported).not.toBeInstanceOf(CancelledError);
-    expect(reported).toMatchObject({
-      cause: cancelled,
-      reference: FIRST_REFERENCE,
-      routeTemplate: ROUTE_TEMPLATE,
-    });
+    expect(reported).toEqual(
+      expect.objectContaining({
+        cause: cancelled,
+        reference: FIRST_REFERENCE,
+        routeTemplate: ROUTE_TEMPLATE,
+      }),
+    );
     expect(errors.at(0)?.context).toEqual({
       reference: FIRST_REFERENCE,
       type: "recovery",

@@ -88,12 +88,14 @@ test("hold refusals retain the shared HTTP MCP and CLI conflict code", () => {
       cause: error,
     }),
   ]) {
-    expect(resolveHandlerError(wrapped)).toMatchObject({
-      status: 409,
-      code: LEGAL_HOLD_ACTIVE,
-      cause: error,
-      issues: [{ path: holdId, code: "matter" }],
-    });
+    expect(resolveHandlerError(wrapped)).toEqual(
+      expect.objectContaining({
+        status: 409,
+        code: LEGAL_HOLD_ACTIVE,
+        cause: error,
+        issues: [expect.objectContaining({ path: holdId, code: "matter" })],
+      }),
+    );
   }
   expect(legalHoldRefusal(error)).toMatchObject({
     status: 409,
