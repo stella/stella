@@ -12,6 +12,7 @@ import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnBudget } from "@stll/chat-limits";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatTurns } from "@/api/db/schema";
@@ -27,7 +28,10 @@ import type {
   IncomingUserContext,
 } from "@/api/handlers/chat/chat-schema";
 import { reapOwnerlessChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
-import { relinquishChatTurnRuns } from "@/api/handlers/chat/chat-turn-run";
+import {
+  processChatTurnOwnership,
+  relinquishChatTurnRuns,
+} from "@/api/handlers/chat/chat-turn-run";
 import type { LocalChatRun } from "@/api/handlers/chat/local-run-chunks";
 import { decodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
@@ -2280,7 +2284,23 @@ export const createApprovalHarness = ({
     close: async () =>
       await measure("close", async () => {
         try {
-          await relinquishChatTurnRuns({ type: "end" });
+          // A run another file of this process left open never ends.
+          const ended = await Result.tryPromise(
+            async () =>
+              await withTimeout(
+                async () => await relinquishChatTurnRuns({ type: "end" }),
+                {
+                  label: "chat-harness-end-runs",
+                  timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
+                },
+              ),
+          );
+          if (Result.isError(ended)) {
+            panic(
+              `Chat runs did not end; still open in threads: ${processChatTurnOwnership.runThreadIds().join(", ")}`,
+              ended.error,
+            );
+          }
           await Promise.all(abandonedReads);
         } finally {
           fetchInstallation.restore();
