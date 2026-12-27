@@ -596,6 +596,19 @@ describe("what a skill's readers learn", () => {
     expect(
       (await readReview(colleague()))?.items.map((entry) => entry.citation),
     ).toEqual(["clause 8.2", "clause 9"]);
+    const extra =
+      (await readReview(editor))?.items.find(
+        (entry) => entry.citation === "clause 9",
+      ) ?? panic("Expected the additional citation");
+    expect((await measureCheck(extra.key)).statements).toBe(
+      firstWrite.statements,
+    );
+    expect(events).toHaveLength(2);
+    expect(await readReview(colleague())).toMatchObject({
+      checked: 2,
+      open: 0,
+      stella: 1,
+    });
     await repeat(partial.updatedAt, false);
     const rechecked = await readReview(colleague());
     expect(rechecked).toMatchObject({ checked: 1, open: 0, stella: 1 });
@@ -610,7 +623,7 @@ describe("what a skill's readers learn", () => {
       handlerFailure(await decide(editor, item.key, true, version))?.code,
     ).toBe(409);
     succeeded(await decide(editor, checked.key, false, version));
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(3);
     expect(await readReview(colleague())).toMatchObject({
       checked: 0,
       open: 1,
@@ -620,9 +633,7 @@ describe("what a skill's readers learn", () => {
       (await readReview(editor))?.items.at(0) ??
       panic("Expected an open citation");
     expect(reopened.key).not.toBe(item.key);
-    expect((await measureCheck(reopened.key)).statements).toBe(
-      firstWrite.statements,
-    );
+    succeeded(await decide(editor, reopened.key, true, version));
     await testDb
       .update(agentSkills)
       .set({
