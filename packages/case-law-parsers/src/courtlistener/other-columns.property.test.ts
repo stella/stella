@@ -202,6 +202,42 @@ describe("columns of one opinion", () => {
     }
   });
 
+  test("recording preserves reciprocal returns across inline markup", () => {
+    assertProperty(
+      "recording preserves reciprocal returns across inline markup",
+      fc.property(
+        fc.constantFrom("1", "[1]", "*", "†"),
+        fc.boolean(),
+        fc.array(fc.constantFrom("strong", "sup", "em"), { maxLength: 4 }),
+        (label, arrow, tags) => {
+          const printed = arrow ? "↩" : label;
+          let content = printed;
+          for (const tag of tags) {
+            content = `<${tag}>${content}</${tag}>`;
+          }
+          const row = opinionRow({
+            html: `<p>${FACTS}<a id="r" href="#n">${label}</a></p><div class="footnote" id="n" label="${label}"><a href="#r">${content}</a><p>${NOTE}</p></div>`,
+          });
+          const opinions = [{ row, type: "020lead" }] as const;
+          const ordinary = composeCourtListenerText(opinions);
+          expect(ordinary.status).toBe("parsed");
+          const labels: string[] = [];
+          const recorded = composeCourtListenerText(opinions, {}, (fields) => {
+            for (const field of fields) {
+              for (const entry of field.entries) {
+                if (entry.kind === "note-return") {
+                  labels.push(entry.label);
+                }
+              }
+            }
+          });
+          expect(recorded).toEqual(ordinary);
+          expect(labels).toEqual([printed]);
+        },
+      ),
+    );
+  });
+
   test("recording is separate and partitions each selected field in bytes", () => {
     for (const columns of [
       { html: html("§ 2 &amp; 3", FACTS, ORDER) },
@@ -1208,10 +1244,20 @@ test(
           const decision = textOf(read.blocks);
           // Exactly the first columns, but for captions the front matter prints.
           const shown = rows.flatMap((columns, index) => {
-            const [first] = columns;
-            const removed =
-              read.opinions[index]?.duplicateCaptionParagraphs ?? 0;
-            return (first?.held ?? []).slice(removed);
+            const first = columns.at(0) ?? panic("The opinion has no column");
+            const structured =
+              first.format !== "xml_harvard" && first.format !== "plain_text";
+            const start = first.held.findIndex(
+              ({ text, element }) =>
+                text !== caption ||
+                (structured && (element === "h2" || element === "td")),
+            );
+            // An all-caption opinion keeps its only structural unit.
+            const removed = Math.max(0, start);
+            expect(read.opinions[index]?.duplicateCaptionParagraphs).toBe(
+              removed,
+            );
+            return first.held.slice(removed);
           });
           expect(wordsIn(decision)).toEqual(
             wordsIn([caption ?? "", joined(shown)].join("\n\n")),

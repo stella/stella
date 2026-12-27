@@ -18,20 +18,22 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
  * when exactly one is. Every other call keeps its words, unlinked.
  */
 const MARKS: readonly string[] = ["1", "2", "3", "*", "†"];
-const document = fc.record({
-  marks: fc.array(fc.constantFrom(...MARKS), { minLength: 1, maxLength: 5 }),
-  calls: fc.array(
-    fc.oneof(
-      fc.record({ kind: fc.constant("id" as const), note: fc.nat(4) }),
-      fc.record({
-        kind: fc.constant("mark" as const),
-        mark: fc.constantFrom(...MARKS, "9"),
-      }),
+const document = (mark: fc.Arbitrary<string | null>) =>
+  fc.record({
+    marks: fc.array(mark, { minLength: 1, maxLength: 5 }),
+    calls: fc.array(
+      fc.oneof(
+        fc.record({ kind: fc.constant("id" as const), note: fc.nat(4) }),
+        fc.record({
+          kind: fc.constant("mark" as const),
+          mark: fc.constantFrom(...MARKS, "9"),
+        }),
+      ),
+      { maxLength: 8 },
     ),
-    { maxLength: 8 },
-  ),
-});
-type Generated = typeof document extends fc.Arbitrary<infer T> ? T : never;
+  });
+type Generated =
+  ReturnType<typeof document> extends fc.Arbitrary<infer T> ? T : never;
 
 type Expected = { readonly linked: [string, string][]; readonly text: string };
 
@@ -41,7 +43,7 @@ const expected = ({ marks, calls }: Generated): Expected => {
   for (const [index, call] of calls.entries()) {
     const note =
       call.kind === "id" ? call.note % marks.length : marks.indexOf(call.mark);
-    const mark = call.kind === "id" ? (marks[note] ?? "") : call.mark;
+    const mark = call.kind === "id" ? (marks[note] ?? "1") : call.mark;
     const unique =
       call.kind === "id" ||
       marks.filter((printed) => printed === call.mark).length === 1;
@@ -60,13 +62,14 @@ const xmlOf = ({ marks, calls }: Generated): string => {
         return ` w${index}<footnotemark>${call.mark}</footnotemark>`;
       }
       const note = call.note % marks.length;
-      return ` w${index}<a class="footnote" href="#fn${note + 1}" id="fn${note + 1}_ref">${marks[note] ?? ""}</a>`;
+      return ` w${index}<a class="footnote" href="#fn${note + 1}" id="fn${note + 1}_ref">${marks[note] ?? "1"}</a>`;
     })
     .join("");
   const notes = marks
-    .map(
-      (mark, index) =>
-        `<div class="footnote" id="fn${index + 1}" label="${mark}"><a class="footnote" href="#fn${index + 1}_ref">${mark}</a><p>Note ${index}.</p></div>`,
+    .map((mark, index) =>
+      mark === null
+        ? `<footnote id="fn${index + 1}"><p>Note ${index}.</p></footnote>`
+        : `<div class="footnote" id="fn${index + 1}" label="${mark}"><a class="footnote" href="#fn${index + 1}_ref">${mark}</a><p>Note ${index}.</p></div>`,
     )
     .join("");
   return `<opinion type="majority"><p>Held${body}</p>${notes}</opinion>`;
@@ -79,7 +82,7 @@ const htmlOf = ({ marks, calls }: Generated): string => {
         return ` w${index}<footnotemark>${call.mark}</footnotemark>`;
       }
       const note = call.note % marks.length;
-      return ` w${index}<sup id="r${index}"><a href="#n${note + 1}">${marks[note] ?? ""}</a></sup>`;
+      return ` w${index}<sup id="r${index}"><a href="#n${note + 1}">${marks[note] ?? "1"}</a></sup>`;
     })
     .join("");
   const notes = marks
@@ -128,7 +131,9 @@ const assertCalls = (parsed: FormatParse, generated: Generated) => {
   expect(parsed.text.counts.noteCalls.linked).toBe(oracle.linked.length);
   const calledNotes = new Set(oracle.linked.map(([href]) => href));
   expect(parsed.text.counts.noteCalls.uncalledNotes).toBe(
-    generated.marks.length - calledNotes.size,
+    generated.marks.filter(
+      (mark, index) => mark !== null && !calledNotes.has(`#o1-fn${index + 1}`),
+    ).length,
   );
 };
 
@@ -137,17 +142,20 @@ test(
   () => {
     assertProperty(
       "Harvard XML links each call that names exactly one note, and no other",
-      fc.property(document, (generated) => {
-        assertCalls(
-          parseHarvardXml({
-            text: xmlOf(generated),
-            prefix: "o1",
-            rowType: "020lead",
-            budget: createTextBudget(),
-          }),
-          generated,
-        );
-      }),
+      fc.property(
+        document(fc.option(fc.constantFrom(...MARKS))),
+        (generated) => {
+          assertCalls(
+            parseHarvardXml({
+              text: xmlOf(generated),
+              prefix: "o1",
+              rowType: "020lead",
+              budget: createTextBudget(),
+            }),
+            generated,
+          );
+        },
+      ),
     );
   },
   propertyTestTimeout(10_000),
@@ -158,7 +166,7 @@ test(
   () => {
     assertProperty(
       "CourtListener HTML links each call that names exactly one note, and no other",
-      fc.property(document, (generated) => {
+      fc.property(document(fc.constantFrom(...MARKS)), (generated) => {
         assertCalls(
           COURTLISTENER_HTML_PARSERS.html_with_citations({
             text: htmlOf(generated),

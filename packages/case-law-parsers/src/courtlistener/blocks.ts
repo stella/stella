@@ -719,10 +719,9 @@ const markNoteCalls = (
       result.ambiguous += 1;
       continue;
     }
-    if (
-      noteMarkOf(courtListenerNodeText(element)) !==
-      noteMarkOf(vocabulary.footnote(note)?.label ?? "")
-    ) {
+    const printed = noteMarkOf(courtListenerNodeText(element));
+    const label = noteMarkOf(vocabulary.footnote(note)?.label ?? "");
+    if (printed && label && printed !== label) {
       continue;
     }
     const number = String(result.targets.size + 1);

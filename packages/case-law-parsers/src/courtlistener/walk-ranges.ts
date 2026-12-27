@@ -46,38 +46,29 @@ export const applyEdits = (raw: string, edits: Edit[]) => {
   return { text, shift };
 };
 
+type RemovedReturn = {
+  anchor: Element;
+  sourceId: string;
+  label: string;
+};
+
 // HTML locations refer to the escaped, sometimes wrapped fragment. XML
 // indices are inclusive and start after the declaration.
 export class WalkRanges {
   readonly spans = new Map<number, Range>();
-  private readonly returns = new WeakMap<
-    Element,
-    { anchor: Element; sourceId: string }[]
-  >();
-  remove({
-    note,
-    anchor,
-    sourceId,
-  }: {
-    note: Element;
-    anchor: Element;
-    sourceId: string;
-  }) {
+  private readonly returns = new WeakMap<Element, RemovedReturn[]>();
+  remove({ note, ...entry }: RemovedReturn & { note: Element }) {
     const removed = this.returns.get(note) ?? [];
-    removed.push({ anchor, sourceId });
+    removed.push(entry);
     this.returns.set(note, removed);
   }
   begin(note: Element) {
-    for (const { anchor, sourceId } of this.returns.get(note) ?? []) {
+    for (const { anchor, sourceId, label } of this.returns.get(note) ?? []) {
       this.add(anchor, {
         kind: "return",
         sourceId,
         call: anchor.attribs["href"]?.slice(1) ?? "",
-        label: anchor.children
-          .filter(isText)
-          .map((node) => node.data)
-          .join("")
-          .trim(),
+        label,
       });
     }
   }

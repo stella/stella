@@ -321,12 +321,9 @@ const fieldRecord = ({
           const note = "note" in block ? block.note : undefined;
           if (
             !note?.noteId ||
-            note.label !== span.label ||
+            (note.label !== span.label && span.label !== "↩") ||
             !span.call ||
-            !span.sourceId ||
-            !/^(?:\[\d+[a-z]?\]|\(\d+[a-z]?\)|\d+[a-z]?|\([a-z]\)|[a-z]|[*†‡]+)$/iu.test(
-              span.label,
-            )
+            !span.sourceId
           ) {
             return "Unrecorded backlink";
           }

@@ -350,7 +350,7 @@ const prepareNotes = (
       ) {
         continue;
       }
-      ranges?.remove({ note, anchor, sourceId });
+      ranges?.remove({ note, anchor, sourceId, label: printed });
       removed += printed.length;
       returns.add(anchor);
     }
