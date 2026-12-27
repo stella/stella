@@ -59,7 +59,7 @@ const inspectorClaim = (sequence: number): DocxEditorClaim => ({
   bindings,
   canUnlock: true,
   document,
-  initialScrollTop: 420,
+  initialPosition: 420,
   isEditing: false,
   scaleOffset: undefined,
   sequence,
@@ -118,7 +118,7 @@ type ClaimChange =
   | "scaleOffset"
   | "propertyId"
   | "bindings"
-  | "initialScrollTop";
+  | "initialPosition";
 
 const changedClaim = (
   base: DocxEditorClaim,
@@ -135,9 +135,9 @@ const changedClaim = (
       return { ...base, document: { ...document, propertyId: "property-2" } };
     case "bindings":
       return { ...base, bindings: { onClose: () => undefined } };
-    case "initialScrollTop":
+    case "initialPosition":
       return base.slot === DOCX_EDITOR_SLOT.inspector
-        ? { ...base, initialScrollTop: 99 }
+        ? { ...base, initialPosition: 99 }
         : { ...base, canUnlock: !base.canUnlock };
     default:
       change satisfies never;
@@ -157,7 +157,7 @@ describe("hosted DOCX editor: claiming", () => {
           "scaleOffset",
           "propertyId",
           "bindings",
-          "initialScrollTop",
+          "initialPosition",
         ),
         (slot, change) => {
           const base = claimFor(slot, 1);

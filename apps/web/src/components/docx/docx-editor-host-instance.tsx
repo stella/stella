@@ -7,16 +7,14 @@
  * whole point. Moving the container with `Node.append` keeps the ProseMirror
  * view, the edit session, the collaboration room and the chat overlay alive —
  * Folio holds no iframe or shadow root and binds its observers to its own
- * refs. What a reparent does cost is the scroll offset and the DOM focus, and
- * Folio applies `initialScrollTop` only once per load, so this module restores
- * both itself.
+ * refs. The host restores focus and the place on the page after the move.
  */
 
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { DocxBrowserEditor } from "@/components/docx/docx-browser-editor";
 import { InspectorPdfErrorFallback } from "@/components/inspector/inspector-pdf-error-fallback";
@@ -36,6 +34,7 @@ import {
   isDocxEditorHostClaimed,
 } from "./docx-editor-host.logic";
 import type { DocxEditorSlotName } from "./docx-editor-host.logic";
+import { readDocxPosition, restoreDocxPosition } from "./docx-reading-position";
 
 /** The docked pane draws its own error surface; the full view keeps the
  *  editor's. Total over the slot vocabulary. */
@@ -75,17 +74,45 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
   const setAttachedSlot = useDocxEditorHostStore((s) => s.setAttachedSlot);
   const [container] = useState(createHostContainer);
 
+  const remember = useLatestCallback((top: number) => {
+    const position = readDocxPosition(container);
+    if (position !== undefined) {
+      claim?.bindings.onScrollTopChange?.(position);
+    } else if (
+      container.isConnected &&
+      !container.querySelector("[data-folio-scroll]")
+    ) {
+      claim?.bindings.onScrollTopChange?.(top);
+    }
+  });
+
   // The claim is read against the mounted slots, so `target` is null only while
   // no slot holds an element at all: the frame before the first slot registers
   // one, and the grace window. The instance then stays in its container.
   useExternalSyncEffect(() => {
     if (target === null || slot === undefined) {
-      return;
+      return undefined;
     }
+    const current = selectDocxEditorClaim(
+      useDocxEditorHostStore.getState(),
+      hostKey,
+    );
+    const live = readDocxPosition(container);
     if (container.parentElement !== target) {
       moveHostedEditor(container, target);
     }
     setAttachedSlot(hostKey, slot);
+    if (!current) {
+      return undefined;
+    }
+    return restoreDocxPosition(
+      container,
+      current.document.fileFieldId,
+      live ??
+        (current.slot === DOCX_EDITOR_SLOT.inspector
+          ? current.initialPosition
+          : undefined),
+    );
   }, [container, hostKey, setAttachedSlot, slot, target]);
 
   if (claim === null || !hostActionsRef) {
@@ -110,18 +137,15 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
         entityId={file.entityId}
         errorFallback={ERROR_FALLBACK_BY_SLOT[claim.slot]}
         fieldId={file.fileFieldId}
-        initialScrollTop={
-          claim.slot === DOCX_EDITOR_SLOT.inspector
-            ? claim.initialScrollTop
-            : undefined
-        }
         isEditing={claim.isEditing}
         onBlockedUnlock={bindings.onBlockedUnlock}
         onClose={bindings.onClose}
         onCompatibilityChange={bindings.onCompatibilityChange}
         onError={bindings.onError}
         onSaved={bindings.onSaved}
-        onScrollTopChange={bindings.onScrollTopChange}
+        onScrollTopChange={
+          bindings.onScrollTopChange === undefined ? undefined : remember
+        }
         onUnlockedChange={bindings.onUnlockedChange}
         propertyId={file.propertyId}
         scaleOffset={claim.scaleOffset}
@@ -134,16 +158,8 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
   );
 };
 
-/**
- * Reparent the live editor. A DOM move drops the scroll offset of every
- * scroller inside the moved subtree and blurs whatever was focused, so both
- * are captured first and written back — once synchronously, once after layout,
- * because the new parent's box is not measured yet in the same tick.
- */
+/** ProseMirror restores the selection when focus returns to its view. */
 const moveHostedEditor = (container: HTMLElement, target: HTMLElement) => {
-  const scrollers = [
-    ...container.querySelectorAll<HTMLElement>("[data-folio-scroll]"),
-  ].map((element) => ({ element, scrollTop: element.scrollTop }));
   const focused = document.activeElement;
   const refocus =
     focused instanceof HTMLElement && container.contains(focused)
@@ -152,16 +168,5 @@ const moveHostedEditor = (container: HTMLElement, target: HTMLElement) => {
 
   target.append(container);
 
-  const restore = () => {
-    for (const { element, scrollTop } of scrollers) {
-      if (element.scrollTop !== scrollTop) {
-        element.scrollTop = scrollTop;
-      }
-    }
-  };
-  restore();
-  requestAnimationFrame(restore);
-  // ProseMirror writes the DOM selection back from its own state when the
-  // contenteditable regains focus, so the caret survives with it.
   refocus?.focus({ preventScroll: true });
 };

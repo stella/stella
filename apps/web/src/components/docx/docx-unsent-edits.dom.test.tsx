@@ -191,7 +191,7 @@ const PanelDocument = () => {
     docxActionsRef,
     onError: noAction,
     setDocxCompatibilityByTab: noAction,
-    setDocxScrollTopByTab: noAction,
+    setDocxPositionByTab: noAction,
     setEditingDocxTabId,
     setScaleOffsets: noAction,
     tabId: FIELD_ID,
@@ -207,7 +207,7 @@ const PanelDocument = () => {
         canUnlock
         document={DOCUMENT}
         fallback={null}
-        initialScrollTop={undefined}
+        initialPosition={undefined}
         isEditing={editingTabId === FIELD_ID}
         slot="inspector"
       />

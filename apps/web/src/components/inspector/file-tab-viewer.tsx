@@ -17,6 +17,7 @@ import { cn } from "@stll/ui/utils";
 import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import { AudioFileViewer } from "@/components/inspector/audio-file-viewer";
 import { DocumentAiSourceBar } from "@/components/inspector/document-ai-source-bar";
 import { EmailFilingNotice } from "@/components/inspector/email-filing-notice";
@@ -274,7 +275,7 @@ type FileTabViewerProps = {
   desktopEditTarget: Pick<DesktopOpenTarget, "fileType" | "propertyId"> | null;
   display: FileTabDisplayState;
   docxEditor: DocxEditorBindings;
-  docxInitialScrollTop: number | undefined;
+  docxInitialPosition: DocxReadingPosition | undefined;
   emailAttachments: EmailAttachmentSelection;
   entity: FileTabEntity;
   handleResetZoom: (tabId: string) => void;
@@ -340,7 +341,7 @@ const FileTabViewerComponent = ({
     scaleOffset,
   },
   docxEditor,
-  docxInitialScrollTop,
+  docxInitialPosition,
   emailAttachments: { emailPreviewOverlayActivation, openEmailAttachment },
   entity,
   handleResetZoom,
@@ -548,7 +549,7 @@ const FileTabViewerComponent = ({
               canUnlock={canUpdateEntity}
               document={docxDocument}
               fallback={docxFallback}
-              initialScrollTop={docxInitialScrollTop}
+              initialPosition={docxInitialPosition}
               isEditing={isEditingNativeDocx}
               scaleOffset={scaleOffset}
               slot={DOCX_EDITOR_SLOT.inspector}
