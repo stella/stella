@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import { printError } from "@stll/errors";
 import {
@@ -22,6 +23,12 @@ import type { FlakeReportFile } from "../../../scripts/flaky-test-evidence";
 import { encodePlanFileList } from "../../../scripts/plan-output-codec";
 import packageJson from "../package.json" with { type: "json" };
 import { listApiTestPaths } from "./api-test-plan";
+import {
+  type BatchOutcome,
+  batchOutcomesArgument,
+  batchOutcomesSchema,
+  incompleteBatch,
+} from "./batch-outcomes";
 import { discoverGatedTestFiles } from "./gated-test-files";
 import { API_TEST_FILES_ENCODED_ENV } from "./test-file-shards";
 import { API_TEST_LANES_ENV } from "./test-lanes";
@@ -53,6 +60,8 @@ export const testFilesOfNight = (
 export type OrderRun = {
   readonly exitCode: number;
   readonly cases: readonly JunitTestCase[];
+  /** Undefined when the runner stopped before it could say. */
+  readonly batches: readonly BatchOutcome[] | undefined;
 };
 
 type RunTests = (options: {
@@ -102,21 +111,35 @@ const resultOf = (file: string, runs: readonly OrderRun[]): FileResult => {
 };
 
 /**
- * Why a run says nothing about some of its files; undefined if it does. Every
- * file reports a test: one whose service is missing reports a skipped one.
+ * What keeps a run from judging its files. A complete run has a result for
+ * every file, and failed tests alone explain its exit code. Every file reports
+ * a test: one whose service is missing reports a skipped one.
  */
-const incompleteReason = (
+const incompleteReasons = (
   files: readonly string[],
-  run: OrderRun,
-): string | undefined => {
-  const reported = new Set(run.cases.map(({ file }) => file));
-  const missing = files.filter((file) => !reported.has(file));
-  if (missing.length > 0) {
-    return `exit ${run.exitCode}, no result for ${missing.join(", ")}`;
+  { batches, cases, exitCode }: OrderRun,
+): string[] => {
+  if (batches === undefined) {
+    return [`exit ${exitCode}, no batch outcomes`];
   }
-  return run.exitCode !== 0 && failedFiles(run).length === 0
-    ? `exit ${run.exitCode} without a failed test`
-    : undefined;
+  const reported = new Set(cases.map(({ file }) => file));
+  const missing = files.filter((file) => !reported.has(file));
+  const reasons = [
+    ...(missing.length === 0 ? [] : [`no result for ${missing.join(", ")}`]),
+    ...batches.flatMap(({ files: batch, incomplete }) =>
+      incomplete === null ? [] : [`${incomplete}: ${batch.join(", ")}`],
+    ),
+  ];
+  if (reasons.length > 0) {
+    return reasons;
+  }
+  const unexplained = incompleteBatch({
+    exitCode,
+    hasFailedTest: cases.some(({ failure }) => failure !== undefined),
+    isOverMemory: false,
+    failedCheck: undefined,
+  });
+  return unexplained === null ? [] : [unexplained];
 };
 
 type CheckTestOrderOptions = {
@@ -140,12 +163,12 @@ export const checkTestOrder = async ({
 }: CheckTestOrderOptions) => {
   const shuffled = await runTests({ files, seed });
   const runs = [shuffled];
-  const incomplete = [incompleteReason(files, shuffled)];
+  let incomplete = incompleteReasons(files, shuffled);
   const suspects = failedFiles(shuffled);
   if (suspects.length > 0) {
     const usual = await runTests({ files: suspects, seed: undefined });
     runs.push(usual);
-    incomplete.push(incompleteReason(suspects, usual));
+    incomplete = [...incomplete, ...incompleteReasons(suspects, usual)];
   }
   const skipped = new Set(
     shuffled.cases.flatMap(({ file, skipped: isSkipped }) =>
@@ -163,7 +186,7 @@ export const checkTestOrder = async ({
     results,
     changing: failures.filter(({ always }) => !always).map(({ test }) => test),
     failing: failures.filter(({ always }) => always).map(({ test }) => test),
-    incomplete: incomplete.filter((reason) => reason !== undefined),
+    incomplete,
     uncoveredFiles: files.filter(
       (file) => skipped.has(file) && serviceFiles.has(file),
     ),
@@ -189,11 +212,16 @@ export const coverageLine = ({
   `Random order, seed ${night}: ${selected} of ${total} API test files (part ${(night % NIGHTS_PER_ROUND) + 1} of ${NIGHTS_PER_ROUND}). ` +
   `NOT covered: tests that need PostgreSQL (in ${withoutPostgres} files) or another service (in ${withoutOtherService} files).`;
 
+/** How to run a night again: its files and seed follow from the UTC day. */
+export const repeatLine = (night: number): string =>
+  `To repeat this night (seed ${night}), start the workflow with the scope \`order\` on the same UTC day, ${new Date(night * DAY_MS).toISOString().slice(0, 10)}.`;
+
 const apiRoot = path.resolve(import.meta.dir, "..");
 
 const runApiTests: RunTests = async ({ files, seed }) => {
   const directory = mkdtempSync(path.join(tmpdir(), "nightly-test-order-"));
   const report = path.join(directory, "junit.xml");
+  const outcomes = path.join(directory, "batches.json");
   try {
     // The runner stops itself at its own deadline.
     const child = Bun.spawn(
@@ -204,6 +232,7 @@ const runApiTests: RunTests = async ({ files, seed }) => {
         ...(seed === undefined ? [] : ["--randomize", `--seed=${seed}`]),
         "--reporter=junit",
         `--reporter-outfile=${report}`,
+        batchOutcomesArgument(outcomes),
       ],
       {
         cwd: apiRoot,
@@ -223,6 +252,12 @@ const runApiTests: RunTests = async ({ files, seed }) => {
       cases: existsSync(report)
         ? parseJunitTestCases(readFileSync(report, "utf-8"))
         : [],
+      batches: existsSync(outcomes)
+        ? v.parse(
+            batchOutcomesSchema,
+            JSON.parse(readFileSync(outcomes, "utf-8")),
+          )
+        : undefined,
     };
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -290,6 +325,7 @@ if (import.meta.main) {
       ...list("Failed in only one of the two orders:", changing),
       ...list("Failed in both orders:", failing),
       ...list("Incomplete runs:", incomplete),
+      ...(incomplete.length === 0 ? [] : [repeatLine(night)]),
     ].join("\n");
     console.log(summary);
     const summaryPath = process.env["GITHUB_STEP_SUMMARY"];

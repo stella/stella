@@ -10,6 +10,7 @@ import {
   nightOf,
   NIGHTS_PER_ROUND,
   type OrderRun,
+  repeatLine,
   testFilesOfNight,
 } from "./nightly-test-order";
 
@@ -45,6 +46,9 @@ test("the night changes with the UTC day and not within it", () => {
   expect(nightOf(new Date("2027-01-05T00:00:00.000Z"))).toBe(night + 1);
 });
 
+/** Batches that ran to their end. */
+const batches: OrderRun["batches"] = [];
+
 type Outcome = "passed" | "failed" | "skipped";
 
 const testCase = (
@@ -75,7 +79,7 @@ const check = async (
     runTests: async (options) => {
       const run = runs.at(calls.length);
       calls.push(options);
-      return await Promise.resolve(run ?? { exitCode: 0, cases: [] });
+      return await Promise.resolve(run ?? { exitCode: 0, cases: [], batches });
     },
   });
   return { calls, checked };
@@ -92,6 +96,7 @@ describe("the two orders", () => {
         {
           exitCode: 0,
           cases: [testCase(A, "one", "passed"), testCase(B, "two", "skipped")],
+          batches,
         },
       ],
     );
@@ -117,6 +122,7 @@ describe("the two orders", () => {
             testCase(A, "fine", "passed"),
             testCase(B, "two", "passed"),
           ],
+          batches,
         },
         {
           exitCode: 1,
@@ -125,6 +131,7 @@ describe("the two orders", () => {
             testCase(A, "broken", "failed"),
             testCase(A, "fine", "passed"),
           ],
+          batches,
         },
       ],
     );
@@ -151,52 +158,100 @@ describe("the two orders", () => {
       testCase(A, "one", "skipped"),
       testCase(B, "two", "skipped"),
     ];
-    const { checked } = await check([A, B], [{ exitCode: 0, cases }], [A]);
+    const { checked } = await check(
+      [A, B],
+      [{ exitCode: 0, cases, batches }],
+      [A],
+    );
     expect(checked).toMatchObject({ incomplete: [], uncoveredFiles: [A] });
   });
 
   test("a missing result is incomplete at every exit code, also for a file that needs a service", async () => {
-    const passed = testCase(A, "one", "passed");
     for (const exitCode of [0, 1]) {
-      const noReport = await check([A, B], [{ exitCode, cases: [] }]);
-      expect(noReport.checked.incomplete).toEqual([
-        `exit ${exitCode}, no result for ${A}, ${B}`,
-      ]);
+      const noReport = await check([A, B], [{ exitCode, cases: [], batches }]);
+      expect(noReport.checked.incomplete).toEqual([`no result for ${A}, ${B}`]);
+      const cases = [testCase(A, "one", "passed")];
       const oneMissing = await check(
         [A, B],
-        [{ exitCode, cases: [passed] }],
+        [{ exitCode, cases, batches }],
         [B],
       );
       expect(oneMissing.checked).toMatchObject({
-        incomplete: [`exit ${exitCode}, no result for ${B}`],
+        incomplete: [`no result for ${B}`],
         uncoveredFiles: [],
       });
     }
   });
 
-  test("a run that stops without a result for a file, or without a failed test, is incomplete", async () => {
-    const passed = testCase(A, "one", "passed");
-    const failed = testCase(A, "one", "failed");
-    const missing = await check([A, B], [{ exitCode: 1, cases: [passed] }]);
-    expect(missing.checked.incomplete).toEqual([`exit 1, no result for ${B}`]);
-    const unnamed = await check([A], [{ exitCode: 87, cases: [passed] }]);
+  test("a failed test does not hide a batch that something else ended, in either order", async () => {
+    const usual = {
+      exitCode: 0,
+      cases: [testCase(A, "one", "passed")],
+      batches: [{ files: [A], incomplete: null }],
+    };
+    const failed = { files: [A], incomplete: null };
+    for (const incomplete of ["over its memory budget", "exit 124"]) {
+      const ended = { files: [B], incomplete };
+      for (const both of [
+        [failed, ended],
+        [ended, failed],
+      ]) {
+        const { checked } = await check(
+          [A, B],
+          [
+            {
+              exitCode: 1,
+              cases: [
+                testCase(A, "one", "failed"),
+                testCase(B, "two", "passed"),
+              ],
+              batches: both,
+            },
+            usual,
+          ],
+        );
+        expect(checked).toMatchObject({
+          changing: [`${A} > group > one`],
+          failing: [],
+          incomplete: [`${incomplete}: ${B}`],
+        });
+      }
+    }
+  });
+
+  test("an exit code that no failed test explains is incomplete", async () => {
+    const cases = [testCase(A, "one", "passed")];
+    const unnamed = await check([A], [{ exitCode: 1, cases, batches }]);
     expect(unnamed.checked.incomplete).toEqual([
-      "exit 87 without a failed test",
+      "exit 1 without a failed test",
     ]);
-    // The second run says nothing, so the first failure stands.
-    const lost = await check(
+    const silent = await check(
+      [A],
+      [{ exitCode: 0, cases, batches: undefined }],
+    );
+    expect(silent.checked.incomplete).toEqual(["exit 0, no batch outcomes"]);
+  });
+
+  test("a failure stands when the second run has no result", async () => {
+    const { checked } = await check(
       [A],
       [
-        { exitCode: 1, cases: [failed] },
-        { exitCode: 1, cases: [] },
+        { exitCode: 1, cases: [testCase(A, "one", "failed")], batches },
+        { exitCode: 1, cases: [], batches },
       ],
     );
-    expect(lost.checked).toMatchObject({
+    expect(checked).toMatchObject({
       changing: [],
       failing: [`${A} > group > one`],
-      incomplete: [`exit 1, no result for ${A}`],
+      incomplete: [`no result for ${A}`],
     });
   });
+});
+
+test("an incomplete night names its seed and the day that repeats it", () => {
+  expect(repeatLine(FIRST_NIGHT)).toBe(
+    `To repeat this night (seed ${FIRST_NIGHT}), start the workflow with the scope \`order\` on the same UTC day, 2027-01-04.`,
+  );
 });
 
 test("the summary names the seed, the part and what the job cannot cover", () => {
