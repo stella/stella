@@ -7,7 +7,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
 import { seedSkillMonitorScaling } from "@/api/tests/read-scaling/skill-monitor";
 
-const ownerContext = ({
+export const ownerContext = ({
   organizationId,
   userId,
   scopedDb,
@@ -22,7 +22,10 @@ const ownerContext = ({
   audit: recordAuditEvent,
 });
 
-/** Two organizations with law suggestions off; only the first has its own AI key. */
+/**
+ * Two organizations with law suggestions off. The first has its own AI key;
+ * the second has none, and keeps AI actions off its members' computers.
+ */
 export const withLawSuggestionOwners = async (
   databaseUrl: string,
   run: (fixture: {
@@ -46,6 +49,7 @@ export const withLawSuggestionOwners = async (
       await takeLawSuggestions(db, keyless.organizationId, {
         key: false,
         since: null,
+        computers: "off",
       });
       await run({
         userId: keyed.userId,

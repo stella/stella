@@ -68,6 +68,7 @@ import { flowRunsRoute } from "@/api/handlers/flows/run-route";
 import { folioCollabRoute } from "@/api/handlers/folio-collab/routes";
 import { healthRoute } from "@/api/handlers/health/routes";
 import { hostedUsageWebhookRoute } from "@/api/handlers/hosted-usage-webhook/routes";
+import { inboxRoute } from "@/api/handlers/inbox/routes";
 import { invoiceLinksRoute } from "@/api/handlers/invoice-links/routes";
 import { invoiceReportsRoute } from "@/api/handlers/invoice-reports/routes";
 import { invoicesRoute } from "@/api/handlers/invoices/routes";
@@ -292,6 +293,7 @@ export const apiRoutes = mount([
           bilingualTranslationsRoute,
           reportsRoute,
           flowsRoute,
+          inboxRoute,
           signalsRoute,
           flowRunsRoute,
           documentTypesRoute,

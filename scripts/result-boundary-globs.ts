@@ -30,8 +30,10 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/entities/comments/**/*.ts",
   "apps/api/src/lib/file-delivery/**/*.ts",
+  "apps/api/src/lib/signals/inbox/**/*.ts",
   "apps/api/src/lib/openai-compatible/**/*.ts",
   "apps/api/src/lib/skill-blind-tests/**/*.ts",
+  "apps/api/src/handlers/inbox/**/*.ts",
   "apps/api/src/handlers/skill-blind-tests/**/*.ts",
   "apps/api/src/lib/skill-builds/**/*.ts",
   "apps/api/src/handlers/skill-builds/**/*.ts",
@@ -259,6 +261,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/features/guides/**/*.{ts,tsx}",
   "apps/web/src/features/inbox/**/*.{ts,tsx}",
   "apps/web/src/features/knowledge/**/*.{ts,tsx}",
+  "apps/web/src/features/law-suggestions/**/*.{ts,tsx}",
   "apps/web/src/features/matter-import/**/*.{ts,tsx}",
   "apps/web/src/features/my-week/**/*.{ts,tsx}",
   "apps/web/src/features/sharepoint/**/*.{ts,tsx}",

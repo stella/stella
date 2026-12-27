@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { leadingAmount, nextInvoiceStep } from "./invoice-standing.logic";
+import {
+  canTakeInvoiceBack,
+  leadingAmount,
+  nextInvoiceStep,
+} from "./invoice-standing.logic";
 
 const SENT = {
   documentType: "invoice",
@@ -100,5 +104,51 @@ describe("the step an invoice waits for", () => {
     expect(
       nextInvoiceStep({ ...may, canUpdate: false, invoice: SENT }),
     ).toBeNull();
+  });
+});
+
+describe("whether an issued invoice can be taken back", () => {
+  const FREE = {
+    status: "finalized",
+    payments: [],
+    creditNotes: { type: "complete", rows: [] },
+    deductedBy: { type: "complete", rows: [] },
+    lines: [{ creditedLineId: null }],
+  } as const;
+  const linked = (status: "draft" | "finalized" | "void") =>
+    ({ type: "complete", rows: [{ status }] }) as const;
+
+  test.each([
+    ["with nothing linked", FREE, true],
+    ["as a draft", { ...FREE, status: "draft" }, false],
+    ["once void", { ...FREE, status: "void" }, false],
+    ["a payment", { ...FREE, payments: [{ voidedAt: null }] }, false],
+    [
+      "a voided payment",
+      { ...FREE, payments: [{ voidedAt: "2026-01-17T10:00:00.000Z" }] },
+      true,
+    ],
+    ["a credit note", { ...FREE, creditNotes: linked("finalized") }, false],
+    ["a draft credit note", { ...FREE, creditNotes: linked("draft") }, false],
+    ["a void credit note", { ...FREE, creditNotes: linked("void") }, true],
+    [
+      "an invoice deducting it",
+      { ...FREE, deductedBy: linked("draft") },
+      false,
+    ],
+    ["a void one deducting it", { ...FREE, deductedBy: linked("void") }, true],
+    [
+      "work it made billable again",
+      { ...FREE, lines: [{ creditedLineId: "line-1" }] },
+      false,
+    ],
+    // Too many to list: the server decides.
+    [
+      "more credit notes than are listed",
+      { ...FREE, creditNotes: { type: "overflow" } },
+      true,
+    ],
+  ] as const)("%s", (_name, invoice, possible) => {
+    expect(canTakeInvoiceBack(invoice)).toBe(possible);
   });
 });

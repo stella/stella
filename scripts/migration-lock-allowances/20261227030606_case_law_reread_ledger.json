@@ -1,0 +1,6 @@
+{
+  "add-column": "The two empty reread tables gain seal and accounting fields before their first writer, with constant counter defaults and a two-second lock timeout.",
+  "drop-constraint": "Replace the status check atomically on the empty run table with a two-second lock timeout.",
+  "add-constraint": "Widen the run status check without scanning rows and validate online.",
+  "create-trigger": "Protect sealed digests on the empty item table under a two-second lock timeout."
+}

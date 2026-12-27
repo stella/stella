@@ -18,6 +18,7 @@ import {
   lockExpiredRereadItemsForClearTx,
   lockFreeCaseLawDecisionRows,
   lockRereadItemsForClearTx,
+  lockRereadRunTx,
 } from "@/api/lib/db/aggregate-lock";
 import { transitionScopedBatch } from "@/api/lib/db/transitions";
 import { referencedCorpusAddressesTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
@@ -46,7 +47,11 @@ const REREAD_OVERDUE_COUNT_LIMIT = 1000;
 
 type CreateSealedRereadRunParams = {
   sourceId: SafeId<"caseLawSource">;
-  decisionIds: readonly SafeId<"caseLawDecision">[];
+  parserVersion: number;
+  entries: readonly Pick<
+    typeof caseLawRereadItems.$inferSelect,
+    "decisionId" | "inputDigest" | "outputDigest"
+  >[];
   stopAfter?: number | null;
 };
 
@@ -62,7 +67,12 @@ type CreateSealedRereadRunResult = {
  */
 export const createSealedRereadRunTx = async (
   tx: Transaction,
-  { sourceId, decisionIds, stopAfter = null }: CreateSealedRereadRunParams,
+  {
+    sourceId,
+    parserVersion,
+    entries,
+    stopAfter = null,
+  }: CreateSealedRereadRunParams,
 ): Promise<CreateSealedRereadRunResult> => {
   // audit: skip — internal case-law ingestion run bookkeeping; public case-law data
   const runId = createSafeId<"caseLawRereadRun">();
@@ -70,21 +80,18 @@ export const createSealedRereadRunTx = async (
     id: runId,
     sourceId,
     stopAfter,
-    listedCount: decisionIds.length,
+    parserVersion,
+    listedCount: entries.length,
     sealedAt: null,
   });
 
-  for (
-    let offset = 0;
-    offset < decisionIds.length;
-    offset += INSERT_CHUNK_SIZE
-  ) {
-    const chunk = decisionIds.slice(offset, offset + INSERT_CHUNK_SIZE);
+  for (let offset = 0; offset < entries.length; offset += INSERT_CHUNK_SIZE) {
+    const chunk = entries.slice(offset, offset + INSERT_CHUNK_SIZE);
     await tx.insert(caseLawRereadItems).values(
-      chunk.map((decisionId, index) => ({
+      chunk.map((entry, index) => ({
         runId,
         seq: offset + index + 1,
-        decisionId,
+        ...entry,
       })),
     );
   }
@@ -97,7 +104,7 @@ export const createSealedRereadRunTx = async (
     .set(seal.set)
     .where(and(seal.setWhere, eq(caseLawRereadRuns.id, runId)));
 
-  return { runId, listedCount: decisionIds.length };
+  return { runId, listedCount: entries.length };
 };
 
 type LockedRereadItemKey = {
@@ -168,16 +175,28 @@ export const settleRereadItemTx = async (
   {
     runId,
     seq,
+    leaseUntil,
     outcome,
   }: {
     readonly runId: SafeId<"caseLawRereadRun">;
     readonly seq: number;
+    readonly leaseUntil?: Date;
     readonly outcome: SettleRereadItemOutcome;
   },
 ): Promise<boolean> => {
+  // audit: skip — public corpus settlement counters share the item transition
+  const run = await lockRereadRunTx(tx, runId);
+  if (
+    run?.status !== "active" ||
+    run.settledCount >= (run.stopAfter ?? run.listedCount)
+  ) {
+    return false;
+  }
+  const settleNo = run.settledCount + 1;
   const baseSet: Record<string, unknown> = {
     leaseUntil: null,
     completedAt: sql`now()`,
+    settleNo,
   };
   let set: Record<string, unknown> = baseSet;
   switch (outcome.state) {
@@ -205,7 +224,36 @@ export const settleRereadItemTx = async (
     options: { from: ["pending"], to: outcome.state, set },
     recordTransitionAuditEvent: () => undefined,
   });
-  return changed.length === 1;
+  if (!changed.length) {
+    return false;
+  }
+  const counters = replayWrite(caseLawRereadRuns, {
+    settledCount: settleNo,
+    technicalStreak:
+      outcome.state === "refused" && outcome.refusalReason === "technical"
+        ? run.technicalStreak
+        : 0,
+  });
+  await tx
+    .update(caseLawRereadRuns)
+    .set(counters.set)
+    .where(and(counters.setWhere, eq(caseLawRereadRuns.id, runId)));
+  // A holder can expire while it owns both locks. Roll the entire replacement back.
+  if (leaseUntil) {
+    const [live] = await tx
+      .select({ id: caseLawRereadRuns.id })
+      .from(caseLawRereadRuns)
+      .where(
+        and(
+          eq(caseLawRereadRuns.id, runId),
+          sql`clock_timestamp() < ${leaseUntil.toISOString()}::timestamptz`,
+        ),
+      );
+    if (!live) {
+      tx.rollback();
+    }
+  }
+  return true;
 };
 
 type ClearRereadPriorStateParams = {

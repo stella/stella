@@ -631,6 +631,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "document_comment_mentions.author_id":
     "Retained attribution or request history; this column grants no matter membership.",
+  "inbox_item_marks.user_id":
+    "Whose Inbox a mark is about; the row policy also requires present access to the matter.",
+  "inbox_item_marks.passed_on_to":
+    "Whom an item was passed on to; reading it also requires present access to the matter.",
   "comment_mentions.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "comments.author_id":
@@ -841,6 +845,10 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "A share naming the person stays while they stay in the organization; every read re-checks access to the thread's matters, so it shows nothing until they can open them again, and organization removal deletes it.",
   "timer_activity_devices.user_id":
     "The person's own phones in the organization, which stays theirs; the Lock Screen names a matter only while the person can still reach it, and organization removal deletes the rows.",
+  "agent_skill_law_member_settings.organization_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
+  "agent_skill_law_member_settings.user_id":
+    "The person's own answer for the organization, which outlives one matter; ending the membership deletes it.",
   "billing_draft_user_settings.user_id":
     "Organization-wide consent and preferences remain for the person's other matters; organization removal deletes them.",
   "request_idempotency_receipts.user_id":

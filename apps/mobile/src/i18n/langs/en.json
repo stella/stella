@@ -908,6 +908,12 @@
     "textWithheld": "The source’s terms do not allow this text to be shown here",
     "title": "Legal database"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "When a law cited in a skill you can edit changes, Claude Code or Codex on your computer writes the suggestion, using your own subscription. It receives the old and new provision and the affected lines of the skill.",
+    "running": "Writing a law change suggestion on your computer",
+    "stopped": "Stopped until tomorrow",
+    "title": "Write law change suggestions on your computer"
+  },
   "link": {
     "cancel": "Cancel",
     "open": "Open",
@@ -1281,6 +1287,8 @@
   },
   "settings": {
     "accountTitle": "Account",
+    "betaLocalAgents": "Agents on your computer",
+    "betaRequiresFeatures": "Turn on {features} first",
     "deleteAccount": "Delete account",
     "deleteAccountHint": "Opens your account on the web, where you can delete it and everything in it that is yours.",
     "dictationBuiltInMicrophone": "Always use iPhone microphone",

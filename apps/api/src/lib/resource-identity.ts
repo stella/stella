@@ -285,6 +285,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   comment: { type: "non_resource", reason: "subresource" },
   commentMention: { type: "non_resource", reason: "association" },
   documentCommentMention: { type: "non_resource", reason: "association" },
+  inboxItemMark: { type: "non_resource", reason: "association" },
   legalListItemComment: { type: "non_resource", reason: "subresource" },
   legalListItemReview: { type: "non_resource", reason: "subresource" },
   legalListItemSource: { type: "non_resource", reason: "subresource" },

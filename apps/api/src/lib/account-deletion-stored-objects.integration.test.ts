@@ -19,6 +19,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { pendingUploadS3KeysForDeletion } from "@/api/lib/pending-upload-keys";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import { deletesFrom } from "@/api/tests/helpers/intercept-client";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -156,10 +157,10 @@ describe("account deletion queues the objects of every row it deletes", () => {
     };
     await inTransaction(landed, async (tx) => {
       await tx.insert(desktopEditSessions).values([...kept, without]);
+      await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
       await deleteDesktopEditSessionsAndHandoffs({
         tx,
         currentUserId: userId,
-        retainedWorkspaceIds: [],
         s3KeysToDelete,
       });
       expect(
@@ -197,10 +198,10 @@ describe("account deletion queues the objects of every row it deletes", () => {
     };
     await inTransaction(landed, async (tx) => {
       await tx.insert(pendingUploads).values([scanning, finalized, presigned]);
+      await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
       await deletePendingUploads({
         tx,
         currentUserId: userId,
-        retainedWorkspaceIds: [],
         s3KeysToDelete,
       });
       expect(

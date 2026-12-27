@@ -21,6 +21,10 @@ import { chatKeys } from "@/features/chat/chat-query-contract";
 import { evictChatThreadServerQueries } from "@/features/chat/chat-runtime-registry";
 import { readCachedChatThread } from "@/features/chat/queries";
 import {
+  lawSuggestionComputerOptions,
+  lawSuggestionComputerRefresh,
+} from "@/features/law-suggestions/law-suggestion-computer-query";
+import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
@@ -45,6 +49,9 @@ type UserEventRefresh = {
   queryKey: QueryKey;
   prepare?: () => void;
 } & ResourceRefreshContext;
+
+/** Why a query is refreshed: its event came, or some may have been missed. */
+type RefreshCause = "event" | "reopen";
 
 const USER_SSE_EVENT_SOURCE_INIT = {
   withCredentials: true,
@@ -350,6 +357,17 @@ export const useUserEventRefreshes = ({
     queryKey: chatKeys.queues(organizationId, userId),
   });
 
+  // Its own event reads the state on every page. A reopened stream only reads
+  // it again where the page follows a suggestion: AI availability, read again
+  // then too, says whether another began.
+  const lawSuggestionComputer = (cause: RefreshCause): UserEventRefresh =>
+    cause === "event"
+      ? lawSuggestionComputerRefresh({ organizationId, queryClient, userId })
+      : {
+          queryKey: lawSuggestionComputerOptions({ organizationId, userId })
+            .queryKey,
+        };
+
   // The timers reader declares its resource, so the refresh names the query.
   const timers = (owner: ResourceQueryOwner): UserEventRefresh[] =>
     organizationResourceQueryActions({
@@ -368,20 +386,27 @@ export const useUserEventRefreshes = ({
       chatThreadLists(),
       ...sharedChatThreads(),
     ],
+    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: (_owner, cause) => [
+      lawSuggestionComputer(cause),
+    ],
     [USER_EVENT_READ.NOTIFICATIONS]: notifications,
     [USER_EVENT_READ.TIMERS]: timers,
   } satisfies Record<
     UserEventRead,
-    (owner: ResourceQueryOwner) => UserEventRefresh[]
+    (owner: ResourceQueryOwner, cause: RefreshCause) => UserEventRefresh[]
   >;
 
   useUserEventsSSE(
     { organizationId, userId },
     {
       onEvent: ({ type }, owner) =>
-        USER_EVENT_READS[type].flatMap((read) => refreshes[read](owner)),
+        USER_EVENT_READS[type].flatMap((read) =>
+          refreshes[read](owner, "event"),
+        ),
       onResync: (owner) => [
-        ...Object.values(refreshes).flatMap((refresh) => refresh(owner)),
+        ...Object.values(refreshes).flatMap((refresh) =>
+          refresh(owner, "reopen"),
+        ),
         ...organizationResourceQueryActions({
           queryClient,
           organizationId,

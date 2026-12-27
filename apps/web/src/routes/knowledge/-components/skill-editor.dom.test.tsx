@@ -112,6 +112,8 @@ const skillDetail = (
     scope: "private",
     origin: "authored",
     userId: ownerUserId,
+    citesLaw: false,
+    lawSuggestionWaitsUntil: null,
     editAccess: ownerUserId === user.id ? "content" : "none",
     slug: "clause-review",
     name: "Clause review",
@@ -3140,6 +3142,7 @@ const proposalFromNotes = {
   summary: "Asks for sources.",
   takeOver: "available",
   updatedAt: SAVED_AT,
+  writtenOn: null,
 } satisfies ProposalDetail;
 
 test("taking a proposal over shows the draft with its text and publishes nothing", async () => {

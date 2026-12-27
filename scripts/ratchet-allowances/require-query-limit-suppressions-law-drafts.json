@@ -1,0 +1,5 @@
+{
+  "metric": "require-query-limit-suppressions",
+  "delta": 1,
+  "reason": "A subquery that locks an organization's waiting drafts in one order for the UPDATE around it. No row is read into memory, and a limit would leave some drafts behind."
+}

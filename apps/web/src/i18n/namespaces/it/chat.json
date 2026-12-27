@@ -1408,7 +1408,9 @@
     "takeOverDraftChanged": "La bozza contiene altre modifiche",
     "takeOverDraftChangedDescription": "Le pubblichi o le scarti prima. La proposta le sovrascriverebbe.",
     "takenOver": "Riportata nella bozza",
-    "updateToCurrent": "Aggiorna alla versione corrente"
+    "updateToCurrent": "Aggiorna alla versione corrente",
+    "writtenInCloudInstead": "Scritto nel cloud, perché nessun computer di un membro se ne è occupato",
+    "writtenOnMemberComputer": "Scritto sul computer di un membro · {harness}"
   },
   "webSearch": {
     "settings": {

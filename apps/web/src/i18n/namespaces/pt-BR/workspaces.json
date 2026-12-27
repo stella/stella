@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Afeta {count, plural, one {# trecho} many {# trechos} other {# trechos}} de “<bdi>{skillName}</bdi>”",
       "openSkill": "Abrir habilidade",
-      "transitional": "Disposições transitórias"
+      "transitional": "Disposições transitórias",
+      "waiting": "A sugestão aguarda o computador de um membro até {date}."
     },
     "origin": {
       "manual": "Colega",

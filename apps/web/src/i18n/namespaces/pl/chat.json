@@ -1408,7 +1408,9 @@
     "takeOverDraftChanged": "Wersja robocza zawiera inne zmiany",
     "takeOverDraftChangedDescription": "Najpierw je opublikuj lub odrzuć. Propozycja by je nadpisała.",
     "takenOver": "Przeniesiono do wersji roboczej",
-    "updateToCurrent": "Zaktualizuj do bieżącej wersji"
+    "updateToCurrent": "Zaktualizuj do bieżącej wersji",
+    "writtenInCloudInstead": "Napisano w chmurze, ponieważ nie wykonał tego komputer żadnego członka",
+    "writtenOnMemberComputer": "Napisano na komputerze członka · {harness}"
   },
   "webSearch": {
     "settings": {

@@ -77,6 +77,7 @@ import { DocumentReferenceUploadDialog } from "@/components/workspaces/document-
 import { useGlobalChatMentionRegistration } from "@/features/chat/hooks/use-global-chat-mention-registration";
 import { MakeSkillReviewDialog } from "@/features/chat/make-skill-review-dialog";
 import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-editor/playbook-pane-leave-confirmation";
+import { LawSuggestionRunNotice } from "@/features/law-suggestions/law-suggestion-run-notice";
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -335,6 +336,9 @@ const ProtectedAppFrameInner = ({
                 <QuickEntry />
                 <CreateMatterDialog />
                 <MakeSkillReviewDialog />
+                {/* Not lazy: React holds the inspector's first requests back
+                    for 300 ms after another boundary was revealed. */}
+                <LawSuggestionRunNotice />
                 <AttachedTemplateUploadDialog />
                 <DocumentReferenceUploadDialog />
                 <ExactDuplicateUploadDialog />

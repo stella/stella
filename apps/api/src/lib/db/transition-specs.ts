@@ -723,13 +723,13 @@ const CASE_LAW_RECONCILIATION_WALK_TRANSITIONS = defineScopedTransitions({
 const CASE_LAW_REREAD_RUN_TRANSITIONS = defineTransitions(
   caseLawRereadRuns,
   {
-    active: ["paused", "completed"],
-    paused: ["active", "completed"],
+    active: ["paused", "completed", "stopped"],
+    paused: ["active", "completed", "stopped"],
     completed: [],
+    stopped: [],
   },
   {
-    terminal: ["completed"],
-    stateIndependentColumns: ["stopAfter", "sealedAt"],
+    terminal: ["completed", "stopped"],
   },
 );
 

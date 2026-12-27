@@ -75,6 +75,12 @@
     "expiredTitle": "Ce lien a expiré",
     "invalidTitle": "Ce lien n’est pas valide"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Lorsqu’une loi citée dans une compétence que vous pouvez modifier change, Claude Code ou Codex rédige la suggestion sur votre ordinateur avec votre propre abonnement. Il reçoit l’ancienne et la nouvelle version de la disposition ainsi que les lignes concernées de la compétence.",
+    "running": "Rédaction sur votre ordinateur d’une suggestion liée à un changement de la loi",
+    "stopped": "Arrêté jusqu’à demain",
+    "title": "Rédiger sur votre ordinateur les suggestions en cas de changement de la loi"
+  },
   "notifications": {
     "cannotOpen": "Cet élément ne peut plus être ouvert",
     "empty": "Aucune notification pour l’instant",
@@ -1085,10 +1091,11 @@
       "knowhowGroups": "Groupes de partage des connaissances",
       "knowhowGroupsEmpty": "Aucun groupe pour le moment.",
       "lawSuggestions": {
-        "description": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation, au plus 5 fois par jour. Rien ne change tant que personne n’a approuvé la suggestion. La clé d’IA propre à votre organisation est utilisée.",
+        "description": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation, au plus 5 fois par jour. Rien ne change tant que personne n’a approuvé la suggestion. Elle est rédigée sur l’ordinateur d’un membre qui a donné son accord, sinon avec la clé d’IA propre à votre organisation.",
+        "nobodyAgreed": "Aucune suggestion n’est rédigée : votre organisation n’a pas de clé d’IA propre et aucun membre n’a accepté l’utilisation de son ordinateur.",
         "summary": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation. Rien ne change tant que personne n’a approuvé la suggestion.",
         "title": "Suggestions en cas de changement de la loi",
-        "unavailable": "Ajoutez d’abord la clé d’IA propre à votre organisation.",
+        "unavailable": "Ajoutez la clé d’IA propre à votre organisation ou autorisez les actions d’IA sur les ordinateurs des membres.",
         "usedUpToday": "Les {limit} suggestions du jour sont épuisées. Les prochaines arriveront demain."
       },
       "legalPractice": "Pratique juridique",

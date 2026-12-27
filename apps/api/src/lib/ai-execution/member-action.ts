@@ -341,7 +341,7 @@ const COMPUTER_BEFORE_CLOUD_MS = 20_000;
 /** Less than this leaves a computer no time to answer. */
 const MIN_COMPUTER_ANSWER_MS = 3000;
 /** How long one call of background work may take on the computer that took it. */
-const BACKGROUND_ANSWER_MS = 5 * 60_000;
+export const BACKGROUND_ANSWER_MS = 5 * 60_000;
 
 /** How the calls of one action share the member's time and place. */
 type MemberCallsMode =

@@ -8,6 +8,7 @@ import { SearchField } from "@stll/ui/search-field";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DesktopConnectionGroup } from "@/features/desktop/desktop-connection-card";
+import { LawSuggestionsOnComputerGroup } from "@/features/law-suggestions/law-suggestions-on-computer-group";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { ConnectionsPageShell } from "@/routes/_protected.settings/-account.connections.pending";
 import {
@@ -66,6 +67,7 @@ export function ConnectionsPage() {
       )}
       {showApps && <AppsGroup apps={apps} />}
       {!isSearching && <DesktopConnectionGroup />}
+      {!isSearching && <LawSuggestionsOnComputerGroup />}
       {!isSearching && <BrowserExtensionGroup />}
       {showSites && <BrowserSitesGroup sites={sites} />}
       {!isSearching && <ClientSetupGroups apiOrigin={externalApiOrigin()} />}

@@ -75,6 +75,12 @@
     "expiredTitle": "Ten link wygasł",
     "invalidTitle": "Ten link jest nieprawidłowy"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Gdy zmieni się ustawa przywołana w umiejętności, którą możesz edytować, Claude Code lub Codex napisze sugestię na Twoim komputerze, korzystając z Twojej własnej subskrypcji. Otrzyma dawne i nowe brzmienie przepisu oraz wiersze umiejętności, których dotyczy zmiana.",
+    "running": "Na Twoim komputerze powstaje sugestia dotycząca zmiany prawa",
+    "stopped": "Zatrzymano do jutra",
+    "title": "Pisz na Twoim komputerze sugestie przy zmianie prawa"
+  },
   "notifications": {
     "cannotOpen": "Tego elementu nie można już otworzyć",
     "empty": "Brak powiadomień",
@@ -1085,10 +1091,11 @@
       "knowhowGroups": "Grupy wymiany wiedzy",
       "knowhowGroupsEmpty": "Nie ma jeszcze żadnych grup.",
       "lawSuggestions": {
-        "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie, najwyżej pięć razy dziennie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Używany jest do tego własny klucz AI Twojej organizacji.",
+        "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie, najwyżej pięć razy dziennie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Sugestia powstaje na komputerze członka, który wyraził na to zgodę, a w przeciwnym razie z użyciem własnego klucza AI Twojej organizacji.",
+        "nobodyAgreed": "Sugestie nie powstają: Twoja organizacja nie ma własnego klucza AI, a żaden członek nie zgodził się na użycie swojego komputera.",
         "summary": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii.",
         "title": "Sugestie przy zmianie prawa",
-        "unavailable": "Najpierw dodaj własny klucz AI swojej organizacji.",
+        "unavailable": "Dodaj własny klucz AI swojej organizacji albo zezwól na działania AI na komputerach członków.",
         "usedUpToday": "Dzisiejsze {limit} sugestii zostało wykorzystane. Kolejne pojawią się jutro."
       },
       "legalPractice": "Praktyka prawna",

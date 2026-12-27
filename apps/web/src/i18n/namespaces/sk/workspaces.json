@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Zmena sa týka {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v zručnosti <bdi>{skillName}</bdi>",
       "openSkill": "Otvoriť zručnosť",
-      "transitional": "Prechodné ustanovenia"
+      "transitional": "Prechodné ustanovenia",
+      "waiting": "Návrh čaká na počítač niektorého z členov do {date}."
     },
     "origin": {
       "manual": "Kolega",

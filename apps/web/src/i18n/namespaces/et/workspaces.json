@@ -292,7 +292,8 @@
     "lawChange": {
       "affected": "Muudatus puudutab oskuse „<bdi>{skillName}</bdi>“ {count, plural, one {# tekstilõiku} other {# tekstilõiku}}",
       "openSkill": "Ava oskus",
-      "transitional": "Üleminekusätted"
+      "transitional": "Üleminekusätted",
+      "waiting": "Soovitus ootab liikme arvutit kuni {date}."
     },
     "origin": {
       "manual": "Kolleeg",

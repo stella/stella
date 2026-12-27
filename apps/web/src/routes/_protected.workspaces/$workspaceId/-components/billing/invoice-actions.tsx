@@ -43,7 +43,6 @@ import type {
   InvoiceDetail,
   InvoiceTransition,
 } from "@/lib/workspaces/mutations/invoices";
-import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
 import { AdvanceDeductionDialog } from "./advance-deduction-dialog";
 import type { DeductionDetail } from "./advance-deduction-dialog";
@@ -52,20 +51,12 @@ import { isCreditableLine } from "./credit-note-dialog.logic";
 import { canDeductAdvance, listedAdvances } from "./invoice-advance-deductions";
 import { InvoiceExportMenu, InvoiceExportSubmenu } from "./invoice-export-menu";
 import { canRecordInvoicePayment } from "./invoice-payments.logic";
+import { canTakeInvoiceBack, ISSUED } from "./invoice-standing.logic";
 import type { InvoiceStep } from "./invoice-standing.logic";
 
 /** What the page asks or opens after a press. */
 type OpenDialog =
   "mark_sent" | "void" | "deduct" | "credit_note" | "delete" | "correct";
-
-/** Whether the document was issued and still counts. */
-const ISSUED = {
-  draft: false,
-  finalized: true,
-  sent: true,
-  paid: true,
-  void: false,
-} as const satisfies Record<InvoiceStatus, boolean>;
 
 type InvoiceActionsProps = {
   detail: DeductionDetail<InvoiceDetail>;
@@ -111,6 +102,7 @@ export const InvoiceActions = ({
   const removal = useInvoiceRemovalStep(invoice.removal);
   const { status } = invoice;
   const issued = ISSUED[status];
+  const canTakeBack = canUpdate && canTakeInvoiceBack(invoice);
   const deducts = canUpdate && canDeductAdvance(invoice);
   const openChange = (open: boolean) => {
     if (!open) {
@@ -172,7 +164,7 @@ export const InvoiceActions = ({
     },
     {
       key: "revert_to_draft",
-      offered: canUpdate && status === "finalized" && !revertShown,
+      offered: canTakeBack && status === "finalized" && !revertShown,
       label: t("billing.revertToDraft"),
       onSelect: () =>
         detached(
@@ -198,7 +190,7 @@ export const InvoiceActions = ({
     },
     {
       key: "void",
-      offered: canUpdate && issued,
+      offered: canTakeBack,
       label: t("billing.invoices.voidInvoice"),
       onSelect: () => setDialog("void"),
       variant: "destructive",

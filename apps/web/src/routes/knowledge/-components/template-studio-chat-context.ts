@@ -59,5 +59,7 @@ export const templateStudioChatContext = ({
 }: TemplateStudioChatContextOptions) =>
   ({
     ...threadContext,
+    // The studio shows no matters, so its requests name none.
+    getContextMatterIds: undefined,
     getRunTarget: () => pinnedToCloud(getThreadRunTarget()).runTarget,
   }) satisfies ChatSurfaceContext;

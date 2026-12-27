@@ -908,6 +908,12 @@
     "textWithheld": "Podmínky zdroje nedovolují tento text zde zobrazit",
     "title": "Právní databáze"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Když se změní zákon citovaný v dovednosti, kterou můžete upravovat, napíše návrh Claude Code nebo Codex na vašem počítači a využije vaše vlastní předplatné. Dostane původní a nové znění ustanovení a dotčené řádky dovednosti.",
+    "running": "Na vašem počítači vzniká návrh při změně zákona",
+    "stopped": "Zastaveno do zítřka",
+    "title": "Psát na vašem počítači návrhy při změně zákona"
+  },
   "link": {
     "cancel": "Zrušit",
     "open": "Otevřít",
@@ -1281,6 +1287,8 @@
   },
   "settings": {
     "accountTitle": "Účet",
+    "betaLocalAgents": "Agenti na vašem počítači",
+    "betaRequiresFeatures": "Nejprve zapněte {features}",
     "deleteAccount": "Smazat účet",
     "deleteAccountHint": "Otevře váš účet na webu, kde ho můžete smazat i se vším, co je vaše.",
     "dictationBuiltInMicrophone": "Vždy používat mikrofon iPhonu",

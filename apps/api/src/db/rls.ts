@@ -1439,6 +1439,46 @@ export const notificationPolicies = () => [
   }),
 ];
 
+// The person a mark is about owns it. The one they passed the item on to reads
+// it too, since that is how the item reaches their list.
+const inboxItemMarkReadCheck = sql`(
+  ${organizationCheck}
+  AND (workspace_id IS NULL OR ${workspaceCheck})
+  AND (${userCheck} OR passed_on_to = (SELECT current_setting(
+    '${sql.raw(SETTING_USER_ID)}', true
+  )))
+)`;
+const inboxItemMarkWriteCheck = sql`(
+  ${userOrganizationCheck} AND (workspace_id IS NULL OR ${workspaceCheck})
+)`;
+
+export const inboxItemMarkPolicies = (
+  entityAccess: EntityFeaturePolicyOptions,
+) => [
+  ...entityFeaturePolicies(entityAccess.columns, entityAccess.references),
+  p.pgPolicy("inbox_item_marks_select", {
+    for: "select",
+    to: stella,
+    using: inboxItemMarkReadCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: inboxItemMarkWriteCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_update", {
+    for: "update",
+    to: stella,
+    using: inboxItemMarkWriteCheck,
+    withCheck: inboxItemMarkWriteCheck,
+  }),
+  p.pgPolicy("inbox_item_marks_delete", {
+    for: "delete",
+    to: stella,
+    using: inboxItemMarkWriteCheck,
+  }),
+];
+
 export const userFilePolicies = () => [
   p.pgPolicy("user_select", {
     for: "select",

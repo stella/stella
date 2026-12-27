@@ -19,6 +19,7 @@ import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { getPgErrorCode } from "@/api/lib/pg-error";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import {
   createTestHandlerContext,
@@ -157,8 +158,12 @@ describe("a shared thread that holds a co-worker's file", () => {
       const erased = {
         tx: testTransaction(tx),
         currentUserId: ids.userAdmin,
-        retainedWorkspaceIds: [],
       };
+      await openAccountDeletion({
+        tx: erased.tx,
+        organizationIds: [ids.orgA],
+        userId: erased.currentUserId,
+      });
       await deleteUserFiles({ ...erased, s3KeysToDelete });
       await deleteChatThreadsAndFileLinks(erased);
     });
@@ -183,8 +188,12 @@ describe("a shared thread that holds a co-worker's file", () => {
       const erased = {
         tx: testTransaction(tx),
         currentUserId: ids.userAdmin,
-        retainedWorkspaceIds: [],
       };
+      await openAccountDeletion({
+        tx: erased.tx,
+        organizationIds: [ids.orgA],
+        userId: erased.currentUserId,
+      });
       await deleteUserFiles({ ...erased, s3KeysToDelete });
       await deleteChatThreadsAndFileLinks(erased);
     });
@@ -206,8 +215,12 @@ describe("a shared thread that holds a co-worker's file", () => {
       const erased = {
         tx: testTransaction(tx),
         currentUserId: ids.userAdmin,
-        retainedWorkspaceIds: [],
       };
+      await openAccountDeletion({
+        tx: erased.tx,
+        organizationIds: [ids.orgA],
+        userId: erased.currentUserId,
+      });
       await deleteUserFiles({ ...erased, s3KeysToDelete: [] });
       await tx
         .insert(userFiles)

@@ -11,7 +11,7 @@ import { asc, min, sql } from "drizzle-orm";
 import { agentSkillLawJobs as jobs } from "@/api/db/schema";
 import { runSkillLawDraft } from "@/api/lib/agent-skills/law-proposals";
 import {
-  dropUnwantedDrafts,
+  settleIdleDrafts,
   startableDraft,
 } from "@/api/lib/agent-skills/law-suggestions";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -104,7 +104,7 @@ export const ringDueLawSuggestions = async ({
   Result<RingDueLawSuggestionsResult, unknown>
 > => {
   const due = await withAggregateTransaction(db, async (tx) => {
-    await dropUnwantedDrafts(tx, "all");
+    await settleIdleDrafts(tx, now);
     return await readCapped(
       tx
         .select({

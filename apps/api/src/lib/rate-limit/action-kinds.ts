@@ -81,6 +81,7 @@ export const ACTION_KINDS = {
   "skills.draft-from-chat": MODEL_ACTION,
   "skills.propose-from-comments": MODEL_ACTION,
   "skills.suggest-improvements": MODEL_ACTION,
+  "skills.suggest-law-change": MODEL_ACTION,
   "skill-blind-tests.start": MODEL_ACTION,
   "skill-blind-tests.background": MODEL_BACKGROUND,
   "time-entries.polish-narrative": MODEL_ACTION,

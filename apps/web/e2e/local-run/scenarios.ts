@@ -148,6 +148,7 @@ const ACTIONS = {
   "skills.propose-from-comments": ACTION_OPEN,
   "skills.rewrite-resource": ACTION_OPEN,
   "skills.suggest-improvements": ACTION_OPEN,
+  "skills.suggest-law-change": ACTION_OPEN,
   "chat.table-chart": ACTION_OPEN,
   "chat.span-edit": ACTION_OPEN,
   "clauses.rewrite": ACTION_OPEN,
