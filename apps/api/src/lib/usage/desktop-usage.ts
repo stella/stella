@@ -1,15 +1,21 @@
-import type { TokenUsage } from "@tanstack/ai";
+import { EventSchema } from "@ag-ui/core/schemas";
+import { EventType } from "@tanstack/ai";
+import type { StreamChunk, TokenUsage } from "@tanstack/ai";
 import { Result } from "better-result";
 
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import { detached } from "@/api/lib/analytics/capture";
 import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
+import { isRecord } from "@/api/lib/type-guards";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
-import {
-  adapterTokenCounts,
-  MODEL_ID_PATTERN,
-} from "@/api/lib/usage/usage-model-call";
+import { adapterTokenCounts } from "@/api/lib/usage/usage-model-call";
 
+const desktopUsageFailure = failureSink({
+  event: "usage.desktop",
+  expected: [],
+});
 type DesktopUsage = {
   metering: AIUsageMetering;
   modelTask: Parameters<typeof recordUsageEvent>[0]["modelTask"];
@@ -30,9 +36,6 @@ export const recordDesktopUsage = ({
   traceId,
   usage,
 }: DesktopUsage) => {
-  if (!MODEL_ID_PATTERN.test(model)) {
-    return;
-  }
   detached(async () => {
     const result = await metering.safeDb(
       async (tx) =>
@@ -67,13 +70,22 @@ export const recordDesktopUsage = ({
         }),
     );
     if (Result.isError(result)) {
-      captureError(
-        result.error,
-        handlerErrorContext("usage.desktop", {
-          source: "usage.desktop",
-          trace_id: traceId,
-        }),
-      );
+      observeFailure(result.error, { sink: desktopUsageFailure });
     }
   }, "usage.desktop");
 };
+
+const isTerminal = (
+  chunk: unknown,
+): chunk is Extract<StreamChunk, { type: EventType.RUN_FINISHED }> =>
+  isRecord(chunk) &&
+  chunk["type"] === EventType.RUN_FINISHED &&
+  EventSchema.safeParse(chunk).success;
+
+export const desktopUsageFromMessage = (message: unknown) =>
+  isRecord(message) &&
+  message["type"] === "run.event" &&
+  isTerminal(message["chunk"]) &&
+  message["chunk"].outcome === undefined
+    ? tokenUsageFromTerminalChunk(message["chunk"])
+    : undefined;

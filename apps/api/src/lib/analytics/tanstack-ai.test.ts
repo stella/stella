@@ -216,9 +216,27 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         actionType: "chat",
       },
     });
+    const { desktopUsageFromMessage } =
+      await import("@/api/lib/usage/desktop-usage");
     callbacks.captureDesktopGeneration?.({
       harness: "local",
       model: "local-model",
+      usage: desktopUsageFromMessage({
+        type: "run.event",
+        chunk: {
+          type: EventType.RUN_FINISHED,
+          runId: "run_1",
+          threadId: "thread",
+          usage: [
+            {
+              inputTokens: 32,
+              outputTokens: 7,
+              totalTokens: 39,
+              cachedInputTokens: 10,
+            },
+          ],
+        },
+      }),
       runId: "run_1",
       latencyMs: 200,
     });
@@ -227,12 +245,14 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       userId,
       organizationId: orgId,
       modelProvider: "desktop",
-      modelId: "local-model",
+      modelId: null,
       idempotencyKey: "desktop:run_1",
       unitsConsumed: 0,
       rawUsageMicroUnits: null,
-      inputTokens: null,
-      outputTokens: null,
+      inputTokens: 32,
+      outputTokens: 7,
+      cacheReadTokens: 10,
+      reasoningTokens: null,
     });
   });
 
@@ -465,13 +485,28 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
           createMiddlewareContext({ deferred, runId: "run_2" }),
           usage,
         );
+      // A retry starts a new send with the same run id and first usage index.
+      await callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onFinish?.(createMiddlewareContext(), {
+          content: "Done",
+          duration: 4200,
+          finishReason: "stop",
+          usage,
+        });
+      await callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onUsage?.(createMiddlewareContext({ deferred }), usage);
       await Promise.all(deferred);
 
-      expect(insertedRows).toHaveLength(3);
+      expect(insertedRows).toHaveLength(4);
+      expect(insertedRows[3]).toMatchObject({ unitsConsumed: 0 });
+      expect(insertedRows[3]).not.toEqual(insertedRows[0]);
+      expect(JSON.stringify(insertedRows)).not.toContain("run_1");
       expect(insertedRows[0]).toMatchObject({
         actionType: "chat",
         isByok: false,
-        idempotencyKey: "trace_usage:run_1:0",
+        idempotencyKey: expect.stringMatching(/^generation:[0-9a-f-]+$/u),
         modelRole: modelTask,
         organizationId: orgId,
         periodEnd,
@@ -482,11 +517,11 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         workspaceId,
       });
       expect(insertedRows[1]).toMatchObject({
-        idempotencyKey: "trace_usage:run_1:1",
+        idempotencyKey: expect.stringMatching(/^generation:[0-9a-f-]+$/u),
         traceId: "trace_usage",
       });
       expect(insertedRows[2]).toMatchObject({
-        idempotencyKey: "trace_usage:run_2:0",
+        idempotencyKey: expect.stringMatching(/^generation:[0-9a-f-]+$/u),
         traceId: "trace_usage",
       });
     },
@@ -1135,7 +1170,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
 
     expect(insertedRows).toHaveLength(1);
     expect(insertedRows[0]).toMatchObject({
-      idempotencyKey: "trace_fallback_usage:run_1:0",
+      idempotencyKey: expect.stringMatching(/^generation:[0-9a-f-]+$/u),
       serviceTier: "standard",
       traceId: "trace_fallback_usage",
     });

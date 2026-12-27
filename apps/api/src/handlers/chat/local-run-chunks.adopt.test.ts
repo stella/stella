@@ -208,17 +208,22 @@ describe("a local turn another task adopted", () => {
   test.each(["started", "adopted"] as const)(
     "reports only completed answers under the durable identity of a %s run",
     async (kind) => {
-      for (const cancelled of [false, true]) {
+      for (const outcome of [
+        "completed",
+        "cancelled",
+        "failed",
+        "without_chunk",
+      ] as const) {
         const computer = createComputer();
-        const chunks = await turnChunks();
+        const chunks = outcome === "without_chunk" ? [] : await turnChunks();
         computer.events(
           chunks.map((chunk) =>
-            cancelled && chunk.type === EventType.RUN_FINISHED
+            outcome === "cancelled" && chunk.type === EventType.RUN_FINISHED
               ? { ...chunk, outcome: { type: "cancelled" as const } }
               : chunk,
           ),
         );
-        computer.finish();
+        computer.finish(outcome === "failed" ? "failed" : "completed");
         if (kind === "adopted") {
           computer.releaseAt(0);
         }
@@ -229,7 +234,11 @@ describe("a local turn another task adopted", () => {
             ids.push(id);
           })(new AbortController().signal),
         );
-        expect(ids).toEqual(cancelled ? [] : [RUNNER_RUN_ID]);
+        expect(ids).toEqual(
+          outcome === "cancelled" || outcome === "failed"
+            ? []
+            : [RUNNER_RUN_ID],
+        );
       }
     },
   );

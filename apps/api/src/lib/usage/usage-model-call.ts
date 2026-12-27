@@ -1,3 +1,4 @@
+import { BYOK_MODEL_OPTIONS } from "@stll/ai-catalog";
 import type {
   DecisionModelProvider,
   OrganizationAIProvider,
@@ -76,7 +77,7 @@ export const adapterTokenCounts = (
 
 // A model id as providers name models. The answering id comes from the
 // provider's response, so anything else is not kept.
-export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/u;
+const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/u;
 
 /**
  * The answering model's id, where it is one to keep. An organization's own
@@ -96,6 +97,17 @@ const keptAnsweredModelId = ({
 const storedTokenCount = (count: ReportedTokenCount): number | null =>
   count === TOKENS_NOT_REPORTED ? null : count;
 
+// A desktop reports its own model names. Retain only catalog identifiers
+// and the fixed aliases offered by the harnesses, even on a reroute.
+const desktopModels = new Set<string>([
+  ...Object.values(BYOK_MODEL_OPTIONS).flat(),
+  "sonnet",
+  "opus",
+  "haiku",
+]);
+const desktopModel = (id: string | undefined) =>
+  id !== undefined && desktopModels.has(id) ? id : null;
+
 /** The `usage_events` columns of a model call. */
 export const usageModelCallColumns = ({
   provider,
@@ -103,12 +115,16 @@ export const usageModelCallColumns = ({
   answeredModelId,
   tokens,
 }: UsageModelCall) => {
+  const requested =
+    provider === "desktop" ? desktopModel(requestedModelId) : requestedModelId;
   const modelId =
-    keptAnsweredModelId({ answeredModelId, provider }) ?? requestedModelId;
+    provider === "desktop"
+      ? desktopModel(answeredModelId ?? requestedModelId)
+      : (keptAnsweredModelId({ answeredModelId, provider }) ?? requested);
   return {
     modelProvider: provider,
     modelId,
-    requestedModelId: modelId === requestedModelId ? null : requestedModelId,
+    requestedModelId: modelId === requested ? null : requested,
     inputTokens: storedTokenCount(tokens.input),
     outputTokens: storedTokenCount(tokens.output),
     cacheReadTokens: storedTokenCount(tokens.cacheRead),

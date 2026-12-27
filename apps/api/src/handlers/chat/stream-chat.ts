@@ -2435,6 +2435,14 @@ const runConsultChatAttempt = async function* ({
     consultPlan.synthesizer.kind === "local";
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
+        metering: {
+          organizationId,
+          safeDb,
+          userId,
+          workspaceId: workspaceId ?? noMatter("unscoped_chat"),
+          serviceTier: "standard",
+          actionType: "chat",
+        },
         owner: { organizationId, userId },
         ...(participants.attachments === undefined
           ? {}
@@ -2467,7 +2475,7 @@ const runConsultChatAttempt = async function* ({
             userId,
             workspaceId,
             sessionId: threadId,
-            traceId: runId,
+            traceId: Bun.randomUUIDv7(),
           }),
     localDeps,
     baseSystemChars: surfaces.system.length,
@@ -2599,26 +2607,24 @@ const runComputerAttempt = async function* ({
 }: RunSourceAttemptsProps<"computer">): AsyncIterable<PublicStreamChunk> {
   for await (const chunk of source.run.stream({
     onAnswer: (runnerRunId, terminal) => {
-      const reported = localRunModelFromChunk(terminal);
+      const reported = terminal && localRunModelFromChunk(terminal);
       const model = source.run.requestedModel ?? reported?.requested;
-      if (model) {
-        recordDesktopUsage({
-          metering: {
-            organizationId,
-            safeDb,
-            userId,
-            workspaceId: workspaceId ?? noMatter("unscoped_chat"),
-            serviceTier: "standard",
-            actionType: "chat",
-          },
-          modelTask: "chat",
-          model,
-          runId: runnerRunId,
-          traceId: runnerRunId,
-          usage: tokenUsageFromTerminalChunk(terminal),
-          ...(reported ? { answeredModelId: reported.ran } : {}),
-        });
-      }
+      recordDesktopUsage({
+        metering: {
+          organizationId,
+          safeDb,
+          userId,
+          workspaceId: workspaceId ?? noMatter("unscoped_chat"),
+          serviceTier: "standard",
+          actionType: "chat",
+        },
+        modelTask: "chat",
+        model: model ?? "",
+        runId: runnerRunId,
+        traceId: runnerRunId,
+        usage: terminal && tokenUsageFromTerminalChunk(terminal),
+        ...(reported ? { answeredModelId: reported.ran } : {}),
+      });
     },
     chatRunId: runId,
     chatTurnId,

@@ -327,6 +327,7 @@ export type ChatRunAnalytics = Pick<
 
 /** One answer a member's computer produced for an AI action. */
 export type DesktopGeneration = {
+  usage?: TokenUsage | undefined;
   runId: string;
   harness: string;
   model: string;
@@ -494,10 +495,10 @@ const recordTanStackConsumption = async ({
   cacheWriteTokens,
   completionTokens,
   config,
-  usageCallIndex,
+  repeatedSlot,
   modelInfo,
   reportedTokens,
-  runId,
+  usageId,
   serviceTier,
   uncachedInputTokens,
 }: {
@@ -506,11 +507,11 @@ const recordTanStackConsumption = async ({
   cacheWriteTokens: number;
   completionTokens: number;
   config: TanStackAIAnalyticsProps;
-  usageCallIndex: number;
+  repeatedSlot: boolean;
   modelInfo: ResolvedTanStackTextModelInfo;
   /** What the provider reported; the other counts are normalized to price. */
   reportedTokens: UsageModelCall["tokens"];
-  runId: string;
+  usageId: string;
   serviceTier: UsageServiceTier;
   uncachedInputTokens: number;
 }): Promise<void> => {
@@ -539,7 +540,10 @@ const recordTanStackConsumption = async ({
       ? usage
       : { unitsConsumed: 0, rawUsageMicroUnits: null };
 
-  const settlement = usageSettlement(unitsConsumed, metering.lane);
+  const settlement = usageSettlement(
+    unitsConsumed,
+    repeatedSlot ? "uncounted" : metering.lane,
+  );
   const { lane } = settlement;
   const result = await metering.safeDb(async (tx) => {
     const recorded = await recordUsageEvent({
@@ -558,7 +562,7 @@ const recordTanStackConsumption = async ({
       organizationId: metering.organizationId,
       rawUsageMicroUnits,
       serviceTier: effectiveServiceTier,
-      idempotencyKey: `${config.traceId}:${runId}:${usageCallIndex}`,
+      idempotencyKey: `generation:${usageId}`,
       traceId: config.traceId,
       userId: metering.userId,
       workspaceId:
@@ -604,6 +608,9 @@ const recordTanStackConsumption = async ({
  * root: both report into one family, so the failure is recorded once.
  */
 type CallbacksFamily = {
+  /** The old plan key was the run and its usage index within this trace.
+   * Keep that boundary in memory, never the caller's run id in the ledger. */
+  readonly billedSlots: Map<string, number>;
   readonly analytics: ServerAnalytics;
   readonly requests: FamilyRequests;
 };
@@ -1551,13 +1558,18 @@ const createFamilyMember = (
               cacheWriteTokens:
                 usage.promptTokensDetails?.cacheWriteTokens ?? 0,
             });
+          const charged = family.billedSlots.get(ctx.runId) ?? 0;
+          const repeatedSlot = usageCallIndex < charged;
+          if (!repeatedSlot) {
+            family.billedSlots.set(ctx.runId, usageCallIndex + 1);
+          }
           return {
             answeredModelId,
             cacheReadTokens,
             cacheWriteTokens,
             completionTokens: usage.completionTokens,
             config,
-            usageCallIndex,
+            repeatedSlot,
             modelInfo: resolvedModelInfo,
             reportedTokens: adapterTokenCounts({
               input: usage.promptTokens,
@@ -1566,7 +1578,7 @@ const createFamilyMember = (
               cacheWrite: usage.promptTokensDetails?.cacheWriteTokens,
               reasoning: usage.completionTokensDetails?.reasoningTokens,
             }),
-            runId: ctx.runId,
+            usageId: Bun.randomUUIDv7(),
             serviceTier: usageServiceTierFromModelOptions({
               fallback: metering.serviceTier,
               modelOptions: ctx.modelOptions,
@@ -1640,6 +1652,7 @@ const createFamilyMember = (
   };
 
   const captureDesktopGeneration = ({
+    usage,
     runId,
     harness,
     model,
@@ -1648,6 +1661,7 @@ const createFamilyMember = (
     if (config.usageMetering) {
       recordDesktopUsage({
         metering: config.usageMetering,
+        usage,
         modelTask: modelLookupLabel(analyticsModelLookup(config)),
         model,
         runId,
@@ -1914,6 +1928,7 @@ export const createTanStackAIAnalyticsCallbacks = ({
   createFamilyMember(
     {
       analytics,
+      billedSlots: new Map(),
       requests: { startedAt: new WeakMap() },
     },
     typeof usageMetering === "string" ? config : { ...config, usageMetering },

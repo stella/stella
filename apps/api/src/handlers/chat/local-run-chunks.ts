@@ -247,7 +247,8 @@ type LocalRunStreamInput = {
   /** The server-issued runner identity stays private to the usage ledger. */
   onAnswer?: (
     runnerRunId: string,
-    chunk: Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }>,
+    chunk:
+      Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined,
   ) => void;
   /** The chat run this attempt answers; every run event carries it. */
   chatRunId: string;
@@ -2108,7 +2109,8 @@ const unshownOf = (
  */
 type AdoptedRead = {
   toolCalls: LocalRunToolCalls;
-  finished: boolean;
+  terminal:
+    Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined;
   harnessError: HarnessError | null;
   runReports: ReturnType<typeof createRunReports>;
   runApps: ReturnType<typeof createRunApps>;
@@ -2138,7 +2140,7 @@ const foldAdoptedRead = async ({
   const rewrite = rewriteOf(context, runnerRunId, chatRunId);
   const read: AdoptedRead = {
     toolCalls: new Map(),
-    finished: false,
+    terminal: undefined,
     harnessError: null,
     runReports: createRunReports(context, rewrite),
     runApps: createRunApps(context, runnerRunId),
@@ -2212,7 +2214,7 @@ const foldAdoptedRead = async ({
         }
         continue;
       }
-      read.finished = true;
+      read.terminal = chunk;
     }
     if (page.value.nextAfterSeq === null) {
       break;
@@ -2316,7 +2318,7 @@ const readStartOf = (
   adopted === undefined
     ? {
         started: false,
-        finished: false,
+        terminal: undefined,
         harnessError: null,
         runReports: createRunReports(context, rewrite),
         runApps: createRunApps(context, rewrite.runnerRunId),
@@ -2327,7 +2329,7 @@ const readStartOf = (
       }
     : {
         started: true,
-        finished: adopted.finished,
+        terminal: adopted.terminal,
         harnessError: adopted.harnessError,
         runReports: adopted.runReports,
         runApps: adopted.runApps,
@@ -2724,6 +2726,17 @@ async function* stepCaughtUpRun({
   }
 }
 
+const recordCompletedAnswer = (
+  onAnswer: LocalRunStreamInput["onAnswer"],
+  runnerRunId: string,
+  terminal:
+    Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined,
+) => {
+  if (terminal?.outcome?.type !== "cancelled") {
+    onAnswer?.(runnerRunId, terminal);
+  }
+};
+
 async function* readRunChunks({
   onAnswer,
   context,
@@ -2741,7 +2754,7 @@ async function* readRunChunks({
   const rewrite = rewriteOf(context, runnerRunId, chatRunId);
   let position = afterSeq;
   const initial = readStartOf(context, rewrite, adopted);
-  let { finished } = initial;
+  let { terminal } = initial;
   /** The harness's own run error, held for the outcome `run.finished` names. */
   let { harnessError } = initial;
   const start = runStartOnce({
@@ -2788,7 +2801,7 @@ async function* readRunChunks({
         await held.endForCut();
         return;
       }
-      if (gate.open(finished)) {
+      if (gate.open(terminal !== undefined)) {
         yield* release();
         return;
       }
@@ -2812,7 +2825,7 @@ async function* readRunChunks({
         yield* computer({ status: "connected" });
       }
       for (const item of page.value.items) {
-        if (gate.open(finished)) {
+        if (gate.open(terminal !== undefined)) {
           yield* release();
           return;
         }
@@ -2880,11 +2893,8 @@ async function* readRunChunks({
             // The harness finished its turn: nothing is left to interrupt,
             // only the run's own end to read.
             releaseRun();
-            if (chunk.outcome?.type !== "cancelled") {
-              onAnswer?.(runnerRunId, chunk);
-            }
+            terminal = chunk;
             yield chunk;
-            finished = true;
             continue;
           }
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest:
@@ -2893,11 +2903,14 @@ async function* readRunChunks({
             continue;
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished:
             releaseRun();
+            if (message.outcome === "completed") {
+              recordCompletedAnswer(onAnswer, runnerRunId, terminal);
+            }
             yield* afterStart(
               start,
               endedRunChunks({
                 ending: message.outcome,
-                finishSent: finished,
+                finishSent: terminal !== undefined,
                 harnessError,
                 rewrite,
                 runRequests,
@@ -2911,7 +2924,7 @@ async function* readRunChunks({
           }
         }
       }
-      if (gate.open(finished)) {
+      if (gate.open(terminal !== undefined)) {
         yield* release();
         return;
       }
