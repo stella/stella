@@ -809,6 +809,56 @@ const prepared = (
   return Result.isOk(batch) ? batch.value : panic(batch.error.message);
 };
 
+test.each(["CL001", "55P03"])(
+  "crawl settles the middle decision by SQLSTATE %s",
+  async (code) => {
+    const sourceId = await crawlSource();
+    const apply = async () =>
+      await crawlCaller.apply({
+        sourceId,
+        decisions: records(3),
+        corpus: landingTransfer().corpus,
+      });
+    await client.exec(`
+    CREATE FUNCTION pg_temp.refuse_decision() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Publication unavailable' USING ERRCODE = '${code}'; END $$;
+    CREATE TRIGGER refuse_decision AFTER INSERT ON case_law_decisions
+      FOR EACH ROW WHEN (NEW.source_document_id = 'batch-record-2')
+      EXECUTE FUNCTION pg_temp.refuse_decision();
+  `);
+    let result: Applied;
+    try {
+      result = await apply();
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_decision ON case_law_decisions; DROP FUNCTION pg_temp.refuse_decision()",
+      );
+    }
+    const persisted = async () =>
+      (await decisionRows(sourceId)).map((row) => row.sourceDocumentId);
+    expect(await ledgerRows(sourceId)).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(caseLawIngestionFailureEvidence)
+        .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId)),
+    ).toEqual([]);
+    if (code === "CL001") {
+      expect(result.type).toBe("certified");
+      expect(await persisted()).toEqual(["batch-record-1", "batch-record-3"]);
+    } else {
+      expect(result.type).toBe("held");
+      expect(await persisted()).not.toContain("batch-record-2");
+      expect((await apply()).type).toBe("certified");
+      expect(await persisted()).toEqual([
+        "batch-record-1",
+        "batch-record-2",
+        "batch-record-3",
+      ]);
+    }
+  },
+);
+
 describe("crawl cancellation", () => {
   test(
     "cancelled decisions remain reachable on replay",
