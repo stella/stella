@@ -1122,6 +1122,7 @@ Continue drafting the termination analysis.
     const organizationId = toSafeId<"organization">("org_compaction");
 
     const compacted = await compactChatMessagesForModel({
+      aiAnalytics: testModelAnalytics(),
       abortSignal: new AbortController().signal,
       admission: testModelAdmission(organizationId),
       boundary: {
