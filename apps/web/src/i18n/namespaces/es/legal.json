@@ -1040,7 +1040,7 @@
       "builtInSection": "Habilidades integradas",
       "citationReview": {
         "by": "Revisada por {name}, {date}",
-        "count": "{stella} revisadas por stella, {person} por {name}, {open} pendientes",
+        "count": "Revisión de stella: {stella}. Revisión de {name}: {person}. Por revisar: {open}.",
         "edit": "Editar el texto",
         "failed": "Vuelve a abrir la cita para revisar el texto actual.",
         "mark": "Marcar como revisada",

@@ -43,6 +43,28 @@ const sentencesIn = (content: string) => {
   return sentences;
 };
 
+// A clause number may continue beyond punctuation (8.2.1, 8.2(a)).
+const completeCitation = (text: string, start: number, length: number) => {
+  const before = text.slice(0, start);
+  const after = text.slice(start + length);
+  return (
+    !/[\p{L}\p{M}\p{N}_]$/u.test(before) &&
+    !/^(?:[\p{L}\p{M}\p{N}_]|[./(–-][\p{L}\p{N}])/u.test(after)
+  );
+};
+
+// Inconsistent records stay open until someone reviews the actual text.
+const distinctChecks = (checks: readonly SkillBuildCheck[]) => {
+  const distinct = new Map<string, SkillBuildCheck>();
+  for (const check of checks) {
+    const key = JSON.stringify([check.path, check.citation]);
+    if (!distinct.has(key) || check.state === "unverified") {
+      distinct.set(key, check);
+    }
+  }
+  return distinct.values();
+};
+
 type Sentences = ReturnType<typeof sentencesIn>;
 const locate = (sentences: Sentences, citation: string) => {
   let match: { sentence: string; start: number } | null = null;
@@ -54,7 +76,7 @@ const locate = (sentences: Sentences, citation: string) => {
     if (start === -1) {
       continue;
     }
-    if (match || item.text.lastIndexOf(citation) !== start) {
+    if (match || !completeCitation(item.text, start, citation.length)) {
       return null;
     }
     match = { sentence, start };
@@ -75,7 +97,7 @@ export const anchorCitations = (
   const anchors: CitationAnchor[] = [];
   let stella = 0;
   let unresolved = 0;
-  for (const check of checks) {
+  for (const check of distinctChecks(checks)) {
     if (check.state !== "unverified") {
       stella++;
       continue;
@@ -133,10 +155,22 @@ export const citationRows = (
       file.path === SKILL_BUILD_ENTRY_FILE
         ? `L${String(1 + (prefix.match(/\n/gu)?.length ?? 0))}:${String(offset - prefix.lastIndexOf("\n"))}`
         : null;
-    const key = sha256Hex(JSON.stringify([review.basis, index, anchor]));
+    const auditKey = sha256Hex(
+      JSON.stringify([
+        review.basis,
+        anchor.file,
+        anchor.sentence,
+        start,
+        length,
+      ]),
+    );
+    const key = sha256Hex(
+      JSON.stringify([auditKey, anchor.revision, checkedAt]),
+    );
     return [
       {
         key,
+        auditKey,
         index,
         path: file.path,
         sentence: sentence.text,

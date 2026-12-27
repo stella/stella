@@ -283,7 +283,7 @@ const CitationsRow = ({
   contentHash,
   onRead,
   skillId,
-}: {
+}: Pick<SkillOverviewProps, "published" | "onEditCitation"> & {
   contentHash: string | null;
   /** Opens the text; null while it is open. */
   onRead: (() => void) | null;

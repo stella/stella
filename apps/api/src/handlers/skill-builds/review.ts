@@ -133,7 +133,7 @@ export const decideCitation = createSafeRootHandler(
             folder.published,
             {
               review: { ...snapshot, anchors },
-              key: match.key,
+              key: match.auditKey,
               old: match.checkedAt,
               checkedAt,
             },

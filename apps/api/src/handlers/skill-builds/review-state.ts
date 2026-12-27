@@ -121,7 +121,7 @@ export const reviewState = async (
         ),
       )
       .limit(1);
-    const items = rows.map(({ passage, index, ...row }) => ({
+    const items = rows.map(({ passage, index, auditKey, ...row }) => ({
       ...row,
       source: passage ? (sources.get(passage) ?? null) : null,
     }));

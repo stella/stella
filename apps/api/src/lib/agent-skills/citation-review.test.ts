@@ -53,3 +53,31 @@ test("no choice is inferred for an ambiguous or missing citation", () => {
   );
   expect(review).toMatchObject({ unresolved: 2, stella: 1, anchors: [] });
 });
+
+test("one complete citation has one stable audit identity and a changing confirmation key", () => {
+  for (const extra of ["0", ".1", "(a)", "a"]) {
+    const review = anchorCitations(
+      [check],
+      [{ path, content: sentence.replace(citation, () => citation + extra) }],
+      "basis",
+      "author",
+    );
+    expect(review.anchors).toHaveLength(0);
+  }
+  const review = anchorCitations(
+    [{ ...check, state: "checked" }, check, check],
+    files,
+    "basis",
+    "author",
+  );
+  expect(review.stella).toBe(0);
+  expect(review.anchors).toHaveLength(1);
+  const row = citationRows(review, files).at(0);
+  const anchor = review.anchors.at(0);
+  ok(row && anchor);
+  anchor.revision++;
+  anchor.checkedAt = "2026-12-27T09:00:00Z";
+  const updated = citationRows(review, files).at(0);
+  expect(updated?.auditKey).toBe(row.auditKey);
+  expect(updated?.key).not.toBe(row.key);
+});
