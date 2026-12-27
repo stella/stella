@@ -133,13 +133,19 @@ export const inSmallLetters = (text: string): string => LETTER_CASE.read(text);
 export const sharedSpellingOf = (value: string): string =>
   readWithout(value, SHARED_DIFFERENCES);
 
-/** What takes no width, or is a space other than the ordinary one. */
-const GAP = String.raw`\t-\r\u0085\u00A0\u00AD\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF`;
+/** What takes no width. */
+const NO_WIDTH = String.raw`\u00AD\u200B-\u200D\u2060\uFEFF`;
+const NO_WIDTH_RUN = new RegExp(`[${NO_WIDTH}]+`, "gu");
+/** The same, and every space other than the ordinary one. */
+const GAP = String.raw`\t-\r\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000${NO_WIDTH}`;
 const GAP_CHUNK = `[${GAP}][ ${GAP}]*| [ ${GAP}]+`;
 /** The parts of a composed text that are read in another way. */
 const COMPOSED_CHUNK = new RegExp(`${GAP_CHUNK}|[\\u0130\\u2011\\u2019]`, "gu");
+/** The same for any other text, with the letters that may be composed: a mark
+ *  belongs to its letter over what takes no width. */
+const HANGUL = String.raw`[\u1100-\u11FF\uAC00-\uD7A3]`;
 const CHUNK = new RegExp(
-  `${GAP_CHUNK}|[\\u1100-\\u11FF]+|[^ ${GAP}\\p{M}]\\p{M}+|[^ ${GAP}\\p{ASCII}]`,
+  `${GAP_CHUNK}|${HANGUL}(?:[${NO_WIDTH}]*${HANGUL})+|[^ ${GAP}\\p{M}](?:[${NO_WIDTH}]*\\p{M})+|[^ ${GAP}\\p{ASCII}]`,
   "gu",
 );
 
@@ -148,19 +154,24 @@ export type ReadText = {
   /** The parts that are read in another way than they are written. */
   changes: { read: TextRange; written: TextRange }[];
   text: string;
-  written: string;
 };
 
-export const readTextOf = (written: string): ReadText => {
+/** `noWidth` is what a run of characters without width is read as. */
+const readTextWith = (written: string, noWidth: "" | " "): ReadText => {
   const changes: ReadText["changes"] = [];
   const readOfChunk = new Map<string, string>();
+  const visible = written.replaceAll(NO_WIDTH_RUN, "");
   const pattern =
-    normalizeUnicode(written, "NFC") === written ? COMPOSED_CHUNK : CHUNK;
+    normalizeUnicode(visible, "NFC") === visible ? COMPOSED_CHUNK : CHUNK;
   let text = "";
   let from = 0;
   for (const { 0: chunk, index } of written.matchAll(pattern)) {
     const read =
-      readOfChunk.get(chunk) ?? readWithout(chunk, DIFFERENCES_BUT_CASE);
+      readOfChunk.get(chunk) ??
+      readWithout(
+        chunk.replaceAll(NO_WIDTH_RUN, () => noWidth),
+        DIFFERENCES_BUT_CASE,
+      );
     readOfChunk.set(chunk, read);
     if (read === chunk) {
       continue;
@@ -175,7 +186,26 @@ export const readTextOf = (written: string): ReadText => {
     });
   }
   text += written.slice(from);
-  return { changes, text, written };
+  return { changes, text };
+};
+
+export const readTextOf = (written: string): ReadText =>
+  readTextWith(written, "");
+
+/** A text with each way to read it. */
+export type TextReadings = { readings: readonly ReadText[]; written: string };
+
+/** What takes no width may stand inside a word or part two, so a text with
+ *  such a character is read in both ways. */
+export const readingsOf = (written: string): TextReadings => {
+  const inside = readTextOf(written);
+  return {
+    readings:
+      written.search(NO_WIDTH_RUN) === -1
+        ? [inside]
+        : [inside, readTextWith(written, " ")],
+    written,
+  };
 };
 
 /** Where `ranges` of the text as read, in order, stand in it as written. */
@@ -219,14 +249,16 @@ const startsSmall = (text: string): boolean => {
   return letter !== undefined && letter !== letter.toUpperCase();
 };
 
+const WORD_CHARACTERS = String.raw`\p{L}\p{N}_`;
+
 /** `values` as alternatives, the longest first, that are no part of a longer
  *  word. */
-const wholeWords = (values: Iterable<string>): RegExp =>
+const wholeWords = (values: Iterable<string>, wordCharacters: string): RegExp =>
   new RegExp(
-    `(?<![\\p{L}\\p{N}_])(?:${[...values]
+    `(?<![${wordCharacters}])(?:${[...values]
       .toSorted((left, right) => right.length - left.length)
       .map(escapeRegExp)
-      .join("|")})(?![\\p{L}\\p{N}_])`,
+      .join("|")})(?![${wordCharacters}])`,
     "gu",
   );
 
@@ -256,11 +288,16 @@ export const valueSpellingsOf = (
   }
   return keys.size === 0
     ? undefined
-    : { read: wholeWords(keys), startingSmall, written: wholeWords(values) };
+    : {
+        read: wholeWords(keys, `${WORD_CHARACTERS}\\p{M}`),
+        startingSmall,
+        written: wholeWords(values, WORD_CHARACTERS),
+      };
 };
 
 const readRangesIn = (
   text: ReadText,
+  written: string,
   { read, startingSmall }: ValueSpellings,
 ): TextRange[] => {
   const readText = inSmallLetters(text.text);
@@ -270,7 +307,7 @@ const readRangesIn = (
   }
   return writtenRangesOf(text, matches).filter(
     ({ end, start }, index) =>
-      !startsSmall(text.written.slice(start, end)) ||
+      !startsSmall(written.slice(start, end)) ||
       startingSmall.has(
         readText.slice(matches[index]?.start, matches[index]?.end),
       ),
@@ -311,28 +348,32 @@ export const outside = <T extends TextRange>(
 export const inOrder = (ranges: readonly TextRange[]): TextRange[] =>
   ranges.toSorted((left, right) => left.start - right.start);
 
+/** The stretches that `ranges` cover together: those that overlap are one. */
+export const joinOverlaps = (ranges: readonly TextRange[]): TextRange[] => {
+  const joined: TextRange[] = [];
+  for (const { end, start } of inOrder(ranges)) {
+    const last = joined.at(-1);
+    if (last !== undefined && start < last.end) {
+      last.end = Math.max(last.end, end);
+    } else {
+      joined.push({ end, start });
+    }
+  }
+  return joined;
+};
+
 /**
- * Where `text` writes one of the values, in any spelling and in order. What
- * is written exactly as a value is always found; another spelling is found
- * beside it, and around it where it reaches further.
+ * Where a text writes one of the values, in any spelling and in order: all
+ * that is written exactly as a value, and all that any reading finds.
  */
 export const spelledRangesIn = (
-  text: ReadText,
+  { readings, written }: TextReadings,
   spellings: ValueSpellings,
-): TextRange[] => {
-  const written = [...text.written.matchAll(spellings.written)].map(
-    (match) => ({
-      end: match.index + match[0].length,
-      start: match.index,
-    }),
-  );
-  const read = withOverlaps(readRangesIn(text, spellings), written).flatMap(
-    ({ overlaps, range }) =>
-      overlaps.every(
-        ({ end, start }) => range.start <= start && end <= range.end,
-      )
-        ? [range]
-        : [],
-  );
-  return inOrder([...read, ...outside(written, read)]);
-};
+): TextRange[] =>
+  joinOverlaps([
+    ...[...written.matchAll(spellings.written)].map(({ 0: value, index }) => ({
+      end: index + value.length,
+      start: index,
+    })),
+    ...readings.flatMap((text) => readRangesIn(text, written, spellings)),
+  ]);

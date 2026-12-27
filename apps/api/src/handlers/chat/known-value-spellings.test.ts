@@ -7,6 +7,10 @@ import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
+  knownValueRangesIn,
+  knownValuesOf,
+} from "@/api/handlers/chat/known-value-forms";
+import {
   createChatThirdPartyBoundary,
   deanonymizeFromBoundary,
   prepareTextForThirdParty,
@@ -278,4 +282,92 @@ test("the values the detector finds are replaced in later spellings", async () =
     expect(sent.replaceAll(/_\d+\]/gu, "]")).toBe(expected);
     expect(restored(later, sent)).toBe(text);
   }
+});
+
+describe("a character without width between two words", () => {
+  for (const [name, text, known, expected] of [
+    [
+      "a decomposed letter",
+      "Dle smlouvy\u200BVrbicky\u0301",
+      "Tomáš Vrbický",
+      "Dle smlouvy\u200B[PERSON_2]",
+    ],
+    [
+      "an apostrophe",
+      "Dle smlouvy\u200BO\u2019Connor",
+      "Patrick O'Connor",
+      "Dle smlouvy\u200B[PERSON_2]",
+    ],
+  ] as const) {
+    test(`leaves a name found: ${name}`, async () => {
+      const request = requestOf([
+        { original: known, placeholder: "[PERSON_1]" },
+      ]);
+      const sent = await send(request, text);
+
+      expect(sent).toBe(expected);
+      expect(restored(request, sent)).toBe(text);
+    });
+  }
+
+  test("hides no known value", () => {
+    const word = fc.constantFrom(
+      "smlouvy",
+      "HARBOURLINE",
+      "Harbourline",
+      "s.r.o.",
+      "Tomášem",
+      "Vrbickým",
+      "Vrbicky\u0301",
+      "VRBICKÝ",
+      "O\u2019Connor",
+      "von",
+      "a",
+    );
+    const gap = fc
+      .tuple(
+        fc.constantFrom("", " "),
+        fc.constantFrom("\u200B", "\u00AD", "\u2060", "\uFEFF"),
+        fc.constantFrom("", " "),
+      )
+      .map((parts) => parts.join(""));
+    const known = knownValuesOf([
+      { order: 0, type: "person", value: "Tomáš Vrbický" },
+      { order: 1, type: "person", value: "Patrick O'Connor" },
+      { order: 2, type: "other", value: "Harbourline s.r.o." },
+      { order: 3, type: "other", value: "Harbourline" },
+      { order: 4, type: "other", value: "s.r.o. a" },
+    ]);
+    /** The numbers of the words a known value covers. */
+    const covered = (words: readonly string[], gaps: readonly string[]) => {
+      let text = "";
+      const places = words.map((value, index) => {
+        text += index === 0 ? "" : (gaps[index - 1] ?? " ");
+        const start = text.length;
+        text += value;
+        return { end: text.length, start };
+      });
+      const ranges = knownValueRangesIn(text, known);
+      return places.flatMap(({ end, start }, index) =>
+        ranges.some((range) => range.start < end && start < range.end)
+          ? [index]
+          : [],
+      );
+    };
+    assertProperty(
+      "hides no known value",
+      fc.property(
+        fc.array(word, { maxLength: 8, minLength: 2 }),
+        fc.array(fc.oneof(fc.constant(" "), gap), {
+          maxLength: 7,
+          minLength: 7,
+        }),
+        (words, gaps) => {
+          expect(covered(words, gaps)).toEqual(
+            expect.arrayContaining(covered(words, [])),
+          );
+        },
+      ),
+    );
+  });
 });

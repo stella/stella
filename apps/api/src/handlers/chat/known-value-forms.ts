@@ -8,11 +8,14 @@ import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
 import {
   inOrder,
   inSmallLetters,
+  joinOverlaps,
   outside,
+  readingsOf,
   type ReadText,
   readTextOf,
   spelledRangesIn,
   type TextRange,
+  type TextReadings,
   type ValueSpellings,
   valueSpellingsOf,
   withOverlaps,
@@ -491,25 +494,25 @@ const writtenPlacesOf = (
 };
 
 /**
- * Where `text` writes a known name, whole or in part, in any of its forms and
- * spellings. What takes no width may stand inside a word or part two, so a
- * text with such a character is also searched as it is written.
+ * Where a text writes a known name, whole or in part, in any of its forms and
+ * spellings.
  */
 export const namePlacesIn = (
-  text: ReadText,
+  { readings }: TextReadings,
   known: KnownNames,
 ): NamePlace[] => {
   if (known.holdersByStem.size === 0) {
     return [];
   }
-  const places = writtenPlacesOf(text, namePlacesOf(text.text, known));
-  if (!text.changes.some(({ read }) => read.start === read.end)) {
-    return places;
-  }
-  return [
-    ...places,
-    ...outside(namePlacesOf(text.written, known), places),
-  ].toSorted((left, right) => left.start - right.start);
+  const places = readings.flatMap((text) =>
+    writtenPlacesOf(text, namePlacesOf(text.text, known)),
+  );
+  return readings.length === 1
+    ? places
+    : withOverlaps(
+        joinOverlaps(places),
+        joinOverlaps(places.flatMap(({ words }) => words)),
+      ).map(({ overlaps, range }) => ({ ...range, words: overlaps }));
 };
 
 /**
@@ -571,10 +574,10 @@ export const knownValueRangesIn = (
   text: string,
   { names, spellings }: KnownValues,
 ): TextRange[] => {
-  const read = readTextOf(text);
+  const readings = readingsOf(text);
   const values =
-    spellings === undefined ? [] : spelledRangesIn(read, spellings);
-  const places = namePlacesIn(read, names);
+    spellings === undefined ? [] : spelledRangesIn(readings, spellings);
+  const places = namePlacesIn(readings, names);
   if (places.length === 0) {
     return values;
   }

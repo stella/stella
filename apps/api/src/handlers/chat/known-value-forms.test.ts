@@ -21,7 +21,7 @@ import {
 } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
-  readTextOf,
+  readingsOf,
   spelledRangesIn,
   valueKey,
   valueSpellingsOf,
@@ -301,7 +301,7 @@ describe("a name known in its base form", () => {
 
 describe("the forms of a name", () => {
   const formsIn = (text: string, ...names: string[]) =>
-    namePlacesIn(readTextOf(text), knownNamesOf(names)).map(({ end, start }) =>
+    namePlacesIn(readingsOf(text), knownNamesOf(names)).map(({ end, start }) =>
       text.slice(start, end),
     );
 
@@ -726,7 +726,7 @@ test("200 known names are found in 300 pages within the CPU budget", () => {
   const text = words.join(" ");
 
   const started = process.cpuUsage();
-  const found = namePlacesIn(readTextOf(text), knownNamesOf(names));
+  const found = namePlacesIn(readingsOf(text), knownNamesOf(names));
   const { system, user } = process.cpuUsage(started);
 
   expect(found.length).toBeGreaterThan(1000);
@@ -739,7 +739,7 @@ test("text without spaces takes no longer than text with them", () => {
   for (const part of ["a", "a.", "a-", "Vrbický."]) {
     const text = part.repeat(200_000);
     const started = process.cpuUsage();
-    namePlacesIn(readTextOf(text), known);
+    namePlacesIn(readingsOf(text), known);
     const { system, user } = process.cpuUsage(started);
     expect((system + user) / 1000).toBeLessThan(1500);
   }
@@ -849,7 +849,7 @@ type Search = {
 const FORMS: Search = {
   from: "people",
   rangesIn: (text, people) =>
-    namePlacesIn(readTextOf(text), knownNamesOf(people)),
+    namePlacesIn(readingsOf(text), knownNamesOf(people)),
 };
 
 const SPELLINGS: Search = {
@@ -858,7 +858,7 @@ const SPELLINGS: Search = {
     const spellings = valueSpellingsOf(values);
     return spellings === undefined
       ? []
-      : spelledRangesIn(readTextOf(text), spellings);
+      : spelledRangesIn(readingsOf(text), spellings);
   },
 };
 
@@ -977,7 +977,7 @@ describe("the spellings of the values in a publisher's text", () => {
           const spellings = valueSpellingsOf(found);
           return spellings === undefined
             ? []
-            : spelledRangesIn(readTextOf(text), {
+            : spelledRangesIn(readingsOf(text), {
                 ...spellings,
                 startingSmall: new Set(found.map(valueKey)),
               });

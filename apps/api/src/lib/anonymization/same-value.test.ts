@@ -13,6 +13,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   inSmallLetters,
+  readingsOf,
   readTextOf,
   sharedSpellingOf,
   spelledRangesIn,
@@ -26,12 +27,13 @@ const foundIn = (text: string, ...values: string[]): string[] => {
   const spellings = valueSpellingsOf(values);
   return spellings === undefined
     ? []
-    : spelledRangesIn(readTextOf(text), spellings).map(({ end, start }) =>
+    : spelledRangesIn(readingsOf(text), spellings).map(({ end, start }) =>
         text.slice(start, end),
       );
 };
 
 const COMPANY = "Harbourline s.r.o.";
+const NO_BREAK_SPACES = ["\u00A0", "\u2007", "\u202F"] as const;
 
 /** Pieces of a text in which every difference may stand at any place. */
 const piece = fc.constantFrom(
@@ -47,7 +49,12 @@ const piece = fc.constantFrom(
   "\u00AD",
   "\u200B",
   "\uFEFF",
+  "\u0301",
   "\u1112\u1161\u11AB",
+  "\u1112",
+  "\u1161",
+  "\u11AB",
+  "\uD558",
   "Harbourline",
   "HARBOURLINE",
   "s.r.o.",
@@ -84,6 +91,32 @@ describe("a value", () => {
       expect(valueKey(value)).not.toBe(valueKey(other));
       expect(foundIn(other, value)).toEqual([]);
     }
+  });
+
+  test("is read by these rules", () => {
+    expect(foundIn("Vrbický\u2011Ryšánek", "Vrbický-Ryšánek")).toEqual([
+      "Vrbický\u2011Ryšánek",
+    ]);
+    expect(foundIn("O\u2019Connor", "O'Connor")).toEqual(["O\u2019Connor"]);
+    expect(foundIn("Νίκοσ", "Νίκος")).toEqual(["Νίκοσ"]);
+    expect(valueKey("Νίκος")).toBe("νίκοσ");
+    for (const space of NO_BREAK_SPACES) {
+      expect(sharedSpellingOf(`s.${space}r.`)).toBe("s. r.");
+    }
+  });
+
+  test("with another mark is another one", () => {
+    expect(foundIn("KA\u0130", "KAI")).toEqual([]);
+    expect(foundIn("VRBICKY\u0301", "Vrbicky")).toEqual([]);
+  });
+
+  test("is found where what takes no width parts it from a word", () => {
+    expect(foundIn("smlouvy\u200BHARBOURLINE S.R.O.", COMPANY)).toEqual([
+      "HARBOURLINE S.R.O.",
+    ]);
+    expect(foundIn("smlouvy\u00ADVrbicky\u0301", "Vrbický")).toEqual([
+      "Vrbicky\u0301",
+    ]);
   });
 
   test("is found in capitals and over a line, not inside a word", () => {
@@ -133,9 +166,21 @@ describe("a text", () => {
         passage,
         fc.uniqueArray(passage, { maxLength: 4, minLength: 1 }),
         (text, values) => {
-          const keys = new Set(values.map(valueKey));
+          const keys = values.map(valueKey).filter((key) => key !== "");
           for (const found of foundIn(text, ...values)) {
-            expect(keys).toContain(valueKey(found));
+            // Finds that overlap are one, so a key opens it and a key ends it.
+            const read = readingsOf(found).readings.map((reading) =>
+              inSmallLetters(reading.text),
+            );
+            const isWritten = values.includes(found);
+            expect(
+              isWritten ||
+                keys.some((key) => read.some((one) => one.startsWith(key))),
+            ).toBe(true);
+            expect(
+              isWritten ||
+                keys.some((key) => read.some((one) => one.endsWith(key))),
+            ).toBe(true);
           }
         },
       ),
@@ -153,7 +198,7 @@ describe("a text", () => {
 
         expect(
           spellings !== undefined &&
-            spelledRangesIn(readTextOf(text), spellings).some(
+            spelledRangesIn(readingsOf(text), spellings).some(
               (range) =>
                 range.start <= start && start + value.length <= range.end,
             ),
@@ -220,6 +265,10 @@ test("the spellings an edit finds by one another share a placeholder", async () 
     if (await editFinds(other, plain)) {
       found.push(name);
     }
+  }
+  for (const space of NO_BREAK_SPACES) {
+    // await-in-loop: one small document each.
+    expect(await editFinds(`a${space}b`, "a b")).toBe(true);
   }
 
   expect(found).toEqual(
