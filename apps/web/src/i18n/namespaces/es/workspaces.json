@@ -698,6 +698,7 @@
       "moveOption": "Mover (eliminar original)",
       "moved": "Movido al asunto",
       "noOtherMatters": "No hay otros asuntos disponibles",
+      "notMovedCount": "{count, plural, one {# elemento no se ha movido} many {# elementos no se han movido} other {# elementos no se han movido}}",
       "operation": "Operación",
       "rootFolder": "(Carpeta raíz)",
       "sourceChanged": "El elemento cambió mientras se movía. Inténtalo de nuevo.",
@@ -705,10 +706,16 @@
       "sourceInUse": "El elemento está en uso. Finaliza el procesamiento, la edición, la colaboración o la firma e inténtalo de nuevo.",
       "sourceListItem": "Este elemento pertenece a una lista y no se puede copiar ni mover. Créalo en la lista donde lo necesites.",
       "sourceReferenced": "Este elemento está vinculado a registros de tiempo o gastos y no se puede mover.",
+      "sourceUnavailable": "Este elemento no se puede mover ahora. Puedes copiarlo en su lugar.",
       "sourceVersionLimit": "Este elemento tiene demasiadas versiones o valores de campos y no se puede mover.",
       "targetFolder": "Carpeta de destino (opcional)",
       "targetMatter": "Asunto de destino",
-      "title": "Copiar a asunto"
+      "title": "Copiar a asunto",
+      "unsavedColleagueDraft": "{editorName} tiene cambios en \"{documentName}\" que no están guardados como versión. Pídele que los guarde o los descarte y vuelve a mover el documento.",
+      "unsavedOwnDesktopEdit": "Tus cambios en \"{documentName}\" hechos en la aplicación de escritorio de stella no están guardados como versión. Termina la edición en la aplicación. Si no puedes, sube la copia de tu ordenador como nueva versión y mueve el documento más tarde.",
+      "unsavedOwnDraft": "Tienes cambios en \"{documentName}\" que no están guardados como versión. Abre el documento, guárdalos o descártalos y vuelve a moverlo.",
+      "unsavedRecoveryDraft": "\"{documentName}\" conserva un borrador guardado en la columna \"{columnName}\", que no existe en el otro asunto. Añade allí esa columna de archivos y vuelve a mover el documento.",
+      "unsavedSharedEdit": "\"{documentName}\" tiene cambios compartidos que no están guardados como versión. Abre el documento, guárdalos como versión y vuelve a moverlo."
     },
     "create": {
       "matterName": "Nombre del asunto",
@@ -757,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# elemento} other {# elementos} many {# elementos}}",
     "fields": {
       "calculating": "Calculando…",
-      "errored": "Error",
+      "errored": "No se pudo responder",
       "formatNotSupported": "Formato no compatible",
       "recordChoose": "{count, plural, one {Confirmar # coincidencia} many {Elegir entre # coincidencias} other {Elegir entre # coincidencias}}",
       "recordCount": "{count, plural, one {# registro} many {# registros} other {# registros}}",
@@ -1581,9 +1588,11 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear celda"
       },
+      "pageNumbers": "Números de página",
       "portraitDescription": "Gira el dispositivo para ver la tabla completa o muéstrala aquí de todos modos.",
       "portraitReveal": "Mostrar de todos modos",
       "portraitTitle": "Gira a horizontal",
+      "rowHeight": "Altura de fila",
       "tightContent": "Compacto",
       "wrapContent": "Ajustar texto"
     },
@@ -1621,6 +1630,7 @@
       "exportXlsx": "Exportar XLSX",
       "filter": "Filtrar",
       "filterByPlaceholder": "Filtrar por…",
+      "filterLimit": "Una vista puede tener como máximo {limit, number} filtros. Quite uno para añadir otro.",
       "filtersWithCount": "{count, plural, one {# filtro} other {# filtros} many {# filtros}}",
       "findAllColumns": "Todas las columnas",
       "findColumnMetadataNotSearchable": "Ordene esta columna en lugar de buscar en ella",
@@ -1703,6 +1713,7 @@
         "week": "Semana"
       },
       "useTemplate": "Usar preajuste…",
+      "view": "Vista",
       "viewSettings": "Configuración de vista",
       "viewSettingsFiltersActive": "Configuración de vista, filtros activos",
       "viewSettingsFiltersAndSortActive": "Configuración de vista, filtros y ordenación activos",

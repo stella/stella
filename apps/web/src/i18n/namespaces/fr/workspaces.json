@@ -698,6 +698,7 @@
       "moveOption": "Déplacer (supprimer l'original)",
       "moved": "Déplacé dans le dossier",
       "noOtherMatters": "Aucun autre dossier disponible",
+      "notMovedCount": "{count, plural, one {# élément n’a pas été déplacé} many {# éléments n’ont pas été déplacés} other {# éléments n’ont pas été déplacés}}",
       "operation": "Opération",
       "rootFolder": "(Dossier racine)",
       "sourceChanged": "L’élément a été modifié pendant son déplacement. Réessayez.",
@@ -705,10 +706,16 @@
       "sourceInUse": "L’élément est en cours d’utilisation. Terminez le traitement, la modification, la collaboration ou la signature, puis réessayez.",
       "sourceListItem": "Cet élément appartient à une liste et ne peut être ni copié ni déplacé. Créez-le dans la liste où vous en avez besoin.",
       "sourceReferenced": "Cet élément est lié à des entrées de temps ou à des dépenses et ne peut pas être déplacé.",
+      "sourceUnavailable": "Cet élément ne peut pas être déplacé pour le moment. Vous pouvez le copier à la place.",
       "sourceVersionLimit": "Cet élément a trop de versions ou de valeurs de champs et ne peut pas être déplacé.",
       "targetFolder": "Dossier cible (optionnel)",
       "targetMatter": "Dossier cible",
-      "title": "Copier vers un dossier"
+      "title": "Copier vers un dossier",
+      "unsavedColleagueDraft": "{editorName} a des modifications dans \"{documentName}\" qui ne sont pas enregistrées comme version. Demandez-lui de les enregistrer ou de les abandonner, puis déplacez à nouveau le document.",
+      "unsavedOwnDesktopEdit": "Vos modifications de \"{documentName}\" faites dans l’application de bureau stella ne sont pas enregistrées comme version. Terminez la modification dans l’application. Si ce n’est pas possible, téléversez la copie de votre ordinateur comme nouvelle version et déplacez le document plus tard.",
+      "unsavedOwnDraft": "Vous avez des modifications dans \"{documentName}\" qui ne sont pas enregistrées comme version. Ouvrez le document, enregistrez-les ou abandonnez-les, puis déplacez-le à nouveau.",
+      "unsavedRecoveryDraft": "\"{documentName}\" conserve un brouillon enregistré dans la colonne \"{columnName}\", qui n’existe pas dans l’autre dossier. Ajoutez-y cette colonne de fichiers, puis déplacez à nouveau le document.",
+      "unsavedSharedEdit": "\"{documentName}\" contient des modifications partagées qui ne sont pas enregistrées comme version. Ouvrez le document, enregistrez-les comme version, puis déplacez-le à nouveau."
     },
     "create": {
       "matterName": "Nom du dossier",
@@ -757,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# élément} other {# éléments} many {# éléments}}",
     "fields": {
       "calculating": "Calcul en cours…",
-      "errored": "Erreur",
+      "errored": "Réponse impossible",
       "formatNotSupported": "Format non pris en charge",
       "recordChoose": "{count, plural, one {Confirmer # correspondance} many {Choisir parmi # correspondances} other {Choisir parmi # correspondances}}",
       "recordCount": "{count, plural, one {# enregistrement} many {# enregistrements} other {# enregistrements}}",
@@ -1581,9 +1588,11 @@
         "locked": "Verrouillée",
         "unlock": "Déverrouiller la cellule"
       },
+      "pageNumbers": "Numéros de page",
       "portraitDescription": "Tournez l’appareil pour voir le tableau en entier, ou affichez-le ici quand même.",
       "portraitReveal": "Afficher quand même",
       "portraitTitle": "Passez en paysage",
+      "rowHeight": "Hauteur des lignes",
       "tightContent": "Compact",
       "wrapContent": "Retour à la ligne"
     },
@@ -1621,6 +1630,7 @@
       "exportXlsx": "Exporter en XLSX",
       "filter": "Filtrer",
       "filterByPlaceholder": "Filtrer par…",
+      "filterLimit": "Une vue peut comporter au plus {limit, number} filtres. Supprimez-en un pour en ajouter un autre.",
       "filtersWithCount": "{count, plural, one {# filtre} other {# filtres} many {# filtres}}",
       "findAllColumns": "Toutes les colonnes",
       "findColumnMetadataNotSearchable": "Triez cette colonne au lieu d’y rechercher",
@@ -1703,6 +1713,7 @@
         "week": "Semaine"
       },
       "useTemplate": "Utiliser le préréglage…",
+      "view": "Affichage",
       "viewSettings": "Paramètres de la vue",
       "viewSettingsFiltersActive": "Paramètres de la vue, filtres actifs",
       "viewSettingsFiltersAndSortActive": "Paramètres de la vue, filtres et tri actifs",

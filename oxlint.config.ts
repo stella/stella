@@ -2515,6 +2515,7 @@ const config = {
     "./.oxlint-plugins/require-query-limit.ts",
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
+    "./.oxlint-plugins/document-prompt-input.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
     "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
@@ -2901,6 +2902,26 @@ const config = {
       rules: {
         "confine-online-ddl/confine-online-ddl": "error",
       },
+    },
+    {
+      files: [
+        "apps/api/src/handlers/ai-autocomplete/stream.ts",
+        "apps/api/src/handlers/clauses/rewrite.ts",
+        "apps/api/src/handlers/contacts/extract-procuracao.ts",
+        "apps/api/src/handlers/entities/placements/suggest.ts",
+        "apps/api/src/handlers/legal-reader/answers/stream.ts",
+        "apps/api/src/handlers/templates/prefill.ts",
+        "apps/api/src/lib/ai-change-summary.ts",
+        "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",
+        "apps/api/src/lib/bilingual/ai.ts",
+        "apps/api/src/lib/document-translation/ai.ts",
+        "apps/api/src/lib/scouts/document-deadlines.ts",
+        "apps/api/src/lib/skill-blind-tests/model.ts",
+        "apps/api/src/lib/templates/suggest-template-fields.ts",
+        "apps/api/src/lib/uploads/document-naming/document-naming.ts",
+        ".oxlint-plugins/__fixtures__/document-prompt-input.fixture.ts",
+      ],
+      rules: { "document-prompt-input/document-prompt-input": "error" },
     },
     {
       files: [

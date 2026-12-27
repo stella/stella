@@ -146,6 +146,14 @@ export const API_OAUTH_ROUTES = {
     handler: "apps/api/src/handlers/ai/ask-email.ts",
     uncataloged: "native_tool_ui",
   },
+  // The skills the person may use on the open email: names and descriptions.
+  // A skill's instructions never leave the server; the routes that carry them
+  // stay closed.
+  "GET /v1/ai/email-skills": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/ai/email-skills.ts",
+    uncataloged: "native_tool_ui",
+  },
   "GET /v1/workspaces/:workspaceId/vocabulary": {
     scope: "stella:read",
     handler: "apps/api/src/handlers/workspaces/vocabulary/get.ts",

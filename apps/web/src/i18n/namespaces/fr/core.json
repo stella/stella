@@ -779,6 +779,8 @@
       "sharepointSyncUnavailable": "La mise à jour automatique des fichiers depuis SharePoint et OneDrive n’est pas disponible.",
       "sharepointThrottled": "Microsoft limite les requêtes. Réessayez dans quelques instants.",
       "sharepointWriteNotGranted": "L’enregistrement dans SharePoint et OneDrive n’est pas autorisé pour votre compte Microsoft ou votre organisation.",
+      "signalDeadlineDateFixed": "Utilisez la date d’échéance proposée.",
+      "signalDueDateNotApplicable": "Retirez la date d’échéance. Cette action ne crée ni tâche ni échéance.",
       "skillFromChatAnonymizedThread": "Il n'est pas encore possible de créer une compétence à partir d'une conversation anonymisée.",
       "skillFromChatEmptyThread": "Cette conversation ne contient encore rien à partir de quoi créer une compétence.",
       "skillFromChatLocalRunThread": "Cette conversation s'exécute sur votre ordinateur : aucune compétence n'en est créée dans le cloud.",

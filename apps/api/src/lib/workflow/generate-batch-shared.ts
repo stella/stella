@@ -64,7 +64,7 @@ export type GenerateBatchProps = {
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   serviceTier: AIRequestServiceTier;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
   onPartialAnswer?:
     ((update: PartialAnswerUpdate) => Promise<void> | void) | undefined;
 };

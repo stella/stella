@@ -47,7 +47,6 @@ import {
   selectGroupColumns,
 } from "@/components/workspaces/table/group-columns";
 import { TableGroupHeader } from "@/components/workspaces/table/group-header";
-import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
 import { DEFAULT_TABLE_COLUMN_MIN_SIZE } from "@/components/workspaces/table/table-schema";
 import type {
@@ -364,52 +363,47 @@ export const GroupedTableLayout = ({
   }
 
   return (
-    <MobileTableOrientationGate
-      fit="container"
-      view={{ workspaceId, viewId: view.id }}
-    >
-      <FindHighlightScope highlight={find.highlight}>
-        <TableWithUploadFooter workspaceId={workspaceId}>
-          <div
-            className={cn(
-              WORKSPACE_TABLE_SCROLL_CLASS,
-              Object.values(tableState.state.rowSelection).some(Boolean) &&
-                SELECTION_SCROLL_CLEARANCE,
-            )}
-            {...SIDEWAYS_SCROLLER_PROPS}
-          >
-            {groupCountsView.type !== "pending" && (
-              <QueryViewFeedback view={groupCountsView} />
-            )}
-            <div className={GROUPED_TABLE_CLASS} ref={scrollRef}>
-              {groups.map((group) => (
-                <GroupSection
-                  columns={columns}
-                  count={
-                    countsLoaded
-                      ? (countByValue.get(group.value) ?? 0)
-                      : undefined
-                  }
-                  eager={eagerGroupValues?.has(group.value) ?? false}
-                  fieldIds={fieldIds}
-                  find={find.request}
-                  gateLabelsByColumnId={gateLabelsByColumnId}
-                  group={group}
-                  groupByPropertyId={groupByPropertyId}
-                  key={groupKeyFor(group.value)}
-                  optionValues={optionValues}
-                  outerScrollRef={scrollRef}
-                  reportGroupTreeData={reportGroupTreeData}
-                  tableState={tableState}
-                  view={view}
-                  workspaceId={workspaceId}
-                />
-              ))}
-            </div>
+    <FindHighlightScope highlight={find.highlight}>
+      <TableWithUploadFooter workspaceId={workspaceId}>
+        <div
+          className={cn(
+            WORKSPACE_TABLE_SCROLL_CLASS,
+            Object.values(tableState.state.rowSelection).some(Boolean) &&
+              SELECTION_SCROLL_CLEARANCE,
+          )}
+          {...SIDEWAYS_SCROLLER_PROPS}
+        >
+          {groupCountsView.type !== "pending" && (
+            <QueryViewFeedback view={groupCountsView} />
+          )}
+          <div className={GROUPED_TABLE_CLASS} ref={scrollRef}>
+            {groups.map((group) => (
+              <GroupSection
+                columns={columns}
+                count={
+                  countsLoaded
+                    ? (countByValue.get(group.value) ?? 0)
+                    : undefined
+                }
+                eager={eagerGroupValues?.has(group.value) ?? false}
+                fieldIds={fieldIds}
+                find={find.request}
+                gateLabelsByColumnId={gateLabelsByColumnId}
+                group={group}
+                groupByPropertyId={groupByPropertyId}
+                key={groupKeyFor(group.value)}
+                optionValues={optionValues}
+                outerScrollRef={scrollRef}
+                reportGroupTreeData={reportGroupTreeData}
+                tableState={tableState}
+                view={view}
+                workspaceId={workspaceId}
+              />
+            ))}
           </div>
-        </TableWithUploadFooter>
-      </FindHighlightScope>
-    </MobileTableOrientationGate>
+        </div>
+      </TableWithUploadFooter>
+    </FindHighlightScope>
   );
 };
 

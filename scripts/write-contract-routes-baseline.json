@@ -78,18 +78,6 @@
     "baselineId": "apps/api/src/handlers/properties/update.ts"
   },
   {
-    "key": "POST /v1/style-sets/:styleSetId/editor",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/style-sets/from-editor/update.ts"
-  },
-  {
-    "key": "POST /v1/style-sets/:styleSetId/source",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/style-sets/replace.ts"
-  },
-  {
     "key": "POST /v1/templates/:templateId",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",

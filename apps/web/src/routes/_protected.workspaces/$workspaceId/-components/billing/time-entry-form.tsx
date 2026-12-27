@@ -74,6 +74,7 @@ type TimeEntryFormProps = {
 const timeEntryFormSchema = (
   contextState: "available" | "unavailable",
   matterRequired: string,
+  durationRequired: string,
 ) =>
   v.strictObject({
     matterId: v.pipe(
@@ -84,7 +85,10 @@ const timeEntryFormSchema = (
       ),
     ),
     dateWorked: v.string(),
-    durationMinutes: v.number(),
+    durationMinutes: v.pipe(
+      v.number(),
+      v.check((minutes) => minutes > 0, durationRequired),
+    ),
     narrative: v.string(),
     narrativeLanguage: v.nullable(v.string()),
     invoiceNarrative: v.string(),
@@ -136,6 +140,7 @@ export const TimeEntryForm = ({
 }: TimeEntryFormProps) => {
   const t = useTranslations();
   const id = useId();
+  const [durationText, setDurationText] = useState<string | null>(null);
   const {
     form,
     canReadBilling,
@@ -170,6 +175,7 @@ export const TimeEntryForm = ({
       dirty={dirty}
       onDiscard={() => {
         form.reset();
+        setDurationText(null);
         resetPricing();
       }}
       errors={formErrors}
@@ -216,26 +222,29 @@ export const TimeEntryForm = ({
                 labelledBy={`${id}-date`}
                 onChange={(value) => field.handleChange(value ?? "")}
                 value={field.state.value}
+                variant="field"
               />
             )}
           </form.Field>
         </div>
 
-        <div className="flex flex-1 flex-col gap-1.5">
-          <Label id="billing-time-entry-duration-label">
-            {t("billing.duration")}
-          </Label>
-          <form.Field name="durationMinutes">
-            {(field) => (
+        <form.Field name="durationMinutes">
+          {(field) => (
+            <Field className="flex-1" name={field.name}>
+              <FieldLabel>{t("billing.duration")}</FieldLabel>
               <DurationInput
-                id="billing-time-entry-duration"
-                labelledBy="billing-time-entry-duration-label"
-                onChange={field.handleChange}
+                onChange={(minutes, text) => {
+                  field.handleChange(minutes);
+                  setDurationText(text);
+                }}
+                storedMinutes={defaultValues?.durationMinutes}
+                text={durationText}
                 value={field.state.value}
               />
-            )}
-          </form.Field>
-        </div>
+              <FieldError />
+            </Field>
+          )}
+        </form.Field>
       </div>
 
       {canReadBilling && (
@@ -430,7 +439,11 @@ const useTimeEntryFormState = ({
 
   const form = useForm(
     schemaFormOptions({
-      schema: timeEntryFormSchema(contextState, t("billing.matterRequired")),
+      schema: timeEntryFormSchema(
+        contextState,
+        t("billing.matterRequired"),
+        t("billing.quickEntry.positiveDurationRequired"),
+      ),
       submitValues: "raw",
       defaultValues: initialTimeEntryValues(defaultValues),
       onSubmit: async ({ value }) => {

@@ -698,6 +698,7 @@
       "moveOption": "Přesunout (smazat originál)",
       "moved": "Přesunuto do spisu",
       "noOtherMatters": "Žádné další spisy nejsou k dispozici",
+      "notMovedCount": "{count, plural, one {# položka nebyla přesunuta} few {# položky nebyly přesunuty} many {# položky nebylo přesunuto} other {# položek nebylo přesunuto}}",
       "operation": "Operace",
       "rootFolder": "(Kořenová složka)",
       "sourceChanged": "Položka se během přesunu změnila. Zkuste to znovu.",
@@ -705,10 +706,16 @@
       "sourceInUse": "Položka se právě používá. Dokončete zpracování, úpravy, spolupráci nebo podepisování a zkuste to znovu.",
       "sourceListItem": "Tato položka patří do seznamu, proto ji nelze zkopírovat ani přesunout. Vytvořte ji v seznamu, kde ji potřebujete.",
       "sourceReferenced": "Tato položka je propojena s časovými záznamy nebo výdaji a nelze ji přesunout.",
+      "sourceUnavailable": "Tuto položku teď nelze přesunout. Můžete ji místo toho zkopírovat.",
       "sourceVersionLimit": "Tato položka má příliš mnoho verzí nebo hodnot polí a nelze ji přesunout.",
       "targetFolder": "Cílová složka (volitelné)",
       "targetMatter": "Cílový spis",
-      "title": "Kopírovat do spisu"
+      "title": "Kopírovat do spisu",
+      "unsavedColleagueDraft": "{editorName} má v dokumentu \"{documentName}\" úpravy, které nejsou uložené jako verze. Požádejte o jejich uložení nebo zahození a pak dokument přesuňte znovu.",
+      "unsavedOwnDesktopEdit": "Vaše úpravy dokumentu \"{documentName}\" z desktopové aplikace stella nejsou uložené jako verze. Dokončete úpravy v aplikaci. Pokud to nejde, nahrajte kopii z počítače jako novou verzi a dokument přesuňte později.",
+      "unsavedOwnDraft": "V dokumentu \"{documentName}\" máte úpravy, které nejsou uložené jako verze. Otevřete ho, úpravy uložte nebo zahoďte a pak ho přesuňte znovu.",
+      "unsavedRecoveryDraft": "Dokument \"{documentName}\" má uložený koncept ve sloupci \"{columnName}\", který v druhém spisu chybí. Přidejte tam tento sloupec pro soubory a pak dokument přesuňte znovu.",
+      "unsavedSharedEdit": "V dokumentu \"{documentName}\" jsou společné úpravy, které nejsou uložené jako verze. Otevřete ho, uložte je jako verzi a pak ho přesuňte znovu."
     },
     "create": {
       "matterName": "Název spisu",
@@ -757,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položek} many {# položky}}",
     "fields": {
       "calculating": "Načítá se…",
-      "errored": "Chyba",
+      "errored": "Nepodařilo se odpovědět",
       "formatNotSupported": "Formát není podporován",
       "recordChoose": "{count, plural, one {Potvrďte # shodu} few {Vyberte z # shod} many {Vyberte z # shody} other {Vyberte z # shod}}",
       "recordCount": "{count, plural, one {# záznam} few {# záznamy} many {# záznamu} other {# záznamů}}",
@@ -1581,9 +1588,11 @@
         "locked": "Zamčeno",
         "unlock": "Odemknout buňku"
       },
+      "pageNumbers": "Čísla stran",
       "portraitDescription": "Pro celou tabulku otočte zařízení na šířku, nebo si ji zobrazte i takto.",
       "portraitReveal": "Přesto zobrazit",
       "portraitTitle": "Otočte zařízení na šířku",
+      "rowHeight": "Výška řádku",
       "tightContent": "Těsně",
       "wrapContent": "Obtékat text"
     },
@@ -1621,6 +1630,7 @@
       "exportXlsx": "Uložit XLSX",
       "filter": "Filtrovat",
       "filterByPlaceholder": "Filtrovat podle…",
+      "filterLimit": "Limit filtrů v zobrazení: {limit, number}. Chcete-li přidat další, jeden odeberte.",
       "filtersWithCount": "{count, plural, one {# filtr} few {# filtry} other {# filtrů} many {# filtru}}",
       "findAllColumns": "Všechny sloupce",
       "findColumnMetadataNotSearchable": "Tento sloupec místo hledání seřaďte",
@@ -1703,6 +1713,7 @@
         "week": "Týden"
       },
       "useTemplate": "Použít předvolbu…",
+      "view": "Zobrazení",
       "viewSettings": "Nastavení zobrazení",
       "viewSettingsFiltersActive": "Nastavení zobrazení, filtry jsou aktivní",
       "viewSettingsFiltersAndSortActive": "Nastavení zobrazení, filtry a řazení jsou aktivní",

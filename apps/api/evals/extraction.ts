@@ -58,6 +58,7 @@ import type { ValidatedResult } from "@/api/lib/workflow/ai-validators";
 import type { PreparedExtractedTextFile } from "@/api/lib/workflow/generate-batch";
 import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import type { AIJustificationOutput } from "@/api/lib/workflow/parse-justifications";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 
 import {
   countGenerationUsage,
@@ -700,6 +701,11 @@ const runTask = async ({
   const start = performance.now();
   const usageBefore = generationUsageNow();
   const result = await generateWorkflowData({
+    usageMetering: {
+      ...testUsageMetering(),
+      organizationId: EVAL_ORGANIZATION_ID,
+      workspaceId: EVAL_WORKSPACE_ID,
+    },
     files: [file],
     properties,
     filenames: [],

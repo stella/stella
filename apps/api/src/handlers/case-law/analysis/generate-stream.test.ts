@@ -9,6 +9,7 @@ import { createMemoryAnalysisStore } from "@/api/lib/case-law/analysis-store";
 import { ModelOutputInvalidError } from "@/api/lib/errors/provider-call-error";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { TanStackStructuredOutputEvent } from "@/api/lib/tanstack-ai-generate";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import type { AnalysisOutput } from "./analysis-output";
 import { runGeneration } from "./generate";
@@ -80,6 +81,7 @@ const run = async (
   overrides: Overrides,
 ) =>
   await runGeneration({
+    safeDb: createScopedDbMock({}).safeDb,
     admission: admitFixtureModelDispatch({
       userId: null,
       organizationId,

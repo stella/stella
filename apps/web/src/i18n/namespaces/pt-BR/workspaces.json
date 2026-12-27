@@ -698,6 +698,7 @@
       "moveOption": "Mover (excluir original)",
       "moved": "Movido para o caso",
       "noOtherMatters": "Nenhum outro caso disponível",
+      "notMovedCount": "{count, plural, one {# item não foi movido} many {# itens não foram movidos} other {# itens não foram movidos}}",
       "operation": "Operação",
       "rootFolder": "(Pasta raiz)",
       "sourceChanged": "O item foi alterado durante a movimentação. Tente novamente.",
@@ -705,10 +706,16 @@
       "sourceInUse": "O item está em uso. Conclua o processamento, a edição, a colaboração ou a assinatura e tente novamente.",
       "sourceListItem": "Este item pertence a uma lista e não pode ser copiado nem movido. Crie-o na lista em que você precisa dele.",
       "sourceReferenced": "Este item está vinculado a registros de tempo ou despesas e não pode ser movido.",
+      "sourceUnavailable": "Este item não pode ser movido agora. Você pode copiá-lo.",
       "sourceVersionLimit": "Este item tem versões ou valores de campos demais e não pode ser movido.",
       "targetFolder": "Pasta de destino (opcional)",
       "targetMatter": "Caso de destino",
-      "title": "Copiar para caso"
+      "title": "Copiar para caso",
+      "unsavedColleagueDraft": "{editorName} tem alterações em \"{documentName}\" que não foram salvas como versão. Peça que as salve ou descarte e mova o documento novamente.",
+      "unsavedOwnDesktopEdit": "Suas alterações em \"{documentName}\" feitas no aplicativo de desktop do stella não foram salvas como versão. Conclua a edição no aplicativo. Se não for possível, envie a cópia do seu computador como nova versão e mova o documento mais tarde.",
+      "unsavedOwnDraft": "Você tem alterações em \"{documentName}\" que não foram salvas como versão. Abra o documento, salve-as ou descarte-as e mova-o novamente.",
+      "unsavedRecoveryDraft": "\"{documentName}\" mantém um rascunho salvo na coluna \"{columnName}\", que não existe no outro caso. Adicione lá essa coluna de arquivos e mova o documento novamente.",
+      "unsavedSharedEdit": "\"{documentName}\" tem alterações compartilhadas que não foram salvas como versão. Abra o documento, salve-as como versão e mova-o novamente."
     },
     "create": {
       "matterName": "Nome do caso",
@@ -757,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# item} many {# itens} other {# itens}}",
     "fields": {
       "calculating": "Calculando…",
-      "errored": "Erro",
+      "errored": "Não foi possível responder",
       "formatNotSupported": "Formato não suportado",
       "recordChoose": "{count, plural, one {Confirmar # correspondência} many {Escolher entre # correspondências} other {Escolher entre # correspondências}}",
       "recordCount": "{count, plural, one {# registro} many {# registros} other {# registros}}",
@@ -1581,9 +1588,11 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear célula"
       },
+      "pageNumbers": "Números de página",
       "portraitDescription": "Gire o dispositivo para ver a tabela inteira ou mostre-a aqui mesmo assim.",
       "portraitReveal": "Mostrar mesmo assim",
       "portraitTitle": "Gire para horizontal",
+      "rowHeight": "Altura da linha",
       "tightContent": "Compacto",
       "wrapContent": "Quebrar linhas"
     },
@@ -1621,6 +1630,7 @@
       "exportXlsx": "Exportar XLSX",
       "filter": "Filtrar",
       "filterByPlaceholder": "Filtrar por…",
+      "filterLimit": "Uma exibição pode ter no máximo {limit, number} filtros. Remova um para adicionar outro.",
       "filtersWithCount": "{count, plural, one {# filtro} other {# filtros} many {# filtros}}",
       "findAllColumns": "Todas as colunas",
       "findColumnMetadataNotSearchable": "Ordene esta coluna em vez de localizar nela",
@@ -1703,6 +1713,7 @@
         "week": "Semana"
       },
       "useTemplate": "Usar predefinição…",
+      "view": "Exibição",
       "viewSettings": "Configurações da visualização",
       "viewSettingsFiltersActive": "Configurações da visualização, filtros ativos",
       "viewSettingsFiltersAndSortActive": "Configurações da visualização, filtros e ordenação ativos",

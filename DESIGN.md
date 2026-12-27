@@ -335,7 +335,7 @@ When a screen needs a look the components lack, add it once here and in
 | Long reference that wraps with running text                        | `ButtonTextRun`                                                                                                                                                                                                                    |
 | Current choice in a set                                            | `Button selected`, or a `ToggleGroup` for exclusive options                                                                                                                                                                        |
 | Filter tabs, view modes, density                                   | `ToggleGroup` + `ToggleGroupItem` (a segmented tray; `appearance="strip"` for a filter row over a list)                                                                                                                            |
-| Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects and `ViewToolbarChipFace` while loading                                                     |
+| Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects, `ViewToolbarChipFace` while loading and `ViewToolbarChips` for the strip of active ones    |
 | Full-width inspector action row                                    | `Button size="inspector-row" variant="ghost"`                                                                                                                                                                                      |
 | Quiet caption that opens a menu or popover                         | `MenuTrigger` / `PopoverTrigger` `appearance="caption"`                                                                                                                                                                            |
 | Form field that opens a popover                                    | `PopoverTrigger appearance="field"`                                                                                                                                                                                                |
@@ -475,7 +475,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `LandingLayout` `scrolls`: `columns`, `page`
 - `LandingRowIcon` `tone`: `matter`, `muted`
 - `ListItem` `layout`: `inline`, `wrap`
-- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`
+- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`, `unavailable`
 - `ListItemDescription` `variant`: `code`, `paragraph`, `text`
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`

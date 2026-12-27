@@ -85,24 +85,26 @@ const hasTestDurations = (file: string) =>
   ).unwrapOr(false);
 
 /**
- * A selection needs the generated sources to follow imports and the recorded
- * durations to size its shards. Without either, every test runs.
+ * A selection needs the generated sources to follow imports: without them
+ * every test runs. The recorded durations only size its shards, so without
+ * them the same files run on shards sized by their number.
  */
 export const selectCiApiTests = ({
   changed,
-  durationPath,
+  durationPath = "",
   root,
   runtimeSourcesReady,
 }: SelectCiApiTestsOptions): ApiTestImpact => {
-  if (
-    !runtimeSourcesReady ||
-    durationPath === undefined ||
-    !hasTestDurations(durationPath)
-  ) {
+  if (!runtimeSourcesReady) {
     console.log(
-      "::warning::Generated API sources or test durations are missing; running every API test.",
+      "::warning::Generated API sources are missing; running every API test.",
     );
     return allApiTests();
+  }
+  if (!hasTestDurations(durationPath)) {
+    console.log(
+      "::warning::API test durations are missing; sizing shards by the number of files.",
+    );
   }
   return selectApiTestImpact({
     changed,
@@ -209,7 +211,13 @@ if (import.meta.main) {
           ...scopeArgs,
           "--dry=json",
         ],
-        { cwd: root, stderr: "pipe", stdout: "pipe" },
+        {
+          cwd: root,
+          // Matrix selection needs task IDs only. Avoid remote lookups for the plan.
+          env: { ...process.env, TURBO_CACHE: "local:rw" },
+          stderr: "pipe",
+          stdout: "pipe",
+        },
       );
       if (dryRun.exitCode !== 0) {
         panic(`Test plan failed: ${dryRun.stderr.toString()}`);

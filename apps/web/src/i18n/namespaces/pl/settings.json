@@ -67,7 +67,7 @@
     "changeInSettings": "Zaloguj się do aplikacji stella, aby zmienić ustawienia e-maili.",
     "confirmAction": "Wyłącz te e-maile",
     "confirmAllAction": "Wyłącz wszystkie e-maile",
-    "confirmBody": "Wyłącz e-maile dla tego rodzaju powiadomień albo wszystkie e-maile z powiadomieniami od stella. Możesz je ponownie włączyć w ustawieniach.",
+    "confirmBody": "E-maile dla tego rodzaju powiadomień przestaną przychodzić. Możesz je ponownie włączyć w ustawieniach.",
     "confirmTitle": "Wyłączyć te e-maile?",
     "doneAllBody": "Nie będziesz już dostawać e-maili z powiadomieniami od stella. Możesz je ponownie włączyć w ustawieniach.",
     "doneKindBody": "Nie będziesz już dostawać e-maili dla: {kind}. Możesz je ponownie włączyć w ustawieniach stella.",

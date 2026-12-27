@@ -21,7 +21,10 @@ import {
 } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-chrome.logic";
 import type { CachedViewChrome } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-chrome.logic";
 import { VIEW_LAYOUT_ICONS } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-icons.logic";
-import { ViewToolbarFace } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.pending";
+import {
+  ViewToolbarChipsFace,
+  ViewToolbarFace,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.pending";
 
 /**
  * The view tabs row. Loaded views and the route-pending state render the same
@@ -129,9 +132,12 @@ const ViewLayoutTabIcon = ({ view }: { view: WorkspaceView }) => {
 
 /** The toolbar while its controls load: their faces, for the cached view. */
 const ViewToolbarPending = ({ view }: { view: WorkspaceView }) => (
-  <ViewToolbarChrome aria-hidden="true">
-    <ViewToolbarFace view={view} />
-  </ViewToolbarChrome>
+  <>
+    <ViewToolbarChipsFace view={view} />
+    <ViewToolbarChrome aria-hidden="true">
+      <ViewToolbarFace view={view} />
+    </ViewToolbarChrome>
+  </>
 );
 
 /** Two tab names' worth of bars, for a matter whose views are not cached. */

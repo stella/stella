@@ -67,7 +67,7 @@
     "changeInSettings": "Prisijunkite prie programos stella, kad pakeistumėte el. pašto nustatymus.",
     "confirmAction": "Išjungti šiuos laiškus",
     "confirmAllAction": "Išjungti visus laiškus",
-    "confirmBody": "Išjunkite laiškus šios rūšies pranešimams arba visus stella pranešimų laiškus. Galite juos vėl įjungti nustatymuose.",
+    "confirmBody": "Šios rūšies pranešimų laiškai nebebus siunčiami. Galite juos vėl įjungti nustatymuose.",
     "confirmTitle": "Nebegauti šių laiškų?",
     "doneAllBody": "Nebegausite stella pranešimų laiškų. Galite juos vėl įjungti nustatymuose.",
     "doneKindBody": "Nebegausite laiškų apie: {kind}. Galite juos vėl įjungti stella nustatymuose.",

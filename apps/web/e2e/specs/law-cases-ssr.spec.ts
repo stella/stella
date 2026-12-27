@@ -69,27 +69,33 @@ for (const path of [
   });
 }
 
-test("an unmatched public path keeps its not-found page after hydration", async ({
-  page,
-}) => {
-  const errors: Error[] = [];
-  page.on("pageerror", (error) => errors.push(error));
-  const response = await page.goto("/law/cze/cases", {
-    waitUntil: "domcontentloaded",
+for (const { page: missing, path } of [
+  { page: "an unmatched public path", path: "/law/cze/cases" },
+  {
+    page: "a catalogue template nobody published",
+    path: "/knowledge/templates/catalogue/no-such-pack/no-such-template",
+  },
+]) {
+  test(`${missing} keeps its not-found page after hydration`, async ({
+    page,
+  }) => {
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    const response = await page.goto(path, { waitUntil: "domcontentloaded" });
+    expect(response?.status()).toBe(404);
+    const heading = page.getByRole("heading", {
+      name: "This page is not available",
+    });
+    await expect(heading).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          await heading.evaluate((element) =>
+            Object.keys(element).some((key) => key.startsWith("__reactFiber$")),
+          ),
+      )
+      .toBe(true);
+    await expect(heading).toBeVisible();
+    expect(errors).toEqual([]);
   });
-  expect(response?.status()).toBe(404);
-  const heading = page.getByRole("heading", {
-    name: "This page is not available",
-  });
-  await expect(heading).toBeVisible();
-  await expect
-    .poll(
-      async () =>
-        await heading.evaluate((element) =>
-          Object.keys(element).some((key) => key.startsWith("__reactFiber$")),
-        ),
-    )
-    .toBe(true);
-  await expect(heading).toBeVisible();
-  expect(errors).toEqual([]);
-});
+}

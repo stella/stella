@@ -43,7 +43,7 @@ export const TimeEntryDateField = ({
       {locked ? (
         <output
           aria-labelledby={`${id}-label`}
-          className="bg-muted flex min-h-11 items-center rounded-md border px-3 text-sm"
+          className="bg-muted flex min-h-9 items-center rounded-lg border px-3 text-base sm:min-h-8 sm:text-sm"
           id={id}
         >
           {format.dateTime(plainDateEpoch(value), MEDIUM_DATE)}
@@ -58,6 +58,7 @@ export const TimeEntryDateField = ({
           minDate={dates.earliestDate}
           onChange={(date) => onChange(date ?? "")}
           value={value}
+          variant="field"
         />
       )}
       {refusal !== null && (

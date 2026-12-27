@@ -130,10 +130,10 @@ export type LayeredSystemPrompt = {
 export const joinLayeredSystemPrompt = (prompt: LayeredSystemPrompt): string =>
   `${prompt.static}${prompt.organization}${prompt.turn}`;
 
-export function markTanStackCacheBreakpoint(
-  part: TextPart<AnthropicTextMetadata>,
+export function markTanStackCacheBreakpoint<T extends string>(
+  part: TextPart<AnthropicTextMetadata> & { content: T },
   options: { decision: CachingDecision },
-): TextPart<AnthropicTextMetadata>;
+): TextPart<AnthropicTextMetadata> & { content: T };
 export function markTanStackCacheBreakpoint(
   part: DocumentPart<AnthropicDocumentMetadata>,
   options: { decision: CachingDecision },

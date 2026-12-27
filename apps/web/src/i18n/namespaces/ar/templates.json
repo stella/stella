@@ -994,7 +994,6 @@
     "validationOptionNotInSource": "يجب أن يكون أحد القيم المُدخَلة في {field}",
     "validationPattern": "تنسيق غير صالح",
     "validationRequired": "هذا الحقل مطلوب",
-    "viewVersion": "عرض",
     "whenNotToUse": "متى لا يُستخدَم",
     "whenNotToUsePlaceholder": "متى ينبغي تجنّب هذا القالب؟",
     "whenToUsePlaceholder": "متى ينبغي استخدام هذا القالب؟ (يوجّه اختيار القالب بالذكاء الاصطناعي)"

@@ -15,6 +15,10 @@ import {
   retireSchedulerJobs,
 } from "./jobs";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "./tasks/case-law-redaction-tombstone-backfill-job";
+import {
+  BACKFILL_HELD_UPLOADS_TASK,
+  HELD_UPLOAD_BACKFILL_DELAY_MS,
+} from "./tasks/held-upload-backfill";
 
 beforeAll(async () => {
   await initAgentAuthTestDb();
@@ -145,4 +149,19 @@ test("the redaction tombstone backfill replaces the task that stored a cursor al
       ({ id }) => id === REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
     ),
   ).toMatchObject({ replaces: ["caseLaw.backfillRedactionTombstones"] });
+});
+
+test("the held-upload pass first runs two hours after registration, whatever restarts meanwhile", async () => {
+  const declared =
+    DECLARED_SCHEDULER_JOBS.find(
+      ({ task }) => task === BACKFILL_HELD_UPLOADS_TASK,
+    ) ?? panic("The held-upload pass is not declared");
+
+  await ensureOneShotSchedulerJob(declared);
+  const registered = await readJob(declared.id);
+  const wait = registered.nextRunAt.getTime() - registered.createdAt.getTime();
+  expect(Math.abs(wait - HELD_UPLOAD_BACKFILL_DELAY_MS)).toBeLessThan(60_000);
+
+  await ensureOneShotSchedulerJob(declared);
+  expect(await readJob(declared.id)).toEqual(registered);
 });

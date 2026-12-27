@@ -1,12 +1,12 @@
 import { useState } from "react";
+import type { RefObject } from "react";
 
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useLatestCallback } from "@stll/ui/effects";
-import { LanguagesIcon } from "@stll/ui/icons";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { stellaToast } from "@stll/ui/toast";
 
 import { DocumentLanguagePicker } from "@/components/document-language-picker";
@@ -40,6 +40,10 @@ type TranslateAnswersControlProps = {
   language: string | undefined;
   /** Saves the language on the view that started the run. */
   onLanguageChange: (language: DeepLTargetLanguageCode, viewId: string) => void;
+  /** The button whose menu opens this; the popover stands under it. */
+  anchor: RefObject<HTMLElement | null>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
 /** One run as it was started: the view may change before it ends. */
@@ -73,12 +77,14 @@ export const TranslateAnswersControl = ({
   entityIds,
   language,
   onLanguageChange,
+  anchor,
+  open,
+  onOpenChange,
 }: TranslateAnswersControlProps) => {
   const t = useTranslations();
   // The run outlives the render that started it; save the language into the
   // layout as it is when the run ends, not as it was when it began.
   const saveLanguage = useLatestCallback(onLanguageChange);
-  const [open, setOpen] = useState(false);
   const [progress, setProgress] = useState(0);
   // The picked language belongs to the view it was picked on; another view
   // opens on its own saved language.
@@ -162,7 +168,7 @@ export const TranslateAnswersControl = ({
         return;
       }
       saveLanguage(run.targetLang, run.viewId);
-      setOpen(false);
+      onOpenChange(false);
       stellaToast.add(
         failed > 0
           ? {
@@ -179,7 +185,6 @@ export const TranslateAnswersControl = ({
   });
   const pending = translation.isPending;
 
-  const label = t("aiColumns.translateAnswers");
   let disabledReason = t("aiColumns.translatePickLanguage");
   if (propertyIds.length === 0) {
     disabledReason = t("aiColumns.translateNoColumns");
@@ -189,20 +194,15 @@ export const TranslateAnswersControl = ({
     disabledReason = t("common.running");
   }
   return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger
-        render={
-          <Button
-            aria-label={label}
-            size="icon-xs"
-            tooltip={label}
-            variant="ghost"
-          />
-        }
+    <Popover onOpenChange={onOpenChange} open={open}>
+      <PopoverPopup
+        align="end"
+        anchor={anchor}
+        aria-label={t("aiColumns.translateAnswers")}
+        className="w-72"
+        finalFocus={anchor}
+        side="bottom"
       >
-        <LanguagesIcon className="size-3.5" />
-      </PopoverTrigger>
-      <PopoverPopup align="end" className="w-72" side="bottom">
         <div className="flex flex-col gap-3">
           <DocumentLanguagePicker
             id="translate-answers-target"

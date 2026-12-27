@@ -86,7 +86,9 @@ test(
         .getByRole("option", { name: matter.name })
         .first()
         .click(ready);
-      await logTime.getByRole("spinbutton", { name: "Hours" }).fill("1");
+      await logTime
+        .getByRole("textbox", { name: "Duration", exact: true })
+        .fill("60 min");
       await logTime
         .getByRole("textbox", { name: "Description", exact: true })
         .fill("Checked the translation against the original");
