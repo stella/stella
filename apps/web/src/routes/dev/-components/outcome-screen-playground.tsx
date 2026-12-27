@@ -22,6 +22,7 @@ const CLAUDE = {
   redirectTargets: ["claude.ai"],
   clientIdHost: "claude.ai",
   aiClientAccess: "allowed",
+  heldScopes: [],
 } as const satisfies OAuthConsentInfo;
 
 /** Every web flow's outcome screen, in the playground's own page. */

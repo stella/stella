@@ -13,7 +13,7 @@ test.use({ viewport, storageState: { cookies: [], origins: [] } });
 
 const signIn = {
   path: "/auth",
-  title: "h2",
+  title: "[data-auth-heading]",
   control: '[data-slot="input-face"], [data-slot="input-control"]',
   loaded: 'input[type="email"]',
 } as const;
@@ -32,9 +32,10 @@ const forms = [
   },
   {
     path: "/auth/error",
-    title: '[data-slot="frame-panel-title"]',
-    control: '[data-slot="frame-panel"] :is(button, [data-slot="button-face"])',
-    loaded: '[data-slot="frame-panel"] button',
+    title: '[data-slot="sign-in-message"] h1',
+    control:
+      '[data-slot="sign-in-message"] :is(button, [data-slot="button-face"])',
+    loaded: '[data-slot="sign-in-message"] button',
   },
 ] as const;
 
@@ -247,7 +248,7 @@ for (const locale of ["en", "cs"]) {
           await expectAvailableProviders(page, configured, enabled);
           if (invitation !== undefined) {
             await expect(
-              page.locator("h2 + p").filter({ visible: true }),
+              page.locator("[data-auth-heading] + p").filter({ visible: true }),
             ).toHaveCount(invitation === "direct" ? 1 : 0);
           }
         }

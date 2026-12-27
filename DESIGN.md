@@ -475,7 +475,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `LandingLayout` `scrolls`: `columns`, `page`
 - `LandingRowIcon` `tone`: `matter`, `muted`
 - `ListItem` `layout`: `inline`, `wrap`
-- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`
+- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`, `unavailable`
 - `ListItemDescription` `variant`: `code`, `paragraph`, `text`
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`

@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Získá přístup",
-    "accessReadSearch": "Přístup pro čtení a vyhledávání",
     "approve": "Schválit",
     "codeLabel": "Zadejte kód zobrazený vaším agentem",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Čtení a vyhledávání",
     "connectedDescription": "Pokračujte ve svém agentovi.",
     "connectedTitle": "Váš agent je připojen",
-    "description": "Agent s umělou inteligencí žádá o přístup do vašeho pracovního prostoru stella vaším jménem. Schvalte pouze tehdy, pokud jste to zahájili vy.",
+    "description": "stella nezná název této aplikace. Schvalte jen kód, který jste si vyžádali sami.",
     "error": "Něco se pokazilo. Zkuste to prosím znovu.",
     "errorExpired": "Platnost tohoto požadavku vypršela. Spusťte připojení znovu ze svého agenta.",
     "errorInvalid": "Tento kód nevypadá správně. Zkontrolujte jej a zkuste to znovu.",

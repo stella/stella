@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Gaunama prieiga",
-    "accessReadSearch": "Skaitymo ir paieškos prieiga",
     "approve": "Patvirtinti",
     "codeLabel": "Įveskite agento rodomą kodą",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Skaitymas ir paieška",
     "connectedDescription": "Norėdami tęsti, grįžkite prie savo agento.",
     "connectedTitle": "Jūsų agentas prijungtas",
-    "description": "Dirbtinio intelekto agentas jūsų vardu prašo prieigos prie jūsų stella darbo srities. Patvirtinkite tik tuo atveju, jei tai pradėjote jūs.",
+    "description": "stella nežino šios programėlės pavadinimo. Patvirtinkite tik kodą, kurio prašėte patys.",
     "error": "Kažkas nepavyko. Bandykite dar kartą.",
     "errorExpired": "Šios užklausos galiojimas baigėsi. Iš naujo pradėkite ryšį iš savo agento.",
     "errorInvalid": "Šis kodas atrodo neteisingas. Patikrinkite jį ir bandykite dar kartą.",
