@@ -30,45 +30,45 @@ final class KeyboardDictationSession {
   /// A command older than this is not acted on.
   private static let staleCommandMs: Int64 = 30000
   /// An interrupted recording shorter than this held no words.
-  private static let shortestKeptMs: Int64 = 300
+  static let shortestKeptMs: Int64 = 300
   /// A running audio engine does not guarantee that its input tap fires.
   private static let firstAudioTimeout: DispatchTimeInterval = .seconds(4)
 
-  private let queue = DispatchQueue(label: "app.stll.keyboard-dictation")
-  private let writerLock = NSLock()
+  let queue = DispatchQueue(label: "app.stll.keyboard-dictation")
+  let writerLock = NSLock()
 
   private var store: KeyboardDictationStore?
-  private var engine: AVAudioEngine?
-  private var format: AVAudioFormat?
+  var engine: AVAudioEngine?
+  var format: AVAudioFormat?
   private var timer: DispatchSourceTimer?
-  private var observers: [NSObjectProtocol] = []
+  var observers: [NSObjectProtocol] = []
   private var observedGroup: String?
 
-  private var active = false
+  var active = false
   private var sessionId = UUID()
-  private var preferredMicrophone = "built-in"
+  var preferredMicrophone = "built-in"
   private var warmMs: Int64 = 0
   private var warmUntil: Int64 = 0
   private var rules: KeyboardChunkRules?
   private var claimedHandoff: KeyboardHandoff?
-  private var captureJobId: String?
+  var captureJobId: String?
   private var failedStartJobId: String?
   private var transcribing: [String] = []
   private var handledCommands: Set<String> = []
   private var pending: [KeyboardCapturePiece] = []
 
   /// Guarded by `writerLock`.
-  private var writer: KeyboardCaptureWriter?
+  var writer: KeyboardCaptureWriter?
   /// Set under the same lock as the first successful write. A timeout or
   /// stop cannot discard that buffer while its notification is in flight.
-  private var firstAudioAt: Int64?
+  var firstAudioAt: Int64?
   /// Pieces the audio thread cut and `handOver` has yet to receive, in
   /// spoken order. Guarded by `writerLock`.
-  private var cut: [KeyboardCapturePiece] = []
+  var cut: [KeyboardCapturePiece] = []
   /// Latest normalized voice energy (`0...1`) while recording, and when it was last published.
-  private var latestAudioLevel: Float = 0
-  private var lastLevelPublishAt: Int64 = 0
-  private static let levelPublishIntervalMs: Int64 = 80
+  var latestAudioLevel: Float = 0
+  var lastLevelPublishAt: Int64 = 0
+  static let levelPublishIntervalMs: Int64 = 80
 
   private init() {}
 
@@ -357,7 +357,7 @@ final class KeyboardDictationSession {
 
   // MARK: - On the queue
 
-  private var audioState: (phase: KeyboardPhase, startedAt: Int64?, level: Float?) {
+  var audioState: (phase: KeyboardPhase, startedAt: Int64?, level: Float?) {
     guard captureJobId != nil else {
       return (transcribing.isEmpty ? .ready : .transcribing, nil, nil)
     }
@@ -418,7 +418,7 @@ final class KeyboardDictationSession {
     return true
   }
 
-  private func startFailed(jobId: String) {
+  func startFailed(jobId: String) {
     guard captureJobId == jobId else { return }
     captureJobId = nil
     failedStartJobId = jobId
@@ -426,7 +426,7 @@ final class KeyboardDictationSession {
     endSession()
   }
 
-  private func finishCapture(jobId: String) -> Bool {
+  func finishCapture(jobId: String) -> Bool {
     guard captureJobId == jobId else {
       return false
     }
@@ -467,7 +467,7 @@ final class KeyboardDictationSession {
     }
   }
 
-  private func dropCapture(jobId: String) -> Bool {
+  func dropCapture(jobId: String) -> Bool {
     if captureJobId == jobId {
       let discarded = writerLock.withLock {
         writer?.discard()
@@ -495,7 +495,7 @@ final class KeyboardDictationSession {
     return true
   }
 
-  private func handOver(_ pieces: [KeyboardCapturePiece]) {
+  func handOver(_ pieces: [KeyboardCapturePiece]) {
     for piece in pieces {
       guard captureJobId == piece.jobId else {
         Self.remove(piece.uri)
@@ -511,7 +511,7 @@ final class KeyboardDictationSession {
     DispatchQueue.main.async { [weak self] in self?.onCapture?() }
   }
 
-  private func endSession() {
+  func endSession() {
     guard active else {
       return
     }
@@ -581,7 +581,7 @@ final class KeyboardDictationSession {
     handledCommands.formIntersection(commands.map(\.id))
   }
 
-  private func publish(notify: Bool) {
+  func publish(notify: Bool) {
     guard let store else {
       return
     }
@@ -618,196 +618,6 @@ final class KeyboardDictationSession {
     timer.setEventHandler { [weak self] in self?.tick() }
     timer.resume()
     self.timer = timer
-  }
-
-  // MARK: - Audio
-
-  private static func recordingAllowed() -> Bool {
-    AVAudioApplication.shared.recordPermission == .granted
-  }
-
-  private func startEngine() throws {
-    let session = AVAudioSession.sharedInstance()
-    if preferredMicrophone == "system" {
-      try session.setCategory(
-        .playAndRecord, mode: .default,
-        options: [.mixWithOthers, .allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker]
-      )
-      try? session.setPreferredInput(nil)
-    } else {
-      // Mixed with what else plays, from the phone's own microphone, so music
-      // in headphones keeps playing and a headset never switches to call audio.
-      try session.setCategory(
-        .playAndRecord, mode: .default,
-        options: [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker]
-      )
-      if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
-        try? session.setPreferredInput(builtIn)
-      }
-    }
-    try session.setActive(true)
-    let engine = AVAudioEngine()
-    let input = engine.inputNode
-    let format = input.outputFormat(forBus: 0)
-    guard format.sampleRate > 0, format.channelCount > 0 else {
-      throw KeyboardDictationError.noInput
-    }
-    input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-      self?.receive(buffer)
-    }
-    engine.prepare()
-    try engine.start()
-    self.engine = engine
-    self.format = format
-    observeAudio(engine: engine)
-  }
-
-  /// Leaves the audio session active unless asked, so a restart in the
-  /// background may still record: iOS lets an app start recording there
-  /// only while its session stays active.
-  private func stopEngine(deactivate: Bool) {
-    for observer in observers {
-      NotificationCenter.default.removeObserver(observer)
-    }
-    observers = []
-    engine?.inputNode.removeTap(onBus: 0)
-    engine?.stop()
-    engine = nil
-    format = nil
-    if deactivate {
-      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
-  }
-
-  /// On the audio thread: writes the buffer while a dictation records.
-  private func receive(_ buffer: AVAudioPCMBuffer) {
-    guard buffer.frameLength > 0 else { return }
-    let now = KeyboardDictationBridge.now()
-    let result = writerLock.withLock { () -> (wasCut: Bool, publishLevel: Bool, failed: String?) in
-      guard let current = writer else {
-        return (false, false, nil)
-      }
-      if let db = KeyboardCaptureWriter.level(of: buffer) {
-        let clamped = min(max((db + 55) / 47, 0), 1)
-        latestAudioLevel = latestAudioLevel * 0.45 + clamped * 0.55
-      }
-      let pieces = current.append(buffer)
-      if firstAudioAt == nil {
-        guard current.hasFrames else {
-          writer = nil
-          return (false, false, current.jobId)
-        }
-        firstAudioAt = now
-      }
-      if pieces.contains(where: \.last) {
-        writer = nil
-      }
-      cut.append(contentsOf: pieces)
-      let shouldPublishLevel =
-        pieces.isEmpty && now - lastLevelPublishAt >= Self.levelPublishIntervalMs
-      if shouldPublishLevel {
-        lastLevelPublishAt = now
-      }
-      return (!pieces.isEmpty, shouldPublishLevel, nil)
-    }
-    if let jobId = result.failed {
-      queue.async { [weak self] in self?.startFailed(jobId: jobId) }
-    } else if result.wasCut {
-      queue.async { [weak self] in self?.handOverCut() }
-    } else if result.publishLevel {
-      queue.async { [weak self] in
-        guard let self, self.active, self.audioState.phase == .recording else { return }
-        self.publish(notify: true)
-      }
-    }
-  }
-
-  /// On the queue: hands over what the audio thread cut, unless a stop
-  /// already took it along.
-  private func handOverCut() {
-    let pieces = writerLock.withLock { () -> [KeyboardCapturePiece] in
-      let pieces = cut
-      cut = []
-      return pieces
-    }
-    if !pieces.isEmpty {
-      handOver(pieces)
-    }
-  }
-
-  private func observeAudio(engine: AVAudioEngine) {
-    let center = NotificationCenter.default
-    observers = [
-      center.addObserver(
-        forName: AVAudioSession.interruptionNotification, object: nil, queue: nil
-      ) { [weak self] notification in
-        let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-        let options = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
-        self?.queue.async {
-          self?.interrupted(
-            type: raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)),
-            resume: options
-              .map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) }
-              ?? false
-          )
-        }
-      },
-      // A new route (headphones in or out) stops the engine and may change
-      // the input's format, so it starts again from the top.
-      center.addObserver(
-        forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-      ) { [weak self] _ in
-        self?.queue.async { self?.restart() }
-      },
-    ]
-  }
-
-  /// A call or Siri takes the microphone: a recording that holds words is
-  /// kept and transcribed, a mere tap is dropped, and the session goes on
-  /// afterwards when iOS says it may.
-  private func interrupted(type: AVAudioSession.InterruptionType?, resume: Bool) {
-    guard active else {
-      return
-    }
-    switch type {
-    case .began:
-      if let jobId = captureJobId {
-        if let began = writerLock.withLock({ firstAudioAt }),
-           KeyboardDictationBridge.now() - began >= Self.shortestKeptMs
-        {
-          _ = finishCapture(jobId: jobId)
-        } else {
-          _ = dropCapture(jobId: jobId)
-        }
-      }
-    case .ended:
-      if resume, (try? AVAudioSession.sharedInstance().setActive(true)) != nil,
-         (try? engine?.start()) != nil
-      {
-        publish(notify: true)
-      } else {
-        endSession()
-      }
-    default:
-      break
-    }
-  }
-
-  private func restart() {
-    guard active else {
-      return
-    }
-    if let jobId = captureJobId {
-      _ = finishCapture(jobId: jobId)
-      guard active else { return }
-    }
-    stopEngine(deactivate: false)
-    do {
-      try startEngine()
-      publish(notify: true)
-    } catch {
-      endSession()
-    }
   }
 
   // MARK: - Darwin notifications
