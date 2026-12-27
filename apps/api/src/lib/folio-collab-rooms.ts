@@ -1277,10 +1277,8 @@ export const scheduleFolioCollabRoomFileCleanup = async (
   const rooms: DocumentRoom[] = [];
   for (const { id } of await selectDocumentsWithRooms(tx, scope)) {
     // db-await-in-loop: only documents edited together
-    pushEach(
-      rooms,
-      await selectDocumentRooms(tx, { workspaceId, entityId: id }),
-    );
+    const stored = await selectDocumentRooms(tx, { workspaceId, entityId: id });
+    pushEach(rooms, stored);
   }
   const nextAttemptAt = new Date(
     Temporal.Now.instant().epochMilliseconds +
