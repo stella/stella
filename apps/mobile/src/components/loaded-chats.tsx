@@ -11,6 +11,7 @@ import { Text } from "@stll/ui/text";
 
 import { ChatThreadRow } from "@/components/chat-thread-row";
 import { EmptyCard } from "@/components/empty-state-screen";
+import { ChatsPreview, FirstUsePage } from "@/components/first-use-page";
 import { LoadFailedCard } from "@/components/load-failure";
 import { useNewChat } from "@/components/new-chat";
 import { PagingFooter } from "@/components/retry-button";
@@ -272,9 +273,12 @@ const NoThreads = ({ search }: { search: string }) => {
   const startChat = useNewChat();
   if (search === "") {
     return (
-      <EmptyCard title={t("emptyTitle")}>
+      <FirstUsePage
+        description={t("emptyDescription")}
+        preview={<ChatsPreview />}
+      >
         <Button onPress={startChat}>{t("newChat")}</Button>
-      </EmptyCard>
+      </FirstUsePage>
     );
   }
   return (

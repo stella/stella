@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 import {
   and,
   asc,
@@ -13,6 +13,7 @@ import {
 import { getTableConfig } from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
 
+import { MATTER_DELETION_BUSY_CODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
@@ -51,9 +52,14 @@ import {
   releaseObjectCleanupIntentsForLifecycle,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { invalidateChatCompactionChains } from "@/api/lib/chat/compaction-chain";
-import { lockOrganizationObjectIntentsForLifecycle } from "@/api/lib/db/aggregate-lock";
+import {
+  holdsChatThreadRows,
+  lockChatThreadsNoWaitOnTx,
+  lockOrganizationObjectIntentsForLifecycle,
+} from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createFileKey,
   createOcrSearchablePdfKey,
@@ -74,12 +80,15 @@ import {
   cancelRecoverableUploads,
   pendingUploadS3KeysForDeletion,
 } from "@/api/lib/pending-upload-keys";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import {
+  forgetClearHoldTargets,
   MATTER_DERIVED_RECORDS,
   matterOwnedChatThread,
   requireNoHold,
+  shareLegalHoldFences,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import {
   matterDerivedRecordsDeletion,
@@ -1100,10 +1109,42 @@ const recordWorkspaceStorageTeardown = async ({
   return { requestIds };
 };
 
+/** The chats a matter's deletion takes with it, as a select of their ids. */
+export const chatsOfDeletedMatter = ({
+  organizationId,
+  tx,
+  workspaceId,
+}: OrganizationTeardownScope & { workspaceId: SafeId<"workspace"> }) =>
+  tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(
+      and(
+        eq(chatThreads.organizationId, organizationId),
+        matterOwnedChatThread(workspaceId),
+      ),
+    );
+
+/** A chat of the matter is being written: the same deletion works shortly. */
+const matterChatsBusy = () =>
+  new HandlerError({
+    status: 409,
+    code: MATTER_DELETION_BUSY_CODE,
+    retryable: true,
+    message:
+      "A chat in this matter is being updated. Please try again shortly.",
+  });
+
 /**
  * Remove one matter's restrictive and derived rows after its storage keys have
  * been durably recorded. The caller owns authorization, the workspace lock,
  * processing fences, status transition, and audit event in this transaction.
+ *
+ * The rows of the matter's chats are held before the legal holds are read, so
+ * what a chat drew on by then counts. The caller waits for those chats before
+ * it takes the matter's row; one that joined the matter since is only tried
+ * here. A chat this transaction did not hold is never deleted: the deletion
+ * is refused for a retry, as it is when such a chat is busy.
  */
 export const completeWorkspaceDeletion = async ({
   organizationId,
@@ -1112,6 +1153,27 @@ export const completeWorkspaceDeletion = async ({
   workspaceId,
 }: WorkspaceStorageTeardownOptions): Promise<OrganizationStorageTeardownResult> => {
   await lockOrganizationObjectIntentsForLifecycle(tx, organizationId);
+  await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
+  const deletedThreadIds = chatsOfDeletedMatter({
+    organizationId,
+    tx,
+    workspaceId,
+  });
+  const chats = await Result.tryPromise({
+    try: async () =>
+      await lockChatThreadsNoWaitOnTx({ threadIds: deletedThreadIds, tx }),
+    catch: (error) => error,
+  });
+  if (Result.isError(chats)) {
+    abortTransaction(
+      isPgError(chats.error, PG_ERROR.LOCK_NOT_AVAILABLE)
+        ? matterChatsBusy()
+        : chats.error,
+    );
+  }
+  // What an earlier check in this transaction found is from before the rows
+  // were held.
+  forgetClearHoldTargets(tx);
   const hold = await requireNoHold({
     tx,
     organizationId,
@@ -1127,28 +1189,27 @@ export const completeWorkspaceDeletion = async ({
     workspaceId,
   });
 
-  const deletedThreadIds = tx
-    .select({ id: chatThreads.id })
-    .from(chatThreads)
-    .where(
-      and(
-        eq(chatThreads.organizationId, organizationId),
-        matterOwnedChatThread(workspaceId),
-      ),
-    );
-
   // audit: skip; storage-owning and derived rows of the audited matter delete.
   await tx
     .delete(userFiles)
     .where(inArray(userFiles.threadId, deletedThreadIds));
-  await tx
+  const deletedThreads = await tx
     .delete(chatThreads)
     .where(
       and(
         eq(chatThreads.organizationId, organizationId),
         matterOwnedChatThread(workspaceId),
       ),
-    );
+    )
+    .returning({ id: chatThreads.id });
+  if (
+    !holdsChatThreadRows(
+      tx,
+      deletedThreads.map(({ id }) => id),
+    )
+  ) {
+    abortTransaction(matterChatsBusy());
+  }
   await tx
     .update(chatThreads)
     .set({

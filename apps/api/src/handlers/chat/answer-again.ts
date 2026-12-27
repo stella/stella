@@ -21,7 +21,7 @@ import type {
   ChatSendRequest,
   ChatToolCallOwnership,
 } from "@/api/handlers/chat/chat-schema";
-import { canAcceptChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
+import { reserveChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnRefusal } from "@/api/handlers/chat/chat-turn-persistence";
 import { resolveTruncationTarget } from "@/api/handlers/chat/history-window";
 import type { TruncationTarget } from "@/api/handlers/chat/history-window";
@@ -279,9 +279,21 @@ const readStanding = async ({
           return { type: "refused", reason: "not-turn-sender" };
         }
         // A running turn whose owner is gone ends here; a live one refuses.
-        return (await canAcceptChatTurnOnTx({ pings, threadId, tx }))
-          ? { type: "may-answer", userMessageId: target.turnUserMessageId }
-          : { type: "refused", reason: "running" };
+        const reservation = await reserveChatTurnOnTx({ pings, threadId, tx });
+        switch (reservation) {
+          case "reserved":
+            return {
+              type: "may-answer",
+              userMessageId: target.turnUserMessageId,
+            };
+          case "turn-running":
+            return { type: "refused", reason: "running" };
+          case "thread-gone":
+            return { type: "refused", reason: "missing" };
+          default:
+            reservation satisfies never;
+            return panic("Unhandled chat turn reservation");
+        }
       }),
   );
 

@@ -87,6 +87,7 @@ import type {
   FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   OrganizationLeaveRefusalCode,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
@@ -299,6 +300,7 @@ export type DomainApiRefusalCode =
   | typeof MATTER_REFERENCE_RETIRED_CODE
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE
+  | typeof MATTER_DELETION_BUSY_CODE
   | typeof MEMBER_REMOVAL_BUSY_CODE
   | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
@@ -649,6 +651,7 @@ export type StructuralApiRefusalCode =
   | "same_version"
   | "scim_operation_failed"
   | "scim_token_limit_reached"
+  | "scim_token_not_active"
   | "scim_token_not_found"
   | "search_history_country_clear_pending"
   | "search_history_country_unclassifiable"

@@ -27,6 +27,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   finishMcpAuthorization,
@@ -110,6 +111,7 @@ const oidcFixture = async (
       clientSecret: "fixture-client-secret",
       domains: [domain],
       urls: ssoProviderUrls,
+      recordAuditEvent: auditRecorderDouble(),
     })
   ).unwrap();
   (
@@ -117,6 +119,7 @@ const oidcFixture = async (
       organizationId,
       requirement: "optional",
       provisioningMode,
+      recordAuditEvent: auditRecorderDouble(),
     })
   ).unwrap();
   return { organizationId, domain, idp, provider };

@@ -56,6 +56,7 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { outboundRequests } from "@/api/lib/safe-outbound-fetch";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -590,6 +591,7 @@ describe("organization SSO", () => {
         organizationId,
         createdBy: owner.userId,
         domain,
+        recordAuditEvent: auditRecorderDouble(),
       })
     ).unwrap();
     (
@@ -598,6 +600,7 @@ describe("organization SSO", () => {
         domainId: claim.id,
         verified: true,
         checkedAt: new Date(0),
+        recordAuditEvent: auditRecorderDouble(),
       })
     ).unwrap();
     const document = new TextEncoder().encode(
@@ -636,6 +639,7 @@ describe("organization SSO", () => {
         clientSecret: "fixture-client-secret",
         domains: [domain],
         urls: ssoProviderUrls,
+        recordAuditEvent: auditRecorderDouble(),
       })
     ).unwrap();
     const idp = await createIdentityProvider({

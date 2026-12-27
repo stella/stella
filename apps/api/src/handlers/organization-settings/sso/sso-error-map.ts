@@ -147,12 +147,25 @@ export const mapScimManagementError = (
         code: "scim_token_limit_reached",
         message: error.message,
       });
+    case "token_not_active":
+      return new HandlerError({
+        status: 409,
+        code: "scim_token_not_active",
+        message: error.message,
+      });
+    case "changed_concurrently":
+      return new HandlerError({
+        status: 409,
+        code: "scim_operation_failed",
+        message: error.message,
+      });
     case "operation_failed":
       return classifyFailure(
         new HandlerError({
           status: 502,
           code: "scim_operation_failed",
           message: error.message,
+          cause: error.cause,
         }),
         "upstream_unavailable",
       );

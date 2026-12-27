@@ -4123,12 +4123,12 @@ const config = {
       },
     },
     {
-      // Hermes, the mobile app's JavaScript engine, has no `Array#toSorted`,
-      // `Array#toReversed` or `Array#toSpliced`; app code sorts or reverses a
-      // fresh array instead (apps/mobile/src/architecture.test.ts and
-      // packages/transcript/src/portability.test.ts).
+      // Packages that also run where `Array#toSorted` and `Array#toReversed`
+      // are missing sort or reverse a fresh array
+      // (packages/transcript/src/portability.test.ts). The phone app gets the
+      // one its engine lacks from engine-gaps.ts, which sorts its own copy.
       files: [
-        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/mobile/src/engine-gaps.ts",
         "packages/api-contract/src/comments.ts",
         "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
