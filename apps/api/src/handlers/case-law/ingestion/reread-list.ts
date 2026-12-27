@@ -74,6 +74,7 @@ export async function createList(
   >[1]["entries"][number][] = [];
   for (const id of new Set(decisionIds)) {
     signal?.throwIfAborted();
+    // db-await-in-loop: every plan needs the stored original, read one at a time to bound memory
     const plan = await prepareReread({ ...ctx, signal }, id);
     let reason = "eligible";
     if (typeof plan === "string") {
@@ -305,6 +306,7 @@ async function* savedItems(
     if (next?.done) {
       return;
     }
+    // db-await-in-loop: a cursor walk over an unbounded run, one row per step under a stable read
     const [row] = await ctx.scopedDb(
       async (tx) =>
         await tx
@@ -428,6 +430,7 @@ export async function restoreList(
     selected.delete(row.id);
     const attempt = await Result.tryPromise(
       async () =>
+        // db-await-in-loop: each decision is restored in its own transaction, in order, so a stop leaves a clear state
         await restoreDecision(
           { ...ctx, scopedDb: controls.maintenance },
           { ...row, decisionId: row.id, runId, apply },
