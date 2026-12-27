@@ -151,15 +151,11 @@ describe("formatted bilingual AI boundary", () => {
       "chat",
       documentPrompt`Translate rows ${rows}`,
     );
-    const message = request.messages.at(0);
-    if (!message || !Array.isArray(message.content)) {
-      throw new Error("expected a multipart user message");
-    }
-    const source = message.content.at(0);
-    const variable = message.content.at(1);
-    if (source?.type !== "text" || variable?.type !== "text") {
-      throw new Error("expected text message parts");
-    }
+    const [
+      {
+        content: [source, variable],
+      },
+    ] = request.messages;
 
     expect(unwrapUntrustedContentFence(source.content)?.trim()).toStartWith(
       "#99 [paragraph]",
