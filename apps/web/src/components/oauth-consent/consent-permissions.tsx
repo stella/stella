@@ -212,8 +212,8 @@ export const ConsentPermissions = ({
     if (entries.length === 0) {
       return null;
     }
-    const items = switches?.items.filter((item) => item.group === group) ?? [];
-    if (switches === null || items.length === 0) {
+    const items = switches?.items.filter((item) => item.group === group);
+    if (switches === null || !items || items.length === 0) {
       return row({
         entries,
         group,

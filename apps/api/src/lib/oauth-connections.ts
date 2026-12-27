@@ -353,37 +353,44 @@ export const settleAnsweredOAuthGrant = async ({
       scopes: [...declined],
       userId,
     }));
+  const recordAuditEvent = createAuditRecorder({
+    organizationId: referenceId,
+    request,
+    server: null,
+    userId,
+    workspaceId: null,
+  });
+  const update = {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
+    resourceId: clientId,
+  } as const;
   if (!endsAccess) {
     if (held !== null && !isCoveredBy(held.scopes, keptScopes)) {
-      // audit: skip - restores access the app was already granted and still has
-      await rootDb
-        .update(oauthConsent)
-        .set({ scopes: [...new Set([...keptScopes, ...held.scopes])] })
-        .where(
-          and(
-            // Not one granted anew after a disconnect in between.
-            eq(oauthConsent.id, held.id),
-            eq(oauthConsent.userId, userId),
-            answered,
-          ),
-        );
+      await withAggregateTransaction(rootDb, async (tx) => {
+        const [updated] = await tx
+          .update(oauthConsent)
+          .set({ scopes: [...new Set([...keptScopes, ...held.scopes])] })
+          .where(
+            and(
+              // Not one granted anew after a disconnect in between.
+              eq(oauthConsent.id, held.id),
+              eq(oauthConsent.userId, userId),
+              answered,
+            ),
+          )
+          .returning({ id: oauthConsent.id });
+        if (updated) {
+          await recordAuditEvent(tx, update);
+        }
+      });
     }
     return;
   }
   await endOAuthGrant({
     grant: answered,
     recordGrantAuditEvent: async (tx) => {
-      await createAuditRecorder({
-        organizationId: referenceId,
-        request,
-        server: null,
-        userId,
-        workspaceId: null,
-      })(tx, {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
-        resourceId: clientId,
-      });
+      await recordAuditEvent(tx, update);
     },
     successor: "renewed",
     userId,

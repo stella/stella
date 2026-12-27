@@ -539,6 +539,10 @@ export const createOAuthConsentInfoPlugin = (
           }
           ctx.setHeader(CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL);
           const verifiedOrigins = getVerifiedOAuthOrigins(configuredUrls);
+          const held = await readHeldOAuthGrant({
+            clientId: client.clientId,
+            session: ctx.context.session.session,
+          });
           return ctx.json({
             ...getOAuthConsentInfo(client, verifiedOrigins),
             aiClientAccess: await consentAiClientAccess({
@@ -546,13 +550,7 @@ export const createOAuthConsentInfoPlugin = (
               session: ctx.context.session.session,
               verifiedOrigins,
             }),
-            heldScopes:
-              (
-                await readHeldOAuthGrant({
-                  clientId: client.clientId,
-                  session: ctx.context.session.session,
-                })
-              )?.scopes ?? [],
+            heldScopes: held === null ? [] : held.scopes,
           });
         },
       ),

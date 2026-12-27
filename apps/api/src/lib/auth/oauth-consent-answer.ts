@@ -82,13 +82,13 @@ export const consentSessionLookup = (ctx: HookEndpointContext) => {
   const { clientId } = answer;
   return {
     clientId,
-    matches: (active: HookEndpointContext["context"]["session"]) => {
+    admit: (active: HookEndpointContext["context"]["session"]) => {
       const held = heldBefore.get(request);
-      return (
-        held !== undefined &&
+      return held !== undefined &&
         held.userId === active?.user.id &&
         held.organizationId === (active.session["activeOrganizationId"] ?? null)
-      );
+        ? Result.ok(undefined)
+        : Result.err(new APIError("UNAUTHORIZED", { message: "Unauthorized" }));
     },
     remember: (snapshot: Omit<ConsentSnapshot, "clientId">) => {
       heldBefore.set(request, { clientId, ...snapshot });
@@ -143,7 +143,7 @@ export const createOAuthConsentAnswerPlugin = (
             const kept = keptOAuthScopes(
               scopes,
               oauthScopeSwitches({
-                heldScopes: held?.scopes ?? [],
+                heldScopes: held === null ? [] : held.scopes,
                 scopes,
                 verified,
               }),
@@ -224,10 +224,13 @@ export const admitOAuthCode = ({
  * whenever the exchange or else its code names a resource. Its claims hook
  * decides the code with the grant it reads anyway.
  */
-const signsAccessToken = (body: unknown, codeResources: readonly string[]) => {
+const signsAccessToken = (
+  body: unknown,
+  codeResources: readonly string[] | undefined,
+) => {
   const requested = isRecord(body) ? body["resource"] : undefined;
   return requested === undefined
-    ? codeResources.length > 0
+    ? codeResources !== undefined && codeResources.length > 0
     : typeof requested === "string" && requested !== "";
 };
 
@@ -248,7 +251,7 @@ export const admitStoredTokenCode = async ({
     | undefined;
   scopes: readonly string[];
 }): Promise<Result<undefined, APIError>> => {
-  if (!code?.referenceId || signsAccessToken(body, code.resource ?? [])) {
+  if (!code?.referenceId || signsAccessToken(body, code.resource)) {
     return Result.ok(undefined);
   }
   return admitOAuthCode({

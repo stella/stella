@@ -3771,8 +3771,8 @@ export const createAuth = (
         // organization can be newer than the browser's snapshot.
         valueOrThrow(await requirePageMember(ctx));
         // A change between the two session reads must stop before storage.
-        if (consent && !consent.matches(ctx.context.session)) {
-          throw new APIError("UNAUTHORIZED", { message: "Unauthorized" });
+        if (consent) {
+          valueOrThrow(consent.admit(ctx.context.session));
         }
         if (authoritative) {
           return authoritative;
