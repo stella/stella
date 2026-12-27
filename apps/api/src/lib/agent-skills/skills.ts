@@ -470,11 +470,14 @@ export const listAvailableChatSkillMetadata = async ({
     ),
     userId,
   });
-  return installed.map((byName) =>
+  if (Result.isError(installed)) {
+    return Result.err(installed.error);
+  }
+  return Result.ok(
     skills.filter(
       (skill) =>
         skill.source === CHAT_SKILL_SOURCE.installed ||
-        resolvesToBuiltInSkill(skill.name, byName),
+        resolvesToBuiltInSkill(skill.name, installed.value),
     ),
   );
 };
