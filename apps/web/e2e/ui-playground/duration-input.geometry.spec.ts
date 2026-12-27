@@ -51,15 +51,34 @@ for (const viewport of VIEWPORTS) {
           document.body.append(text);
           const needed = text.getBoundingClientRect().width;
           text.remove();
+          const field = input.closest("section")?.lang ?? "";
+          const note = document.querySelector(
+            `[id="${input.getAttribute("aria-describedby") ?? ""}"]`,
+          );
+          const expected = ["hour", "minute"]
+            .map((unit) =>
+              new Intl.NumberFormat(field, {
+                style: "unit",
+                unit,
+                unitDisplay: "short",
+              }).format(45),
+            )
+            .join(" ");
           return {
-            field: input.closest("section")?.lang ?? "",
+            field,
             text: input.value,
             refused: input.getAttribute("aria-invalid") === "true",
-            startsRight: style.direction === "rtl",
-            reading:
-              document.querySelector(
-                `[id="${input.getAttribute("aria-describedby") ?? ""}"]`,
-              )?.textContent ?? "",
+            // Digits can run left to right even when aligned to the right.
+            startsRight:
+              style.textAlign === "right" ||
+              (style.textAlign === "start" && style.direction === "rtl"),
+            readingDirection: note && getComputedStyle(note).direction,
+            readingFits:
+              note?.textContent === expected &&
+              note.clientWidth > 0 &&
+              note.clientHeight > 0 &&
+              note.scrollWidth <= note.clientWidth &&
+              note.scrollHeight <= note.clientHeight,
             spare:
               input.clientWidth -
               Number.parseFloat(style.paddingInlineStart) -
@@ -72,10 +91,13 @@ for (const viewport of VIEWPORTS) {
       expect(fields).toHaveLength(UI_LOCALES.length);
       expect(
         fields.filter(
-          ({ reading, refused, text }) =>
-            text === "" || reading === "" || refused,
+          ({ readingFits, refused, text }) =>
+            text === "" || !readingFits || refused,
         ),
       ).toEqual([]);
+      expect(fields.map(({ readingDirection }) => readingDirection)).toEqual(
+        UI_LOCALES.map((locale) => getUiLocaleDirection(locale)),
+      );
       expect(fields.filter(({ spare }) => spare < 0)).toEqual([]);
       expect(
         fields
@@ -84,6 +106,61 @@ for (const viewport of VIEWPORTS) {
       ).toEqual(
         UI_LOCALES.filter((locale) => getUiLocaleDirection(locale) === "rtl"),
       );
+
+      const picker = page.locator('[data-slot="popover-popup"]');
+      for (const locale of UI_LOCALES) {
+        const section = page.locator(
+          `[data-playground-section="duration-input:${locale}"]`,
+        );
+        const input = section.getByRole("textbox");
+        await input.press("Tab");
+        await expect(section.getByRole("button")).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(picker).toBeVisible();
+        await waitForStableGeometry(page, picker);
+        const parts = await picker.getByRole("textbox").evaluateAll(
+          (boxes, language) =>
+            boxes.map((box) => {
+              const group = box.closest('[data-slot="input-group"]');
+              const label = group?.querySelector(
+                '[data-slot="input-group-addon"]',
+              );
+              const name = box.getAttribute("aria-label");
+              if (
+                !(box instanceof HTMLInputElement) ||
+                !group ||
+                !label ||
+                !name
+              ) {
+                throw new Error("Missing duration part or label");
+              }
+              const bounds = group.getBoundingClientRect();
+              return {
+                name,
+                correct:
+                  box.value === new Intl.NumberFormat(language).format(45) &&
+                  label.textContent === name,
+                fits:
+                  bounds.left >= 0 &&
+                  bounds.right <= window.innerWidth &&
+                  group.scrollWidth <= group.clientWidth &&
+                  box.clientWidth > 0 &&
+                  box.scrollWidth <= box.clientWidth &&
+                  label.scrollWidth <= label.clientWidth &&
+                  label.scrollHeight <= label.clientHeight,
+              };
+            }),
+          locale,
+        );
+        expect(new Set(parts.map(({ name }) => name)).size, locale).toBe(2);
+        expect(
+          parts.filter(({ correct, fits }) => !correct || !fits),
+          locale,
+        ).toEqual([]);
+        await page.keyboard.press("Escape");
+        await expect(picker).toBeHidden();
+        await expect(input).toBeFocused();
+      }
     });
   });
 }

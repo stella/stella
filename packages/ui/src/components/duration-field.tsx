@@ -109,7 +109,7 @@ export const DurationField = ({
       className={cn("flex min-w-0 flex-col gap-1.5", className)}
       ref={fieldRef}
     >
-      <InputGroup>
+      <InputGroup className="[&:dir(rtl)_input]:text-right">
         <InputGroupInput
           aria-describedby={noteId}
           aria-invalid={failed || undefined}
@@ -117,7 +117,7 @@ export const DurationField = ({
           autoComplete="off"
           autoFocus={autoFocus}
           // Digits read left to right, but start where the label does.
-          className="tabular-nums rtl:[&>input]:text-right"
+          className="tabular-nums"
           disabled={disabled}
           id={id}
           // A number pad has neither the colon nor the letters.
@@ -153,7 +153,7 @@ export const DurationField = ({
               align="end"
               anchor={fieldRef}
               aria-label={labels.pick}
-              className="w-64"
+              className="w-72"
               finalFocus={inputRef}
               padding="md"
             >
