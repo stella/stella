@@ -131,6 +131,14 @@ const readerTaskCte = ({ userId }: InboxReader): SQL => sql`
 
 const readerOnTask = sql`EXISTS (SELECT 1 FROM reader_task WHERE reader_task.id = ${entities.id})`;
 
+/** A personal mark ends at the next reopening, even for the same reader. */
+export const reopenedSince = (signalId: SQLWrapper, moment: SQLWrapper) =>
+  sql<boolean>`coalesce(${moment} <= (
+    SELECT max(${signalEvents.createdAt}) FROM ${signalEvents}
+    WHERE ${signalEvents.signalId} = ${signalId}
+      AND ${signalEvents.type} = ${SIGNAL_EVENT_TYPE.REOPENED}
+  ), false)`;
+
 /**
  * What every part below asks of the reader's matters and marks, read once:
  * each mention of a table brings its row policies into the plan again.
@@ -155,9 +163,11 @@ const markCte = ({ organizationId, userId }: InboxReader): SQL => sql`
   -- hides nothing: somebody relies on them seeing it.
   own_mark AS MATERIALIZED (
     SELECT mine.entity_id, mine.signal_id, mine.passed_on_at,
-      CASE WHEN handed_over.at IS NULL OR mine.seen_at > handed_over.at
+      CASE WHEN (handed_over.at IS NULL OR mine.seen_at > handed_over.at)
+        AND NOT ${reopenedSince(sql`mine.signal_id`, sql`mine.seen_at`)}
         THEN mine.seen_at END AS seen_at,
-      CASE WHEN handed_over.at IS NULL OR mine.updated_at > handed_over.at
+      CASE WHEN (handed_over.at IS NULL OR mine.updated_at > handed_over.at)
+        AND NOT ${reopenedSince(sql`mine.signal_id`, sql`mine.updated_at`)}
         THEN mine.later_until END AS later_until
     FROM mark mine
     LEFT JOIN handed_over ON handed_over.item_id = coalesce(mine.entity_id, mine.signal_id)

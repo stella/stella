@@ -8,7 +8,10 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
-import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
+import {
+  selectVisibleSignalInTransaction,
+  serializeSignal,
+} from "@/api/lib/signals/read";
 import { authorizeSignalReplay } from "@/api/lib/signals/replay-authorization";
 import {
   SIGNAL_EVENT_TYPE,
@@ -50,9 +53,12 @@ const reopenSignal = createSafeRootHandler(
     recordAuditEvent,
   }) {
     const organizationId = session.activeOrganizationId;
-    yield* Result.await(
+    const reopened = yield* Result.await(
       resultTx(safeDb, async (transaction) =>
-        withVisibleSignal(
+        withVisibleSignal<
+          ReturnType<typeof serializeSignal>,
+          HandlerError<404> | HandlerError<409>
+        >(
           {
             tx: transaction,
             organizationId,
@@ -72,7 +78,7 @@ const reopenSignal = createSafeRootHandler(
                 }),
               );
             }
-            return await transitionSignal({
+            const transition = await transitionSignal({
               tx,
               visibility: proof,
               signalId: signal,
@@ -92,17 +98,30 @@ const reopenSignal = createSafeRootHandler(
                 metadata: { kind: existing.kind, scoutKey: existing.scoutKey },
               },
             });
+            if (transition.isErr()) {
+              return Result.err(transition.error);
+            }
+            const [row] = await selectVisibleSignalInTransaction({
+              tx: tx.value,
+              organizationId,
+              memberRole,
+              signalId: params.signalId,
+            });
+            if (!row) {
+              return Result.err(
+                new HandlerError({
+                  status: 404,
+                  code: "not_found",
+                  message: "Signal not found",
+                }),
+              );
+            }
+            return Result.ok(serializeSignal(row));
           },
         ),
       ),
     );
-    const row = yield* yield* loadVisibleSignal({
-      safeDb,
-      organizationId,
-      memberRole,
-      signalId: params.signalId,
-    });
-    return Result.ok(serializeSignal(row));
+    return Result.ok(reopened);
   },
   { authorize: authorizeSignalReplay },
 );
