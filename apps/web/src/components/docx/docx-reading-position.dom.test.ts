@@ -421,6 +421,9 @@ test.each([true, false])(
       });
       await nextPaint();
       if (finished) {
+        fonts.finish();
+        fonts.start();
+        await nextPaint();
         root.dispatchEvent(new Event("scrollend"));
       }
       const line = (y: number) => {

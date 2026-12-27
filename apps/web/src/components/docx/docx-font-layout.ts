@@ -125,7 +125,9 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
       capture();
     }
     // Repagination itself can fire scrollend while the old mark is still painted.
-    cleanup();
+    if (before) {
+      cleanup();
+    }
   };
   fonts.addEventListener("loadingdone", snapshot, true);
   const cleanup = () => {
