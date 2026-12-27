@@ -38,7 +38,7 @@ if (keepsNames.includes(false)) {
   );
   Object.defineProperty(RegExp.prototype, Symbol.matchAll, {
     configurable: true,
-    value(this: RegExp, input: unknown): object {
+    value(this: RegExp, input: unknown): unknown {
       const text = String(input);
       // A copy keeps the pattern's own position where it is.
       const pattern = new RegExp(this.source, this.flags);
@@ -61,7 +61,7 @@ if (keepsNames.includes(false)) {
         }
         return { done: false, value: match };
       };
-      const matches: object = Object.create(iteratorPrototype, {
+      const matches: unknown = Object.create(iteratorPrototype, {
         next: { value: next },
       });
       return matches;
