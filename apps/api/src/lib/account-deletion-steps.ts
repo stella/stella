@@ -481,6 +481,7 @@ export const endOrganizationPresence = async ({
     if (Result.isError(closed)) {
       abortTransaction(closed.error);
     }
+    // db-await-in-loop: the row policy shows one organization's presence at a time.
     await runScopedWorkInTransaction({
       tx,
       organizationId,
