@@ -1167,7 +1167,7 @@ test("an unbound private skill is used in all matters by its author alone", asyn
 test("only managers see Share on their published private skill", async () => {
   const { client } = mount();
   await openSettings();
-  const share = { name: messages.chat.share.action, exact: true };
+  const share = { name: messages.chat.share.action };
   expect(screen.queryByRole("button", share)).toBeNull();
   act(() => {
     client.setQueryData(roleOptions.queryKey, "owner");
@@ -1181,7 +1181,6 @@ test("an unpublished skill offers no Share action even to its manager", async ()
   expect(
     screen.queryByRole("button", {
       name: messages.chat.share.action,
-      exact: true,
     }),
   ).toBeNull();
 });
