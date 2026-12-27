@@ -1,0 +1,64 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import { gunzipSync, inflateRawSync } from "node:zlib";
+
+import { assertProperty } from "@stll/property-testing";
+
+import { StoredCompressionStream } from "@/state/stored-compression";
+
+const compressed = async (
+  format: CompressionFormat,
+  chunks: readonly Uint8Array<ArrayBuffer>[],
+): Promise<Uint8Array> => {
+  const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start: (controller) => {
+      for (const chunk of chunks) {
+        controller.enqueue(chunk);
+      }
+      controller.close();
+    },
+  });
+  return await new Response(
+    source.pipeThrough(new StoredCompressionStream(format)),
+  ).bytes();
+};
+
+/** Reading fails on a wrong checksum, length or block. */
+const READERS = { "deflate-raw": inflateRawSync, gzip: gunzipSync } as const;
+
+describe("a compression stream that stores", () => {
+  for (const format of ["deflate-raw", "gzip"] as const) {
+    test(`${format} reads back as written`, async () => {
+      await assertProperty(
+        `${format} reads back as written`,
+        fc.asyncProperty(
+          fc.array(fc.uint8Array({ maxLength: 400 }), { maxLength: 5 }),
+          async (chunks) => {
+            const parts = chunks.map((chunk) => new Uint8Array(chunk));
+            const read = READERS[format](await compressed(format, parts));
+            expect(Buffer.compare(read, Buffer.concat(parts))).toBe(0);
+          },
+        ),
+      );
+    });
+
+    test(`${format} splits what is longer than one block`, async () => {
+      const long = new Uint8Array(65_535 * 2 + 1).map((_, at) => at % 251);
+      const read = READERS[format](await compressed(format, [long]));
+      expect(Buffer.compare(read, Buffer.from(long))).toBe(0);
+    });
+  }
+
+  test("reads only the part of a buffer a view shows", async () => {
+    const view = new Uint8Array([9, 1, 2, 3, 9]).subarray(1, 4);
+    expect([...gunzipSync(await compressed("gzip", [view]))]).toEqual([
+      1, 2, 3,
+    ]);
+  });
+
+  test("refuses a format it does not write", () => {
+    expect(() => new StoredCompressionStream("deflate")).toThrow(
+      "Unsupported compression format",
+    );
+  });
+});
