@@ -1,4 +1,12 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_STEP_LEDGER_LIMITS } from "@stll/api-contract/chat-step-ledger";
@@ -11,10 +19,12 @@ import { chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { CODE_MODE_EXECUTE_TOOL_NAME } from "@/api/handlers/chat/tools/execute/chat-code-mode";
-import { REGISTRY_READ_TOOL_HANDLERS } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
+import * as statutes from "@/api/handlers/legislation/by-eli";
+import * as provisionHistory from "@/api/handlers/legislation/provision-history";
+import { status } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { notFoundResult } from "@/api/mcp/tool-utils";
+import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import {
   APPROVAL_TOOL_NAME,
@@ -46,6 +56,10 @@ testState.beforeAll(async () => {
   fixture = await getRlsFixture();
 });
 
+afterEach(() => {
+  mock.restore();
+});
+
 afterAll(async () => {
   if (seededThreadIds.length > 0) {
     await fixture.testDb
@@ -72,24 +86,30 @@ const open = async () => {
   return { client: await harness.openWebClient(threadId), harness, threadId };
 };
 
-/** Answers the history read in place of the public corpus. */
+/** Answers from the public corpus in place of its database. The tool that
+ *  reads a provision's history, and the one that shows it, stay their own. */
 const answerHistoryReads = (
   canOpen: (read: number) => boolean = () => true,
 ) => {
-  const reads: unknown[] = [];
-  testState
-    .forConfig(REGISTRY_READ_TOOL_HANDLERS)
-    .setConfig("read_provision_history", async ({ args }) => {
-      reads.push(args);
+  const reads: string[] = [];
+  spyOn(statutes, "resolveStatuteWorkVersion").mockImplementation(
+    async () =>
+      await Promise.resolve({
+        type: "expression",
+        asOf: null,
+        id: toSafeId<"legislationDocument">(Bun.randomUUIDv7()),
+      }),
+  );
+  spyOn(provisionHistory, "readProvisionHistoryHandler").mockImplementation(
+    async ({ anchor, documentId, query: { limit = 1 } }) => {
+      reads.push(anchor);
       return await Promise.resolve(
         canOpen(reads.length)
-          ? ({
-              status: "success",
-              data: { ...PROVISION, items: [], nextCursor: null },
-            } as const)
-          : notFoundResult("Provision not found"),
+          ? { items: [], limit, nextCursor: null }
+          : status(404, documentMiss(documentId, anchor)),
       );
-    });
+    },
+  );
   return reads;
 };
 
@@ -311,11 +331,13 @@ describe("a read an answer ran before it asked for approval", () => {
 
   test("is shown by its own request alone when its input is too long to keep", async () => {
     const reads = answerHistoryReads();
+    // No input this read accepts reaches the limit, so the limit comes down.
+    const limits: { appInputChars: number } = CHAT_STEP_LEDGER_LIMITS;
+    testState
+      .forConfig(limits)
+      .setConfig("appInputChars", JSON.stringify(PROVISION).length - 1);
     const { client, harness, threadId } = await open();
-    const long = readCall({
-      ...PROVISION,
-      anchor: "x".repeat(CHAT_STEP_LEDGER_LIMITS.appInputChars),
-    });
+    const long = readCall(PROVISION);
     try {
       harness.script(threadId, [
         {
