@@ -135,12 +135,14 @@ describe("Czech statutory interest (§ 1970 OZ, § 2 NV 351/2013 Sb.)", () => {
       {
         date: "2025-04-30",
         amount: "10000.00",
+        toExpenses: "0.00",
         toInterest: "493.15",
         toPrincipal: "9506.85",
         order: "interest-first",
       },
     ]);
     expect(option.totals).toEqual({
+      expensesOutstanding: "0.00",
       interestAccrued: "1305.23",
       interestPaid: "493.15",
       interestOutstanding: "812.08",
@@ -166,6 +168,7 @@ describe("Czech statutory interest (§ 1970 OZ, § 2 NV 351/2013 Sb.)", () => {
       }),
     ).options;
     expect(option.totals).toEqual({
+      expensesOutstanding: "0.00",
       interestAccrued: "1295.34",
       interestPaid: "0.00",
       interestOutstanding: "1295.34",
@@ -439,6 +442,80 @@ describe("German statutory interest (§§ 247, 288 BGB)", () => {
     expect(result.assumptions).toContainEqual({
       code: "day-count-calendar-year",
     });
+  });
+
+  test("a payment settles legal expenses, then interest, then principal", () => {
+    // Interest to 30 June 2025 is 59.75. Of 1 000, 480.85 settles the lawyer's
+    // letter and 59.75 the interest; 459.40 reduces the principal. The expense
+    // of 1 July arises after the payment and stays open.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        relationship: "consumer",
+        currency: "EUR",
+        principal: "10000",
+        dueDate: "2025-05-31",
+        endDate: "2025-07-01",
+        payments: [{ date: "2025-06-30", amount: "1000" }],
+        expenses: [
+          { date: "2025-07-01", amount: "38" },
+          { date: "2025-06-10", amount: "480.85" },
+        ],
+      }),
+    );
+    expect(result.options[0].payments).toMatchObject([
+      { toExpenses: "480.85", toInterest: "59.75", toPrincipal: "459.40" },
+    ]);
+    expect(result.options[0].totals).toMatchObject({
+      principalOutstanding: "9540.60",
+      expensesOutstanding: "38.00",
+    });
+    expect(result.assumptions).toContainEqual({ code: "expenses-recoverable" });
+    expect(result.assumptions).not.toContainEqual({ code: "no-costs-owed" });
+  });
+
+  test("expenses are refused outside the default and outside Germany", () => {
+    const expenses = [{ date: "2025-05-31", amount: "0" }];
+    const german = {
+      jurisdiction: "DE",
+      currency: "EUR",
+      dueDate: "2025-05-31",
+      endDate: "2025-06-30",
+    } as const;
+    expect(refusal(request({ ...german, expenses }))).toMatchObject({
+      issues: [
+        { path: "expenses[0].date", code: "outside_default" },
+        { path: "expenses[0].amount", code: "invalid_amount" },
+      ],
+    });
+    expect(
+      refusal(
+        request({
+          ...german,
+          jurisdiction: "CZ",
+          expenses: [{ date: "2025-06-10", amount: "10" }],
+        }),
+      ),
+    ).toMatchObject({ issues: [{ path: "expenses", code: "not_supported" }] });
+  });
+
+  test("the EUR 40 lump sum is owed between businesses only", () => {
+    const lumpSum = (relationship: "commercial" | "civil" | "consumer") =>
+      answer(
+        request({
+          jurisdiction: "DE",
+          relationship,
+          currency: "EUR",
+          dueDate: "2025-05-31",
+          endDate: "2025-06-30",
+        }),
+      ).lumpSum;
+    expect(lumpSum("commercial")).toMatchObject({
+      amount: "40.00",
+      provision: { citation: "§ 288 Abs. 5 Satz 1 BGB" },
+    });
+    expect(lumpSum("civil")).toBeNull();
+    expect(lumpSum("consumer")).toBeNull();
   });
 
   test("the nine-point rate is refused for defaults before 29 July 2014", () => {
