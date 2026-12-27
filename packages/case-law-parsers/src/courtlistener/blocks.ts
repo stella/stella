@@ -487,6 +487,10 @@ export const createUnitBuilder = ({
     },
     endNote: (): boolean => {
       const kept = note !== null && note.blocks > 0;
+      if (note) {
+        const last = kept ? units.at(-1)?.blocks.at(-1) : undefined;
+        ranges?.endNote(note.noteId, last);
+      }
       counts.notes += kept ? 1 : 0;
       note = null;
       return kept;
@@ -721,7 +725,7 @@ const markNoteCalls = (
     }
     const printed = noteMarkOf(courtListenerNodeText(element));
     const label = noteMarkOf(vocabulary.footnote(note)?.label ?? "");
-    if (printed && label && printed !== label) {
+    if (!printed || (label && printed !== label)) {
       continue;
     }
     const number = String(result.targets.size + 1);
@@ -1044,6 +1048,7 @@ const createTableWalker = ({
       return null;
     }
     const inlines = flowInlines(cell);
+    builder.ranges?.through(cell);
     const colSpanResult = parseIntegerToken(cell.attribs["colspan"]?.trim(), {
       sign: "unsigned",
       min: 2,
@@ -1230,6 +1235,7 @@ export const walkBody = ({
     element: Element,
     original?: readonly AnyNode[],
   ): Inline[] => {
+    builder.ranges?.through(original?.at(-1) ?? element);
     builder.ranges?.visit(original ?? element.children, vocabulary.pageAnchor);
     const inlines = walkInlines($, $(element), inlineOptions);
     return nameOf(element) === "pre"

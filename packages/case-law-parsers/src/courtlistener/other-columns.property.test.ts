@@ -202,40 +202,109 @@ describe("columns of one opinion", () => {
     }
   });
 
-  test("recording preserves reciprocal returns across inline markup", () => {
+  test("recording places reciprocal returns in their own note", () => {
     assertProperty(
-      "recording preserves reciprocal returns across inline markup",
+      "recording places reciprocal returns in their own note",
       fc.property(
-        fc.constantFrom("1", "[1]", "*", "†"),
+        fc.constantFrom("1", "[1]", "*", "†", "↩"),
         fc.boolean(),
-        fc.array(fc.constantFrom("strong", "sup", "em"), { maxLength: 4 }),
-        (label, arrow, tags) => {
-          const printed = arrow ? "↩" : label;
-          let content = printed;
-          for (const tag of tags) {
-            content = `<${tag}>${content}</${tag}>`;
-          }
-          const row = opinionRow({
-            html: `<p>${FACTS}<a id="r" href="#n">${label}</a></p><div class="footnote" id="n" label="${label}"><a href="#r">${content}</a><p>${NOTE}</p></div>`,
-          });
-          const opinions = [{ row, type: "020lead" }] as const;
-          const ordinary = composeCourtListenerText(opinions);
-          expect(ordinary.status).toBe("parsed");
-          const labels: string[] = [];
-          const recorded = composeCourtListenerText(opinions, {}, (fields) => {
-            for (const field of fields) {
-              for (const entry of field.entries) {
-                if (entry.kind === "note-return") {
-                  labels.push(entry.label);
-                }
+        fc.array(fc.tuple(fc.nat(5), fc.boolean(), fc.boolean()), {
+          maxLength: 3,
+        }),
+        (label, empty, links) => {
+          for (const format of ["html", "xml_harvard"] as const) {
+            const calls = ["r1", "r2"]
+              .map(
+                (id) => `<a class="footnote" id="${id}" href="#n">${label}</a>`,
+              )
+              .join(" ");
+            const expected = [];
+            const xmlNote = format === "xml_harvard";
+            const last =
+              xmlNote && links.some(([slot]) => slot === 3) ? "o1-b4" : "o1-b3";
+            const parts: [string, string, string, string, string, string] = [
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+            ];
+            for (const [i, [position, arrow, nested]] of links
+              .toSorted(([a], [b]) => a - b)
+              .entries()) {
+              const slot = empty ? 0 : position;
+              const call = i % 2 ? "r2" : "r1";
+              const mark = arrow && !xmlNote ? "↩" : label;
+              const content = nested ? `<sup><em>${mark}</em></sup>` : mark;
+              parts[slot] +=
+                `<a class="footnote" href="#${call}">${content}</a>`;
+              // Harvard removes only direct children matching the printed label.
+              if (!xmlNote || [0, 2, 5].includes(slot)) {
+                const paragraph = slot < 2 ? "o1-b2" : "o1-b3";
+                const owner = slot === 5 ? last : paragraph;
+                const block = empty ? undefined : owner;
+                expected.push([call, mark, "o1-fn1", block]);
               }
             }
-          });
-          expect(recorded).toEqual(ordinary);
-          expect(labels).toEqual([printed]);
+            const [before, first, between, own, second, after] = parts;
+            const body = empty
+              ? before
+              : `${before}<p>${NOTE}${first}</p>${between}<p>${own}</p><p>Further ${second}reasons.</p>${after}`;
+            const source = `<opinion type="majority"><p>${FACTS}${calls}</p><div class="footnote" id="n" label="${label}">${body}</div><p>${ORDER}</p></opinion>`;
+            const row = opinionRow({
+              [format]: xmlNote ? source : `<div>${source}</div>`,
+            });
+            const opinions = [{ row, type: "020lead" }] as const;
+            const ordinary = composeCourtListenerText(opinions);
+            expect(ordinary.status).toBe("parsed");
+            const actual: (string | undefined)[][] = [];
+            const recorded = composeCourtListenerText(
+              opinions,
+              {},
+              (fields) => {
+                for (const { entries, destinations } of fields) {
+                  for (const [i, entry] of entries.entries()) {
+                    if (entry.kind === "note-return") {
+                      const owner = destinations.find(
+                        (d) => d.first <= i && i < d.past,
+                      );
+                      actual.push([
+                        entry.call,
+                        entry.label,
+                        entry.target,
+                        owner?.block,
+                      ]);
+                    }
+                  }
+                }
+              },
+            );
+            expect(recorded).toEqual(ordinary);
+            expect(actual).toEqual(expected);
+          }
         },
       ),
+      {
+        examples: [
+          [
+            "1",
+            false,
+            [
+              [0, false, true],
+              [5, true, false],
+            ],
+          ],
+        ],
+      },
     );
+  });
+
+  test("an empty explicit call leaves the printed return in the note", () => {
+    const { text } = compose({
+      xml_harvard: `<opinion type="majority"><p>${FACTS}<a class="footnote" href="#fn1" id="r1"></a></p><div class="footnote" id="fn1" label="1"><a class="footnote" href="#r1">1</a><p>${NOTE}</p></div></opinion>`,
+    });
+    expect(text).toContain(`1\n\n${NOTE}`);
   });
 
   test("recording is separate and partitions each selected field in bytes", () => {

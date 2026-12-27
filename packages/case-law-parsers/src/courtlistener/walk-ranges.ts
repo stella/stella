@@ -1,11 +1,18 @@
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
+import type { Block } from "@stll/legal-ast/document-ast";
 
 import type { PageAnchor } from "./blocks";
 
 type Piece =
   | { kind: "text" }
   | { kind: "page"; label: string }
-  | { kind: "return"; call: string; sourceId: string; label: string }
+  | {
+      kind: "return";
+      noteOnly?: string;
+      call: string;
+      sourceId: string;
+      label: string;
+    }
   | { kind: "chrome" };
 type Range = {
   start: number;
@@ -62,8 +69,26 @@ export class WalkRanges {
     removed.push(entry);
     this.returns.set(note, removed);
   }
+  private removed: RemovedReturn[] = [];
+  private next = 0;
   begin(note: Element) {
-    for (const { anchor, sourceId, label } of this.returns.get(note) ?? []) {
+    this.removed = this.returns.get(note) ?? [];
+    this.next = 0;
+  }
+  // HTML detached these anchors before the walk. Feed them back in source
+  // order, including anchors after the last word inside a paragraph.
+  through(node?: AnyNode) {
+    const end = node?.sourceCodeLocation?.endOffset ?? Infinity;
+    while (this.next < this.removed.length) {
+      const entry = this.removed[this.next];
+      if (
+        !entry ||
+        (entry.anchor.sourceCodeLocation?.startOffset ?? 0) >= end
+      ) {
+        break;
+      }
+      this.next++;
+      const { anchor, sourceId, label } = entry;
       this.add(anchor, {
         kind: "return",
         sourceId,
@@ -71,6 +96,11 @@ export class WalkRanges {
         label,
       });
     }
+  }
+  endNote(noteId: string, last?: Block) {
+    this.through();
+    this.removed = [];
+    this.commit(noteId, { last });
   }
   private pending: Range[] = [];
   private cell = 0;
@@ -190,11 +220,23 @@ export class WalkRanges {
     }
     this.cell++;
   }
-  commit(block: string) {
-    for (const span of this.pending) {
-      span.block = block;
-    }
-    this.pending = [];
+  commit(block: string, closing?: { last: Block | undefined }) {
+    const last = closing?.last;
+    const cell = last?.type === "table" ? last.rows.flat().length - 1 : 0;
+    this.pending = this.pending.filter((span) => {
+      if (closing) {
+        if (span.kind !== "return") {
+          return true;
+        }
+        if (!last) {
+          span.noteOnly = block;
+          return false;
+        }
+        span.cell = cell;
+      }
+      span.block = last?.id ?? block;
+      return false;
+    });
     this.pendingStart = 0;
     this.cell = 0;
   }

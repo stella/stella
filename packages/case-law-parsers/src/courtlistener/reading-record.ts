@@ -258,12 +258,28 @@ const fieldRecord = ({
     (a, b) => a.start - b.start,
   );
   let cursor = 0;
+  // A note made only of returns has no rendered destination.
+  const consumeEmptyNotes = () => {
+    let span = spans.at(cursor);
+    while (span?.kind === "return" && span.noteOnly) {
+      gap(span.start - prefix);
+      take(span.end - prefix, {
+        kind: "note-return",
+        target: span.noteOnly,
+        call: span.call,
+        label: span.label,
+        sourceId: span.sourceId,
+      });
+      span = spans.at(++cursor);
+    }
+  };
   const consume = (
     block: Block,
     cell: number,
     inlines: readonly Inline[],
     printed: string,
   ) => {
+    consumeEmptyNotes();
     const first = entries.length;
     let visible = "";
     const duplicateOf = duplicates?.get(block.id);
@@ -377,6 +393,7 @@ const fieldRecord = ({
       }
     }
   }
+  consumeEmptyNotes();
   if (cursor !== spans.length) {
     return "Unrecorded destination";
   }
