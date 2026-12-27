@@ -308,7 +308,11 @@ export const enqueueCorpusMirror = async ({
             );
             // A withdrawn row holds no payload until its owner's end
             // (`OwnWithdrawalEnd`); that end's own write settles it then.
-            if (!winner || winner.redactedAt !== null) {
+            if (
+              !winner ||
+              winner.redactedAt !== null ||
+              (write && winner.textWithdrawnAt !== null)
+            ) {
               return { type: "redacted-or-missing" };
             }
             if (
