@@ -20,13 +20,14 @@ export const createRecordedPiece = (now: () => number) => {
     null;
   const ranMs = () =>
     open === null ? 0 : (open.stoppedAt ?? now()) - open.startedAt;
+  const isStopping = () => open !== null && open.stoppedAt !== null;
   return {
     begin: () => {
       open = { startedAt: now(), stoppedAt: null };
     },
     /** 0 between pieces. */
     ranMs,
-    isStopping: () => open !== null && open.stoppedAt !== null,
+    isStopping,
     /**
      * Asks the recorder to stop (`stop`), once per piece. `none`: its
      * finished status follows or already came, or no piece is open. When the
@@ -42,7 +43,7 @@ export const createRecordedPiece = (now: () => number) => {
       meaning: () => StopMeaning;
     }): Promise<"none" | "again" | "finish" | "cancel"> => {
       const asked = open;
-      if (asked === null || asked.stoppedAt !== null) {
+      if (asked === null || isStopping()) {
         return "none";
       }
       asked.stoppedAt = now();
