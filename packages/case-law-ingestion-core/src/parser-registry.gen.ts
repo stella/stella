@@ -120,7 +120,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: 4,
 
-  [ADAPTER_KEYS.CZ_NS]: 40,
+  [ADAPTER_KEYS.CZ_NS]: 41,
 
   [ADAPTER_KEYS.CZ_NSS]: 55,
 
@@ -280,7 +280,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA], scope: {"type":"all","reason":"Read the collection page's tabs, source line breaks and space runs as one space, as a browser shows them, so no paragraph or heading keeps the page's raw indentation."} },
 
-  [ADAPTER_KEYS.CZ_NS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS], scope: {"type":"all","reason":"Keep body tables without a hidden role while preserving role related-proceedings on the publisher metadata table."} },
+  [ADAPTER_KEYS.CZ_NS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS], scope: {"type":"all","reason":"End a docket number where a caption title is set directly behind it, and keep the space between inline elements."} },
 
   [ADAPTER_KEYS.CZ_NSS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NSS], scope: {"type":"all","reason":"Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."} },
 
