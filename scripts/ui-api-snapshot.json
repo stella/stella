@@ -450,6 +450,7 @@
       "entityTabGlyph",
       "findTableColumn",
       "firstNotificationPage",
+      "focusDateDraft",
       "formatKeys",
       "getFirstWeekday",
       "getInitials",
@@ -847,7 +848,7 @@
       "FieldValidity"
     ],
     "./components/file-input": ["FileInput"],
-    "./components/form": ["Form"],
+    "./components/form": ["Form", "focusDateDraft"],
     "./components/frame": [
       "Frame",
       "FrameDescription",
@@ -1266,7 +1267,7 @@
     "./file-size": ["formatFileSize", "getFileSizeDisplay"],
     "./fluted-glass": ["FlutedGlass"],
     "./fluted-glass-artwork": ["flutedGlassImageUrl", "flutedGlassSvg"],
-    "./form": ["Form"],
+    "./form": ["Form", "focusDateDraft"],
     "./frame": [
       "Frame",
       "FrameDescription",

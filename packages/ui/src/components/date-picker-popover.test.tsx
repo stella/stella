@@ -34,20 +34,22 @@ describe("DatePickerPopover trigger", () => {
     expect(trigger).not.toContain("w-full");
   });
 
-  test("the field variant shares the select trigger's bordered box", () => {
+  test("a form date has one bordered text input and a trailing calendar button", () => {
     const inline = triggerTag(
       renderToStaticMarkup(<DatePickerPopover onChange={noop} value={null} />),
     );
-    const field = triggerTag(
-      renderToStaticMarkup(
-        <DatePickerPopover onChange={noop} value={null} variant="field" />,
-      ),
+    const field = renderToStaticMarkup(
+      <DatePickerPopover onChange={noop} value={null} variant="field" />,
     );
+    expect(field).toContain('data-slot="input-group"');
+    expect(field).toContain('data-align="inline-end"');
+    expect(field.indexOf("<input")).toBeGreaterThan(0);
+    expect(field.indexOf("<button")).toBeGreaterThan(field.indexOf("<input"));
 
     expect(inline).not.toContain("border-input");
     expect(field).toContain("border-input");
     for (const reach of TOUCH_TARGET_CLASS.split(" ")) {
-      expect(field).toContain(reach);
+      expect(triggerTag(field)).toContain(reach);
     }
   });
 

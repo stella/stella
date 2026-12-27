@@ -126,7 +126,12 @@ test("date triggers and their labels keep their geometry when opened", async ({
     expect(await trigger.boundingBox()).toEqual(triggerBox);
     await trigger.focus();
     expect(await trigger.boundingBox()).toEqual(triggerBox);
-    await trigger.click();
+    if (triggerId === "localized") {
+      await trigger.click();
+    } else {
+      await trigger.press("Tab");
+      await page.keyboard.press("Enter");
+    }
     await expect(page.locator('[data-slot="date-picker-popup"]')).toBeVisible();
     expect(await trigger.boundingBox()).toEqual(triggerBox);
     if (labelBox) {
@@ -142,6 +147,9 @@ test("date triggers and their labels keep their geometry when opened", async ({
     await page.keyboard.press("Escape");
     await expect(page.locator('[data-slot="date-picker-popup"]')).toBeHidden();
     expect(await trigger.boundingBox()).toEqual(triggerBox);
+    if (labelBox) {
+      await expect(trigger).toBeFocused();
+    }
   }
 });
 
@@ -153,7 +161,7 @@ test.describe("an open picker across local midnight", () => {
   }) => {
     await installBrowserClock(page, new Date("2026-08-31T21:59:50Z"));
     await openFixture(page);
-    await page.locator("#empty-field").click();
+    await page.getByRole("button", { name: /^Until/u }).click();
     const popup = page.locator('[data-slot="date-picker-popup"]');
     const heading = popup.locator('[data-slot="date-picker-heading"]');
     await expect(heading).toHaveText("August 2026");
@@ -184,4 +192,45 @@ test.describe("an open picker across local midnight", () => {
       "2026-10-01",
     );
   });
+});
+
+test("an invalid draft survives blur and a calendar choice replaces it", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const input = page.locator("#field");
+  await input.fill("2/31/2026");
+  await input.press("Tab");
+  await expect(input).toHaveValue("2/31/2026");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[data-date="2026-03-05"]')).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("March 12, 2026");
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await input.fill("2/29/2028");
+  await input.press("Enter");
+  await expect(input).toHaveValue("February 29, 2028");
+  await input.fill("3/4");
+  await input.press("Escape");
+  await expect(input).toHaveValue("February 29, 2028");
+});
+
+test("Alt+Down starts on the typed day after browsing another month", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const input = page.locator("#field");
+  await input.press("Alt+ArrowDown");
+  await page.getByRole("button", { name: "Next month" }).click();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+  await input.fill("2/29/2028");
+  await input.press("Alt+ArrowDown");
+  await expect(page.locator('[data-date="2028-02-29"]')).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(input).toHaveValue("March 7, 2028");
 });

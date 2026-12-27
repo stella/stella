@@ -895,6 +895,7 @@ const FieldRenderer = ({
           required={required}
         />
         <DatePickerPopover
+          dateInputLabel={label}
           day="personal"
           locale={locale}
           onChange={(v) => onChange(field.path, v ?? "")}

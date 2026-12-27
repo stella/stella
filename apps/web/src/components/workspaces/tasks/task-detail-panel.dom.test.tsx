@@ -345,14 +345,14 @@ test("a hard deadline changed again while its first date is saved carries the re
   if (!trigger) {
     throw new TypeError("No control for the hard deadline");
   }
-  await act(async () => {
-    fireEvent.click(trigger);
-  });
-  const dialog = await screen.findByRole("dialog", {
-    name: messages.common.datePicker.label,
-  });
-  // The calendar stays open, so a second day is one click away.
+  // Reopen while the first write is pending and choose a different day.
   const pick = async (day: string) => {
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: messages.common.datePicker.label,
+    });
     const choice = dialog.querySelector(`[data-date$="-${day}"]`);
     if (choice === null) {
       throw new TypeError(`No day ${day}`);

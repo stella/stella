@@ -135,7 +135,10 @@
     "customize": "Tinkinti",
     "date": "Data",
     "datePicker": {
+      "hint": "Pavyzdžiui, 4-3 arba rytoj",
+      "invalid": "Įveskite tinkamą datą.",
       "label": "Datos parinkiklis",
+      "monthLimit": "{year} m. {month} turi {days} d.",
       "nextDecade": "Kitas dešimtmetis",
       "nextMonth": "Kitas mėnuo",
       "nextYear": "Kiti metai",

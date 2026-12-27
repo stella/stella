@@ -718,6 +718,7 @@ const TaskDetailPanelContent = ({
           <MetadataRow label={t("dueDate")}>
             <DatePickerPopover
               day="organization"
+              dateInputLabel={t("dueDate")}
               isOverdue={isOverdue === true}
               onChange={handleDueDateChange}
               value={
@@ -764,6 +765,7 @@ const TaskDetailPanelContent = ({
               <MetadataRow label={t("hardDeadline")}>
                 <DatePickerPopover
                   day="organization"
+                  dateInputLabel={t("hardDeadline")}
                   isOverdue={hardDeadlineOverdue}
                   onChange={(next) =>
                     workflowMutation.mutate(

@@ -135,7 +135,10 @@
     "customize": "Prispôsobiť",
     "date": "Dátum",
     "datePicker": {
+      "hint": "Napríklad 3. 4. alebo zajtra",
+      "invalid": "Zadajte platný dátum.",
       "label": "Výber dátumu",
+      "monthLimit": "Počet dní v mesiaci {month} {year} je {days}.",
       "nextDecade": "Nasledujúce desaťročie",
       "nextMonth": "Nasledujúci mesiac",
       "nextYear": "Nasledujúci rok",

@@ -1,0 +1,201 @@
+"use client";
+
+import { useId, useMemo, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
+
+import { containedEventHandler } from "../hooks/use-contained-handler";
+import { cn } from "../lib/utils";
+import { dateReader } from "./date-field.logic";
+import type { DatePickerPopoverProps } from "./date-picker-popover";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "./input-group";
+
+type DateFieldProps = DatePickerPopoverProps & {
+  date: string;
+  today: string;
+  locale: string;
+  children: (controls: {
+    input: RefObject<HTMLInputElement | null>;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onChange: (next: string | null) => void;
+  }) => ReactNode;
+};
+
+type Draft = { base: string; text: string; editing: boolean };
+
+/** The owning form only receives a calendar day. A partial or refused edit
+ * lives here until corrected, cancelled or replaced from the calendar. */
+export const DateField = ({
+  date,
+  today,
+  locale,
+  children,
+  fieldLabels,
+  disabled,
+  id,
+  labelledBy,
+  dateInputLabel,
+  placeholderLabel,
+  onChange,
+  onOpenChange,
+  open,
+  defaultOpen,
+  className,
+  hideClear,
+  isOverdue,
+  overdueLabel,
+  minDate,
+  maxDate,
+  isDateDisabled,
+  outOfRangeLabel,
+}: DateFieldProps) => {
+  const input = useRef<HTMLInputElement>(null);
+  const noteId = useId();
+  const [picking, setPicking] = useState(defaultOpen ?? false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const language = fieldLabels?.language ?? locale;
+  const reader = useMemo(
+    () => dateReader(locale, language),
+    [locale, language],
+  );
+  const active = draft?.base === date ? draft : null;
+  const text = active?.text ?? (date ? reader.format(date) : "");
+  const reading = active ? reader.read(active.text, today) : null;
+  const problem = () => {
+    if (!reading) {
+      return null;
+    }
+    const invalid = fieldLabels?.invalid ?? "Enter a valid date.";
+    switch (reading.type) {
+      case "empty":
+        return hideClear ? invalid : null;
+      case "invalid":
+        return invalid;
+      case "monthLimit":
+        return fieldLabels?.monthLimit(reading) ?? invalid;
+      case "date": {
+        const next = reading.value;
+        return (minDate && next < minDate) ||
+          (maxDate && next > maxDate) ||
+          isDateDisabled?.(next)
+          ? (outOfRangeLabel ?? "Choose a date within the allowed range.")
+          : null;
+      }
+    }
+  };
+  const error = problem();
+  const failed = error !== null && !active?.editing;
+  const showPicker = (next: boolean) => {
+    setPicking(next);
+    onOpenChange?.(next);
+  };
+  const discard = () => {
+    setDraft(null);
+  };
+  const commit = () => {
+    if (!active || !reading || disabled) {
+      return;
+    }
+    if (error !== null) {
+      setDraft({ ...active, editing: false });
+      return;
+    }
+    const next = reading.type === "date" ? reading.value : null;
+    discard();
+    if ((next ?? "") !== date) {
+      onChange(next);
+    }
+  };
+  const note = () => {
+    if (failed) {
+      return error;
+    }
+    if (!text) {
+      return fieldLabels?.hint ?? "For example 3/4 or tomorrow";
+    }
+    if (reading?.type === "date" && !error) {
+      return reader.format(reading.value);
+    }
+    return isOverdue ? overdueLabel : null;
+  };
+  return (
+    <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
+      <InputGroup
+        className="[&:dir(rtl)_input]:text-right"
+        onFocus={containedEventHandler((event) => {
+          if (event.target instanceof HTMLInputElement) {
+            event.target.select();
+          }
+        })}
+      >
+        <InputGroupInput
+          ref={input}
+          id={id}
+          aria-labelledby={labelledBy}
+          aria-label={
+            labelledBy || id ? undefined : (dateInputLabel ?? placeholderLabel)
+          }
+          aria-describedby={noteId}
+          aria-invalid={failed || undefined}
+          data-date-draft={active ? "" : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          className={cn("tabular-nums", isOverdue && "text-destructive")}
+          disabled={disabled}
+          value={text}
+          onChange={(event) =>
+            setDraft({
+              base: date,
+              text: event.currentTarget.value,
+              editing: true,
+            })
+          }
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) {
+              return;
+            }
+            if (event.key === "Escape" && active) {
+              event.preventDefault();
+              event.stopPropagation();
+              discard();
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              event.stopPropagation();
+              commit();
+            } else if (event.key === "ArrowDown" && event.altKey) {
+              event.preventDefault();
+              commit();
+              showPicker(true);
+            }
+          }}
+        />
+        <InputGroupAddon align="inline-end">
+          {children({
+            input,
+            open: open ?? picking,
+            onOpenChange: showPicker,
+            onChange: (next) => {
+              discard();
+              showPicker(false);
+              onChange(next);
+            },
+          })}
+        </InputGroupAddon>
+      </InputGroup>
+      <p
+        id={noteId}
+        role={failed ? "alert" : undefined}
+        aria-live="polite"
+        className={cn(
+          "min-h-4 text-xs",
+          failed || (isOverdue && !active)
+            ? "text-destructive-foreground"
+            : "text-muted-foreground",
+        )}
+      >
+        {note()}
+      </p>
+    </div>
+  );
+};

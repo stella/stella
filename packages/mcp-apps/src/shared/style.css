@@ -45,6 +45,8 @@
 @source "../../../ui/src/components/control-face.tsx";
 @source "../../../ui/src/components/court-badge.tsx";
 @source "../../../ui/src/components/court-filter.tsx";
+@source "../../../ui/src/components/date-field.logic.ts";
+@source "../../../ui/src/components/date-field.tsx";
 @source "../../../ui/src/components/date-picker-popover.logic.ts";
 @source "../../../ui/src/components/date-picker-popover.tsx";
 @source "../../../ui/src/components/date-range-filter.tsx";

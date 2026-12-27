@@ -513,7 +513,7 @@ const RecordPaymentForm = ({
         onSubmit={submission.submit}
       >
         <BlockingFields pending={submission.pending}>
-          <div className="flex gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <form.Field name="amountInputValue">
               {(field) => (
                 <Field className="flex-1" name={field.name}>

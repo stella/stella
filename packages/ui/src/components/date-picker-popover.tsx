@@ -19,6 +19,7 @@ import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 import { getLocaleWeekInfo, getWeekendDays } from "../lib/week";
 import { Button, buttonVariants } from "./button";
+import { DateField } from "./date-field";
 import {
   type CalendarMonth,
   DATE_PICKER_MODE,
@@ -513,6 +514,17 @@ type DatePickerPopoverProps = {
   focusTriggerOnOpen?: boolean;
   /** Enables direct date entry, with host-localized validation. */
   dateInputLabel?: string;
+  fieldLabels?: {
+    language: string;
+    hint: string;
+    invalid: string;
+    monthLimit: (parts: {
+      month: string;
+      days: string;
+      year: string;
+    }) => string;
+  };
+
   outOfRangeLabel?: string;
   noFuture?: boolean;
   /** Host-owned calendar date; defaults to the browser timezone. */
@@ -544,9 +556,53 @@ const firstLabel = (...labels: readonly (string | null | undefined)[]) =>
   labels.find((label) => label !== null && label !== undefined) ?? "—";
 
 type DatePickerPopoverContentProps = DatePickerPopoverProps & {
+  fieldInput?: React.RefObject<HTMLInputElement | null>;
   locale: string;
   today: string;
 };
+
+const FieldCalendarButton = ({
+  picker,
+  displayLabel,
+  dialog,
+}: {
+  picker: DatePickerPopoverProps;
+  displayLabel: string;
+  dialog: string;
+}) => {
+  const displayValueId = useId();
+  const { labelledBy, dateInputLabel, placeholderLabel, triggerRef, disabled } =
+    picker;
+  return (
+    <PopoverTrigger
+      disabled={disabled}
+      render={
+        <Button
+          aria-labelledby={
+            labelledBy ? `${labelledBy} ${displayValueId}` : undefined
+          }
+          aria-label={
+            labelledBy
+              ? undefined
+              : (dateInputLabel ?? placeholderLabel ?? dialog)
+          }
+          ref={triggerRef}
+          size="icon-xs"
+          type="button"
+          variant="ghost"
+        />
+      }
+    >
+      <CalendarIcon />
+      <span className="sr-only" id={displayValueId}>
+        {dialog} {displayLabel}
+      </span>
+    </PopoverTrigger>
+  );
+};
+
+const fieldFocus = (input: DatePickerPopoverContentProps["fieldInput"]) =>
+  input ? { align: "end" as const, finalFocus: input } : {};
 
 const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
   const {
@@ -640,7 +696,22 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
     [minDate, maxDate, isDateDisabled],
   );
 
-  const dateDraft = useDatePickerDraft({ value, isDayDisabled, onChange });
+  // Alt+Down can open a form calendar directly from the input. Clear
+  // navigation on both dismissal and selection so it starts on the typed day.
+  const resetFieldNavigation = () => {
+    setViewMonthOverride(null);
+    setFocusedDate("");
+  };
+  const dateDraft = useDatePickerDraft({
+    value,
+    isDayDisabled,
+    onChange: (next) => {
+      if (props.fieldInput) {
+        resetFieldNavigation();
+      }
+      onChange(next);
+    },
+  });
 
   const displayLabel = firstLabel(
     triggerLabel,
@@ -840,6 +911,9 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
       setFocusedDate(openingDate);
     }
     if (!open) {
+      if (props.fieldInput) {
+        resetFieldNavigation();
+      }
       setView("days");
       setDecadeBaseOverride(decadeStart(viewYear));
     }
@@ -861,37 +935,46 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
       open={controlledOpen}
       onOpenChange={handleOpenChange}
     >
-      <PopoverTrigger
-        disabled={disabled}
-        render={
-          <button
-            aria-label={!labelledBy && value ? displayLabel : undefined}
-            aria-labelledby={
-              labelledBy ? `${labelledBy} ${displayValueId}` : undefined
-            }
-            className={cn(
-              TRIGGER_VARIANT_CLASS_NAMES[variant],
-              triggerToneClassName,
-              className,
-            )}
-            id={id}
-            ref={triggerRef}
-            type="button"
-          />
-        }
-      >
-        {showIcon && <CalendarIcon className="size-3.5 shrink-0" />}
-        <TruncatedText
-          className="flex-1 text-start"
-          id={labelledBy ? displayValueId : undefined}
+      {props.fieldInput ? (
+        <FieldCalendarButton
+          picker={props}
+          displayLabel={displayLabel}
+          dialog={labels.dialog}
+        />
+      ) : (
+        <PopoverTrigger
+          disabled={disabled}
+          render={
+            <button
+              aria-label={!labelledBy && value ? displayLabel : undefined}
+              aria-labelledby={
+                labelledBy ? `${labelledBy} ${displayValueId}` : undefined
+              }
+              className={cn(
+                TRIGGER_VARIANT_CLASS_NAMES[variant],
+                triggerToneClassName,
+                className,
+              )}
+              id={id}
+              ref={triggerRef}
+              type="button"
+            />
+          }
         >
-          {displayLabel}
-        </TruncatedText>
-        {isOverdue && overdueLabel && (
-          <span className="text-destructive text-xs">{overdueLabel}</span>
-        )}
-      </PopoverTrigger>
+          {showIcon && <CalendarIcon className="size-3.5 shrink-0" />}
+          <TruncatedText
+            className="flex-1 text-start"
+            id={labelledBy ? displayValueId : undefined}
+          >
+            {displayLabel}
+          </TruncatedText>
+          {isOverdue && overdueLabel && (
+            <span className="text-destructive text-xs">{overdueLabel}</span>
+          )}
+        </PopoverTrigger>
+      )}
       <PopoverPopup
+        {...fieldFocus(props.fieldInput)}
         onBlur={dateDraft.handleBlur}
         initialFocus={
           focusTriggerOnOpen
@@ -1049,15 +1132,17 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
             />
           )}
 
-          <TypedDateField
-            mode={selection.mode}
-            label={dateInputLabel}
-            value={dateDraft.value}
-            invalid={dateDraft.invalid}
-            errorLabel={outOfRangeLabel}
-            onDraftChange={dateDraft.edit}
-            onCommit={dateDraft.submit}
-          />
+          {!props.fieldInput && (
+            <TypedDateField
+              mode={selection.mode}
+              label={dateInputLabel}
+              value={dateDraft.value}
+              invalid={dateDraft.invalid}
+              errorLabel={outOfRangeLabel}
+              onDraftChange={dateDraft.edit}
+              onCommit={dateDraft.submit}
+            />
+          )}
 
           {/* Bottom row: today + clear */}
           <div className="mt-1 flex items-center gap-1 border-t pt-1">
@@ -1103,6 +1188,29 @@ const DatePickerPopover = (props: DatePickerPopoverProps) => {
     props.noFuture && (!props.maxDate || props.maxDate > today)
       ? today
       : props.maxDate;
+  if (props.variant === "field" && props.mode !== DATE_PICKER_MODE.dateTime) {
+    return (
+      <DateField
+        {...props}
+        date={normalizeDate(props.value)}
+        locale={locale}
+        maxDate={maxDate}
+        today={today}
+      >
+        {({ input, ...controls }) => (
+          <DatePickerPopoverContent
+            {...props}
+            {...controls}
+            locale={locale}
+            maxDate={maxDate}
+            today={today}
+            fieldInput={input}
+            size="touch"
+          />
+        )}
+      </DateField>
+    );
+  }
   return (
     <DatePickerPopoverContent
       {...props}
