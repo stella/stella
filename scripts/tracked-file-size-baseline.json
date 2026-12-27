@@ -15,6 +15,11 @@
     "reason": "Compressed publisher page for offline adapter validation and the nightly freshness check. The original page remains pinned for decision-specific replay."
   },
   {
+    "path": "apps/api/scripts/test-peak-rss.json",
+    "maxBytes": 2097152,
+    "reason": "Measured memory peak of every API test file, refreshed by the API test memory workflow (docs/test-memory.md) and read by the test planner. It grows with the number of test files, so the ceiling leaves headroom."
+  },
+  {
     "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/pl-courts-page.json.gz",
     "maxBytes": 2192674,
     "reason": "Compressed page recording that the case-law source-surface census replays."
