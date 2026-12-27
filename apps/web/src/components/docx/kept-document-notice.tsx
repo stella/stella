@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 
+import { ViewerOverlayBarCorner } from "@/components/inspector/viewer-overlay-bar";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 
@@ -34,7 +35,15 @@ export const KeptDocumentNotice = ({
           detached(onOpenCurrentVersion(), "kept-document.open-current");
         }}
         reasons={[
-          { id: reason, label: t(WHAT_HAPPENED[reason]) },
+          {
+            id: reason,
+            label: (
+              <>
+                <ViewerOverlayBarCorner />
+                {t(WHAT_HAPPENED[reason])}
+              </>
+            ),
+          },
           { id: "keepCopy", label: t("folio.unsentKeepCopy") },
         ]}
         secondaryAction={

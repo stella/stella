@@ -205,9 +205,11 @@ test("text a document cannot hold outlives closing, a reload and a second tab", 
 });
 
 test("text that reaches no server keeps the document open", async ({
+  browserErrors,
   opened,
   page,
 }, testInfo) => {
+  browserErrors.expectCaptured(/net::ERR_FAILED .*\/unsaved-copies\//u);
   await page.route("**/unsaved-copies/**", async (route) => {
     await route.abort();
   });

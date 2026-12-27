@@ -7,6 +7,7 @@ import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { stellaToast } from "@stll/ui/toast";
 
+import { ViewerOverlayBarCorner } from "@/components/inspector/viewer-overlay-bar";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -253,23 +254,51 @@ const CopyNotice = (props: CopyNoticeProps) => {
   return (
     <div aria-live="polite" className="shrink-0 px-3 pt-3" role="status">
       <ReviewOutOfDateNotice
-        actionLabel={canEdit ? t("clauses.saveAsVersion") : undefined}
-        actionPending={flight.pending}
-        onAction={canEdit ? () => run(actions.saveAsVersion) : undefined}
         reasons={[
           {
             id: "kept",
-            label: t("folio.unsavedCopyNotice", {
-              time: format.dateTime(
-                new Date(copy.keptAt),
-                MEDIUM_DATE_SHORT_TIME_FORMAT,
-              ),
-            }),
+            label: (
+              <>
+                <ViewerOverlayBarCorner />
+                {t("folio.unsavedCopyNotice", {
+                  time: format.dateTime(
+                    new Date(copy.keptAt),
+                    MEDIUM_DATE_SHORT_TIME_FORMAT,
+                  ),
+                })}
+              </>
+            ),
           },
           { id: "check", label: t("folio.unsavedCopyMayDiffer") },
         ]}
         secondaryAction={
           <>
+            {canEdit && (
+              <>
+                <Button
+                  loading={flight.pending}
+                  onClick={() => run(actions.saveAsVersion)}
+                  size="xs"
+                  variant="outline"
+                >
+                  {t("clauses.saveAsVersion")}
+                </Button>
+                <Button
+                  {...secondary}
+                  onClick={() => run(actions.saveSeparately)}
+                  variant="outline"
+                >
+                  {t("folio.unsavedCopySaveSeparately")}
+                </Button>
+              </>
+            )}
+            <Button
+              {...secondary}
+              onClick={() => run(actions.download)}
+              variant="outline"
+            >
+              {t("common.downloadCopy")}
+            </Button>
             <DestructiveConfirm
               cancelLabel={t("common.cancel")}
               confirmLabel={t("folio.unsavedCopyDelete")}
@@ -288,22 +317,6 @@ const CopyNotice = (props: CopyNoticeProps) => {
                 </Button>
               }
             />
-            <Button
-              {...secondary}
-              onClick={() => run(actions.download)}
-              variant="outline"
-            >
-              {t("common.downloadCopy")}
-            </Button>
-            {canEdit && (
-              <Button
-                {...secondary}
-                onClick={() => run(actions.saveSeparately)}
-                variant="outline"
-              >
-                {t("folio.unsavedCopySaveSeparately")}
-              </Button>
-            )}
           </>
         }
       />
