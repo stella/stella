@@ -5,6 +5,7 @@ import {
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
 } from "@stll/api-contract";
+import { SKILL_BUILD_ENTRY_FILE } from "@stll/api-contract/skill-build";
 import { sha256Hex } from "@stll/sha256/bun";
 import { SKILL_PACKAGE_LIMITS, skillPathExclusion } from "@stll/skills/format";
 
@@ -18,6 +19,8 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
+  anchorCitations,
+  publishedCitations,
   recheckCitations,
   reviewBasis,
 } from "@/api/lib/agent-skills/citation-review";
@@ -46,6 +49,8 @@ import {
 } from "@/api/lib/agent-skills/resource-originals";
 import {
   draftChangesText,
+  readSkillFolder,
+  readSkillFolderFiles,
   type SkillDraftRow,
   workingSkillRow,
 } from "@/api/lib/agent-skills/skill-folder";
@@ -749,6 +754,47 @@ export const writePublishedFolder = async (
   return row?.copyWrites ?? panic("Locked skill disappeared during a write");
 };
 
+// Save positions for readers who cannot read the author's build. Only
+// use the exact checked copy. A failed lookup leaves the independently
+// reconciled decisions intact and the new references open.
+const locateRecheckedCitations = async (
+  tx: Transaction,
+  build: Pick<typeof skillBuilds.$inferSelect, "checks" | "checkBasis">,
+  review: NonNullable<SkillRow["citationReview"]>,
+  ids: {
+    skillId: SafeId<"agentSkill">;
+    organizationId: SafeId<"organization">;
+  },
+) => {
+  if (!build.checkBasis) {
+    return review;
+  }
+  const folder = await readSkillFolder(tx, { ...ids, state: "draft" });
+  if (folder.isErr()) {
+    return review;
+  }
+  const { published, skill } = folder.value;
+  const state =
+    published.contentHash === build.checkBasis ? "published" : "draft";
+  const copy = state === "published" ? published : skill;
+  if (copy.contentHash !== build.checkBasis) {
+    return review;
+  }
+  const files = await readSkillFolderFiles(tx, { ...ids, state });
+  if (files.isErr()) {
+    return review;
+  }
+  return publishedCitations(
+    review,
+    anchorCitations(
+      build.checks,
+      [{ path: SKILL_BUILD_ENTRY_FILE, content: copy.body }, ...files.value],
+      review.basis,
+      review.reviewerId,
+    ),
+  );
+};
+
 /** Keep the linked skill's check timestamp in Postgres, including its microseconds. */
 export const writeSkillCheckSummary = async (
   tx: Transaction,
@@ -792,7 +838,7 @@ export const writeSkillCheckSummary = async (
       await recordAuditEvent(tx, event);
       return;
     }
-    const review =
+    const retained =
       previous && build.checkedAt && previous.reviewerId === editor.userId
         ? recheckCitations(
             previous,
@@ -800,6 +846,12 @@ export const writeSkillCheckSummary = async (
             reviewBasis(build.id, build.checkedAt, build.checkBasis),
           )
         : null;
+    const review = retained
+      ? await locateRecheckedCitations(tx, build, retained, {
+          skillId: build.skillId,
+          organizationId: editor.organizationId,
+        })
+      : null;
     const written = await tx
       .update(agentSkills)
       .set({

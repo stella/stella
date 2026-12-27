@@ -443,10 +443,11 @@ describe("what a skill's readers learn", () => {
     const editor = { organizationId: ids.orgA, userId: ids.userAdmin };
     const basis = "b".repeat(64);
     const sentence = "The notice period in clause 8.2 is six months.";
+    const body = `${sentence} See clause 9 for rent.`;
     const skillId = await insertTestSkill(testDb, {
       ...editor,
       scope: "team",
-      body: sentence,
+      body,
       contentHash: basis,
     });
     const build = await start(createSafeId<"chatThread">(), editor);
@@ -505,7 +506,7 @@ describe("what a skill's readers learn", () => {
     );
     expect(succeeded(readOnly).review?.canCheck).toBe(false);
     const item = current?.items.at(0) ?? panic("Expected an open citation");
-    expect(current?.files).toEqual([{ path: "SKILL.md", content: sentence }]);
+    expect(current?.files).toEqual([{ path: "SKILL.md", content: body }]);
     expect(item.wording).toBeNull();
     expect(item).toMatchObject({
       sentence,
@@ -575,6 +576,9 @@ describe("what a skill's readers learn", () => {
       open: 1,
       stella: 1,
     });
+    expect(
+      (await readReview(colleague()))?.items.map((entry) => entry.citation),
+    ).toEqual(["clause 8.2", "clause 9"]);
     await repeat(partial.updatedAt, false);
     const rechecked = await readReview(colleague());
     expect(rechecked).toMatchObject({ checked: 1, open: 0, stella: 1 });

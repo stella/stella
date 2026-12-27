@@ -88,7 +88,11 @@ export const reviewState = async (
       owned !== undefined &&
       snapshot.reviewerId === access.userId &&
       skillEditAccess({ ...access, skill }) === "content";
-    const rows = citationRows(snapshot, texts);
+    // An open item may have been located in a draft. Until it becomes
+    // current, show only previously confirmed rows still in the publication.
+    const rows = citationRows(snapshot, texts).filter(
+      (row) => current || row.checkedAt !== null,
+    );
     const passages = rows.flatMap((row) => (row.passage ? [row.passage] : []));
     const pins = passages.length
       ? await tx

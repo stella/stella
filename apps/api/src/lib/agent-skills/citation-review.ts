@@ -191,8 +191,8 @@ export const reviewBasis = (id: string, date: Date, hash: string | null) =>
 
 // A partial pass keeps the date of the original check. Give each new set
 // its own generation even if a citation disappears and comes back later.
-// Only hashes cross the build boundary. The published sentence is verified
-// separately when reading a row, never by reading files during a build write.
+// Only hashes cross the build boundary. Retention does not depend on
+// whether the checked copy can still be opened.
 export const recheckCitations = (
   previous: CitationReview,
   checks: readonly SkillBuildCheck[],
