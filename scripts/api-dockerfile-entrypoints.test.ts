@@ -289,43 +289,66 @@ test("the planning command ships through the existing split operator bundle", ()
 
 // Backfill files the image leaves out: scripts that run from a checkout only,
 // and modules that other scripts import.
-const BACKFILLS_LEFT_OUT = [
-  // Modules.
-  "apps/api/scripts/backfill-image-thumbnails.helpers.ts",
-  "apps/api/src/scripts/backfill-chat-content-v3-lock.ts",
-  "apps/api/src/scripts/backfill-citation-keys-plan.ts",
-  "apps/api/src/scripts/backfill-entrypoint.ts",
-  "apps/api/src/scripts/backfill-organization-file-usage.helpers.ts",
-  // Scripts.
-  "apps/api/scripts/backfill-chat-search.ts",
-  "apps/api/scripts/backfill-document-extraction-sources.ts",
-  "apps/api/scripts/backfill-image-thumbnails.ts",
-  "apps/api/scripts/backfill-search-previews.ts",
-  "apps/api/src/scripts/backfill-chat-content-v3.ts",
-  "apps/api/src/scripts/backfill-citation-authority.ts",
-  "apps/api/src/scripts/backfill-citation-keys.ts",
-  "apps/api/src/scripts/backfill-corpus-storage.ts",
-  "apps/api/src/scripts/backfill-cz-regional-chain.ts",
-  "apps/api/src/scripts/backfill-cz-us-judges.ts",
-  "apps/api/src/scripts/backfill-document-structure.ts",
-  "apps/api/src/scripts/backfill-legislation-corpus-storage.ts",
-  "apps/api/src/scripts/backfill-legislation-version-changes.ts",
-  "apps/api/src/scripts/backfill-legislation-work-names.ts",
-  "apps/api/src/scripts/backfill-organization-file-usage.ts",
-  "apps/api/src/scripts/backfill-property-roles.ts",
-  "apps/api/src/scripts/backfill-skill-citations.ts",
-  "apps/api/src/scripts/backfill-source-document-ids.ts",
-  "apps/api/src/scripts/backfill-statute-citation-counts.ts",
-  "apps/api/src/scripts/backfill-statute-slugs.ts",
-];
+const BACKFILLS_LEFT_OUT = {
+  "apps/api/scripts/backfill-image-thumbnails.helpers.ts":
+    "Thumbnail helpers have no entry point",
+  "apps/api/src/scripts/backfill-chat-content-v3-lock.ts":
+    "Chat lock is imported by the content backfill",
+  "apps/api/src/scripts/backfill-citation-keys-plan.ts":
+    "Citation key planning has no CLI",
+  "apps/api/src/scripts/backfill-entrypoint.ts":
+    "Backfills share this launcher module",
+  "apps/api/src/scripts/backfill-organization-file-usage.helpers.ts":
+    "File usage helpers have no CLI",
+  "apps/api/scripts/backfill-chat-search.ts":
+    "Search reindexing uses the checkout chat maintenance tool",
+  "apps/api/scripts/backfill-document-extraction-sources.ts":
+    "Extraction source repair uses the checkout document tooling",
+  "apps/api/scripts/backfill-image-thumbnails.ts":
+    "Thumbnail rendering uses the local image toolchain",
+  "apps/api/scripts/backfill-search-previews.ts":
+    "Preview regeneration uses checkout search tooling",
+  "apps/api/src/scripts/backfill-chat-content-v3.ts":
+    "Chat upgrades run alongside the checkout migration tools",
+  "apps/api/src/scripts/backfill-citation-authority.ts":
+    "Authority recomputation runs with graph maintenance",
+  "apps/api/src/scripts/backfill-citation-keys.ts":
+    "Citation key rebuilding runs with its planning module",
+  "apps/api/src/scripts/backfill-corpus-storage.ts":
+    "Storage conversion runs with local object verification",
+  "apps/api/src/scripts/backfill-cz-regional-chain.ts":
+    "Chain reconstruction uses the regional maintenance workflow",
+  "apps/api/src/scripts/backfill-cz-us-judges.ts":
+    "Roster matching runs with the Czech court import",
+  "apps/api/src/scripts/backfill-document-structure.ts":
+    "Structure extraction runs with the local parser",
+  "apps/api/src/scripts/backfill-legislation-corpus-storage.ts":
+    "Legislation conversion uses the corpus maintenance workflow",
+  "apps/api/src/scripts/backfill-legislation-version-changes.ts":
+    "Version diff regeneration runs with the legislation importer",
+  "apps/api/src/scripts/backfill-legislation-work-names.ts":
+    "Work naming runs with the legislation catalogue",
+  "apps/api/src/scripts/backfill-organization-file-usage.ts":
+    "File usage reconciliation runs with its accounting helpers",
+  "apps/api/src/scripts/backfill-property-roles.ts":
+    "Property role repair runs with the authorization migration",
+  "apps/api/src/scripts/backfill-skill-citations.ts":
+    "Skill references are rebuilt from checkout sources",
+  "apps/api/src/scripts/backfill-source-document-ids.ts":
+    "Publisher identity adoption runs with source maintenance",
+  "apps/api/src/scripts/backfill-statute-citation-counts.ts":
+    "Statute counts are rebuilt with citation maintenance",
+  "apps/api/src/scripts/backfill-statute-slugs.ts":
+    "Statute routes are allocated with catalogue maintenance",
+};
 
 test("every backfill ships in the image or is named as left out", () => {
   const root = nodePath.resolve(import.meta.dirname, "..");
   const shipped = new Set(bundleBuilds(stage("builder")).flatMap(buildEntries));
   const leftOut = ["apps/api/scripts", "apps/api/src/scripts"]
     .flatMap((directory) =>
-      readdirSync(nodePath.join(root, directory)).map((name) =>
-        nodePath.posix.join(directory, name),
+      readdirSync(nodePath.join(root, directory), { recursive: true }).map(
+        (name) => nodePath.posix.join(directory, name),
       ),
     )
     .filter(
@@ -337,64 +360,102 @@ test("every backfill ships in the image or is named as left out", () => {
   expect(
     leftOut.toSorted(),
     "add a backfill that a deployment has to run to the split build in apps/api/Dockerfile, or name it in BACKFILLS_LEFT_OUT",
-  ).toEqual(BACKFILLS_LEFT_OUT.toSorted());
+  ).toEqual(Object.keys(BACKFILLS_LEFT_OUT).toSorted());
 });
 
-const CHECKOUT_COMMANDS = [
-  // These commands generate or inspect the application's contracts in a checkout.
-  "apps/api/scripts/benchmark-mcp-call.ts",
-  "apps/api/scripts/capability-description-guard.ts",
-  "apps/api/scripts/capability-file-transport-guard.ts",
-  "apps/api/scripts/deployment-feature-guard.ts",
-  "apps/api/scripts/export-capability-catalog.ts",
-  "apps/api/scripts/export-mcp-surface.ts",
-  "apps/api/scripts/export-mcp-tool-registry.ts",
-  "apps/api/scripts/generate-capability-runtime.ts",
-  "apps/api/scripts/granted-read-routes.ts",
-  "apps/api/scripts/idempotent-create-routes.ts",
-  "apps/api/scripts/mcp-coverage-guard.ts",
-  "apps/api/scripts/mcp-surface-baseline.ts",
-  "apps/api/scripts/mcp-surface-token-calibration.ts",
-  "apps/api/scripts/update-role-privilege-census.ts",
-  // Local templates, parser fixtures and development data depend on checkout assets.
-  "apps/api/scripts/migrate-shared-test-template.ts",
-  "apps/api/scripts/reclassify-form-citations.ts",
-  "apps/api/scripts/reparse-case-law-fixtures.ts",
-  "apps/api/scripts/restore-e2e-route-smoke-owner.ts",
-  "apps/api/scripts/seed-case-law.ts",
-  "apps/api/scripts/seed-dev.ts",
-  "apps/api/scripts/seed-e2e-feature-access.ts",
-  "apps/api/scripts/seed-marketing-locales.ts",
-  "apps/api/scripts/seed-templates.ts",
-  "apps/api/scripts/seed-test-user.ts",
-  "apps/api/src/scripts/assert-online-migration-rehearsal.ts",
-  // Publisher-specific collection, reprocessing and recovery use the source checkout.
-  "apps/api/src/scripts/case-law-isir-attachment-raw.ts",
-  "apps/api/src/scripts/case-law-source-total.ts",
-  "apps/api/src/scripts/cz-regional-repair.ts",
-  "apps/api/src/scripts/eu-ecj-maintenance.ts",
-  "apps/api/src/scripts/eu-ecj-refetch.ts",
-  "apps/api/src/scripts/fold-pl-courts-reasons.ts",
-  "apps/api/src/scripts/link-republished-decisions.ts",
-  "apps/api/src/scripts/normalize-case-numbers.ts",
-  "apps/api/src/scripts/readjudicate-ambiguous-citations.ts",
-  "apps/api/src/scripts/refresh-case-law-note-call-projections.ts",
-  "apps/api/src/scripts/repair-case-law-jsonb.ts",
-  "apps/api/src/scripts/repair-decision-dates.ts",
-  "apps/api/src/scripts/requeue-sk-emptied-documents.ts",
-  "apps/api/src/scripts/sync-soft-law.ts",
-  // Account, access and client administration run from the operator's checkout.
-  "apps/api/src/scripts/end-organization-evaluation.ts",
-  "apps/api/src/scripts/move-keyless-organizations-to-free.ts",
-  "apps/api/src/scripts/service-oauth-client.ts",
-  "apps/api/src/scripts/synthetic-session.ts",
-];
+const CHECKOUT_COMMANDS = {
+  "apps/api/scripts/benchmark-mcp-call.ts":
+    "MCP benchmark needs the development harness",
+  "apps/api/scripts/capability-description-guard.ts":
+    "Description validation reads capability sources",
+  "apps/api/scripts/capability-file-transport-guard.ts":
+    "Transport validation checks capability declarations",
+  "apps/api/scripts/deployment-feature-guard.ts":
+    "Feature checks compare deployment configuration",
+  "apps/api/scripts/export-capability-catalog.ts":
+    "Catalogue export writes tracked documentation",
+  "apps/api/scripts/export-mcp-surface.ts":
+    "Surface export generates the contract artifact",
+  "apps/api/scripts/export-mcp-tool-registry.ts":
+    "Tool export generates the registry artifact",
+  "apps/api/scripts/generate-capability-runtime.ts":
+    "Runtime generation precedes the image build",
+  "apps/api/scripts/granted-read-routes.ts":
+    "Route census inspects granted handlers",
+  "apps/api/scripts/idempotent-create-routes.ts":
+    "Idempotency census reads create routes",
+  "apps/api/scripts/mcp-coverage-guard.ts":
+    "Coverage validation compares the MCP inventory",
+  "apps/api/scripts/mcp-surface-baseline.ts":
+    "Baseline maintenance writes tracked snapshots",
+  "apps/api/scripts/mcp-surface-token-calibration.ts":
+    "Token calibration uses development samples",
+  "apps/api/scripts/update-role-privilege-census.ts":
+    "Privilege census updates a tracked file",
+  "apps/api/scripts/migrate-shared-test-template.ts":
+    "Shared template migration targets test databases",
+  "apps/api/scripts/reclassify-form-citations.ts":
+    "Form classification uses checkout repair tooling",
+  "apps/api/scripts/reparse-case-law-fixtures.ts":
+    "Fixture regeneration writes the test corpus",
+  "apps/api/scripts/restore-e2e-route-smoke-owner.ts":
+    "Smoke cleanup targets the test owner",
+  "apps/api/scripts/seed-case-law.ts":
+    "Case-law fixtures populate a development database",
+  "apps/api/scripts/seed-dev.ts": "Developer bootstrap uses local seed data",
+  "apps/api/scripts/seed-e2e-feature-access.ts":
+    "Feature access setup targets browser tests",
+  "apps/api/scripts/seed-marketing-locales.ts":
+    "Locale seeding uses marketing fixtures",
+  "apps/api/scripts/seed-templates.ts":
+    "Template installation reads seed assets",
+  "apps/api/scripts/seed-test-user.ts":
+    "Test account setup belongs to the test harness",
+  "apps/api/src/scripts/assert-online-migration-rehearsal.ts":
+    "Migration rehearsal checks a disposable database",
+  "apps/api/src/scripts/case-law-isir-attachment-raw.ts":
+    "Attachment conversion runs with insolvency import tools",
+  "apps/api/src/scripts/case-law-source-total.ts":
+    "Source totals use the collector diagnostics",
+  "apps/api/src/scripts/cz-regional-repair.ts":
+    "Regional repair uses the regional import workflow",
+  "apps/api/src/scripts/eu-ecj-maintenance.ts":
+    "European maintenance runs with source repair tools",
+  "apps/api/src/scripts/eu-ecj-refetch.ts":
+    "European refetch uses the standalone collector",
+  "apps/api/src/scripts/fold-pl-courts-reasons.ts":
+    "Polish reasons are folded during import maintenance",
+  "apps/api/src/scripts/link-republished-decisions.ts":
+    "Republication matching runs with the alias repair tools",
+  "apps/api/src/scripts/normalize-case-numbers.ts":
+    "Case number normalization uses its checkout SQL planner",
+  "apps/api/src/scripts/readjudicate-ambiguous-citations.ts":
+    "Ambiguity review runs with graph adjudication tools",
+  "apps/api/src/scripts/refresh-case-law-note-call-projections.ts":
+    "Note projections run with annotation maintenance",
+  "apps/api/src/scripts/repair-case-law-jsonb.ts":
+    "JSON conversion runs with the data repair scripts",
+  "apps/api/src/scripts/repair-decision-dates.ts":
+    "Date repair uses its checkout planning module",
+  "apps/api/src/scripts/requeue-sk-emptied-documents.ts":
+    "Slovak document requeue runs with source recovery",
+  "apps/api/src/scripts/sync-soft-law.ts":
+    "Soft law import runs from the collector checkout",
+  "apps/api/src/scripts/end-organization-evaluation.ts":
+    "Evaluation termination belongs to account administration",
+  "apps/api/src/scripts/move-keyless-organizations-to-free.ts":
+    "Plan reassignment uses the account migration workflow",
+  "apps/api/src/scripts/service-oauth-client.ts":
+    "Client provisioning belongs to standalone OAuth administration",
+  "apps/api/src/scripts/synthetic-session.ts":
+    "Session setup is restricted to the synthetic test harness",
+};
 
 test("audited and replay operator commands ship in the API image or have a reason", () => {
   const root = nodePath.resolve(import.meta.dirname, "..");
   const scripts = ["apps/api/scripts", "apps/api/src/scripts"].flatMap(
     (directory) =>
-      readdirSync(nodePath.join(root, directory))
+      readdirSync(nodePath.join(root, directory), { recursive: true })
         .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
         .map((name) => nodePath.posix.join(directory, name)),
   );
@@ -416,8 +477,10 @@ test("audited and replay operator commands ship in the API image or have a reaso
   });
   // The existing checkout-only backfill inventory already covers those commands.
   expect(
-    omitted.filter((file) => !BACKFILLS_LEFT_OUT.includes(file)).toSorted(),
-  ).toEqual(CHECKOUT_COMMANDS.toSorted());
+    omitted
+      .filter((file) => !Object.hasOwn(BACKFILLS_LEFT_OUT, file))
+      .toSorted(),
+  ).toEqual(Object.keys(CHECKOUT_COMMANDS).toSorted());
 });
 
 test("operator scripts build once, sharing their code through chunks", () => {

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, count, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gt, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -12,6 +12,7 @@ import {
   caseLawSources as sources,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { REREAD_CHANGES } from "@/api/lib/case-law/reread-gate";
 import {
   claimNext,
   releaseReread,
@@ -19,7 +20,6 @@ import {
   stopReread,
 } from "@/api/lib/case-law/reread-ledger";
 import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
-import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
 import { jsonbParameter } from "@/api/lib/db/incoming-rows";
 
 import { czNsAdapter } from "./adapters/cz-ns";
@@ -109,25 +109,6 @@ export async function createList(
     return preview;
   }
   return await scopedDb(async (tx) => {
-    await lockCaseLawSourceRows({
-      tx,
-      sourceIds: [sourceId],
-      strength: "update",
-    });
-    const [active] = await tx
-      .select({ id: runs.id })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.sourceId, sourceId),
-          inArray(runs.status, ["active", "paused"]),
-        ),
-      )
-      .limit(1);
-    signal?.throwIfAborted();
-    if (active) {
-      return panic("Active run");
-    }
     const sealed = await createSealedRereadRunTx(tx, {
       sourceId,
       entries,
@@ -271,9 +252,23 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
         ...(ids
           ? {
               diffClasses:
-                sql`jsonb_object_agg(${items.decisionId}, ${items.outputDigest}::text::jsonb->'diffClasses')`.mapWith(
+                sql`jsonb_object_agg(${items.decisionId}, case when pg_input_is_valid(${items.outputDigest}, 'jsonb') then ${items.outputDigest}::text::jsonb->'diffClasses' end)`.mapWith(
                   (value: unknown) =>
-                    v.parse(v.record(v.string(), v.array(v.string())), value),
+                    v.parse(
+                      v.record(
+                        v.string(),
+                        v.fallback(
+                          v.array(
+                            v.fallback(
+                              v.picklist(REREAD_CHANGES),
+                              "unknown" as const,
+                            ),
+                          ),
+                          ["unknown" as const],
+                        ),
+                      ),
+                      value,
+                    ),
                 ),
               ids: sql<
                 string[]
@@ -382,10 +377,7 @@ async function* savedItems(
       if (
         !prior ||
         !row.live ||
-        !v.is(
-          v.object({ row: v.object({ id: v.literal(id) }) }),
-          JSON.parse(prior.decisionState),
-        )
+        !v.is(v.object({ id: v.literal(id) }), JSON.parse(prior.decisionState))
       ) {
         return null;
       }

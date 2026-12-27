@@ -1,20 +1,28 @@
 import { panic } from "better-result";
-import { and, eq, isNotNull, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQLWrapper } from "drizzle-orm";
 
+import { isOwnKey } from "@stll/api-contract/own-key";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { caseLawRereadItems, caseLawRereadRuns } from "@/api/db/schema";
+import {
+  caseLawDecisions as d,
+  caseLawRereadItems,
+  caseLawRereadRuns,
+  caseLawSources,
+} from "@/api/db/schema";
 import type {
   CaseLawRereadPriorClearReason,
   CaseLawRereadPriorState,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { REPLAY_ENROLMENT } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { CASE_LAW_REREAD_ITEM_TRANSITIONS } from "@/api/lib/case-law/reread-transitions";
 import {
+  lockCaseLawSourceRows,
   lockExpiredRereadItemsForClearTx,
   lockFreeCaseLawDecisionRows,
   lockRereadItemsForClearTx,
@@ -44,6 +52,51 @@ const REREAD_RETENTION_BATCH_LIMIT = 500;
 const REREAD_RETENTION_MAX_BATCHES = 10;
 const REREAD_RETENTION_BUDGET_MS = 5000;
 const REREAD_OVERDUE_COUNT_LIMIT = 1000;
+
+type SourceId = SafeId<"caseLawSource">;
+
+export async function replayOff(tx: Transaction, sourceId: SourceId) {
+  const [source] = await tx
+    .select({ key: caseLawSources.adapterKey })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
+  return (
+    !!source &&
+    isOwnKey(REPLAY_ENROLMENT, source.key) &&
+    REPLAY_ENROLMENT[source.key].mode === "off"
+  );
+}
+
+// A stopped run cannot spend its leases, but its unfinished uploads still count.
+// A commit spends its own reservation. Count each open decision just once.
+export async function mirrorCapacity(
+  tx: Transaction,
+  sourceId: SourceId,
+  spending?: { runId: string; seq: number },
+) {
+  const i = caseLawRereadItems;
+  const r = caseLawRereadRuns;
+  const other = spending
+    ? sql`(${i.runId},${i.seq}) <> (${spending.runId}::uuid,${spending.seq}::int)`
+    : sql`true`;
+  const slots = await tx
+    .selectDistinct({ id: i.decisionId, lease: i.leaseUntil })
+    .from(r)
+    .innerJoin(i, eq(i.runId, r.id))
+    .leftJoin(d, eq(d.id, i.decisionId))
+    .where(
+      and(
+        eq(r.sourceId, sourceId),
+        sql`((${i.state}='done' and ${d.corpusMirrorStatus}='pending') or
+       (${r.status}='active' and ${i.leaseUntil}>clock_timestamp() and ${other}))`,
+      ),
+    )
+    .limit(3);
+  if (slots.length < 3) {
+    return "available";
+  }
+  return slots.some((slot) => slot.lease) ? "leased" : "full";
+}
 
 type CreateSealedRereadRunParams = {
   sourceId: SafeId<"caseLawSource">;
@@ -75,6 +128,27 @@ export const createSealedRereadRunTx = async (
   }: CreateSealedRereadRunParams,
 ): Promise<CreateSealedRereadRunResult> => {
   // audit: skip — internal case-law ingestion run bookkeeping; public case-law data
+  await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [sourceId],
+    strength: "update",
+  });
+  if (!(await replayOff(tx, sourceId))) {
+    return panic("Background replay must be off");
+  }
+  const [active] = await tx
+    .select({ id: caseLawRereadRuns.id })
+    .from(caseLawRereadRuns)
+    .where(
+      and(
+        eq(caseLawRereadRuns.sourceId, sourceId),
+        inArray(caseLawRereadRuns.status, ["active", "paused"]),
+      ),
+    )
+    .limit(1);
+  if (active) {
+    return panic("Active run");
+  }
   const runId = createSafeId<"caseLawRereadRun">();
   await tx.insert(caseLawRereadRuns).values({
     id: runId,
@@ -87,6 +161,21 @@ export const createSealedRereadRunTx = async (
 
   for (let offset = 0; offset < entries.length; offset += INSERT_CHUNK_SIZE) {
     const chunk = entries.slice(offset, offset + INSERT_CHUNK_SIZE);
+    const owned = await tx
+      .select({ id: d.id })
+      .from(d)
+      .where(
+        and(
+          eq(d.sourceId, sourceId),
+          inArray(
+            d.id,
+            chunk.map((e) => e.decisionId),
+          ),
+        ),
+      );
+    if (owned.length !== chunk.length) {
+      return tx.rollback();
+    }
     await tx.insert(caseLawRereadItems).values(
       chunk.map((entry, index) => ({
         runId,
@@ -188,6 +277,10 @@ export const settleRereadItemTx = async (
   const run = await lockRereadRunTx(tx, runId);
   if (
     run?.status !== "active" ||
+    !(await replayOff(tx, run.sourceId)) ||
+    (outcome.state === "done" &&
+      (await mirrorCapacity(tx, run.sourceId, { runId, seq })) !==
+        "available") ||
     run.settledCount >= (run.stopAfter ?? run.listedCount)
   ) {
     return false;

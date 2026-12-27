@@ -117,7 +117,7 @@ beforeEach(async () => {
   }
   await db.insert(caseLawSources).values({
     id: SOURCE_ID,
-    adapterKey: "upload-intents",
+    adapterKey: "cz-ns",
     name: "Upload intents",
   });
   await db.insert(caseLawDecisions).values({

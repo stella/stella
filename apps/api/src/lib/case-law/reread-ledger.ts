@@ -13,7 +13,7 @@ import { lockRereadRunTx } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 
-import { settleRereadItemTx } from "./reread-store";
+import { mirrorCapacity, replayOff, settleRereadItemTx } from "./reread-store";
 
 type Run = typeof runs.$inferSelect;
 type RunId = Run["id"];
@@ -128,23 +128,6 @@ export async function rereadEnding(
     return { to: "stopped", reason: "reader_version" };
   }
   const { settledCount, id } = run;
-  if (settledCount > 3) {
-    const open = await tx
-      .select({ id: items.decisionId })
-      .from(items)
-      .innerJoin(decisions, eq(decisions.id, items.decisionId))
-      .where(
-        and(
-          eq(items.runId, id),
-          eq(items.state, "done"),
-          sql`${decisions.corpusMirrorStatus} <> 'settled'`,
-        ),
-      )
-      .limit(4);
-    if (open.length > 3) {
-      return { to: "stopped", reason: "mirrors" };
-    }
-  }
   if (settledCount >= 3) {
     const recent = await tx
       .select({
@@ -187,6 +170,16 @@ export async function claimNext(
     }
     if (run.status !== "active") {
       return run.status === "stopped" ? (1 as const) : (0 as const);
+    }
+    if (!(await replayOff(tx, run.sourceId))) {
+      return 1 as const;
+    }
+    const capacity = await mirrorCapacity(tx, run.sourceId);
+    if (capacity === "full") {
+      return await finish(tx, runId, { to: "stopped", reason: "mirrors" });
+    }
+    if (capacity === "leased") {
+      return 75 as const;
     }
     const ending = await rereadEnding(tx, run, parserVersion);
     if (ending) {

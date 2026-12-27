@@ -4,10 +4,13 @@ import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
 import { CitationDocument } from "@stll/legal-ast/document-ast";
 
 import {
+  caseLawDecisionReviews,
   caseLawDecisions as d,
+  caseLawDecisionSupplements as supplements,
   caseLawRereadItems as items,
   systemAuditRuns as audits,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
 import { planDecisionAnchorMove } from "@/api/lib/case-law/decision-anchor-redirects";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
@@ -28,6 +31,7 @@ import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/c
 import { settleCaseLawCorpusMirrorTx } from "./pipeline/corpus-mirror";
 import { storedScopeState } from "./pipeline/decision-plan";
 import { hasPreparedUsableAst } from "./pipeline/decision-projection";
+import { rewriteStoredDecisionCitationsTx } from "./pipeline/decision-row-update";
 import { PRIOR_ROW_COLUMNS } from "./pipeline/prior-decision-state";
 import { restoreSettledDecisions } from "./pipeline/settled-decision-restorer";
 import {
@@ -37,15 +41,20 @@ import {
 import { restoredColumns } from "./reread-columns";
 import {
   AUDIT_ACTOR,
-  digest,
+  contentDigest,
+  graphDigest,
   type Phase,
   receipt,
   recordRereadTx,
+  replacementProof,
   type RereadItem,
   savedProof,
-  state,
 } from "./reread-proof";
 import type { RereadContext } from "./reread-run";
+import {
+  detachSupplementsLeftOut,
+  lockSupplementTarget,
+} from "./supplement-composition";
 
 type Entry = typeof items.$inferSelect;
 // The bulk restorer also writes graph versions and sync watermarks. Supply
@@ -66,6 +75,39 @@ type RestoreOptions = RereadItem & {
   reason: Entry["priorClearReason"];
   payload: CorpusPayload | null | undefined;
 };
+async function restoreSupplements(
+  tx: Transaction,
+  sourceId: RereadContext["sourceId"],
+  {
+    decisionId,
+    prior,
+  }: RereadItem & { prior: NonNullable<Entry["priorSnapshot"]> },
+) {
+  await detachSupplementsLeftOut(tx, {
+    decisionId,
+    sourceId,
+    supplements: [],
+  });
+  const links = sql`nullif(${prior.decisionState}::text::jsonb->'supplements','null'::jsonb)`;
+  // audit: skip — restore only the original associations, never a reassigned supplement.
+  const linked = await tx
+    .update(supplements)
+    .set({ decisionId, mergedSourceHash: sql`link.value` })
+    .from(sql`jsonb_each_text(${links}) link`)
+    .where(
+      and(
+        eq(supplements.sourceId, sourceId),
+        sql`${supplements.sourceDocumentId}=link.key and ${supplements.decisionId} is null`,
+      ),
+    )
+    .returning({ id: supplements.sourceDocumentId });
+  const [complete] = await tx
+    .select({ ok: sql<boolean>`count(*)=${linked.length}` })
+    .from(sql`jsonb_each_text(${links})`);
+  if (!complete?.ok) {
+    return tx.rollback();
+  }
+}
 export async function restoreDecision(
   { sourceId, scopedDb, corpus }: RereadContext,
   item: RestoreOptions,
@@ -114,15 +156,31 @@ export async function restoreDecision(
           sourceIds: [sourceId],
           strength: "update",
         });
+        const [target] = await tx
+          .select({ language: d.language })
+          .from(d)
+          .where(eq(d.id, decisionId));
+        if (target) {
+          await lockSupplementTarget(tx, {
+            sourceId,
+            court: prior.court,
+            caseNumber: prior.caseNumber,
+            language: target.language,
+          });
+        }
         await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds });
       }
       const order = sql`(i.prior_state->>'newObservationOrder')::bigint`;
       const proof = (phase: Phase) =>
         sql`(select subject from ${audits} where id=${receipt(runId, decisionId, phase)} and actor=${AUDIT_ACTOR})`;
+      const savedState = sql`(${items.priorSnapshot}->>'decisionState')::jsonb`;
+      const changedGraph = sql<boolean>`(${savedState}->>'graph') is distinct from ${graphDigest}`;
       const [row] = await tx
         .select({
+          changedGraph,
           restoreState: sql<string>`jsonb_set((${items.priorSnapshot}->>'decisionState')::jsonb, '{row}',
-            ((${items.priorSnapshot}->>'decisionState')::jsonb->'row') || ${currentRowSql(liveColumns)})::text`,
+            ((${items.priorSnapshot}->>'decisionState')::jsonb->'row') || ${currentRowSql(liveColumns)} ||
+              case when ${changedGraph} then '{"citationExtractionVersion":null,"reviewExtractionVersion":null}'::jsonb else '{}'::jsonb end)::text`,
           mirror: d.corpusMirrorStatus,
           persistedSourceHash: d.sourceHash,
           observationOrder: d.sourceObservationOrder,
@@ -142,8 +200,8 @@ export async function restoreDecision(
      when ${items.priorSnapshot}->>'decisionState' is distinct from ${prior.decisionState} then 'newer_write'
      when ${proof("restored")} is not null then 'already_restored'
      when exists(select from later where subject is null) then 'later_reread'
-     when exists(select from successor where subject <> run_id::text || '/' || ${digest(state)}) then 'newer_write'
-     when coalesce(${proof("written")}, ${runId}::text || '/' || (${savedProof})) is distinct from ${runId}::text || '/' || ${digest(sql`coalesce((select before from successor),${state})`)} then 'newer_write'
+     when exists(select from successor where subject <> run_id::text || '/' || ${replacementProof.writtenDigest}) then 'newer_write'
+     when coalesce(${proof("written")}, ${runId}::text || '/' || (${savedProof})) is distinct from ${runId}::text || '/' || coalesce((select ${contentDigest(sql`before::jsonb->'row'`)} from successor),${replacementProof.writtenDigest}) then 'newer_write'
      when ${d.corpusMirrorStatus}='pending' and ${d.sourceObservationOrder} is distinct from ${prior.newObservationOrder}::bigint then 'newer_write'
      when ${move?.moved ?? false} then 'newer_write'
    end)`,
@@ -195,22 +253,6 @@ export async function restoreDecision(
         return tx.rollback();
       }
       const save = { decisionId, state: row.restoreState };
-      const result = await restoreSettledDecisions({
-        tx,
-        sourceId,
-        projectionLock,
-        order: observation,
-        restorations: [
-          {
-            ...save,
-            payload: { ...payload, contentHash: prior.contentHash },
-            redirects: { type: "restored", move: move.anchors },
-          },
-        ],
-      });
-      if (result.type !== "restored") {
-        return tx.rollback();
-      }
       const saved = savedRows([save], extraColumns);
       const values = Object.fromEntries(
         Object.keys(extraColumns).map((k) => [
@@ -233,6 +275,38 @@ export async function restoreDecision(
         },
         { holderReopen: "keep-links" },
       );
+      if (row.changedGraph) {
+        await rewriteStoredDecisionCitationsTx(tx, {
+          decisionId,
+          observedAt: new Date(),
+          citations: {
+            disposition: "legacy-graph",
+            citingDecisionId: decisionId,
+            references: [],
+          },
+        });
+        // audit: skip — the restore receipt covers outgoing evidence and its reset stamps.
+        await tx
+          .delete(caseLawDecisionReviews)
+          .where(eq(caseLawDecisionReviews.reviewingDecisionId, decisionId));
+      }
+      await restoreSupplements(tx, sourceId, { runId, decisionId, prior });
+      const result = await restoreSettledDecisions({
+        tx,
+        sourceId,
+        projectionLock,
+        order: observation,
+        restorations: [
+          {
+            ...save,
+            payload: { ...payload, contentHash: prior.contentHash },
+            redirects: { type: "restored", move: move.anchors },
+          },
+        ],
+      });
+      if (result.type !== "restored") {
+        return tx.rollback();
+      }
       await recordRereadTx(tx, item, "restored");
       return "restored";
     },

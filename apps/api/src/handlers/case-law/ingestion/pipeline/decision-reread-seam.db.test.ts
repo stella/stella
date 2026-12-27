@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
@@ -22,6 +23,7 @@ import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawRereadItems,
+  caseLawRereadRuns,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
@@ -70,6 +72,12 @@ beforeAll(
   },
   { timeout: 120_000 },
 );
+
+afterEach(async () => {
+  await db
+    .delete(caseLawRereadRuns)
+    .where(eq(caseLawRereadRuns.sourceId, sourceId));
+});
 
 afterAll(async () => {
   await client.close();

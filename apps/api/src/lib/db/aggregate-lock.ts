@@ -8897,14 +8897,27 @@ export const lockDocxSuggestions = async (
 export const lockRereadRunTx = async (
   tx: Pick<Transaction, "select">,
   runId: SafeId<"caseLawRereadRun">,
-) =>
-  (
+) => {
+  const [owner] = await tx
+    .select({ sourceId: caseLawRereadRuns.sourceId })
+    .from(caseLawRereadRuns)
+    .where(eq(caseLawRereadRuns.id, runId));
+  if (!owner) {
+    return undefined;
+  }
+  await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [owner.sourceId],
+    strength: "update",
+  });
+  return (
     await tx
       .select()
       .from(caseLawRereadRuns)
       .where(eq(caseLawRereadRuns.id, runId))
       .for("update")
   ).at(0);
+};
 
 /** Lock after the decision, in the same order as removal and withdrawal. */
 export const lockPendingReplacementTx = async (

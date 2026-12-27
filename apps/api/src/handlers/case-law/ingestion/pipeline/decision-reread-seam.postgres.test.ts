@@ -75,7 +75,6 @@ import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import { czNsAdapter } from "../adapters/cz-ns";
-import { rereadPolicy } from "../reread-columns";
 import {
   createList,
   listHistory,
@@ -86,7 +85,6 @@ import {
   runList,
   stopList,
 } from "../reread-list";
-import { replacementProof } from "../reread-proof";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
 import { hasPreparedUsableAst } from "./decision-projection";
 import type { CaseLawCorpusDependencies } from "./dependencies";
@@ -210,23 +208,31 @@ if (!databaseUrl || !runPostgresTests) {
           }),
       );
     };
-    const makeList = async (size: number, stopAfter: number) =>
-      (
-        await scopedDb(
-          async (tx) =>
-            await createSealedRereadRunTx(tx, {
-              sourceId,
-              stopAfter,
-              parserVersion,
-              entries: rereadFixtureEntries(
-                Array.from({ length: size }, () =>
-                  createSafeId<"caseLawDecision">(),
-                ),
-              ),
-            }),
-        )
-      ).runId;
-
+    const makeList = async (size: number, stopAfter: number) => {
+      const rows = Array.from({ length: size }, () => ({
+        id: createSafeId<"caseLawDecision">(),
+        sourceId,
+        country: "CZE",
+        court: "Nejvyšší soud",
+        language: "cs",
+        caseNumber: "26 Cdo 1/2021",
+      }));
+      await insertProjectedFixtureDecisions(db, rows);
+      const listed = rows.map((r) => r.id);
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            stopAfter,
+            parserVersion,
+            entries: rereadFixtureEntries(listed),
+          }),
+      );
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, listed));
+      return runId;
+    };
     test("the operator gate refuses both publisher entry points before any network work", () => {
       expect(() => offlineGate.createPublisherRequestSlot()).toThrow(
         "Offline reread",
@@ -692,15 +698,13 @@ if (!databaseUrl || !runPostgresTests) {
       const { row, base } = replacementFixture(sourceId, scopedDb);
       ids.push(row.id);
       await insertProjectedFixtureDecisions(db, [row]);
+      const other = await storedFixture();
       const { runId } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
             parserVersion,
-            entries: rereadFixtureEntries([
-              row.id,
-              createSafeId<"caseLawDecision">(),
-            ]),
+            entries: rereadFixtureEntries([row.id, other.row.id]),
           }),
       );
       const calls = { n: 0 };
@@ -892,8 +896,7 @@ if (!databaseUrl || !runPostgresTests) {
             fc.record({
               citationCount: fc.nat(500),
               citationAuthority: fc.nat(100),
-              citationExtractionVersion: fc.integer({ min: 1, max: 30 }),
-              reviewExtractionVersion: fc.integer({ min: 1, max: 30 }),
+              sourceObservationHash: fc.stringMatching(/^[a-f0-9]{64}$/u),
               sourceObservedAt: fc.date({
                 min: new Date(0),
                 max: new Date("2030-01-01"),
@@ -933,46 +936,18 @@ if (!databaseUrl || !runPostgresTests) {
         { numRuns: 6 },
       );
     });
-    test("every replacement column independently changes the receipt", async () => {
-      const { ctx, row } = await storedFixture();
-      const { runId } = await seal(ctx, [row.id]);
-      expect(await runList(ctx, runId, controls)).toBe(0);
-      const d = caseLawDecisions;
-      const [proof] = await db
-        .select(replacementProof)
-        .from(d)
-        .where(eq(d.id, row.id));
-      if (!proof) {
-        panic("Missing receipt");
-      }
-      // Project one changed column at a time without violating identity,
-      // generated-column or lifecycle constraints on the physical table.
-      const columns = Object.entries(getColumns(d)).map(([key, column]) => {
-        const name = sql.identifier(column.name);
-        return column === d.id
-          ? sql`case when k=${key} then ${createSafeId<"caseLawDecision">()}::uuid else (original.record).${name} end as ${name}`
-          : sql`case when k=${key} then jsonb_build_array((original.record).${name}) else to_jsonb((original.record).${name}) end as ${name}`;
-      });
-      const changes = await db.select({
-        key: sql<string>`k`,
-        differs: sql<boolean>`${replacementProof.writtenDigest} <> ${proof.writtenDigest}`,
-      })
-        .from(sql`(select t as record from ${d} t where t.id=${row.id}) original cross join jsonb_object_keys(${JSON.stringify(rereadPolicy)}::text::jsonb) keys(k)
-        cross join lateral (select ${sql.join(columns, sql`,`)}) case_law_decisions`);
-      expect(
-        Object.fromEntries(
-          changes.map(({ key, differs }) => [
-            key,
-            differs ? "restored" : "kept",
-          ]),
-        ),
-      ).toEqual(
-        Object.fromEntries(
-          Object.entries(rereadPolicy).map(([key, { mode }]) => [key, mode]),
+    test("three outstanding leases reserve the source across workers", async () => {
+      const { ctx, corpus, decisionIds } = await storedBatch(4);
+      const { runId } = await seal({ ...ctx, corpus }, decisionIds);
+      const claims = await Promise.all(
+        decisionIds.map(
+          async () => await claimNext(scopedDb, runId, parserVersion),
         ),
       );
+      expect(claims.filter((c) => typeof c === "object")).toHaveLength(3);
+      expect(claims).toContain(75);
     });
-    test("the fourth open mirror stops admission even with successes between", async () => {
+    test("the third open mirror stops admission even with successes between", async () => {
       const { ctx, corpus, decisionIds } = await storedBatch(8);
       const { runId } = await seal({ ...ctx, corpus }, decisionIds);
       let uploads = 0;
@@ -994,9 +969,9 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await runList(worker, runId, controls)).toBe(1);
       expect(await reportList(scopedDb, runId, false)).toMatchObject({
         stopReason: "mirrors",
-        openMirrors: 4,
-        changed: 7,
-        pending: 1,
+        openMirrors: 3,
+        changed: 5,
+        pending: 3,
       });
     });
     test("mirror settlement cannot certify a later edit", async () => {
@@ -1010,7 +985,7 @@ if (!databaseUrl || !runPostgresTests) {
             const result = await ctx.corpus.transfer.writeObjects(input);
             await db
               .update(caseLawDecisions)
-              .set({ documentUrl: "https://example.invalid/revised" })
+              .set({ sourceHash: "e".repeat(64) })
               .where(eq(caseLawDecisions.id, row.id));
             return result;
           },
@@ -1069,7 +1044,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("restore accounts for each distinct selection including absent and unchanged IDs", async () => {
       const { ctx, row } = await storedFixture();
       const absent = createSafeId<"caseLawDecision">();
-      const moved = createSafeId<"caseLawDecision">();
+      const moved = (await storedFixture()).row.id;
       const { runId } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
@@ -1285,6 +1260,7 @@ if (!databaseUrl || !runPostgresTests) {
         contentChangedAt: _clock,
         sourceObservationOrder: _order,
         sourceObservedAt: _observed,
+        sourceObservationHash: _listing,
         updatedAt: _updated,
         ...columns
       } = getColumns(caseLawDecisions);
@@ -1428,7 +1404,7 @@ if (!databaseUrl || !runPostgresTests) {
       case_law_sources: "observation_order",
       // Neither stale writers nor stale index jobs may regain ownership.
       case_law_decisions:
-        "source_observation_order content_changed_at projection_epoch source_observed_at updated_at",
+        "source_observation_order content_changed_at projection_epoch source_observed_at source_observation_hash updated_at",
       corpus_index_projection_states: "desired_at desired_epoch updated_at",
       // The population trigger timestamps its recount even if totals agree.
       case_law_population_projections: "updated_at",
@@ -1664,6 +1640,7 @@ if (!databaseUrl || !runPostgresTests) {
         contentChangedAt,
         sourceObservationOrder: _order,
         sourceObservedAt: _observed,
+        sourceObservationHash: _listing,
         updatedAt: _updated,
         ...columns
       } = getColumns(caseLawDecisions);

@@ -71,7 +71,10 @@ Without --apply, changes are previewed only. Stop ends the run permanently.
 `);
     return 0;
   }
-  if (REPLAY_ENROLMENT[czNsAdapter.key].mode !== "off") {
+  if (
+    (mode === "create" || mode === "run") &&
+    REPLAY_ENROLMENT[czNsAdapter.key].mode !== "off"
+  ) {
     output({ reason: "background_replay_enabled", source: czNsAdapter.key });
     return 1;
   }
