@@ -242,6 +242,130 @@ const isWorkflowEvidenceInput = (file: string): boolean =>
   file === "scripts/capability-document.ts" ||
   file === "scripts/guard-rollouts/workflow-evidence.json";
 
+const isManifestOrLock = (file: string): boolean =>
+  file === "bun.lock" ||
+  file === "package.json" ||
+  file.endsWith("/package.json");
+
+const isAgentInstruction = (file: string): boolean =>
+  file.startsWith(".agents/") ||
+  file.startsWith(".ai/") ||
+  file.startsWith(".claude/");
+
+// The install-free planner needs only paths. Both targets and scenarios use
+// a "file" field relative to apps/api, including scenarios under ../web.
+const touchesMutationMatrix = (files: readonly string[]): boolean => {
+  if (
+    files.some(
+      (file) =>
+        file.endsWith("-mutation-matrix.json") ||
+        file.startsWith("apps/api/scripts/chat-mutation-matrix.") ||
+        file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
+        file === "apps/api/src/tests/helpers/chat-oracles.ts",
+    )
+  ) {
+    return true;
+  }
+  const targets = new Set<string>();
+  const matrices = new Bun.Glob("apps/api/scripts/*-mutation-matrix.json");
+  const root = path.resolve(import.meta.dir, "..");
+  for (const matrix of matrices.scanSync({ cwd: root })) {
+    JSON.parse(
+      readFileSync(path.join(root, matrix), "utf-8"),
+      (key, value: unknown) => {
+        if (key === "file" && typeof value === "string") {
+          targets.add(path.posix.join("apps/api", value));
+        }
+        return value;
+      },
+    );
+  }
+  return files.some((file) => targets.has(file));
+};
+
+const pathGuardSteps = (normalized: readonly string[]): FastPreflightStep[] => {
+  const steps: FastPreflightStep[] = [];
+  if (
+    normalized.some(isAgentInstruction) ||
+    normalized.some(
+      (file) =>
+        /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$/u.test(file) ||
+        file.startsWith("scripts/check-instruction-enforcement.") ||
+        file === "scripts/instruction-enforcement-ledger.json",
+    )
+  ) {
+    steps.push({
+      id: "instruction-enforcement",
+      name: "Instruction enforcement",
+      command: [
+        "bun",
+        "--preload",
+        "./scripts/offline-network-preload.ts",
+        "scripts/check-instruction-enforcement.ts",
+        "--check",
+      ],
+    });
+  }
+
+  if (touchesMutationMatrix(normalized)) {
+    steps.push({
+      id: "chat-mutation-targets",
+      name: "Chat mutation targets",
+      command: ["bun", "apps/api/scripts/chat-mutation-matrix.ts", "--check"],
+    });
+  }
+
+  if (
+    normalized.some(
+      (file) =>
+        file.startsWith(".github/workflows/") ||
+        file.startsWith(".github/actions/") ||
+        file === ".github/ci-event-policy.json" ||
+        file.startsWith("scripts/check-ci-event-policy."),
+    )
+  ) {
+    steps.push({
+      id: "ci-event-policy",
+      name: "Verify CI job event policies",
+      command: ["bun", "scripts/check-ci-event-policy.ts"],
+    });
+  }
+
+  if (
+    normalized.some(isManifestOrLock) ||
+    normalized.some(
+      (file) =>
+        file.endsWith(".css") ||
+        /^packages\/.+\.[jt]sx?$/u.test(file) ||
+        file.startsWith("scripts/check-tailwind-sources."),
+    )
+  ) {
+    steps.push({
+      id: "tailwind-sources",
+      name: "Tailwind sources",
+      command: ["bun", "run", "check:tailwind-sources"],
+    });
+  }
+
+  // Removing a transitive import can leave a stale exemption far from a route.
+  if (
+    normalized.some(
+      (file) =>
+        file.startsWith("apps/api/src/") ||
+        file === "scripts/projection-totality.allowlist.json" ||
+        file.startsWith("scripts/check-projection-totality."),
+    )
+  ) {
+    steps.push({
+      id: "projection-totality",
+      name: "Projection totality",
+      command: ["bun", "run", "check:projection-totality"],
+    });
+  }
+
+  return steps;
+};
+
 export const planFastPreflightSteps = (
   changedFiles: readonly string[],
   base: string,
@@ -303,12 +427,7 @@ export const planFastPreflightSteps = (
     });
   }
 
-  const hasManifestOrLockChange = normalized.some(
-    (file) =>
-      file === "bun.lock" ||
-      file === "package.json" ||
-      file.endsWith("/package.json"),
-  );
+  const hasManifestOrLockChange = normalized.some(isManifestOrLock);
   if (hasManifestOrLockChange) {
     steps.push(
       {
@@ -391,12 +510,7 @@ export const planFastPreflightSteps = (
     steps.push(item);
   }
 
-  const hasAgentInstructionChange = normalized.some(
-    (file) =>
-      file.startsWith(".agents/") ||
-      file.startsWith(".ai/") ||
-      file.startsWith(".claude/"),
-  );
+  const hasAgentInstructionChange = normalized.some(isAgentInstruction);
   const hasMovedOrDeletedSrcFile =
     deletedOrRenamedFiles !== undefined &&
     [...deletedOrRenamedFiles].some((file) => isSrcPath(normalizePath(file)));
@@ -406,6 +520,10 @@ export const planFastPreflightSteps = (
       name: "instruction references check",
       command: ["bun", "scripts/check-instruction-references.ts", "--check"],
     });
+  }
+
+  for (const item of pathGuardSteps(normalized)) {
+    steps.push(item);
   }
 
   const hasOwnershipChange = normalized.some(

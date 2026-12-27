@@ -68,14 +68,16 @@ test("planFastPreflightSteps plans dedupe + lint:ws for bun.lock or any package.
   expect(ids(planFastPreflightSteps(["bun.lock"], "origin/main"))).toEqual([
     "dedupe-check",
     "lint-ws",
+    "tailwind-sources",
   ]);
   expect(ids(planFastPreflightSteps(["package.json"], "origin/main"))).toEqual([
     "dedupe-check",
     "lint-ws",
+    "tailwind-sources",
   ]);
   expect(
     ids(planFastPreflightSteps(["apps/web/package.json"], "origin/main")),
-  ).toEqual(["dedupe-check", "lint-ws"]);
+  ).toEqual(["dedupe-check", "lint-ws", "tailwind-sources"]);
 });
 
 test("planFastPreflightSteps plans api memory batches for api test topology or test-peak-rss.json", () => {
@@ -88,6 +90,7 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
     "bun-lint-type-aware",
     "property-ids",
     "api-memory-batches",
+    "projection-totality",
     "ratchet-changed-files",
   ]);
   // Plain modification (not add/delete/rename) skips memory batches when context is provided.
@@ -97,7 +100,12 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
         apiTestTopologyChanged: false,
       }),
     ),
-  ).toEqual(["bun-lint-type-aware", "property-ids", "ratchet-changed-files"]);
+  ).toEqual([
+    "bun-lint-type-aware",
+    "property-ids",
+    "projection-totality",
+    "ratchet-changed-files",
+  ]);
   expect(
     ids(
       planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main", {
@@ -108,6 +116,7 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
     "bun-lint-type-aware",
     "property-ids",
     "api-memory-batches",
+    "projection-totality",
     "ratchet-changed-files",
   ]);
 });
@@ -248,6 +257,7 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
     "result-consumption-api",
     "transfer-read-guard",
     "ui-usage-ledger",
+    "projection-totality",
     "ratchet-changed-files",
   ]);
   expect(ids(plan("packages/errors/src/index.ts"))).not.toContain(
@@ -490,6 +500,7 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
   ]) {
     expect(ids(planFastPreflightSteps([file], "origin/main"))).toEqual([
       "instruction-references",
+      "instruction-enforcement",
     ]);
   }
   expect(
@@ -526,6 +537,76 @@ test("planFastPreflightSteps plans module-ownership check", () => {
     ]);
   }
 });
+
+const guardCases = [
+  {
+    id: "instruction-enforcement",
+    files: [
+      ".ai/local-skills/conventions-ux/SKILL.md",
+      "scripts/instruction-enforcement-ledger.json",
+      "AGENTS.md",
+    ],
+    command: [
+      "bun",
+      "--preload",
+      "./scripts/offline-network-preload.ts",
+      "scripts/check-instruction-enforcement.ts",
+      "--check",
+    ],
+  },
+  {
+    id: "chat-mutation-targets",
+    files: [
+      "apps/api/src/handlers/chat/chat-schema.ts",
+      "apps/api/scripts/chat-mutation-matrix.json",
+      "apps/web/src/features/chat/chat-runtime.ts",
+      "apps/api/src/handlers/chat/tools/tool-schema.test.ts",
+    ],
+    command: ["bun", "apps/api/scripts/chat-mutation-matrix.ts", "--check"],
+  },
+  {
+    id: "ci-event-policy",
+    files: [
+      ".github/workflows/mobile-share-journey.yml",
+      ".github/ci-event-policy.json",
+      ".github/actions/setup/action.yml",
+    ],
+    command: ["bun", "scripts/check-ci-event-policy.ts"],
+  },
+  {
+    id: "tailwind-sources",
+    files: [
+      "apps/mobile/package.json",
+      "apps/mobile/global.css",
+      "bun.lock",
+      "packages/chat/src/view.tsx",
+    ],
+    command: ["bun", "run", "check:tailwind-sources"],
+  },
+  {
+    id: "projection-totality",
+    files: [
+      "apps/api/src/handlers/entities/citations/list.ts",
+      "apps/api/src/lib/smoke-session/journey-prerequisites.ts",
+      "scripts/projection-totality.allowlist.json",
+    ],
+    command: ["bun", "run", "check:projection-totality"],
+  },
+];
+test.each(guardCases)(
+  "fast guards select $id once and skip unrelated paths",
+  ({ id, files, command }) => {
+    const commands = (paths: string[]) =>
+      planFastPreflightSteps(paths, "origin/main")
+        .filter((step) => step.id === id)
+        .map((step) => step.command);
+    for (const file of files) {
+      expect(commands([file])).toEqual([command]);
+    }
+    expect(commands(files)).toEqual([command]);
+    expect(commands(["apps/web/src/routes/help.tsx"])).toEqual([]);
+  },
+);
 
 test("workflow evidence compares product and test changes with the selected base", () => {
   for (const file of [
@@ -730,7 +811,7 @@ test("runFastPreflightSteps runs with bounded concurrency and reports failures c
 
   expect(status).toBe(1);
   expect(peak).toBeLessThanOrEqual(2);
-  expect(logs.some((line) => line.includes("completed 4 steps in"))).toBe(true);
+  expect(logs.some((line) => line.includes("completed 6 steps in"))).toBe(true);
   expect(errors.some((line) => line.includes("1 check failed:"))).toBe(true);
   expect(errors.some((line) => line.includes("bun run lint:ws"))).toBe(true);
   expect(stdout).toEqual(["workspace mismatch\n"]);
@@ -840,12 +921,14 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "result-consumption-rest",
       "dedupe-check",
       "lint-ws",
+      "tailwind-sources",
     ]);
     expect(formatFastPreflightPlan(steps, [])).toEqual([
       "fast: bun lint --type-aware --type-check (1 file) — bun scripts/lint.ts --files --no-error-on-unmatched-pattern new-file.ts",
       `fast: Result consumption (rest, changed files) — bun packages/scripts/src/result-consumption.ts --without-importers --base ${dirtyDiff.base} --leg rest`,
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",
+      "fast: Tailwind sources — bun run check:tailwind-sources",
       "verify --fast: not seen here, only in CI: unchanged callers of a function that now returns a Result",
     ]);
   } finally {
