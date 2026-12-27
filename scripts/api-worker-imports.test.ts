@@ -137,11 +137,6 @@ for (const line of [47, 81]) {
   );
 }
 launch(
-  "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts:501",
-  "The restart test runs one case of its own file in a child process",
-  "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts",
-);
-launch(
   "lib/auth/cimd-node-transport.test.ts:140",
   "Generated transport probe imports only external packages",
   "lib/auth/cimd-node-transport.test.ts",
@@ -646,6 +641,12 @@ const configuredTests = [
     env: database,
     site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts:490",
     configuration: "inherited",
+  },
+  {
+    module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts:386",
+    configuration: "preload",
   },
   {
     module: "tests/case-law/update-adapter-fixtures.ts",
