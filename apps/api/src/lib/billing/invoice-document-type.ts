@@ -259,14 +259,10 @@ export const hasActiveInvoiceCredit = async (
   return credits.length > 0;
 };
 
-/**
- * Both kinds bind the note to its original. Only full credits release
- * work on issue, so only those credits prevent voiding the note.
- */
+/** A line crediting an original line, in full or in part, binds the note to its original. */
 export const invoiceHasCreditedLines = async (
   tx: Transaction,
   invoiceId: SafeId<"invoice">,
-  kind: "full" | "any",
 ) =>
   (
     await tx
@@ -275,12 +271,10 @@ export const invoiceHasCreditedLines = async (
       .where(
         and(
           eq(invoiceLines.invoiceId, invoiceId),
-          kind === "full"
-            ? isNotNull(invoiceLines.creditedLineId)
-            : or(
-                isNotNull(invoiceLines.creditedLineId),
-                isNotNull(invoiceLines.amountCreditedLineId),
-              ),
+          or(
+            isNotNull(invoiceLines.creditedLineId),
+            isNotNull(invoiceLines.amountCreditedLineId),
+          ),
         ),
       )
       .limit(1)

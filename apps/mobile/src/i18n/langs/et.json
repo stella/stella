@@ -1111,9 +1111,6 @@
       "chatComment": "<bdi>{actorName}</bdi> kommenteeris vestluses",
       "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
       "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
-      "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",
-      "flowRunCompleted": "Töövoog <bdi>{flowName}</bdi> on lõpetatud",
-      "flowRunFailed": "Töövoog <bdi>{flowName}</bdi> ebaõnnestus",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> andis teile üksuse edasi",
       "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
       "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
@@ -1154,18 +1151,6 @@
         "comment": {
           "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
           "title": "Ülesannete kommentaarid"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Kui töövoog ootab teie kinnitust.",
-          "title": "Kinnitused"
-        },
-        "flowRunCompleted": {
-          "description": "Kui teie käivitatud töövoog lõpeb.",
-          "title": "Lõpetatud töövood"
-        },
-        "flowRunFailed": {
-          "description": "Kui teie käivitatud töövoog ebaõnnestub.",
-          "title": "Ebaõnnestunud töövood"
         },
         "inboxItemPassedOn": {
           "description": "Kui keegi annab teile üksuse edasi.",

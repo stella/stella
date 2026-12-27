@@ -720,6 +720,10 @@ review(
   "Capability generation enumerates handlers with the API test setup",
   [...processing, "env-public-corpus", "env-db-load-gate"],
   "apps/api/scripts/generate-capability-runtime.ts",
+);
+review(
+  "The tool registry export enumerates tools with the API test setup",
+  [...processing, "env-public-corpus"],
   "apps/api/scripts/export-mcp-tool-registry.ts",
 );
 review(

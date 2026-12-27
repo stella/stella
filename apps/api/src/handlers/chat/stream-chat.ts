@@ -125,6 +125,7 @@ import type {
 import {
   CHAT_RUN_MODE,
   type ChatRunMode,
+  interruptAnswerSchemaOf,
 } from "@/api/handlers/chat/chat-schema";
 import { createChatToolCallMetrics } from "@/api/handlers/chat/chat-tool-call-metrics";
 import {
@@ -237,10 +238,12 @@ import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-bou
 import {
   boundaryRestorationOf,
   deanonymizeUnknownStringsFromBoundary,
+  declaredPlacesOf,
+  declaredSchemasOf,
   prepareMcpToolSourceForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
-  prepareUnknownForThirdParty,
+  prepareValuesForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
@@ -296,6 +299,7 @@ import {
 } from "@/api/lib/chat/chat-request";
 import {
   type ChatTool,
+  type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
 import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
@@ -596,10 +600,15 @@ export class ChatTurnFailureResponse extends Response {
 
 export const prepareResumeForThirdParty = async ({
   boundary,
+  messages,
   resume,
+  tools,
 }: {
   boundary: ChatThirdPartyBoundary;
+  /** The history that holds the calls `resume` answers. */
+  messages: readonly ChatMessage[];
   resume: RunAgentResumeItem[] | undefined;
+  tools: ChatToolMap;
 }): Promise<
   Result<RunAgentResumeItem[] | undefined, AnonymizationRefusalError>
 > => {
@@ -607,29 +616,30 @@ export const prepareResumeForThirdParty = async ({
     return Result.ok(resume);
   }
 
-  const resumePayloads: unknown[] = resume.map((item) => {
-    const payload: unknown = item.payload;
-    return payload;
-  });
-  const payloads = await prepareUnknownForThirdParty({
+  const calls = messages.flatMap(({ parts }) => answerableToolCalls(parts));
+  const payloads = await prepareValuesForThirdParty({
     boundary,
-    value: resumePayloads,
-  });
-  if (Result.isError(payloads)) {
-    return Result.err(payloads.error);
-  }
-  const preparedPayloads: unknown = payloads.value;
-  if (!Array.isArray(preparedPayloads)) {
-    return panic("Resume payload preparation changed the batch shape");
-  }
-  return Result.ok(
-    resume.map((item, index) => {
-      if (item.payload === undefined) {
-        return item;
-      }
-      const payload: unknown = preparedPayloads.at(index);
-      return { ...item, payload };
+    values: resume.map((item) => {
+      const value: unknown = item.payload;
+      return {
+        places: declaredPlacesOf(
+          interruptAnswerSchemaOf({
+            calls,
+            item,
+            outputSchemaOf: (name) =>
+              declaredSchemasOf(tools[name]).outputSchema,
+          }),
+        ),
+        value,
+      };
     }),
+  });
+  return payloads.map((prepared) =>
+    resume.map((item, index) =>
+      item.payload === undefined
+        ? item
+        : { ...item, payload: prepared.at(index) },
+    ),
   );
 };
 
@@ -1102,6 +1112,7 @@ export const streamChat = async ({
     boundary: thirdPartyBoundary,
     continuedMessageId: owningAssistantMessageId,
     messages,
+    tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     withheldMatterIds,
   });
   if (Result.isError(turnHistory)) {
@@ -1113,7 +1124,9 @@ export const streamChat = async ({
   const preparedMessageList = turnHistory.value.forProvider;
   const preparedResumeResult = await prepareResumeForThirdParty({
     boundary: thirdPartyBoundary,
+    messages,
     resume,
+    tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
   });
   if (Result.isError(preparedResumeResult)) {
     return {
@@ -2348,6 +2361,7 @@ const prepareBrowseTurn = async ({
   }
   const history = await prepareSuspendedBrowseRuns({
     boundary,
+    browserTool,
     messages,
     workspaceIds,
   });

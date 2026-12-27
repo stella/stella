@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -791,24 +790,6 @@ const TaskDetailPanelContent = ({
                   <span dir="auto">{sourceLabel}</span>
                 </span>
               </MetadataRow>
-
-              {task.flowReview !== null && (
-                <MetadataRow label={tCommon("workflow")}>
-                  <Button
-                    render={
-                      <Link
-                        params={{ workspaceId }}
-                        search={{ run: task.flowReview.runId }}
-                        to="/workspaces/$workspaceId/workflows"
-                      />
-                    }
-                    size="sm"
-                    variant="outline"
-                  >
-                    {t("openWorkflowRun")}
-                  </Button>
-                </MetadataRow>
-              )}
 
               <MetadataRow label={t("delegationReason")}>
                 <Input

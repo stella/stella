@@ -177,6 +177,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "time_timers",
   "timer_activity_devices",
   "two_factor",
+  "unsaved_document_copies",
   "usage_allocations",
   "usage_events",
   "usage_lane_counters",

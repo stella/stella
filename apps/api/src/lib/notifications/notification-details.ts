@@ -238,15 +238,6 @@ const detailPlan = async (
     case NOTIFICATION_KIND.REQUEST_ACCEPTED:
     case NOTIFICATION_KIND.REQUEST_DECLINED:
       return [];
-    case NOTIFICATION_KIND.FLOW_RUN_COMPLETED:
-    case NOTIFICATION_KIND.FLOW_RUN_FAILED:
-    case NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL:
-      return [
-        [
-          NOTIFICATION_DETAIL_FIELD.WORKFLOW,
-          metadataText(metadata, "flowName"),
-        ],
-      ];
     case NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED:
     case NOTIFICATION_KIND.REPORT_EXPORT_FAILED:
       return [

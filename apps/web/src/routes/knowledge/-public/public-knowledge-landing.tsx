@@ -50,7 +50,7 @@ export const PublicKnowledgeLanding = ({
     };
     if (section.publicAccess === "catalogue") {
       cards.push({ ...content, to: section.catalogueTo });
-    } else if (section.publicAccess === "account" && requestSignIn !== null) {
+    } else if (requestSignIn !== null) {
       cards.push({
         ...content,
         note: t("knowledge.landing.withAccount"),

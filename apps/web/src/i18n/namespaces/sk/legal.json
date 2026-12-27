@@ -685,35 +685,6 @@
           }
         },
         "title": "Revízia v tabuľke"
-      },
-      "workflows": {
-        "description": "Zreťazte kroky do opakovateľného pracovného postupu",
-        "steps": {
-          "create": {
-            "body": "Možnosť Vytvoriť otvorí neuložený koncept pracovného postupu. Ďalšie kroky určia, kedy sa spustí, čo vykoná a kde musí človek rozhodnúť, či môže pokračovať.",
-            "title": "Začať s konceptom pracovného postupu"
-          },
-          "overview": {
-            "body": "Pracovný postup spája spúšťač so sledom úkonov, takže rutinný proces zakaždým prebehne rovnako. Môže automaticky pripraviť prácu, pričom v prípade potreby ponechá rozhodnutie na revízorovi.",
-            "title": "Automatizovať opakovateľný proces",
-            "when": "Automatizujte prácu, ktorá má stabilný spúšťač, opakovateľné kroky a jasne určeného zodpovedného za výnimky. Meniacu sa prácu alebo prácu náročnú na úsudok vykonávajte manuálne, kým sa samotný proces neustáli."
-          },
-          "reviewGate": {
-            "body": "Kontrolný bod revízie pozastaví vykonávanie, kým ho človek neschváli alebo nezamietne. Umiestnite ho pred prvý úkon, ktorý sa nemá vykonať iba na základe automatizovaného výsledku.",
-            "title": "Ponechať rozhodnutie na revízorovi",
-            "when": "Kontrolný bod použite pred odoslaním, zaradením do spisu, eskaláciou alebo iným konečným potvrdením výsledku so závažnými dôsledkami. Vynechajte ho iba vtedy, keď je ďalší krok bezpečne vratný a nevyžaduje ľudský úsudok."
-          },
-          "steps": {
-            "body": "Kroky sa vykonávajú v tomto poradí a odovzdávajú výsledky práce ďalej. Každý krok nech zodpovedá za jeden jasný úkon, aby boli zlyhania zrozumiteľné a poradie sa dalo ľahko meniť.",
-            "title": "Zostaviť poradie krokov"
-          },
-          "trigger": {
-            "body": "Spúšťač určuje, kedy sa začne vykonávanie: manuálne, podľa harmonogramu alebo po nahraní zodpovedajúcich súborov. Zúžte podmienky spisu a súborov, aby nesúvisiaca práca nikdy nespustila pracovný postup.",
-            "title": "Vybrať, čo spustí pracovný postup",
-            "when": "Kým je proces nový, používajte manuálne spustenie; pre časovo určené rutinné úlohy použite harmonogram a nahranie súboru iba vtedy, keď je prijatý dokument spoľahlivým signálom na začatie."
-          }
-        },
-        "title": "Automatizovať pracovný postup"
       }
     },
     "unavailable": "Tento sprievodca momentálne nie je k dispozícii",
@@ -1777,9 +1748,6 @@
       "tools": {
         "description": "Zručnosti, integrácie a vždy dostupné nástroje, ktoré AI môže použiť v chate",
         "title": "Nástroje"
-      },
-      "workflows": {
-        "description": "Automatizujte prácu s dokumentmi pomocou opakovane použiteľných viackrokových pracovných postupov."
       }
     },
     "skills": {

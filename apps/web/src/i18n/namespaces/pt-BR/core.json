@@ -274,13 +274,6 @@
           "hourly": "O cliente paga <amount></amount> por hora de trabalho.",
           "parties": "Este contrato é celebrado com <client></client>.",
           "title": "Contrato de prestação de serviços"
-        },
-        "workflows": {
-          "approve": "Aprovar",
-          "compare": "3 cláusulas divergem do seu padrão",
-          "read": "Acordo de confidencialidade lido",
-          "saved": "Salvo no caso",
-          "yourTurn": "Sua aprovação"
         }
       }
     },
@@ -592,7 +585,6 @@
     "website": "Site",
     "whenToUse": "Quando usar",
     "workflow": "Fluxo de trabalho",
-    "workflows": "Fluxos de trabalho",
     "you": "Você",
     "zoomIn": "Ampliar",
     "zoomOut": "Diminuir zoom"
@@ -688,7 +680,6 @@
       "encryptedContent": "Não é possível extrair o conteúdo de um documento criptografado. Remova a senha do arquivo e tente novamente.",
       "filePropertyTypeImmutable": "Não é possível alterar o tipo de uma propriedade de arquivo. Mantenha o tipo atual; crie uma propriedade personalizada para outros valores.",
       "fileSecurityRejected": "O arquivo foi rejeitado por uma verificação de segurança. Remova o conteúdo sinalizado e envie uma cópia limpa.",
-      "flowReviewStepChanged": "Esta etapa de revisão não está mais aberta. Confira a etapa atual do fluxo de trabalho antes de decidir.",
       "forbidden": "Você não tem permissão para fazer isso.",
       "hostedCheckoutOpen": "Já existe um pagamento aberto para esta organização. Conclua-o ou inicie um novo depois que ele expirar.",
       "hostedSubscriptionLive": "Esta organização já tem uma assinatura. Altere-a em “Gerenciar uso hospedado”.",
@@ -800,6 +791,7 @@
       "ssoInvalidConfig": "As configurações da conexão não são válidas. Confira os valores do seu provedor de identidade.",
       "ssoInvalidUrl": "Informe um endereço https válido.",
       "ssoLastProviderWhileRequired": "Este é o último provedor de identidade e o SSO é obrigatório. Primeiro torne o SSO opcional.",
+      "ssoMemberLimitReached": "Sua organização já tem o número máximo de membros. Remova alguém para aprovar outra pessoa.",
       "ssoMembersNotSignedIn": "Alguns membros ainda não entraram por SSO. Todos precisam entrar por SSO uma vez antes que ele possa ser exigido.",
       "ssoOidcInvalidDocument": "O endereço não retornou uma configuração OpenID Connect válida.",
       "ssoOidcIssuerMismatch": "O emissor na configuração do provedor não corresponde ao endereço informado.",
@@ -808,6 +800,7 @@
       "ssoProviderLimitReached": "O limite de provedores de identidade foi atingido. Primeiro remova um provedor que você não usa mais.",
       "ssoProviderRequired": "Conecte um provedor de identidade antes de exigir o SSO.",
       "ssoProviderUnreachable": "Não foi possível acessar o provedor de identidade. Tente novamente em instantes.",
+      "ssoRequestProviderRemoved": "O provedor de identidade pelo qual essa pessoa entrou foi removido. Recuse a solicitação e envie um convite.",
       "ssoSamlMetadataInvalidDocument": "O arquivo ou endereço não contém metadados SAML válidos.",
       "ssoSeatLimitReached": "O limite de vagas foi atingido. Aumente-o para aprovar mais pessoas.",
       "ssoSignInMethodRequired": "Sua organização exige o SSO, e esta é sua única forma de entrar nela. Primeiro peça a um administrador que torne o SSO opcional.",

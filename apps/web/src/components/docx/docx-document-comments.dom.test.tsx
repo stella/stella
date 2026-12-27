@@ -198,6 +198,7 @@ const threadAskingToReply = (commentId: number) => {
     olderCursor: null,
     reasoningEffort: null,
     runTarget: { kind: "cloud", approvals: "ask" },
+    runTargetSource: "chat",
     threadExists: true,
     threadRevision: "2026-01-01T00:00:12.000Z",
     usedAnonymization: false,

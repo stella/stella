@@ -29,6 +29,7 @@ import { onSingleClick } from "@/components/billing/single-click";
 import {
   InvoiceRemovalDialogs,
   useInvoiceRemovalStep,
+  WorkOnRemoval,
 } from "@/features/billing/invoice-removal-action";
 import {
   InvoiceActionButton,
@@ -259,7 +260,14 @@ export const InvoiceActions = ({
       <InvoiceTransitionConfirm
         action="void"
         confirmLabel={t("billing.invoices.voidInvoice")}
-        description={t("billing.invoices.confirmVoid")}
+        description={
+          <>
+            {t("billing.invoices.confirmVoid")}
+            <span className="mt-2 block">
+              <WorkOnRemoval work={invoice.workOnRemoval} />
+            </span>
+          </>
+        }
         onOpenChange={openChange}
         open={dialog === "void"}
         title={t("billing.invoices.voidTitle")}

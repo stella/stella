@@ -1318,6 +1318,7 @@ export type PendingUploadPurposeData =
     }
   | {
       type: "entity_version";
+      expectedPropertyId?: SafeId<"property"> | undefined;
       entityId: SafeId<"entity">;
       /**
        * Final object id reserved by trusted server-side writers. Persisting it

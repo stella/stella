@@ -50,11 +50,6 @@ export default {
           "Reads the member again when the server starts their chat work.",
       },
       {
-        path: "apps/api/src/lib/flows/start-automated-flow-run.ts",
-        reason:
-          "Reads a flow's author again before a schedule or an upload starts a run.",
-      },
-      {
         path: "apps/api/src/lib/push/timer-activity-actions.ts",
         reason: "Admits the member a Lock Screen timer key names.",
       },

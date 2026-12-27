@@ -19,7 +19,7 @@ type WrittenComment = CommentContent & {
   id: SafeId<"comment">;
   authorId: string | null;
   authorImage: string | null;
-  /** Null once the author's account is gone. */
+  /** Null when the row policy of `user` hides the author from the reader. */
   authorName: string | null;
   createdAt: string | Date;
   editedAt: string | Date | null;

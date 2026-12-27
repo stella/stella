@@ -254,7 +254,7 @@ export const save = () => {
   });
 });
 
-const MEMBER_RUN_PATH = "apps/api/src/lib/flows/flow-executor.ts";
+const MEMBER_RUN_PATH = "apps/api/src/lib/workflow-queue.ts";
 // Every write in the fixture, reported when no budget or registration covers
 // the file; a rejected registration also reports the program, whose span
 // starts at the first token after the fixture's leading newline.

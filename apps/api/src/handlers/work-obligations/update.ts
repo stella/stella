@@ -25,7 +25,6 @@ import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { reviewGateForTask } from "@/api/lib/flows/review-gate-task";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import {
   ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
@@ -197,29 +196,6 @@ const updateWorkObligation = createSafeHandler(
         new HandlerError({
           status: 400,
           message: "No workflow change provided",
-        }),
-      );
-    }
-
-    // Gate tasks are created together with their immutable step link, so
-    // this ownership preflight cannot turn an existing task into a gate.
-    const reviewGate =
-      body.sourceType === undefined
-        ? undefined
-        : yield* Result.await(
-            safeDb(
-              async (tx) =>
-                await reviewGateForTask(tx, {
-                  workspaceId,
-                  taskEntityId: params.entityId,
-                }),
-            ),
-          );
-    if (reviewGate) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          message: "A workflow review task's source cannot be changed",
         }),
       );
     }

@@ -155,7 +155,7 @@ type InvoiceTransitionConfirmProps = {
   transition: InvoiceTransition;
   action: InvoiceTransitionAction;
   title: string;
-  description: string;
+  description: ReactNode;
   confirmLabel: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;

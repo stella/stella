@@ -67,7 +67,6 @@ import {
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { oweUploadFlows } from "@/api/lib/flows/upload-flows-work";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   type RequestBudget,
@@ -472,10 +471,7 @@ const storeItem = async ({
             name,
             inspected,
             source,
-            afterCreate: async (
-              tx,
-              { entityId, entityVersionId, fileName },
-            ) => {
+            afterCreate: async (tx, { entityId, entityVersionId }) => {
               linkWrite.outcome = await recordLink(tx, {
                 entityId,
                 entityVersionId,
@@ -486,12 +482,6 @@ const storeItem = async ({
                 // The document writer reclaims the rolled-back document's bytes.
                 tx.rollback();
               }
-              await oweUploadFlows(tx, {
-                organizationId: target.organizationId,
-                entityId,
-                workspaceId: target.workspaceId,
-                fileName,
-              });
             },
           }),
         // The hook rolled the creation back: another document holds the item.

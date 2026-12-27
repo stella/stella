@@ -90,9 +90,6 @@
       "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
       "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
       "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
-      "flowRunAwaitingApproval": "A(z) <bdi>{flowName}</bdi> munkafolyamat a jóváhagyására vár",
-      "flowRunCompleted": "A(z) <bdi>{flowName}</bdi> munkafolyamat befejeződött",
-      "flowRunFailed": "A(z) <bdi>{flowName}</bdi> munkafolyamat sikertelen",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
       "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
       "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
@@ -131,18 +128,6 @@
         "comment": {
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
           "title": "Megjegyzések feladatokhoz"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
-          "title": "Jóváhagyások"
-        },
-        "flowRunCompleted": {
-          "description": "Amikor egy Ön által indított munkafolyamat befejeződik.",
-          "title": "Befejezett munkafolyamatok"
-        },
-        "flowRunFailed": {
-          "description": "Amikor egy Ön által indított munkafolyamat sikertelen.",
-          "title": "Sikertelen munkafolyamatok"
         },
         "inboxItemPassedOn": {
           "description": "Amikor valaki továbbad Önnek egy elemet.",
@@ -487,7 +472,7 @@
       "confirmDelete": "Fiók törlésének megerősítése",
       "dangerZone": "Veszélyes zóna",
       "deleteAccount": "Fiók törlése",
-      "deleteAccountConfirmDescription": "Biztosan törölni szeretné a fiókját? A hozzáférést végleg elveszíti.",
+      "deleteAccountConfirmDescription": "Végleg elveszíti a hozzáférést. A dokumentumok nem mentett módosításai is törlődnek, kivéve, ha jogi megőrzés vonatkozik rájuk. Előbb töltse le, amit meg szeretne tartani.",
       "deleteAccountConfirmationLabel": "A folytatáshoz írja be ezt a kifejezést",
       "deleteAccountConfirmationPhrase": "A törlés visszafordíthatatlan.",
       "deleteAccountOtpDescription": "Küldtünk egy 6 jegyű ellenőrző kódot az e-mail címére. A törlés megerősítéséhez adja meg alább.",
@@ -731,8 +716,11 @@
     "organization": {
       "aiClientsAllMembers": "Minden tag",
       "aiClientsAllMembersHint": "Azok a tagok, akiknek a fenti táblázat AI-asszisztensek oszlopában engedélyt ad, a hozzáférés korlátozása után is megtartják a kapcsolataikat.",
+      "aiClientsAllMembersMenuHint": "A tag fenti … menüjében válassza az „AI-asszisztenseket csatlakoztathat” lehetőséget. A hozzáférés korlátozásakor a kiválasztott tagok kapcsolatai megmaradnak.",
       "aiClientsAllowedMembers": "Csak az Ön által engedélyezett tagok",
       "aiClientsAllowedMembersHint": "A tagoknak a fenti táblázat AI-asszisztensek oszlopában adhat engedélyt. Az engedély nélküli tagok elveszítik az általuk csatlakoztatott AI-asszisztenseket.",
+      "aiClientsAllowedMembersMenuHint": "A tag fenti … menüjében válassza az „AI-asszisztenseket csatlakoztathat” lehetőséget. A jelölés törlésével megszakad az adott tag asszisztenseinek kapcsolata.",
+      "aiClientsCanConnect": "AI-asszisztenseket csatlakoztathat",
       "aiClientsDisconnected": "{count, plural, one {# AI-asszisztens-kapcsolat bontva.} other {# AI-asszisztens-kapcsolat bontva.}}",
       "aiClientsLimitConfirm": "Hozzáférés korlátozása",
       "aiClientsLimitDescription": "{count, plural, =0 {Egy tag sem veszít el AI-asszisztens-kapcsolatot.} one {# engedély nélküli tag elveszíti az általa csatlakoztatott AI-asszisztenseket.} other {# engedély nélküli tag elveszíti az általuk csatlakoztatott AI-asszisztenseket.}} Az új tagoknak nincs engedélyük, amíg Ön meg nem adja.",

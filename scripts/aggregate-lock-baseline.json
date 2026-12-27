@@ -1929,30 +1929,6 @@
     "reason": "builder-for in apps/api/src/lib/files/pdf-signing/sessions.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/lib/flows/flow-executor.ts",
-    "fingerprint": "4205677a801602cbae5cd9abf5540fb2e84f83756efca8be7487f2a1fb9e99b9",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/flows/flow-executor.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/flows/flow-executor.ts",
-    "fingerprint": "6f45b0e7a54052216a8316e7653dc6f16afcd26a3cc5d76817405e295c2630f2",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/flows/flow-executor.ts: Existing acquisition sequence; migrate together with its aggregate order."
-  },
-  {
-    "file": "apps/api/src/lib/flows/flow-executor.ts",
-    "fingerprint": "7b68339b9938edefa5feb232158410a3a4a89eded394112e1856f02013729f82",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/flows/flow-executor.ts: Existing acquisition sequence; migrate together with its aggregate order."
-  },
-  {
-    "file": "apps/api/src/lib/flows/flow-executor.ts",
-    "fingerprint": "afcbc54f956c5b2643a73d58385c3424e9b4a1d350bf2be2ad00d91ca4437137",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/flows/flow-executor.ts: Existing acquisition sequence; migrate together with its aggregate order."
-  },
-  {
     "file": "apps/api/src/lib/folio-collab-rooms.ts",
     "fingerprint": "d53a5c64637fa37ff3d4e55a897c12382cbe89c79b63bb0a2897797d33313c43",
     "count": 1,

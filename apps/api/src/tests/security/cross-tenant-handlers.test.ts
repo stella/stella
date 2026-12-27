@@ -82,7 +82,6 @@ import {
   entityViews,
   featureEnrolments,
   fields,
-  flowDefinitions,
   invoiceLines,
   invoices,
   legalLists,
@@ -263,8 +262,6 @@ import listEntityViews from "@/api/handlers/entity-views/list";
 import readExpenses from "@/api/handlers/expenses/list";
 import updateCellMetadata from "@/api/handlers/fields/cell-metadata/update";
 import { readEmailHtmlPreviewHandler } from "@/api/handlers/files/get";
-import getFlowDefinition from "@/api/handlers/flows/get";
-import listFlowDefinitions from "@/api/handlers/flows/list";
 import listInbox from "@/api/handlers/inbox/list";
 import monthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import createInvoice from "@/api/handlers/invoices/create";
@@ -612,9 +609,6 @@ const entityViewB = toSafeId<"workspaceView">(
 let auditLogB: SafeId<"auditLog">;
 const documentTypeB = toSafeId<"documentType">(
   "22222222-2222-4222-8222-2222222229a2",
-);
-const flowDefinitionB = toSafeId<"flowDefinition">(
-  "22222222-2222-4222-8222-2222222229a3",
 );
 const playbookDefinitionB = toSafeId<"playbookDefinition">(
   "22222222-2222-4222-8222-2222222229a4",
@@ -4650,29 +4644,6 @@ const isolationCases: IsolationCase[] = [
     expectPositive: (result) => expect(result).toEqual({ success: true }),
   },
   {
-    name: "flows list",
-    runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(listFlowDefinitions, workspaceA, { query: {} }),
-    runBPositive: async ({ workspaceB }) =>
-      await runHandler(listFlowDefinitions, workspaceB, { query: {} }),
-    expectDenied: (result) => expectPageExcludesId(result, flowDefinitionB),
-    expectPositive: (result) => expectPageContainsId(result, flowDefinitionB),
-  },
-  {
-    name: "flow read by id",
-    runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(getFlowDefinition, workspaceA, {
-        params: { flowId: flowDefinitionB },
-      }),
-    runBPositive: async ({ workspaceB }) =>
-      await runHandler(getFlowDefinition, workspaceB, {
-        params: { flowId: flowDefinitionB },
-      }),
-    expectDenied: expectStatus(404),
-    expectPositive: (result) =>
-      expectRecordFieldEquals(result, "id", flowDefinitionB),
-  },
-  {
     name: "organization anonymization blacklist read",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(readAnonymizationBlacklist, workspaceA, {}),
@@ -6045,14 +6016,6 @@ testState.beforeAll(async () => {
     key: "isolation-contract-b",
     label: "Isolation Contract B",
     sortOrder: 99,
-  });
-  await testDb.insert(flowDefinitions).values({
-    id: flowDefinitionB,
-    organizationId: ids.orgB,
-    name: "Isolation Flow B",
-    steps: [],
-    trigger: { type: "manual" },
-    createdByUserId: ids.userB1,
   });
   await testDb.insert(playbookDefinitions).values({
     id: playbookDefinitionB,
