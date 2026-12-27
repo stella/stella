@@ -1,7 +1,17 @@
+import { useRef } from "react";
+
 import { useSuspenseQuery } from "@tanstack/react-query";
 
-import type { AskUserDraft } from "@stll/api-contract/chat-ask-user-draft";
-import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import {
+  answersInOwnWords,
+  type AskUserDraft,
+  askUserDraftOf,
+} from "@stll/api-contract/chat-ask-user-draft";
+import {
+  useExternalSyncEffect,
+  useLatestCallback,
+  useMountEffect,
+} from "@stll/ui/effects";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import {
@@ -13,6 +23,7 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import type { BuildInterview } from "@/features/chat/build-interview";
 import { isAnswerOnItsWay } from "@/features/chat/chat-question-answers";
+import { askUserCardDrafts } from "@/features/chat/chat-question-drafts";
 import { useHeldChatSnapshot } from "@/features/chat/chat-runtime-registry";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { chatThreadOptions } from "@/features/chat/queries";
@@ -54,11 +65,43 @@ export const BuildQuestions = ({
     (current?.type === "ask-user" &&
       current.toolCallId === question.toolCallId &&
       answer === undefined);
+  const closing = useRef(false);
+  const returnToChat = useLatestCallback(() => {
+    if (closing.current || !pending) {
+      return;
+    }
+    closing.current = true;
+    const { questions, toolCallId } = question;
+    const drafts = askUserCardDrafts.read(toolCallId) ?? {};
+    // Unsent words go to the composer on unmount. Hand only visible
+    // picks back to the card, so the composer can submit them together.
+    const picks = Object.fromEntries(
+      questions.flatMap((item, position) => {
+        const entry = askUserDraftOf(drafts, position);
+        if (!answersInOwnWords(item, entry) && entry.picked.length > 0) {
+          return [[position, { ...entry, text: "" }] as const];
+        }
+        return [];
+      }),
+    );
+    close(picks);
+  });
   useMountEffect(() => {
     useInspectorTabsStore.getState().setMinimized(true);
+    // Opening the builder from the rail is the same handoff as Back.
+    return useInspectorTabsStore.subscribe((state, previous) => {
+      if (
+        previous.minimized &&
+        !state.minimized &&
+        state.activeId === threadId
+      ) {
+        returnToChat();
+      }
+    });
   });
   useExternalSyncEffect(() => {
-    if (!pending) {
+    if (!pending && !closing.current) {
+      closing.current = true;
       close();
     }
   }, [close, pending]);
@@ -70,7 +113,7 @@ export const BuildQuestions = ({
       toolCallId={question.toolCallId}
       questions={question.questions}
       step={step}
-      back={close}
+      back={returnToChat}
       submit={(output) => submit(question.toolCallId, output)}
       keep={(words) =>
         appendParagraphToThread({ scope: "global", threadId }, words)

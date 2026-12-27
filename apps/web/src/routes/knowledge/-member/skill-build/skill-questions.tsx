@@ -143,7 +143,7 @@ export const SkillQuestions = ({
   toolCallId: string;
   questions: readonly AskUserQuestion[];
   step: 0 | 1;
-  back: (picks: Record<number, AskUserDraft>) => void;
+  back: () => void;
   submit: (output: AskUserOutput) => Promise<ChatAnswerDelivery>;
   keep: (words: string) => void;
 }) => {
@@ -206,18 +206,7 @@ export const SkillQuestions = ({
     setAttempted(false);
 
     if (index === 0) {
-      // Unsent words go to the composer on unmount. Hand only visible
-      // picks back to the card, so the composer can submit them together.
-      const picks = Object.fromEntries(
-        questions.flatMap((item, position) => {
-          const entry = askUserDraftOf(drafts, position);
-          if (!answersInOwnWords(item, entry) && entry.picked.length > 0) {
-            return [[position, { ...entry, text: "" }] as const];
-          }
-          return [];
-        }),
-      );
-      back(picks);
+      back();
     } else {
       show(index - 1);
     }

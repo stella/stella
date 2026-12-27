@@ -16,6 +16,8 @@ const { cleanup, fireEvent, render, screen } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { askUserCardDrafts } =
+  await import("@/features/chat/chat-question-drafts");
 const { SkillQuestions } =
   await import("@/routes/knowledge/-member/skill-build/skill-questions");
 afterEach(async () => {
@@ -157,4 +159,12 @@ test("returning from own words starts with only the option just ticked", async (
   expect(answers).toEqual([
     { answers: [{ question: "Files?", selected: ["First"] }] },
   ]);
+});
+
+test("the chat can read just the current picks while the question is open", async () => {
+  const { view } = mount([side]);
+  fireEvent.click(screen.getByText("Landlord"));
+  expect(askUserCardDrafts.read("question")?.[0]?.picked).toEqual(["Landlord"]);
+  await act(async () => view.unmount());
+  expect(askUserCardDrafts.read("question")).toBeUndefined();
 });
