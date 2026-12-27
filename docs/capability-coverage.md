@@ -937,13 +937,13 @@ mechanics, and similar), not gaps in coverage.
 | assistant_chat | 31 |
 | auth_plumbing | 69 |
 | billing_ui | 1 |
-| chat_thread_ui | 64 |
+| chat_thread_ui | 65 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 35 |
 | health_infra | 2 |
 | hosted_billing | 9 |
-| human_confirmation | 5 |
+| human_confirmation | 6 |
 | mcp_transport | 12 |
 | native_device | 6 |
 | native_tool_ui | 28 |
