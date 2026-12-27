@@ -1,3 +1,5 @@
+import { normalizeUnicode } from "@stll/text-normalize";
+
 import { DRAFT_WORDS, withoutMarks } from "@/draft-words";
 import { listedAttachments } from "@/lib/mail-snapshot";
 import type { DraftCheck, MailAddress, MailSnapshot } from "@/types";
@@ -6,8 +8,16 @@ const LANGUAGES = Object.values(DRAFT_WORDS);
 const { en, hu, lt } = DRAFT_WORDS;
 
 /** Letters and digits of any script; `\b` knows only the Latin ones. */
-const WORD_START = String.raw`(?<![\p{L}\p{Nd}])`;
-const WORD_END = String.raw`(?![\p{L}\p{Nd}])`;
+const WORD_START = String.raw`(?<![\p{L}\p{M}\p{Nd}])`;
+const WORD_END = String.raw`(?![\p{L}\p{M}\p{Nd}])`;
+
+/**
+ * The most spaces between two parts of one date. Also used between
+ * the words of a phrase such as "pièce jointe".
+ */
+const MAX_GAP = 8;
+const SPACE = String.raw`[^\S\n]`;
+const GAP = `${SPACE}{1,${MAX_GAP}}`;
 
 /**
  * These endings as one pattern that reads each shared beginning once. The
@@ -28,16 +38,25 @@ const anyEnding = (endings: readonly string[]): string => {
   if (byLetter.size === 0) {
     return "";
   }
-  const branches = [...byLetter].map(
-    ([letter, rest]) =>
-      (letter === "*" ? String.raw`\p{L}*` : letter) + anyEnding(rest),
-  );
+  const branches = [...byLetter].map(([letter, rest]) => {
+    if (letter === "*") {
+      return String.raw`\p{L}*`;
+    }
+    const token = letter === " " ? GAP : letter;
+    return token + anyEnding(rest);
+  });
   return `(?:${branches.join("|")})${endings.includes("") ? "?" : ""}`;
 };
 
 /** One of these words, also written without its marks: "unora" for "února". */
 const anyOf = (words: readonly string[]): string =>
-  anyEnding(words.flatMap((word) => [word, withoutMarks(word)]));
+  anyEnding(
+    words.flatMap((word) => [
+      word,
+      normalizeUnicode(word, "NFD"),
+      withoutMarks(word),
+    ]),
+  );
 
 const ATTACHMENT_PATTERN = new RegExp(
   WORD_START +
@@ -46,13 +65,6 @@ const ATTACHMENT_PATTERN = new RegExp(
   "iu",
 );
 
-/**
- * The most spaces between two parts of one date. Every repetition below has
- * a bound, so each start of a match costs the same however long the text is.
- */
-const MAX_GAP = 8;
-const SPACE = String.raw`[^\S\n]`;
-const GAP = `${SPACE}{1,${MAX_GAP}}`;
 /** The Latin comma and the Arabic one. */
 const COMMA = "[,،]";
 const MAYBE_GAP = `${SPACE}{0,${MAX_GAP}}`;
@@ -84,7 +96,8 @@ const MONTH_NUMBER = String.raw`(?:0?[1-9]|1[0-2])`;
 const NUMERIC_DATE = [
   // "2027. 01. 08." and "8. 1. 2027", also without the year.
   String.raw`\d{4}\.${MAYBE_GAP}${MONTH_NUMBER}\.${MAYBE_GAP}${DAY_NUMBER}(?!\d)`,
-  String.raw`${DAY_NUMBER}\.${GAP}${MONTH_NUMBER}\.(?:${MAYBE_GAP}${YEAR})?`,
+  String.raw`${DAY_NUMBER}\.${MAYBE_GAP}${MONTH_NUMBER}\.${MAYBE_GAP}(?:${YEAR}|\d{2})${WORD_END}`,
+  String.raw`${DAY_NUMBER}\.${GAP}${MONTH_NUMBER}\.`,
   String.raw`\p{Nd}{4}-\p{Nd}{1,2}-\p{Nd}{1,2}${WORD_END}`,
   String.raw`\p{Nd}{1,2}[./-]\p{Nd}{1,2}(?:[./-]\p{Nd}{2,4})?${WORD_END}`,
 ].join("|");
@@ -106,7 +119,8 @@ const DATE_PATTERN = new RegExp(
     ].join("|")})`,
     `${WORD_START}${ANY_MONTH}${GAP}(?:de${GAP})?${YEAR}`,
     `${WORD_START}(?:${anyOf(en.months)}|${WEEKDAY}|${LANGUAGES.flatMap(
-      ({ relativeDays }) => relativeDays,
+      ({ relativeDays }) =>
+        relativeDays.flatMap((day) => [day, normalizeUnicode(day, "NFD")]),
     ).join("|")})${WORD_END}`,
   ].join("|"),
   "giu",
@@ -131,7 +145,7 @@ const BEFORE_WINDOW = 32;
  */
 const isAnotherWord = ({ 0: match, index, input }: RegExpExecArray) => {
   const before = input.slice(Math.max(0, index - BEFORE_WINDOW), index);
-  const word = match.toLowerCase();
+  const word = normalizeUnicode(match, "NFC").toLowerCase();
   if (word === "morgen" || word === "mañana") {
     return MORNING_BEFORE.test(before);
   }
@@ -170,7 +184,9 @@ const getExternalRecipients = ({
 
 /** Whether the text names an attachment ("attached", "v příloze", "anbei"). */
 const mentionsAttachment = (text: string): boolean =>
-  ATTACHMENT_PATTERN.test(text);
+  ATTACHMENT_PATTERN.test(
+    normalizeUnicode(text, "NFC").replaceAll(/[\u064B-\u065F]/gu, ""),
+  );
 
 export const hasAttachmentMention = (snapshot: MailSnapshot): boolean =>
   mentionsAttachment(`${snapshot.subject}\n${snapshot.bodyText}`);

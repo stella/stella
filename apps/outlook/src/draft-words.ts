@@ -38,7 +38,7 @@ const withEndings = (stems: string, endings: string): string[] =>
 
 export const DRAFT_WORDS = {
   en: {
-    attachment: ["attach*", "enclosed"],
+    attachment: ["attach*", "reattach*", "enclosed"],
     months: words(
       "january february march april may june july august september october november december",
     ),
@@ -229,7 +229,7 @@ export const DRAFT_WORDS = {
     relativeDays: words("šodien rīt rītdien parīt"),
   },
   ar: {
-    attachment: words("*مرفق* أرفق* نرفق*"),
+    attachment: words("مرفق* المرفق* بالمرفق* والمرفق* للمرفق* أرفق* نرفق*"),
     months: [
       ...words(
         "يناير فبراير مارس أبريل ابريل إبريل مايو يونيو يوليو أغسطس اغسطس سبتمبر أكتوبر اكتوبر نوفمبر ديسمبر",

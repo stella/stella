@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { UI_LOCALES } from "@stll/locales";
 import type { UiLocale } from "@stll/locales";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import { runReplyChecks } from "@/checks";
 import type { MailSnapshot } from "@/types";
@@ -242,4 +243,27 @@ describe.each(UI_LOCALES)("a draft in %s", (locale) => {
     ).filter((weekday) => datesIn(weekday)[0] !== weekday);
     expect(missed).toEqual([]);
   });
+});
+
+test("recognizes attachments with spaces, marks and prefixes", () => {
+  for (const draft of [
+    "I reattached the form.",
+    normalizeUnicode("V příloze.", "NFD"),
+    "Voir la pièce\u00a0jointe.",
+    "تجدون المُرفَق.",
+  ]) {
+    expect(namesAttachment(draft)).toBe(true);
+  }
+  expect(namesAttachment(`${"مرفق".repeat(10_000)}2`)).toBe(false);
+});
+
+test("keeps the spelling, marks and year of every date", () => {
+  for (const date of [
+    normalizeUnicode("8. März 2027", "NFD"),
+    "غداً",
+    "8.1. 2027",
+    "8. 1. 27",
+  ]) {
+    expect(datesIn(date)).toEqual([date]);
+  }
 });
