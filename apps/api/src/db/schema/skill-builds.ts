@@ -69,6 +69,8 @@ export const skillBuilds = p.pgTable(
     sources: jsonb().$type<SkillBuildSource[]>().notNull().default([]),
     folders: jsonb().$type<SkillBuildFolderEntry[]>().notNull().default([]),
     checks: jsonb().$type<SkillBuildCheck[]>().notNull().default([]),
+    // A check may precede the first save of the skill.
+    checkedAt: timestamptz("checked_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },

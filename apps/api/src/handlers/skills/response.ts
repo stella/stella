@@ -158,6 +158,9 @@ const UNPROJECTED_AGENT_SKILL_COLUMNS = [
   "updatedBy",
   // A read answers with the opaque `copyVersion` this count is part of.
   "copyWrites",
+  // Only the citation summary reads these. A prior hash stays private.
+  "citationsCheckedAt",
+  "citationsCheckedHash",
 ] as const satisfies readonly (keyof AgentSkillProjectionRow)[];
 
 // Totality guard, bidirectional: every schema column must be projected onto

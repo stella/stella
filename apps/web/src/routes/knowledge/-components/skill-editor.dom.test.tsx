@@ -534,7 +534,7 @@ const mount = ({
   client.setQueryData(
     skillCitationCheckOptions(user.activeOrganizationId, user.id, SKILL_ID)
       .queryKey,
-    { state: "checked" },
+    { state: "checked", check: null },
   );
   client.setQueryData(
     skillMonitorOptions(user.activeOrganizationId, user.id, SKILL_ID, 30)
@@ -590,7 +590,7 @@ const mount = ({
           );
         }
         if (pathname.endsWith("/citation-check")) {
-          return Response.json({ state: "checked" });
+          return Response.json({ state: "checked", check: null });
         }
         if (pathname === `/v1/skills/${SKILL_ID}/export`) {
           downloads.push(new URL(request.url).searchParams.get("format") ?? "");
@@ -920,6 +920,33 @@ test("a refused invocation change snaps back to the saved setting", async () => 
       messages.knowledge.agentSkills.settingsPage.auto,
     );
   });
+});
+
+test("a check shows its date and follows the copy on screen", async () => {
+  const { client } = mount({ opensText: false });
+  const { overview } = messages.knowledge.agentSkills;
+  const checkedAt = "2026-03-05T12:00:00.000Z";
+  client.setQueryData(
+    skillCitationCheckOptions(user.activeOrganizationId, user.id, SKILL_ID)
+      .queryKey,
+    { state: "checked", check: { checkedAt, currentContentHash: "hash" } },
+  );
+  await screen.findByText(overview.citationsAtBuild);
+  expect(await screen.findByText(/2026/u, { selector: "time" })).toBeTruthy();
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  client.setQueryData(
+    key,
+    (current) => current && { ...current, contentHash: "new" },
+  );
+  await screen.findByText(overview.citationsChanged);
+  expect(screen.queryByText(overview.citationsAtBuild)).toBeNull();
+  const read = screen.getByRole("button", { name: overview.citationsRead });
+  fireEvent.click(read);
+  await screen.findByRole("button", { expanded: true, name: overview.text });
 });
 
 test("switching off a published skill replaces its availability claim", async () => {

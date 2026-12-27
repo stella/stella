@@ -31,6 +31,10 @@ const getSkillCitationCheck = createSafeRootHandler(
       safeDb((tx) =>
         tx
           .select({
+            checkedAt: agentSkills.citationsCheckedAt,
+            currentContentHash: sql<
+              string | null
+            >`case when ${agentSkills.citationsCheckedHash} = ${agentSkills.contentHash} then ${agentSkills.contentHash} end`,
             state: sql<SkillCitationCheckState | null>`public.stella_skill_citation_check_state(${agentSkills.id})`,
           })
           .from(agentSkills)
@@ -53,7 +57,18 @@ const getSkillCitationCheck = createSafeRootHandler(
         }),
       );
     }
-    return Result.ok({ state: skill.state });
+    return Result.ok({
+      state: skill.state,
+      check:
+        skill.checkedAt === null ||
+        skill.state === null ||
+        skill.state === "not_checked"
+          ? null
+          : {
+              checkedAt: skill.checkedAt.toISOString(),
+              currentContentHash: skill.currentContentHash,
+            },
+    });
   },
 );
 

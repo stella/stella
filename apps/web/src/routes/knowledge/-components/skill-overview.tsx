@@ -21,6 +21,7 @@ import { SkillMark } from "@stll/ui/skill-mark";
 import { cn } from "@stll/ui/utils";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillMonitorOptions } from "@/lib/knowledge/queries";
 import { skillBlindTestsOptions } from "@/lib/knowledge/skill-blind-test-queries";
@@ -42,6 +43,8 @@ type SkillOverviewProps = {
   boundWorkspaceId: string | null;
   /** Whether the reader may see the skill's record. */
   canViewRecord: boolean;
+  contentHash: string;
+  editingText: boolean;
   description: string;
   detailsOpen: boolean;
   enabled: boolean;
@@ -74,6 +77,8 @@ export const SkillOverview = ({
   boundClientId,
   boundWorkspaceId,
   canViewRecord,
+  contentHash,
+  editingText,
   description,
   detailsOpen,
   enabled,
@@ -122,6 +127,7 @@ export const SkillOverview = ({
           <TestRow onOpen={() => onOpen("tests")} skillId={skillId} />
         )}
         <CitationsRow
+          contentHash={editingText ? null : contentHash}
           onRead={detailsOpen ? null : onToggleDetails}
           skillId={skillId}
         />
@@ -264,9 +270,11 @@ const TestRow = ({
 };
 
 const CitationsRow = ({
+  contentHash,
   onRead,
   skillId,
 }: {
+  contentHash: string | null;
   /** Opens the text; null while it is open. */
   onRead: (() => void) | null;
   skillId: string;
@@ -277,6 +285,7 @@ const CitationsRow = ({
     useQuery(skillCitationCheckOptions(activeOrganizationId, userId, skillId)),
   );
   useQueryViewError(view, "SkillOverview:citations");
+  const format = useFormatter();
   const tCreate = useTranslations("knowledge.agentSkills.create");
   if (view.type !== "items" || view.refetchError !== undefined) {
     return (
@@ -287,18 +296,37 @@ const CitationsRow = ({
     return null;
   }
   const { key, tone } = CITATIONS[view.items.state];
+  const check = view.items.check ?? null;
+  const changed =
+    check !== null &&
+    (contentHash === null || contentHash !== check.currentContentHash);
+  const dated =
+    check === null ? null : (
+      <ListItemDescription variant="paragraph">
+        <time dateTime={check.checkedAt}>
+          {tOverview("lastCheck", {
+            date: format.dateTime(new Date(check.checkedAt), {
+              dateStyle: "long",
+            }),
+          })}
+        </time>
+      </ListItemDescription>
+    );
   return (
     <OverviewRow
       action={
-        key === "citationsSome" && onRead !== null ? (
+        onRead !== null ? (
           <Button onClick={onRead} size="sm" variant="outline">
             {tOverview("citationsRead")}
           </Button>
         ) : undefined
       }
-      title={tOverview(key)}
-      tone={tone}
+      title={tOverview(changed ? "citationsChanged" : key)}
+      tone={
+        changed || (tone === "success" && check === null) ? "neutral" : tone
+      }
     >
+      {dated}
       {key === "citationsSome" && (
         <ListItemDescription variant="paragraph">
           {tOverview("citationsSomeBody")}

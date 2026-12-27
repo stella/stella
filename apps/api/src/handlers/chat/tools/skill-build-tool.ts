@@ -284,6 +284,8 @@ const UNPROJECTED_SKILL_BUILD_COLUMNS = [
   "userId",
   // `updatedAt` is what a change is based on; the start date decides nothing.
   "createdAt",
+  // The skill page dates the result. The tool works from the checks themselves.
+  "checkedAt",
 ] as const satisfies readonly (keyof SkillBuildRow)[];
 
 /** Picked out of `checks`, which itself carries only counts. */
