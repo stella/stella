@@ -135,6 +135,14 @@ export type HandlerErrorUnsavedText = {
   | { kind: "recovery-draft"; columnName: string }
 );
 
+/**
+ * The task links a move would remove. A client asks the person and repeats the
+ * move with this number.
+ */
+export type HandlerErrorTaskLinks = {
+  count: number;
+};
+
 /** A rejected input and its field path. */
 export type HandlerErrorValidationIssue = {
   path: string;
@@ -207,6 +215,9 @@ export type SafeErrorBody = {
   /** The text a request would have removed (see HandlerErrorUnsavedText).
    *  Optional everywhere. */
   unsavedText?: HandlerErrorUnsavedText;
+  /** The task links a move would remove (see HandlerErrorTaskLinks).
+   *  Optional everywhere. */
+  taskLinks?: HandlerErrorTaskLinks;
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

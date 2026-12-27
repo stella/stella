@@ -46,7 +46,7 @@ globalThis.fetch = Object.assign(
 );
 
 const { act } = await import("react");
-const { cleanup, fireEvent, render, waitFor } =
+const { cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -667,6 +667,162 @@ test("a replacement cannot resubmit a moved source but may transfer a refused si
       deleteSource: false,
       targetParentId: null,
     });
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+const linksRefusal = (count: number) =>
+  Response.json(
+    {
+      code: "entity_transfer_drops_task_links",
+      message: "Raw server details",
+      taskLinks: { count },
+    },
+    { status: 409 },
+  );
+
+/** Answers a move with the links it would drop until that number is confirmed. */
+const linkedTo = (counts: Record<string, number>) => async () => {
+  const body = transfers.at(-1);
+  if (typeof body !== "object" || body === null || !("entityId" in body)) {
+    return expect.unreachable("A transfer names its item");
+  }
+  const count = counts[String(body.entityId)] ?? 0;
+  const confirmed =
+    "confirmedTaskLinks" in body ? Number(body.confirmedTaskLinks) : 0;
+  return count > confirmed
+    ? linksRefusal(count)
+    : Response.json({ entityId: "moved-item" });
+};
+
+test("a move asks before it drops task links, and leaves the item when the answer is no", async () => {
+  const { view, queryClient, click, submit } = await renderTransfer([
+    "first-item",
+  ]);
+  const labels = messages.workspaces.copyToMatter;
+  transferResponse = linkedTo({ "first-item": 2 });
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await waitFor(() =>
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
+    );
+    click(labels.moveOption);
+    click(labels.moveButton);
+    const asked = await waitFor(() => view.getByRole("alertdialog"));
+    expect(asked.textContent).toContain("2 task links");
+    expect(transfers).toHaveLength(1);
+    expect(transfers.at(0)).not.toHaveProperty("confirmedTaskLinks");
+
+    const answer = async (name: string) => {
+      const dialog = await waitFor(() => view.getByRole("alertdialog"));
+      fireEvent.click(within(dialog).getByRole("button", { name }));
+      await waitFor(() =>
+        expect(view.queryByRole("alertdialog") === null).toBe(true),
+      );
+    };
+    await answer(messages.common.cancel);
+    expect(transfers).toHaveLength(1);
+    expect(add).not.toHaveBeenCalled();
+    expect(view.queryByText(labels.title) === null).toBe(false);
+
+    click(labels.moveButton);
+    await answer(labels.moveButton);
+    await waitFor(() =>
+      expect(view.queryByText(labels.title) === null).toBe(true),
+    );
+    expect(transfers).toHaveLength(3);
+    expect(transfers.at(-1)).toMatchObject({
+      entityId: "first-item",
+      deleteSource: true,
+      targetWorkspaceId: "target-matter",
+      confirmedTaskLinks: 2,
+    });
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "success" }),
+    );
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("several items ask once with the total, and only the linked ones are sent again", async () => {
+  const { view, queryClient, click, submit } = await renderTransfer([
+    "first-item",
+    "second-item",
+    "third-item",
+  ]);
+  const labels = messages.workspaces.copyToMatter;
+  transferResponse = linkedTo({ "first-item": 1, "third-item": 2 });
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await waitFor(() =>
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
+    );
+    click(labels.moveOption);
+    click(labels.moveButton);
+    const asked = await waitFor(() => view.getByRole("alertdialog"));
+    expect(transfers).toHaveLength(3);
+    expect(asked.textContent).toContain("3 task links");
+    expect(asked.textContent).toContain("first-item: 1 task link");
+    expect(asked.textContent).toContain("third-item: 2 task links");
+    expect(asked.textContent).not.toContain("second-item");
+
+    fireEvent.click(
+      within(asked).getByRole("button", { name: labels.moveButton }),
+    );
+    await waitFor(() =>
+      expect(view.queryByText(labels.title) === null).toBe(true),
+    );
+    expect(transfers).toHaveLength(5);
+    expect(transfers.at(3)).toMatchObject({
+      entityId: "first-item",
+      confirmedTaskLinks: 1,
+    });
+    expect(transfers.at(4)).toMatchObject({
+      entityId: "third-item",
+      confirmedTaskLinks: 2,
+    });
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("a move whose dialog is gone reports the task links instead of asking", async () => {
+  const { view, queryClient, click, submit } = await renderTransfer([
+    "first-item",
+  ]);
+  const labels = messages.workspaces.copyToMatter;
+  const response = Promise.withResolvers<Response>();
+  transferResponse = async () => await response.promise;
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await waitFor(() =>
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
+    );
+    click(labels.moveOption);
+    click(labels.moveButton);
+    await waitFor(() => expect(transfers).toHaveLength(1));
+    fireEvent.click(view.getByTestId("replace-dialog"));
+    await act(async () => {
+      response.resolve(linksRefusal(2));
+    });
+    await waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "error",
+          description: expect.stringContaining("2 task links"),
+        }),
+      ),
+    );
+    expect(view.queryByRole("alertdialog") === null).toBe(true);
   } finally {
     add.mockRestore();
     view.unmount();

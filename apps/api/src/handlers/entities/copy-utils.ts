@@ -22,6 +22,7 @@ import {
   type RetainedRecoveryDraft,
   sameRecoveryDrafts,
 } from "@/api/handlers/entities/recovery-drafts/transfer";
+import { refuseDroppedTaskLinks } from "@/api/handlers/entities/task-links-refusal";
 import { refuseUnsavedText } from "@/api/handlers/entities/unsaved-text-refusal";
 import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -884,6 +885,7 @@ type CopyEntitiesProps = {
         sourceWorkspaceId: SafeId<"workspace">;
         sourceSnapshot: EntitySnapshot[];
         savedText: MovedSavedText;
+        confirmedTaskLinks: number | undefined;
       };
   fieldMapping:
     { type: "omit" } | { type: "single"; sourceFieldId: SafeId<"field"> };
@@ -1158,6 +1160,7 @@ type ValidateMoveSourceOptions = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   savedText: MovedSavedText;
+  confirmedTaskLinks: number | undefined;
 };
 
 export const validateMoveSourceReadLimits = async ({
@@ -1244,6 +1247,7 @@ const validateMoveSourceRows = async ({
   organizationId,
   userId,
   savedText,
+  confirmedTaskLinks,
 }: ValidateMoveSourceOptions): Promise<Result<void, HandlerError>> => {
   const sourceIds = sourceSnapshot.map(({ id }) => id);
   const expectedVersionIds = new Set(
@@ -1377,7 +1381,12 @@ const validateMoveSourceRows = async ({
       }),
     );
   }
-  return Result.ok();
+  // A new link needs a key lock on both ends, which the source locks exclude.
+  const droppedLinks = await refuseDroppedTaskLinks({
+    ...documents,
+    confirmedTaskLinks,
+  });
+  return droppedLinks === null ? Result.ok() : Result.err(droppedLinks);
 };
 
 type ValidateCopyTargetOptions = {
@@ -1959,6 +1968,7 @@ export const copyEntities = async ({
       organizationId,
       userId,
       savedText: transfer.savedText,
+      confirmedTaskLinks: transfer.confirmedTaskLinks,
     });
     if (Result.isError(sourceValidated)) {
       return sourceValidated;

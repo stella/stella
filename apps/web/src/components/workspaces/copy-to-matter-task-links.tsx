@@ -1,0 +1,83 @@
+import { useTranslations } from "use-intl";
+
+import {
+  AlertDialog,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
+import { Button } from "@stll/ui/button";
+
+import { useShowMoreLabel } from "@/components/capped-items";
+import type { LinkedItem } from "@/components/workspaces/copy-to-matter-dialog.logic";
+import { TransferFailures } from "@/components/workspaces/copy-to-matter-failures";
+
+type TaskLinksConfirmationProps = {
+  /** The items the server left in place, each with the links it would lose. */
+  items: readonly LinkedItem[];
+  /** The dialog behind the question already names a single item. */
+  named: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+};
+
+/** Asks before a move removes the links between the moved items and tasks. */
+export const TaskLinksConfirmation = ({
+  items,
+  named,
+  onCancel,
+  onConfirm,
+}: TaskLinksConfirmationProps) => {
+  const t = useTranslations();
+  const showMore = useShowMoreLabel();
+  return (
+    <AlertDialog
+      onOpenChange={(open) => {
+        if (!open) {
+          onCancel();
+        }
+      }}
+      open
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t("workspaces.copyToMatter.taskLinksTitle")}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("workspaces.copyToMatter.taskLinksDescription", {
+              count: items.reduce(
+                (total, { confirmedTaskLinks }) => total + confirmedTaskLinks,
+                0,
+              ),
+            })}
+            {!named && (
+              <TransferFailures
+                failures={items.map(
+                  ({ entityId, entityName, confirmedTaskLinks }) => ({
+                    entityId,
+                    entityName,
+                    reason: t("workspaces.copyToMatter.taskLinksCount", {
+                      count: confirmedTaskLinks,
+                    }),
+                  }),
+                )}
+                showMore={showMore}
+              />
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button onClick={onCancel} variant="ghost">
+            {t("common.cancel")}
+          </Button>
+          <Button onClick={onConfirm}>
+            {t("workspaces.copyToMatter.moveButton")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+};

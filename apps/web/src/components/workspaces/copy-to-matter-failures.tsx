@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { HandlerErrorUnsavedText } from "@stll/api-contract/handler-refusal";
+import type {
+  HandlerErrorTaskLinks,
+  HandlerErrorUnsavedText,
+} from "@stll/api-contract/handler-refusal";
 import { CappedItems } from "@stll/ui/capped-items";
 
 import {
@@ -14,6 +17,7 @@ const MAX_DISPLAYED_FAILURES = 3;
 /** The body of a refused transfer; null when no answer arrived. */
 type TransferRefusal = {
   message: string;
+  taskLinks?: HandlerErrorTaskLinks | undefined;
   unsavedText?: HandlerErrorUnsavedText | undefined;
 } | null;
 
@@ -21,6 +25,12 @@ type TransferRefusal = {
 export const useTransferRefusalReason = () => {
   const t = useTranslations();
   return (refusal: TransferRefusal): string => {
+    if (refusal?.taskLinks !== undefined) {
+      return t(
+        "workspaces.copyToMatter.taskLinksNotConfirmed",
+        refusal.taskLinks,
+      );
+    }
     const unsavedText = refusal?.unsavedText;
     if (unsavedText === undefined) {
       return t(getCopyToMatterErrorKey(refusal));

@@ -7,7 +7,7 @@ export type ReleasedOperations<
   AdditionalCode extends string,
   OpenValue,
   AdditionalDiagnosticCode extends string,
-  AdditionalUnsavedText,
+  AdditionalRefusalFields,
 > = {
   v1: {
     contacts: {
@@ -22,7 +22,7 @@ export type ReleasedOperations<
           response: Refusals<
             AdditionalCode,
             AdditionalDiagnosticCode,
-            AdditionalUnsavedText
+            AdditionalRefusalFields
           > & {
             200: {
               id: SafeId<"contact">;
@@ -154,7 +154,7 @@ export type ReleasedOperations<
           response: Refusals<
             AdditionalCode,
             AdditionalDiagnosticCode,
-            AdditionalUnsavedText
+            AdditionalRefusalFields
           > & {
             200:
               | string
@@ -203,7 +203,7 @@ export type ReleasedOperations<
             response: Refusals<
               AdditionalCode,
               AdditionalDiagnosticCode,
-              AdditionalUnsavedText
+              AdditionalRefusalFields
             > & {
               200: {
                 covered: boolean;
@@ -225,7 +225,7 @@ export type ReleasedOperations<
                   response: Refusals<
                     AdditionalCode,
                     AdditionalDiagnosticCode,
-                    AdditionalUnsavedText
+                    AdditionalRefusalFields
                   > & {
                     200:
                       | ReadableStream<
@@ -246,7 +246,7 @@ export type ReleasedOperations<
                   response: Refusals<
                     AdditionalCode,
                     AdditionalDiagnosticCode,
-                    AdditionalUnsavedText
+                    AdditionalRefusalFields
                   > & {
                     200: Preparing | Running | Transcript<OpenValue>;
                   };
@@ -308,12 +308,22 @@ type Refusals<C extends string, D extends string, U> = Record<
   Refusal<C, D, U>
 > & { 422: InvalidRequest | Refusal<C, D, U> };
 
+// The comparison is exact: an intersection differs from the same flat object.
+type Flat<T> = { [K in keyof T]: T[K] };
+
 type Refusal<
   AdditionalCode extends string,
   AdditionalDiagnosticCode extends string,
-  AdditionalUnsavedText,
+  AdditionalRefusalFields,
+> = Flat<
+  AdditionalRefusalFields &
+    ReleasedRefusal<AdditionalCode, AdditionalDiagnosticCode>
+>;
+
+type ReleasedRefusal<
+  AdditionalCode extends string,
+  AdditionalDiagnosticCode extends string,
 > = {
-  unsavedText?: AdditionalUnsavedText;
   providerDiagnostic?: Diagnostic<AdditionalDiagnosticCode>;
   code?: ReleasedCode | AdditionalCode;
   message: string;
