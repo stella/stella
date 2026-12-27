@@ -474,6 +474,7 @@ export type SettingsPageLabelKey =
 /** The name of a page, or of a setting on one. */
 export type SettingsLabelKey =
   | SettingsPageLabelKey
+  | LinkedPage["finds"][number]["labelKey"]
   | SettingsPageEntry["finds"][number]["labelKey"]
   | SettingsDetail["finds"][number]["labelKey"];
 
