@@ -1047,7 +1047,7 @@
         "failed": "Vēlreiz atveriet atsauci, lai pārbaudītu pašreizējo tekstu.",
         "mark": "Tas ir pareizi",
         "missing": "stella rīcībā nav šī avota kopijas.",
-        "pending": "Jāpārbauda: {count}",
+        "pending": "{count, plural, zero {Jāpārbauda # atsauču} one {Jāpārbauda # atsauce} other {Jāpārbauda # atsauces}}",
         "source": "Avotā",
         "title": "Pārbaudīt atsauces",
         "total": "Pārbaudīts: {count}",

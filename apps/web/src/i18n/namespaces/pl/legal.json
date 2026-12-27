@@ -1047,7 +1047,7 @@
         "failed": "Otwórz cytowanie ponownie, aby sprawdzić aktualny tekst.",
         "mark": "Zgadza się",
         "missing": "stella nie ma kopii tego źródła.",
-        "pending": "{count, plural, one {# cytat do sprawdzenia} few {# cytaty do sprawdzenia} other {# cytatów do sprawdzenia}}",
+        "pending": "{count, plural, one {# cytat do sprawdzenia} few {# cytaty do sprawdzenia} many {# cytatów do sprawdzenia} other {# cytatu do sprawdzenia}}",
         "source": "W źródle",
         "title": "Sprawdź cytowania",
         "total": "Sprawdzono: {count}",

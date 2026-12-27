@@ -1047,7 +1047,7 @@
         "failed": "Nyissa meg újra a hivatkozást az aktuális szöveg ellenőrzéséhez.",
         "mark": "Helyes",
         "missing": "A stella nem rendelkezik a forrás másolatával.",
-        "pending": "{count} ellenőrizendő idézet",
+        "pending": "{count, plural, one {Egy idézet ellenőrzésre vár} other {# idézet ellenőrzésre vár}}",
         "source": "A forrásban",
         "title": "Hivatkozások ellenőrzése",
         "total": "{count} ellenőrizve",

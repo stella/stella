@@ -1047,7 +1047,7 @@
         "failed": "Atverkite nuorodą dar kartą ir patikrinkite dabartinį tekstą.",
         "mark": "Teisinga",
         "missing": "stella neturi šio šaltinio kopijos.",
-        "pending": "Liko patikrinti: {count}",
+        "pending": "{count, plural, one {Liko patikrinti # citatą} few {Liko patikrinti # citatas} many {Liko patikrinti # citatos} other {Liko patikrinti # citatų}}",
         "source": "Šaltinyje",
         "title": "Tikrinti nuorodas",
         "total": "Patikrinta: {count}",
