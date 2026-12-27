@@ -8,6 +8,7 @@ import {
 } from "@stll/ui/setup-screen-checks";
 
 import { CATALOGS } from "@/i18n/catalogs";
+import { signInWindow } from "@/i18n/langs/cs.json";
 
 import { answerJson, openTaskPane } from "./task-pane";
 
@@ -118,9 +119,21 @@ test.describe("the sign-in window", () => {
       width: WIDTH,
     });
     await page.goto(new URL("/auth/start.html", page.url()).href);
-    await expect(
-      page.getByText(CATALOGS.cs.signInWindow.invalidLink),
-    ).toBeVisible();
+    await expect(page.getByText(signInWindow.invalidLink)).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "cs");
+    // It only passes the sign-in on, so it carries none of the pane's texts.
+    const code = await page.evaluate(async () => {
+      const files = [...document.scripts].map(({ src }) => src).filter(Boolean);
+      return await Promise.all(
+        files.map(
+          async (file) =>
+            await (
+              await fetch(file, { signal: AbortSignal.timeout(10_000) })
+            ).text(),
+        ),
+      );
+    });
+    expect(code.join("")).toContain(signInWindow.invalidLink);
+    expect(code.join("")).not.toContain(CATALOGS.cs.outlook.signInTitle);
   });
 });
