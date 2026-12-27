@@ -698,6 +698,7 @@
       "moveOption": "Presunúť (vymazať originál)",
       "moved": "Presunuté do spisu",
       "noOtherMatters": "Žiadne ďalšie spisy nie sú k dispozícii",
+      "notMovedCount": "{count, plural, one {# položka nebola presunutá} few {# položky neboli presunuté} many {# položky nebolo presunutých} other {# položiek nebolo presunutých}}",
       "operation": "Operácia",
       "rootFolder": "(Koreňový priečinok)",
       "sourceChanged": "Položka sa počas presunu zmenila. Skúste to znova.",
@@ -705,10 +706,16 @@
       "sourceInUse": "Položka sa práve používa. Dokončite spracovanie, úpravy, spoluprácu alebo podpisovanie a skúste to znova.",
       "sourceListItem": "Táto položka patrí do zoznamu, preto ju nemožno skopírovať ani presunúť. Vytvorte ju v zozname, kde ju potrebujete.",
       "sourceReferenced": "Táto položka je prepojená s časovými záznamami alebo výdavkami a nedá sa presunúť.",
+      "sourceUnavailable": "Túto položku teraz nemožno presunúť. Môžete ju namiesto toho skopírovať.",
       "sourceVersionLimit": "Táto položka má príliš veľa verzií alebo hodnôt polí a nedá sa presunúť.",
       "targetFolder": "Cieľový priečinok (voliteľné)",
       "targetMatter": "Cieľový spis",
-      "title": "Kopírovať do spisu"
+      "title": "Kopírovať do spisu",
+      "unsavedColleagueDraft": "{editorName} má v dokumente \"{documentName}\" úpravy, ktoré nie sú uložené ako verzia. Požiadajte o ich uloženie alebo zahodenie a potom dokument presuňte znova.",
+      "unsavedOwnDesktopEdit": "Vaše úpravy dokumentu \"{documentName}\" z desktopovej aplikácie stella nie sú uložené ako verzia. Dokončite úpravy v aplikácii. Ak to nejde, nahrajte kópiu z počítača ako novú verziu a dokument presuňte neskôr.",
+      "unsavedOwnDraft": "V dokumente \"{documentName}\" máte úpravy, ktoré nie sú uložené ako verzia. Otvorte ho, úpravy uložte alebo zahoďte a potom ho presuňte znova.",
+      "unsavedRecoveryDraft": "Dokument \"{documentName}\" má uložený koncept v stĺpci \"{columnName}\", ktorý v druhom spise chýba. Pridajte tam tento stĺpec na súbory a potom dokument presuňte znova.",
+      "unsavedSharedEdit": "V dokumente \"{documentName}\" sú spoločné úpravy, ktoré nie sú uložené ako verzia. Otvorte ho, uložte ich ako verziu a potom ho presuňte znova."
     },
     "create": {
       "matterName": "Názov spisu",
@@ -757,7 +764,7 @@
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položiek} many {# položky}}",
     "fields": {
       "calculating": "Počíta sa…",
-      "errored": "Chyba",
+      "errored": "Nepodarilo sa odpovedať",
       "formatNotSupported": "Formát nie je podporovaný",
       "recordChoose": "{count, plural, one {Potvrďte # zhodu} few {Vyberte z # zhôd} many {Vyberte z # zhody} other {Vyberte z # zhôd}}",
       "recordCount": "{count, plural, one {# záznam} few {# záznamy} many {# záznamu} other {# záznamov}}",
@@ -1581,9 +1588,11 @@
         "locked": "Uzamknuté",
         "unlock": "Odomknúť bunku"
       },
+      "pageNumbers": "Čísla strán",
       "portraitDescription": "Pre celú tabuľku otočte zariadenie na šírku, alebo si ju zobrazte aj takto.",
       "portraitReveal": "Napriek tomu zobraziť",
       "portraitTitle": "Otočte na šírku",
+      "rowHeight": "Výška riadka",
       "tightContent": "Tesne",
       "wrapContent": "Zalomiť text"
     },
@@ -1621,6 +1630,7 @@
       "exportXlsx": "Exportovať XLSX",
       "filter": "Filtrovať",
       "filterByPlaceholder": "Filtrovať podľa…",
+      "filterLimit": "Limit filtrov v zobrazení: {limit, number}. Ak chcete pridať ďalší, jeden odstráňte.",
       "filtersWithCount": "{count, plural, one {# filter} few {# filtre} other {# filtrov} many {# filtra}}",
       "findAllColumns": "Všetky stĺpce",
       "findColumnMetadataNotSearchable": "Tento stĺpec radšej zoraďte, než v ňom hľadajte",
@@ -1703,6 +1713,7 @@
         "week": "Týždeň"
       },
       "useTemplate": "Použiť predvoľbu…",
+      "view": "Zobrazenie",
       "viewSettings": "Nastavenia zobrazenia",
       "viewSettingsFiltersActive": "Nastavenia zobrazenia, filtre sú aktívne",
       "viewSettingsFiltersAndSortActive": "Nastavenia zobrazenia, filtre a zoradenie sú aktívne",

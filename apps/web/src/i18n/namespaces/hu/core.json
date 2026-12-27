@@ -779,6 +779,8 @@
       "sharepointSyncUnavailable": "A fájlok SharePointból és OneDrive-ról való naprakészen tartása nem érhető el.",
       "sharepointThrottled": "A Microsoft korlátozza a kéréseket. Próbálja újra rövidesen.",
       "sharepointWriteNotGranted": "A SharePointba és a OneDrive-ra való mentés nem engedélyezett a Microsoft-fiókja vagy a szervezete számára.",
+      "signalDeadlineDateFixed": "Használja a javasolt határidőt.",
+      "signalDueDateNotApplicable": "Törölje az esedékesség dátumát. Ez a művelet nem hoz létre feladatot és nem állít be határidőt.",
       "skillFromChatAnonymizedThread": "Anonimizált beszélgetésből egyelőre nem hozható létre készség.",
       "skillFromChatEmptyThread": "Ebben a beszélgetésben még nincs semmi, amiből készség hozható létre.",
       "skillFromChatLocalRunThread": "Ez a beszélgetés az Ön számítógépén fut, ezért a felhőben nem készül belőle készség.",

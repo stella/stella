@@ -217,6 +217,7 @@ const runRequest = async ({
   const latestMessageId = "message";
   const messages = (
     await prepareMessagesForThirdParty({
+      tools: {},
       boundary,
       messages: [
         {

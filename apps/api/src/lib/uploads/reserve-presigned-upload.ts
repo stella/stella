@@ -20,11 +20,13 @@ import {
   entityCreateWriteErrorMessage,
   type EntityCreateWriteFailureStatus,
 } from "@/api/lib/uploads/entity-create";
+import { oweHeldUploads } from "@/api/lib/uploads/held-upload-work";
 import {
   PRESIGN_URL_EXPIRY_SECONDS,
   tmpUploadKey,
   uploadTimeline,
 } from "@/api/lib/uploads/runtime";
+import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 
 type EntityCreatePurposeDataWithParent = Extract<
   PendingUploadPurposeData,
@@ -125,6 +127,8 @@ export const reservePresignedUpload = async function* ({
   // resolves to the same workspace_ids on the API role.
   const writeResult = yield* Result.await(
     safeDb(async (tx): Promise<PresignWriteResult> => {
+      // A hold placed meanwhile either sees this upload or is seen by it.
+      await lockLegalHoldOrganization({ tx, organizationId, mode: "share" });
       if (purposeData.type === "entity_create") {
         const capacityResult = await checkEntityCreateCapacityForInsert({
           tx,
@@ -163,6 +167,11 @@ export const reservePresignedUpload = async function* ({
         status: "pending",
         expiresAt: finalizeDeadline,
         createdAt: now,
+      });
+      await oweHeldUploads(tx, {
+        organizationId,
+        workspaceId,
+        uploadIds: [uploadId],
       });
 
       return { status: "ok" };

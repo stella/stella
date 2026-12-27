@@ -169,6 +169,7 @@ apps/api/src/lib/uploads/file-comparison/deliver-redline.ts
 apps/api/src/lib/uploads/file-comparison/sweep.ts
 apps/api/src/lib/uploads/file-comparison/uploads.ts
 apps/api/src/lib/uploads/file-metadata-schema.ts
+apps/api/src/lib/uploads/held-upload-work.ts
 apps/api/src/lib/uploads/import-origin.ts
 apps/api/src/lib/uploads/near-duplicates/minhash.ts
 apps/api/src/lib/uploads/near-duplicates/record-signature.ts

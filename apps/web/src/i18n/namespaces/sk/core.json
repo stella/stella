@@ -779,6 +779,8 @@
       "sharepointSyncUnavailable": "Udržiavanie súborov aktuálnych podľa SharePointu a OneDrive nie je k dispozícii.",
       "sharepointThrottled": "Microsoft obmedzuje počet požiadaviek. Skúste to čoskoro znova.",
       "sharepointWriteNotGranted": "Ukladanie do SharePointu a OneDrive nie je pre váš účet Microsoft ani vašu organizáciu povolené.",
+      "signalDeadlineDateFixed": "Použite navrhovaný dátum lehoty.",
+      "signalDueDateNotApplicable": "Odstráňte dátum splnenia. Touto akciou nevytvoríte úlohu ani lehotu.",
       "skillFromChatAnonymizedThread": "Z anonymizovanej konverzácie zatiaľ nemožno vytvoriť zručnosť.",
       "skillFromChatEmptyThread": "Táto konverzácia zatiaľ neobsahuje nič, z čoho by sa dala vytvoriť zručnosť.",
       "skillFromChatLocalRunThread": "Táto konverzácia beží na vašom počítači, preto sa z nej zručnosť v cloude nevytvára.",

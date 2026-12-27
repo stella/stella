@@ -734,8 +734,9 @@ export const NumericFieldText = ({
   return (
     <TruncatedText
       className={cn(
-        "text-start tabular-nums",
-        variant === "default" && "text-sm",
+        "tabular-nums",
+        // Figures in a column are compared digit under digit.
+        variant === "table" ? "block w-full text-end" : "text-start text-sm",
       )}
     >
       {children}

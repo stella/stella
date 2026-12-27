@@ -9,6 +9,7 @@ import {
 } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { guardModelMessages } from "@/api/lib/chat/model-ingress-guard";
 import type { GuardedModelMessages } from "@/api/lib/chat/model-ingress-guard";
 
@@ -54,6 +55,8 @@ type TurnHistoryOptions = {
   continuedMessageId: string | undefined;
   /** The history the turn was accepted with. */
   messages: readonly ChatMessage[];
+  /** The tools the turn offers. */
+  tools: ChatToolMap;
   /** The matters whose ids the provider must not see. */
   withheldMatterIds: readonly SafeId<"workspace">[];
 };
@@ -76,6 +79,7 @@ export const prepareTurnHistory = async ({
   boundary,
   continuedMessageId,
   messages,
+  tools,
   withheldMatterIds,
 }: TurnHistoryOptions): Promise<
   Result<TurnHistory, AnonymizationRefusalError>
@@ -84,6 +88,7 @@ export const prepareTurnHistory = async ({
   const prepared = await prepareMessagesForThirdParty({
     boundary,
     messages: sendable,
+    tools,
   });
   return prepared.map((preparedMessages) => {
     // Messages carry user-authored and historical text (mention hrefs from

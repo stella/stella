@@ -1,7 +1,16 @@
 import { Result } from "better-result";
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  describe,
+  expect,
+  onTestFinished,
+  spyOn,
+  test,
+} from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
+
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 
 import "@/api/tests/setup-env";
 
@@ -1974,6 +1983,11 @@ describe("every owned completion kind runs on the member's computer", () => {
       // Runs the member already has open on the computer, which nothing
       // serves, so each stays open for the whole case.
       const open: string[] = [];
+      // An interrupted setup can have assigned a run before returning its id.
+      onTestFinished(async () => {
+        await dropRuns(await runsOn(binding.desktopId));
+        await disconnect(binding.desktopId);
+      });
       for (let index = 0; index < MAX_OPEN_COMPLETIONS_PER_MEMBER; index += 1) {
         // db-await-in-loop: the store admits one completion at a time
         const started = await held.startCompletionRun({
@@ -1996,10 +2010,25 @@ describe("every owned completion kind runs on the member's computer", () => {
       // the store's own check refuses the start, and the owner falls back.
       const racing = (safeDb: SafeDb): ProofDeps => {
         const base = deps(safeDb);
+        let elapsed = 0;
         return {
           ...base,
+          now: () => base.now() + elapsed,
           control: {
             ...base.control,
+            startCompletionRun: async (input) => {
+              const result = await base.control.startCompletionRun(input);
+              // A fill waits for a slot before using the cloud. Let that
+              // window elapse only after the real store refused the run.
+              if (
+                kind === "templates.fill" &&
+                result.isOk() &&
+                result.value.type === "completion_busy"
+              ) {
+                elapsed += 25_000;
+              }
+              return result;
+            },
             countOpenCompletionRuns: async () =>
               await Promise.resolve(Result.ok(0)),
           },
@@ -2011,8 +2040,6 @@ describe("every owned completion kind runs on the member's computer", () => {
       expect((await runsOn(binding.desktopId)).toSorted()).toEqual(
         open.toSorted(),
       );
-      await dropRuns(open);
-      await disconnect(binding.desktopId);
     });
   }
 });
@@ -3307,6 +3334,7 @@ describe("one request that asks the model several times keeps one place", () => 
   const ask = async (deps: ProofDeps, session: CompletionSession) =>
     await generateCustomerText(
       {
+        analytics: testModelAnalytics(),
         userId: ids.userA1,
         dataClass: "customer",
         admission: admitFixtureModelDispatch({

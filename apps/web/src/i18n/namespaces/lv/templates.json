@@ -994,7 +994,6 @@
     "validationOptionNotInSource": "Jābūt vienai no laukā {field} ievadītajām vērtībām",
     "validationPattern": "Nederīgs formāts",
     "validationRequired": "Šis lauks ir obligāts",
-    "viewVersion": "Skatīt",
     "whenNotToUse": "Kad neizmantot",
     "whenNotToUsePlaceholder": "Kad no šīs veidnes izvairīties?",
     "whenToUsePlaceholder": "Kad šī veidne būtu jāizmanto? (palīdz AI izvēlēties veidni)"

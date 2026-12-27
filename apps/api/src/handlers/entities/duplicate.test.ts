@@ -790,6 +790,7 @@ describe("duplicate entity", () => {
       };
       const { safeDb } = createScopedDbMock(tx, {
         visibleResources: { entity: [rootFolderId, documentId] },
+        activeMatters: [workspaceId],
       });
 
       const result = await duplicateEntity.handler(
@@ -877,6 +878,7 @@ describe("duplicate entity", () => {
     };
     const { safeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
+      activeMatters: [workspaceId],
     });
 
     const result = await duplicateEntity.handler(
@@ -966,6 +968,7 @@ describe("duplicate entity", () => {
     };
     const { safeDb: committedSafeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
+      activeMatters: [workspaceId],
     });
     const safeDb = interceptSafeDb(
       committedSafeDb,
@@ -1111,6 +1114,7 @@ describe("duplicate entity", () => {
 
     const { safeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
+      activeMatters: [workspaceId],
     });
     const result = await duplicateEntity.handler(createContext({ safeDb }));
 
@@ -1258,6 +1262,7 @@ describe("duplicate entity", () => {
 
     const { safeDb } = createScopedDbMock(tx, {
       visibleResources: { entity: [rootFolderId, documentId] },
+      activeMatters: [workspaceId],
     });
     const result = await duplicateEntity.handler(createContext({ safeDb }));
 

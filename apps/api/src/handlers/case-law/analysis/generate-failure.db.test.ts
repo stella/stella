@@ -1,3 +1,4 @@
+import { EventType } from "@tanstack/ai";
 /**
  * A generation run that fails releases the decision row and files a record of
  * why under its reader's key, and the read answers that record: so a reader
@@ -8,8 +9,6 @@
  * The row is real (the test database through the real row store); only the
  * provider is faked, at the adapter boundary the TanStack engine drives.
  */
-
-import { EventType } from "@tanstack/ai";
 import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -55,6 +54,7 @@ import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -380,6 +380,7 @@ describe("a failed analysis run", () => {
   }) => {
     const starts = { count: 0 };
     const response = await generateAnalysis({
+      safeDb: createScopedDbMock({}).safeDb,
       admitModelAction: async () =>
         panic("No significance refresh is expected here"),
       startModelAction: inlineStarter(organizationId, starts),

@@ -61,6 +61,14 @@ const ownDesktopEditSessionTargetPredicates = ({
   eq(desktopEditSessions.workspaceId, workspaceId),
 ];
 
+/** A person has at most one open session on a document, live or lapsed. */
+export const openOwnDesktopEditSessionTargetPredicates = (
+  target: OwnDesktopEditSessionTargetPredicateInput,
+) => [
+  ...ownDesktopEditSessionTargetPredicates(target),
+  eq(desktopEditSessions.status, "open"),
+];
+
 type TimedOwnDesktopEditSessionTargetPredicateInput =
   OwnDesktopEditSessionTargetPredicateInput & {
     now: Date;

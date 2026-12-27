@@ -994,7 +994,6 @@
     "validationOptionNotInSource": "Muss einer der im Feld {field} eingegebenen Werte sein",
     "validationPattern": "Ungültiges Format",
     "validationRequired": "Dieses Feld ist erforderlich",
-    "viewVersion": "Anzeigen",
     "whenNotToUse": "Wann nicht verwenden",
     "whenNotToUsePlaceholder": "Wann sollte diese Vorlage nicht verwendet werden?",
     "whenToUsePlaceholder": "Wann sollte diese Vorlage verwendet werden? (hilft der KI bei der Vorlagenauswahl)"

@@ -994,7 +994,6 @@
     "validationOptionNotInSource": "Musí být jedna z hodnot zadaných v poli {field}",
     "validationPattern": "Neplatný formát",
     "validationRequired": "Toto pole je povinné",
-    "viewVersion": "Zobrazit",
     "whenNotToUse": "Kdy nepoužívat",
     "whenNotToUsePlaceholder": "Kdy tento vzor nepoužít?",
     "whenToUsePlaceholder": "Kdy se má tento vzor použít? (pomáhá AI s výběrem vzoru)"

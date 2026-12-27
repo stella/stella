@@ -4,7 +4,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   setDefaultTimeout,
   spyOn,
   test,
@@ -366,6 +365,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
 import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
@@ -397,6 +397,7 @@ import type {
   generateTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { grantedConflictCheckSnapshot } from "@/api/tests/helpers/conflict-check-access";
 import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-billing-draft";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -935,16 +936,9 @@ const chatOrgAIConfig = {
 
 // The model call is the only seam replaced: thread resolution, scope checks
 // and persistence all run as they do in production, so a send that reaches
-// the stream has passed every tenant boundary on the way.
-const streamChatStub = mock(
-  async () =>
-    ({
-      type: "streaming",
-      response: new Response("stream started", {
-        headers: { "Content-Type": "text/event-stream" },
-      }),
-    }) as const,
-);
+// the stream has passed every tenant boundary on the way. The mock settles the
+// runs it is handed: one left open holds up whatever ends the process's runs.
+const streamChatStub = createChatStreamMock();
 
 const sendChatMessage = createSendMessage({
   compactMessagesForContext,
@@ -968,7 +962,7 @@ const sendChatMessage = createSendMessage({
     webSearchProvider: null,
   }),
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
-  streamResponse: asTestRaw(streamChatStub),
+  streamResponse: streamChatStub,
   uploadMessageFiles: uploadMessageFilesWithRollback,
 });
 
@@ -6622,6 +6616,16 @@ const withChatCommentRoot = async <T>(run: () => Promise<T>): Promise<T> => {
         ),
     ),
     spyOn(root, "readChatThreadReaders").mockImplementation(async () => []),
+    spyOn(root, "runReaderWriteOnLockedThread").mockImplementation(
+      async (options) =>
+        await testDb.transaction(
+          async (tx) =>
+            await runReaderWriteOnLockedThreadOnTx({
+              ...options,
+              tx: testTransaction(tx),
+            }),
+        ),
+    ),
     // What a write owes stays stored, for the case to count.
     spyOn(root, "runOwnerOwedWork").mockImplementation(
       asTestRaw<typeof root.runOwnerOwedWork>(async () => undefined),

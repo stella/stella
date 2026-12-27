@@ -469,11 +469,6 @@
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/api/src/handlers/entities/copy-source-check.postgres.test.ts": {
-    "count": 3,
-    "owner": "api",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/api/src/handlers/entities/copy-utils.db.test.ts": {
     "count": 1,
     "owner": "api",

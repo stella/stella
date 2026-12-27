@@ -807,6 +807,7 @@ export const TAGGED_FAILURE_REASON = {
   ActProvisionsReadError: "tagged_failure",
   // A second primary practice jurisdiction is the caller's input to correct.
   MultiplePrimaryJurisdictionsError: "request_invalid",
+  XlsxReadError: "tagged_failure",
   XlsxRefusedError: "tagged_failure",
   EnvValidationError: "tagged_failure",
   ErasedCopyAddressUnknownError: "tagged_failure",

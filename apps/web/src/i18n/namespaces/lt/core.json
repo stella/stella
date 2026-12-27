@@ -779,6 +779,8 @@
       "sharepointSyncUnavailable": "Failų atnaujinimas iš SharePoint ir OneDrive nepasiekiamas.",
       "sharepointThrottled": "Microsoft riboja užklausas. Netrukus bandykite dar kartą.",
       "sharepointWriteNotGranted": "Įrašyti į SharePoint ir OneDrive neleidžiama jūsų Microsoft paskyrai arba organizacijai.",
+      "signalDeadlineDateFixed": "Naudokite siūlomą termino datą.",
+      "signalDueDateNotApplicable": "Pašalinkite įvykdymo datą. Šiuo veiksmu nesukuriama užduotis ir nenustatomas terminas.",
       "skillFromChatAnonymizedThread": "Iš anonimizuoto pokalbio įgūdžio kol kas sukurti negalima.",
       "skillFromChatEmptyThread": "Šiame pokalbyje dar nėra nieko, iš ko būtų galima sukurti įgūdį.",
       "skillFromChatLocalRunThread": "Šis pokalbis vyksta jūsų kompiuteryje, todėl iš jo įgūdis debesyje nekuriamas.",

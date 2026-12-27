@@ -27,6 +27,6 @@ jobs:
     # Reusable workflow only consumes the auto-provided GITHUB_TOKEN.
     # Do not switch to `secrets: inherit` — that widens the blast radius
     # if the reusable ever starts touching named secrets.
-    uses: stella/.github/.github/workflows/label-sync.yml@3696140ee165bd795c038c15e48d33806a8856ac
+    uses: stella/.github/.github/workflows/label-sync.yml@139bd97a1206fb8da308773a0543690e80551ccf
     with:
       mode: ${{ inputs.mode }}

@@ -81,8 +81,6 @@ type PendingTextMessageKey =
   | "admin.organizationId"
   | "admin.planAndUsage"
   | "admin.toolsDescription"
-  | "agentClaim.access"
-  | "agentClaim.accessReadSearch"
   | "agentClaim.approve"
   | "agentClaim.codeLabel"
   | "agentClaim.codePlaceholder"
@@ -99,7 +97,6 @@ type PendingTextMessageKey =
   | "appearance.regionalFormat"
   | "appearance.weekStart"
   | "auth.checkYourEmail"
-  | "auth.chooseOrganization"
   | "auth.continueWithEmail"
   | "auth.emailConfirmation.title"
   | "auth.emailPlaceholder"
@@ -306,7 +303,6 @@ type PendingTextMessageKey =
   | "common.whenToUse"
   | "common.workflows"
   | "consent.allow"
-  | "consent.connectionDuration"
   | "consent.useAnotherAccount"
   | "contacts.attorneys.originating"
   | "contacts.attorneys.responsible"
@@ -344,6 +340,7 @@ type PendingTextMessageKey =
   | "correspondence.receivedAt"
   | "emailUnsubscribe.confirmAction"
   | "emailUnsubscribe.confirmAllAction"
+  | "emailUnsubscribe.confirmBody"
   | "emailUnsubscribe.confirmTitle"
   | "emailViewer.to"
   | "flows.createFlow"
@@ -647,6 +644,7 @@ type PendingTextMessageKey =
   | "workspaces.overview.askAboutMatter"
   | "workspaces.overview.totalItems"
   | "workspaces.parties.client"
+  | "workspaces.playbooks.run"
   | "workspaces.properties.newColumn"
   | "workspaces.table.portraitDescription"
   | "workspaces.table.portraitReveal"
@@ -659,6 +657,7 @@ type PendingTextMessageKey =
   | "workspaces.views.calendar.week"
   | "workspaces.views.calendar.year"
   | "workspaces.views.exportCsv"
+  | "workspaces.views.filter"
   | "workspaces.views.groupBy"
   | "workspaces.views.layouts.grid"
   | "workspaces.views.layouts.kanban"
@@ -668,7 +667,8 @@ type PendingTextMessageKey =
   | "workspaces.views.timeline.month"
   | "workspaces.views.timeline.quarter"
   | "workspaces.views.timeline.startDate"
-  | "workspaces.views.timeline.week";
+  | "workspaces.views.timeline.week"
+  | "workspaces.views.view";
 
 // Messages whose label is their text before one placeholder: a column called
 // "Last active" from "Last active {time}". The placeholder is left empty and

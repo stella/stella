@@ -65,6 +65,7 @@ import type {
 } from "@/api/handlers/chat/types";
 import type { VisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isAnswerText } from "@/api/lib/chat/answer-text";
 import {
   appPresentsTool,
   chatMcpAppByUri,
@@ -2183,7 +2184,7 @@ export const toPersistableChatMessage = (
         ? message.parts.filter(
             (part) =>
               part.type !== "text" ||
-              part.content.trim().length > 0 ||
+              isAnswerText(part.content) ||
               STORED_ORIGINS.has(part),
           )
         : message.parts,

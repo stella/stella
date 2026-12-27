@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accessi che otterrà",
-    "accessReadSearch": "Accesso in lettura e ricerca",
     "approve": "Approva",
     "codeLabel": "Inserisci il codice mostrato dal tuo agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lettura e ricerca",
     "connectedDescription": "Torna al tuo agente per continuare.",
     "connectedTitle": "Il tuo agente è connesso",
-    "description": "Un agente AI sta richiedendo l’accesso al tuo spazio di lavoro stella per tuo conto. Approva solo se sei stato tu ad avviare la richiesta.",
+    "description": "stella non conosce il nome di questa app. Approva solo un codice che hai richiesto tu.",
     "error": "Si è verificato un problema. Riprova.",
     "errorExpired": "Questa richiesta è scaduta. Avvia di nuovo la connessione dal tuo agente.",
     "errorInvalid": "Il codice non sembra corretto. Controllalo e riprova.",

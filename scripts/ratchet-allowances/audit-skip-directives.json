@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "A move carries the recovery drafts of its documents to the other matter and schedules the clean-up of their shared rooms' stored files. Both happen in the transaction of the move, which is audited once with the documents it moves."
+}

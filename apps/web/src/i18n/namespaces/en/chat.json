@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Access it will get",
-    "accessReadSearch": "Read and search access",
     "approve": "Approve",
     "codeLabel": "Enter the code shown by your agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Read and search",
     "connectedDescription": "Return to your agent to continue.",
     "connectedTitle": "Your agent is connected",
-    "description": "An AI agent is requesting access to your stella workspace on your behalf. Approve only if you started this.",
+    "description": "stella does not know the name of this app. Approve only a code you started yourself.",
     "error": "Something went wrong. Please try again.",
     "errorExpired": "This request has expired. Start the connection again from your agent.",
     "errorInvalid": "That code doesn't look right. Check it and try again.",

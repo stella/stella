@@ -210,6 +210,8 @@ export const oauthConsentInfoSchema = v.object({
    * that lets only selected members refuses the others at consent.
    */
   aiClientAccess: v.picklist(["allowed", "not_allowed"]),
+  /** What the person already granted the app in the active organization. */
+  heldScopes: v.optional(v.array(v.string()), []),
 });
 
 export type OAuthConsentInfo = v.InferOutput<typeof oauthConsentInfoSchema>;
