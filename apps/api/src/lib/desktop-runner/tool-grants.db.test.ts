@@ -32,7 +32,9 @@ import type { ShownCall } from "@/api/lib/desktop-runner/tool-grants";
 import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import {
   adoptedSource,
+  askingChunks,
   askingComputer,
+  createComputer,
   localSource,
   readTurn,
 } from "@/api/tests/helpers/fake-local-computer";
@@ -518,6 +520,54 @@ describe("the call a card shows", () => {
     };
     expect(await call(runId, remembered)).toBe("approved");
     expect(await call(runId, remembered)).toBe("not_approved");
+  });
+
+  test("is the one the card shows when a message names its request twice", async () => {
+    const runId = await seedRun();
+    const requestId = Bun.randomUUIDv7();
+    const other = { ...ARGS, title: "Other" };
+    const chunks = await askingChunks(
+      { name: TOOL, input: ARGS },
+      { requestId },
+    );
+    const computer = createComputer();
+    computer.context.owner = owner;
+    await computer.gatewayEvents(
+      chunks.map((chunk) => {
+        if (
+          chunk.type !== EventType.RUN_FINISHED ||
+          chunk.outcome?.type !== "interrupt"
+        ) {
+          return chunk;
+        }
+        // The first names no call of the run, so no card can show it.
+        const unshown = chunk.outcome.interrupts.map(
+          ({ toolCallId: _toolCallId, ...interrupt }) => ({
+            ...interrupt,
+            metadata: { ...interrupt.metadata, input: other },
+          }),
+        );
+        return {
+          ...chunk,
+          outcome: {
+            ...chunk.outcome,
+            interrupts: [...unshown, ...chunk.outcome.interrupts],
+          },
+        };
+      }),
+    );
+    computer.finish();
+    await readTurn(localSource(computer)(new AbortController().signal));
+    const [recorded, ...rest] = computer.askedCalls;
+    expect(rest).toEqual([]);
+    expect(recorded?.call).toEqual(SHOWN);
+    await answer(
+      runId,
+      await ask(runId, recorded?.call, requestId, recorded?.askedHash),
+    );
+    expect(await call(runId, { args: other })).toBe("not_approved");
+    expect(await call(runId)).toBe("approved");
+    expect(await call(runId, { args: other })).toBe("not_approved");
   });
 
   test("is answered for that one call, whatever the harness would take", async () => {

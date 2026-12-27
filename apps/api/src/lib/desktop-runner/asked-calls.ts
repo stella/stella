@@ -49,13 +49,21 @@ export const askedHashesOf = async (
     return null;
   }
   const interrupts: unknown[] = message.chunk["outcome"]["interrupts"];
+  const seen = new Set<unknown>();
+  const repeated = new Set<unknown>();
+  for (const interrupt of interrupts) {
+    const id = isRecord(interrupt) ? interrupt["id"] : undefined;
+    (seen.has(id) ? repeated : seen).add(id);
+  }
   const hashes = new Map<string, string>();
   for (const interrupt of interrupts) {
     if (
       isRecord(interrupt) &&
       typeof interrupt["id"] === "string" &&
-      // A card shows the first of two that name one request.
-      !hashes.has(interrupt["id"]) &&
+      // Which of several interrupts with one id a card shows is known only
+      // once it is drawn, so none is hashed here: the grant is then for the
+      // arguments the card shows (`recordAskedCall`).
+      !repeated.has(interrupt["id"]) &&
       isRecord(interrupt["metadata"]) &&
       interrupt["metadata"]["kind"] === "approval" &&
       interrupt["metadata"]["approvalKind"] === "mcp_tool"
