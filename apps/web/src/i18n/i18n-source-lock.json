@@ -8542,7 +8542,7 @@
   "workspaces.copyToMatter.unsavedColleagueDraft": "{editorName} has edits in \"{documentName}\" that are not saved as a version. Ask them to save or discard the edits, then move it again.",
   "workspaces.copyToMatter.unsavedOwnDesktopEdit": "Your edits in \"{documentName}\" from the stella desktop app are not saved as a version. Finish editing in the app. If you cannot, upload the copy from your computer as a new version and move the document later.",
   "workspaces.copyToMatter.unsavedOwnDraft": "You have edits in \"{documentName}\" that are not saved as a version. Open the document, save or discard them, then move it again.",
-  "workspaces.copyToMatter.unsavedRecoveryDraft": "\"{documentName}\" keeps a saved draft that has no matching column in the other matter. Add that file column there, then move it again.",
+  "workspaces.copyToMatter.unsavedRecoveryDraft": "\"{documentName}\" keeps a saved draft in the column \"{columnName}\", which the other matter does not have. Add that file column there, then move it again.",
   "workspaces.copyToMatter.unsavedSharedEdit": "\"{documentName}\" has shared edits that are not saved as a version. Open the document, save them as a version, then move it again.",
   "workspaces.create.matterName": "Matter name",
   "workspaces.create.personalDescription": "A client is optional. You can add one later; it does not change who can see the matter.",
