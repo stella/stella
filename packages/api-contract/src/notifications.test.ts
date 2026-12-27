@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import {
+  listedNotificationKinds,
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_ENTITY_TYPES,
   NOTIFICATION_KIND,
@@ -48,6 +49,20 @@ describe("notification kinds", () => {
         NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
       ),
     );
+  });
+
+  test("without an Inbox, exactly its kinds are left out", () => {
+    expect(listedNotificationKinds({ inbox: true })).toEqual(
+      NOTIFICATION_KIND_ORDER,
+    );
+    const listed = listedNotificationKinds({ inbox: false });
+    expect(
+      NOTIFICATION_KIND_ORDER.filter((kind) => !listed.includes(kind)),
+    ).toEqual([
+      NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+      NOTIFICATION_KIND.REQUEST_ACCEPTED,
+      NOTIFICATION_KIND.REQUEST_DECLINED,
+    ]);
   });
 
   test("the entity-type list and map name the same values", () => {

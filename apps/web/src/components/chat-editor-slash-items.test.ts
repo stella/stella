@@ -147,6 +147,7 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Review a clause.",
           id: "review-clause",
           name: "review-clause",
@@ -237,6 +238,7 @@ describe("buildChatSlashItems", () => {
     expect(items).toContainEqual({
       kind: "skill",
       skill: {
+        icon: "cap",
         description: "Built-in fallback.",
         id: "zz-over-limit",
         name: "zz-over-limit",
@@ -275,6 +277,7 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Private version.",
           id: "private-summarize",
           name: "summarize",
@@ -560,6 +563,7 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Built-in.",
           id: "draft",
           name: "draft",

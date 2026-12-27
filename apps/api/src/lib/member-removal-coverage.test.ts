@@ -382,7 +382,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
 const RETAINED_MEMBER_COLUMNS = {
   "owed_work.payload": Object.values(OWED_WORK_MEMBER_IDS).join(" "),
   "outbound_actions.user_id":
-    "Pending actions are removed; claimed and terminal delivery history remains attributable, with current membership and thread access gating reads.",
+    "Actions that never left stella are removed; what was sent, or may have been, remains attributable, with current membership and thread access gating reads.",
   "oauth_grant_revocations.user_id":
     "A revocation only refuses tokens issued before it and is pruned after the access-token lifetime.",
   "desktop_time_entry_batches.user_id":

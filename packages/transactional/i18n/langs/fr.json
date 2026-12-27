@@ -68,6 +68,7 @@
       "flowRunAwaitingApproval": "Ouvrez stella pour examiner l’étape et l’approuver.",
       "flowRunCompleted": "Ouvrez stella pour voir le résultat.",
       "flowRunFailed": "Ouvrez stella pour voir ce qui n’a pas fonctionné.",
+      "inboxItem": "Ouvrez stella pour voir les détails.",
       "localRunLimitReset": "Ouvrez stella pour poursuivre la conversation.",
       "mention": "Ouvrez stella pour lire le commentaire.",
       "taskAssigned": "Ouvrez stella pour voir la tâche."
@@ -101,8 +102,11 @@
     "flowRunAwaitingApproval": "Un flux de travail attend votre approbation",
     "flowRunCompleted": "Un flux de travail est terminé",
     "flowRunFailed": "Un flux de travail a échoué",
+    "inboxItemPassedOn": "Un élément vous a été transmis",
     "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
     "mention": "Vous avez été mentionné dans un commentaire",
+    "requestAccepted": "Votre demande a été acceptée",
+    "requestDeclined": "Votre demande a été refusée",
     "taskAssigned": "Une tâche vous a été attribuée"
   },
   "reportExportStatus": {

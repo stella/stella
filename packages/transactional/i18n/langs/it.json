@@ -68,6 +68,7 @@
       "flowRunAwaitingApproval": "Apri stella per esaminare il passaggio e approvarlo.",
       "flowRunCompleted": "Apri stella per vedere il risultato.",
       "flowRunFailed": "Apri stella per vedere cosa non ha funzionato.",
+      "inboxItem": "Apri stella per vedere i dettagli.",
       "localRunLimitReset": "Apri stella per continuare la chat.",
       "mention": "Apri stella per leggere il commento.",
       "taskAssigned": "Apri stella per vedere l’attività."
@@ -101,8 +102,11 @@
     "flowRunAwaitingApproval": "Un flusso di lavoro è in attesa della tua approvazione",
     "flowRunCompleted": "Un flusso di lavoro è terminato",
     "flowRunFailed": "Un flusso di lavoro non è riuscito",
+    "inboxItemPassedOn": "Ti è stato passato un elemento",
     "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
     "mention": "Hai ricevuto una menzione in un commento",
+    "requestAccepted": "La tua richiesta è stata accettata",
+    "requestDeclined": "La tua richiesta è stata rifiutata",
     "taskAssigned": "Ti è stata assegnata un’attività"
   },
   "reportExportStatus": {

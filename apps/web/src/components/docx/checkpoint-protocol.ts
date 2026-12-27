@@ -16,6 +16,16 @@ export type FinishAfterDrain = (
   prepare: () => CheckpointSnapshot | null,
 ) => Promise<boolean>;
 
+/**
+ * Ends the session a leave is asked for, after its saves. `decisions` are the
+ * review decisions still on their way, which the last save waits for. False
+ * when the session was replaced or went with its page meanwhile.
+ */
+export type FinishAfterCheckpoints = (
+  finish: FinishAfterDrain,
+  decisions?: Promise<unknown>,
+) => Promise<boolean>;
+
 export type CheckpointConnection = {
   generation: number;
   retryAfter: number | null;

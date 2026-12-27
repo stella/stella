@@ -1799,6 +1799,7 @@
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
         "$TURBO_ROOT$/packages/transcript/**",
+        "$TURBO_ROOT$/packages/ui/**",
         "$TURBO_ROOT$/packages/user-agent/**",
         "$TURBO_ROOT$/packages/uuid-codec/**",
         "$TURBO_ROOT$/scripts/**",
@@ -1900,6 +1901,7 @@
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
         "$TURBO_ROOT$/packages/transcript/**",
+        "$TURBO_ROOT$/packages/ui/**",
         "$TURBO_ROOT$/packages/user-agent/**",
         "$TURBO_ROOT$/packages/uuid-codec/**",
         "$TURBO_ROOT$/scripts/**",
@@ -2096,6 +2098,7 @@
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
         "$TURBO_ROOT$/packages/transcript/**",
+        "$TURBO_ROOT$/packages/ui/**",
         "$TURBO_ROOT$/packages/user-agent/**",
         "$TURBO_ROOT$/packages/uuid-codec/**",
         "$TURBO_ROOT$/scripts/**",
@@ -2195,6 +2198,7 @@
         "$TURBO_ROOT$/packages/template-packs/**",
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
+        "$TURBO_ROOT$/packages/ui/**",
         "$TURBO_ROOT$/packages/user-agent/**",
         "$TURBO_ROOT$/packages/uuid-codec/**",
         "$TURBO_ROOT$/types/**",
@@ -2475,6 +2479,20 @@
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/parsers/__fixtures__/**",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/__fixtures__/**"
+      ]
+    },
+    // CI runs the API's models in its first API shard only. The variable that
+    // tells the others so is part of the key, so a pass without the models
+    // never replays as one with them.
+    "@stll/api#test:tear": {
+      "dependsOn": ["transit"],
+      "env": ["API_TEAR_MODELS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        // The shared runner and what it imports outside the package graph.
+        "$TURBO_ROOT$/scripts/run-tear.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/test-policy/**"
       ]
     },
     "@stll/api#test": {

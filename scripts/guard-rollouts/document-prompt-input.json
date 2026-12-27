@@ -1,0 +1,19 @@
+{
+  "id": "document-prompt-input",
+  "rules": ["document-prompt-input/document-prompt-input"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-03T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "document-prompt-input/document-prompt-input",
+    "apps/api"
+  ]
+}

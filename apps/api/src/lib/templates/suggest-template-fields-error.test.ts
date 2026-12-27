@@ -11,6 +11,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
+
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import type { ServerAnalyticsCaptureParams } from "@/api/lib/analytics/server-analytics";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -49,17 +51,20 @@ describe("suggestTemplateFields", () => {
 
     // .rejects.toThrow trips type-aware lint (bun-types declares it void) and
     // can report a spurious unhandled-rejection warning; capture explicitly.
+    const documentText = "Registered name: شرکت نرم\u200cافزار";
+    let sent = "";
     const rejection: unknown = await Promise.allSettled([
       suggestTemplateFields({
         completion: cloudOnlyCompletionDeps(),
         deadlineMs: 45_000,
-        documentText: "Granted by MODRZEW INWESTYCJE Sp. z o.o.",
+        documentText,
         orgAIConfig: null,
         managedAIResidency: "eu" as const,
         organizationId,
         admission: testModelAdmission(organizationId),
         aiAnalytics,
-        generateObjectForTask: async () => {
+        generateObjectForTask: async ({ prompt }) => {
+          sent = prompt ?? "";
           throw FAILURE;
         },
       }),
@@ -68,6 +73,9 @@ describe("suggestTemplateFields", () => {
     );
 
     expect(rejection).toBe(FAILURE);
+    expect(unwrapUntrustedContentFence(sent)?.trim()).toBe(
+      String.raw`"Registered name: شرکت نرم\u200cافزار"`,
+    );
   });
 });
 

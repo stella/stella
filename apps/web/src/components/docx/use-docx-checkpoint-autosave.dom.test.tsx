@@ -12,7 +12,8 @@ import type { CheckpointOutcome } from "./use-edit-session.logic";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
-const { act, cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook, waitFor } =
+  await import("@testing-library/react");
 const { refuseInApply } = await import("./docx-draft-suggestions");
 const { acceptedDirectly, openTestDraft } =
   await import("./docx-draft-suggestions.test-fixtures");
@@ -167,8 +168,10 @@ const delayedUpload = (retry?: CheckpointOutcome) => {
       return await response.promise;
     })
     .mockImplementationOnce(async () => retry ?? { type: "saved" });
+  // No draft is open while the document loads.
+  const opened: { draft: DocxDraft | null } = { draft: DRAFT };
   const hook = renderHook(
-    (draft: DocxDraft) =>
+    (draft: DocxDraft | null) =>
       useDocxCheckpointAutosave({
         editorRef,
         hasSessionChangesRef: { current: false },
@@ -180,7 +183,7 @@ const delayedUpload = (retry?: CheckpointOutcome) => {
         setAutosaveStatus,
         timingSurface: "full-view",
       }),
-    { initialProps: DRAFT },
+    { initialProps: opened.draft },
   );
   act(() => hook.result.current.handleChange());
   return {
@@ -304,6 +307,102 @@ test("a final snapshot serialized for a replaced session is never uploaded", asy
     expect(await leaving).toBe(false);
   });
   expect(saveCheckpoint).not.toHaveBeenCalled();
+});
+
+test("a leave that waits for a decision never ends the session that replaced its own", async () => {
+  const { result, rerender } = delayedUpload();
+  const decision = Promise.withResolvers<undefined>();
+  const finish = mock(async () => true);
+  const leaving = result.current.finishAfterCheckpoints(
+    finish,
+    decision.promise,
+  );
+  rerender(openTestDraft({ entityId: "letter" }).draft);
+  const finishNext = mock(async () => true);
+  await act(async () => {
+    // The replacement has a leave of its own, which waits for nothing.
+    expect(await result.current.finishAfterCheckpoints(finishNext)).toBe(true);
+    decision.resolve(undefined);
+    expect(await leaving).toBe(false);
+  });
+  expect(finish).not.toHaveBeenCalled();
+  expect(finishNext).toHaveBeenCalledTimes(1);
+});
+
+test("a leave asked for while the document loads goes through once it has loaded", async () => {
+  const { result, rerender } = delayedUpload();
+  rerender(null);
+  const decision = Promise.withResolvers<undefined>();
+  const finish = mock(async () => true);
+  const first = result.current.finishAfterCheckpoints(finish, decision.promise);
+  rerender(DRAFT);
+  const second = result.current.finishAfterCheckpoints(finish);
+  await act(async () => {
+    decision.resolve(undefined);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+  });
+  expect(finish).toHaveBeenCalledTimes(1);
+});
+
+test("the end of an older close leaves the save its replacement has queued", async () => {
+  const { result, rerender, response, saveCheckpoint } = delayedUpload();
+  response.resolve({ type: "saved" });
+  const closed = Promise.withResolvers<boolean>();
+  const started = Promise.withResolvers<undefined>();
+  const leaving = result.current.finishAfterCheckpoints(async () => {
+    started.resolve(undefined);
+    return await closed.promise;
+  });
+  await started.promise;
+  rerender(openTestDraft({ entityId: "letter" }).draft);
+  act(() => result.current.handleChange());
+  await act(async () => {
+    closed.resolve(true);
+    expect(await leaving).toBe(true);
+  });
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+
+  // Hiding the page sends a queued save at once, and only a queued one.
+  jest.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(saveCheckpoint).toHaveBeenCalledTimes(1));
+});
+
+test("a session saves and closes while the one it replaced is still closing", async () => {
+  const { result, rerender, response, saveCheckpoint } = delayedUpload();
+  response.resolve({ type: "saved" });
+  const closed = Promise.withResolvers<boolean>();
+  const started = Promise.withResolvers<undefined>();
+  const leaving = result.current.finishAfterCheckpoints(async () => {
+    started.resolve(undefined);
+    return await closed.promise;
+  });
+  await started.promise;
+  rerender(openTestDraft({ entityId: "letter" }).draft);
+
+  await act(async () => await result.current.flushPendingChanges());
+  expect(saveCheckpoint).toHaveBeenCalledTimes(1);
+  const closedNext = Promise.withResolvers<boolean>();
+  const startedNext = Promise.withResolvers<undefined>();
+  const leavingNext = result.current.finishAfterCheckpoints(async () => {
+    startedNext.resolve(undefined);
+    return await closedNext.promise;
+  });
+  await startedNext.promise;
+  await act(async () => {
+    closed.resolve(true);
+    expect(await leaving).toBe(true);
+  });
+  // The end of the older close does not unlock this one.
+  expect(result.current.isClosing).toBe(true);
+  await act(async () => {
+    closedNext.resolve(false);
+    expect(await leavingNext).toBe(false);
+  });
+  expect(result.current.isClosing).toBe(false);
 });
 
 test("a replacement session cannot inherit a pending reconnect or late failure", async () => {

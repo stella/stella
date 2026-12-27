@@ -27,6 +27,7 @@ import {
 } from "@stll/api-contract/chat";
 
 import { arrayOrEmpty } from "@/api/lib/array";
+import { TRUNCATED_AT_OUTPUT_CEILING_CODE } from "@/api/lib/chat/provider-stream-contract";
 import { stepLedgerProviderMiddleware } from "@/api/lib/chat/step-ledger-provider-copy";
 import { failureLabel } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
@@ -251,6 +252,35 @@ type ChatOptions = Omit<
   middleware?: ChatMiddleware[];
 };
 
+/** What the model, the page and the store read of a call the output limit cut
+ *  off before it started. */
+export const CUT_OFF_CALL_ERROR =
+  "The answer reached its output limit before this call started, so it never ran. Send the call again if it is still needed, and split a large input into smaller calls.";
+
+/**
+ * Words the result of a call the output limit cut off. The engine answers such
+ * a call itself, with the ceiling code and without starting it. An error of a
+ * call that started may carry the same code, and its effect is unknown, so the
+ * run's starts decide. First in the chain: an earlier `onBeforeToolCall`
+ * decision would hide a start, and a later middleware's replacement stands.
+ */
+const createCutOffCallMiddleware = (): ChatMiddleware => {
+  const started = new Set<string>();
+  return {
+    name: "stella-cut-off-calls",
+    onBeforeToolCall: (_context, { toolCallId }) => {
+      started.add(toolCallId);
+    },
+    onAfterToolCall: (_context, { error, toolCallId }) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === TRUNCATED_AT_OUTPUT_CEILING_CODE &&
+      !started.has(toolCallId)
+        ? { type: "replaceResult", result: { error: CUT_OFF_CALL_ERROR } }
+        : undefined,
+  };
+};
+
 /**
  * Refuses a run the engine could send a model call of again: one that
  * still carries `retry` (an object wider than its type), or a middleware
@@ -369,7 +399,10 @@ export const streamChatChunks = async function* (
       }),
     };
   });
-  const middleware = [...arrayOrEmpty(options.middleware)];
+  const middleware = [
+    createCutOffCallMiddleware(),
+    ...arrayOrEmpty(options.middleware),
+  ];
   middleware.push({
     name: "stella-tool-executors",
     onConfig: (_context, config) => {

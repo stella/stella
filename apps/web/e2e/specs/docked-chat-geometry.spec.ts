@@ -18,6 +18,7 @@ import {
   installDockedLegalFixtures,
 } from "../helpers/docked-chat-legal-fixtures";
 import { installDockedChatPageFixtures } from "../helpers/docked-chat-page-fixtures";
+import { openSkillText } from "../helpers/skill-page";
 import { expect, test as base } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -164,6 +165,7 @@ const expectSkillReaderGeometry = async (
     presentation: "reader",
   });
   await page.goto(routePath(host, world), { waitUntil: "commit" });
+  await openSkillText(page);
   const viewer = page.locator(
     '[data-slot="skill-editor-instructions"] [data-file-viewer-ai]',
   );

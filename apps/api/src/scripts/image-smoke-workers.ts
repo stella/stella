@@ -14,6 +14,9 @@ import path from "node:path";
 import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { DEFAULT_SANDBOX_LIMITS } from "@/api/handlers/chat/tools/execute/sandbox/limits";
+import { buildHostBridgePrelude } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
+import { runScriptProcess } from "@/api/handlers/chat/tools/execute/sandbox/script-process";
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import {
   blankPagePdf,
@@ -211,7 +214,36 @@ const checkRecordingReaderWorker = async () => {
   }
 };
 
+// A script that calls the API and answers, then an endless one.
+const checkChatScriptWorker = async () => {
+  const run = async (body: string, maxDurationMs: number) =>
+    await runScriptProcess({
+      script: `${buildHostBridgePrelude()}\n(async () => { ${body} })()`,
+      registry: {
+        echo: { execute: async ({ input }) => await Promise.resolve(input) },
+      },
+      limits: { ...DEFAULT_SANDBOX_LIMITS, maxDurationMs },
+      nameGuide: undefined,
+      signal: undefined,
+    });
+  const answered = await run(
+    "return (await read.echo({ value: 6 })).value * 7;",
+    DEFAULT_SANDBOX_LIMITS.maxDurationMs,
+  );
+  if (answered.isErr()) {
+    panic("chat script worker failed", answered.error);
+  }
+  if (answered.value.value !== 42) {
+    panic("chat script worker did not answer 6 * 7");
+  }
+  const ended = await run("while (true) {}", 500);
+  if (ended.isOk() || ended.error.reason !== "timeout") {
+    panic("chat script worker outlived its time limit");
+  }
+};
+
 export const RUNTIME_WORKER_PROBES = {
+  chatScript: checkChatScriptWorker,
   documentMask: checkDocumentMaskWorker,
   extraction: checkExtractionWorker,
   officeEvidence: checkOfficeEvidenceWorker,

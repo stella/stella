@@ -1,5 +1,7 @@
 import * as p from "drizzle-orm/pg-core";
 
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
+
 import {
   agentSkillCitationPolicies,
   denyStellaAccessPolicies,
@@ -78,6 +80,8 @@ export const agentSkills = p.pgTable(
       .text("invocation", { enum: AGENT_SKILL_INVOCATIONS })
       .notNull()
       .default("auto"),
+    // Null until someone picks one; `skillIconOf` says what is shown.
+    icon: p.text("icon", { enum: SKILL_ICONS }),
     // A skill bound to one matter, or to one client (every matter whose
     // `client_id` it is), is readable and usable only there; at most one is
     // set. `agentSkillPolicies` enforces the reach, and
@@ -99,6 +103,12 @@ export const agentSkills = p.pgTable(
     // Writes to the text and files so far, counted by the database. With the
     // draft's count it names the copy a client read (`copy-version.ts`).
     copyWrites: p.integer("copy_writes").notNull().default(1),
+    // A check follows one copy, independently of edits to settings.
+    citationsCheckedBuildId: safeUuid<"skillBuild">(
+      "citations_checked_build_id",
+    ),
+    citationsCheckedAt: timestamptz("citations_checked_at"),
+    citationsCheckedHash: p.varchar("citations_checked_hash", { length: 64 }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     // The database advances this on every update, including file changes.
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
@@ -122,6 +132,10 @@ export const agentSkills = p.pgTable(
     p.check(
       "agent_skills_publication_check",
       sql`${table.publication} IN (${sqlValueList(AGENT_SKILL_PUBLICATIONS)})`,
+    ),
+    p.check(
+      "agent_skills_icon_check",
+      sql`${table.icon} IN (${sqlValueList(SKILL_ICONS)})`,
     ),
     p.check(
       "agent_skills_unpublished_off_check",

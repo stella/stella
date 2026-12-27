@@ -81,6 +81,7 @@ const skillItem = ({ id, name, scope }: SkillItemInput): SlashItem => ({
   kind: "skill",
   skill: {
     description: `${name} description`,
+    icon: "cap",
     id,
     name,
     scope,

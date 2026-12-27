@@ -105,6 +105,11 @@ const OWED_WORK_PAYLOADS = {
   }),
   chat_comment: v.strictObject({ commentId: resourceIdSchema("comment") }),
   chat_shared: v.strictObject({ shareId: resourceIdSchema("chatThreadShare") }),
+  signal_event: v.strictObject({
+    signalEventId: resourceIdSchema("signalEvent"),
+    /** Null for an item outside any matter. */
+    workspaceId: v.nullable(resourceIdSchema("workspace")),
+  }),
   document_comment_mention: v.strictObject({
     entityId: resourceIdSchema("entity"),
     propertyId: resourceIdSchema("property"),

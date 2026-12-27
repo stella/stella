@@ -16,6 +16,12 @@
 export const SSO_SIGN_IN_REQUIRED_CODE = "sso_sign_in_required";
 
 /**
+ * Disconnecting the only sign-in an organization that requires SSO admits
+ * this member through.
+ */
+export const SSO_SIGN_IN_METHOD_REQUIRED_CODE = "sso_sign_in_method_required";
+
+/**
  * Every refusal the organization's SSO settings answer with. Each one names
  * its own case, so the page can say what happened and what to do next.
  */

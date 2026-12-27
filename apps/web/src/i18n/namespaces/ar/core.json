@@ -805,6 +805,7 @@
       "ssoProviderUnreachable": "تعذر الوصول إلى موفر الهوية. حاول مرة أخرى بعد قليل.",
       "ssoSamlMetadataInvalidDocument": "لا يحتوي الملف أو العنوان على بيانات SAML وصفية صالحة.",
       "ssoSeatLimitReached": "تم بلوغ حد المقاعد. ارفعه للموافقة على مزيد من الأشخاص.",
+      "ssoSignInMethodRequired": "SSO إلزامي في مؤسستك، وهذه طريقتك الوحيدة لتسجيل الدخول إليها. اطلب من أحد المسؤولين جعل SSO اختياريًا أولًا.",
       "usageLimitExceeded": "تم بلوغ حد الاستخدام.",
       "validationInvalid": "يحتوي حقل على قيمة لا يمكن حفظها.",
       "validationRequired": "حقل مطلوب فارغ.",

@@ -11,7 +11,10 @@ import {
   test,
 } from "bun:test";
 
-import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_KIND,
+} from "@stll/api-contract/notifications";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -39,6 +42,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { CALLER_FEATURE } =
   await import("@/lib/organization/feature-access/surfaces");
+const { useDevStore } = await import("@/lib/dev-store");
 const { toSafeId } = await import("@/lib/safe-id");
 const {
   createMatterViewTestRouter,
@@ -131,13 +135,14 @@ type MentionTarget = Pick<Notification, "entityId" | "entityType"> &
       | "commentId"
       | "documentComment"
       | "item"
+      | "kind"
       | "muteState"
       | "unreadEventCount"
     >
   > & {
     metadata?: Notification["metadata"];
     viewPage?: RouteComponent;
-    workspaceId: string;
+    workspaceId: string | null;
   };
 
 const showMention = async ({
@@ -146,6 +151,7 @@ const showMention = async ({
   entityId,
   entityType,
   item = { status: "available", name: null },
+  kind = NOTIFICATION_KIND.MENTION,
   metadata = { actorName: "Radek Hovorka" },
   muteState = null,
   unreadEventCount = 1,
@@ -154,13 +160,14 @@ const showMention = async ({
 }: MentionTarget) => {
   const mention = {
     id: toSafeId<"notification">("019a0000-0000-7000-8000-000000000804"),
-    kind: "mention",
+    kind,
     metadata,
     documentComment,
     entityType,
     entityId,
     commentId,
-    workspaceId: toSafeId<"workspace">(workspaceId),
+    workspaceId:
+      workspaceId === null ? null : toSafeId<"workspace">(workspaceId),
     readAt: null,
     createdAt: "2026-12-01T09:00:00.000Z",
     item,
@@ -373,6 +380,54 @@ describe("following a mention", () => {
   });
 });
 
+describe("news of an Inbox item", () => {
+  const readHref = () =>
+    screen.getByText("Radek Hovorka").closest("a")?.getAttribute("href");
+
+  test("opens the Inbox where the Inbox is on, and can be marked as read either way", async () => {
+    try {
+      for (const inboxPreview of [true, false]) {
+        useDevStore.setState({ inboxPreview });
+        for (const workspaceId of [TEST_MATTER_ID, null]) {
+          const { onRead } = await showMention({
+            entityId: DOCUMENT_ID,
+            entityType: NOTIFICATION_ENTITY_TYPE.SIGNAL,
+            item: { status: "available", name: null },
+            kind: NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+            workspaceId,
+          });
+          await screen.findByText("Radek Hovorka");
+          expect(readHref()).toBe(inboxPreview ? "/inbox" : undefined);
+          fireEvent.click(screen.getByText("Radek Hovorka"));
+          expect(onRead).toHaveBeenCalledTimes(1);
+          cleanup();
+        }
+      }
+    } finally {
+      useDevStore.setState(useDevStore.getInitialState());
+    }
+  });
+
+  test.each([
+    [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON, "passed an item on to you"],
+    [NOTIFICATION_KIND.REQUEST_ACCEPTED, "accepted your request"],
+    [NOTIFICATION_KIND.REQUEST_DECLINED, "declined your request"],
+  ] as const)(
+    "of kind %s names the person and what they did",
+    async (kind, words) => {
+      await showMention({
+        entityId: DOCUMENT_ID,
+        entityType: NOTIFICATION_ENTITY_TYPE.SIGNAL,
+        item: { status: "available", name: null },
+        kind,
+        workspaceId: null,
+      });
+      await screen.findByText("Radek Hovorka");
+      expect(document.body.textContent).toContain(`Radek Hovorka ${words}`);
+    },
+  );
+});
+
 describe("an item's row", () => {
   const TASK = {
     entityId: DOCUMENT_ID,
@@ -403,7 +458,10 @@ describe("an item's row", () => {
     expect(useInspectorTabsStore.getState().activeId).toBe(TASK.entityId);
     expect(
       useInspectorCommandStore.getState().pendingCommentFocus,
-    ).toMatchObject({ tabId: TASK.entityId, commentId });
+    ).toMatchObject({
+      tabId: TASK.entityId,
+      commentId,
+    });
     expect(onRead.mock.calls).toEqual([[mention]]);
   });
 
