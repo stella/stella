@@ -1,5 +1,6 @@
 import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
 
+import type { DocxEditorProps } from "./app-docx-editor";
 import type {
   DocxDocumentLoad,
   DocxPreviewFile,
@@ -8,7 +9,6 @@ import type {
 type UseShownDocumentOptions = {
   /** The room the document is shared in, if it is. */
   collaborationSession: { roomId: string } | null;
-  savedScrollTop?: number | undefined;
   /** The document the editor is given. */
   editorBuffer: ArrayBuffer | undefined;
   previewFile: Pick<DocxPreviewFile, "fileId"> | null;
@@ -23,23 +23,14 @@ export const useShownDocument = ({
   collaborationSession,
   editorBuffer,
   previewFile,
-  savedScrollTop,
 }: UseShownDocumentOptions) => {
   const editorKey = `docx-${previewFile?.fileId ?? ""}-${collaborationSession?.roomId ?? "local"}`;
-  const loadKey =
-    editorBuffer === undefined
-      ? editorKey
-      : ([editorKey, editorBuffer] as const);
-  // A first scroll can be the animation to a citation. Feeding one of its
-  // frames back as the opening position interrupts it halfway through.
-  const [initialScrollTop] = useKeyedState(loadKey, savedScrollTop);
   const [documentLoad, setDocumentLoad] = useKeyedState<DocxDocumentLoad>(
-    loadKey,
+    editorBuffer === undefined ? editorKey : [editorKey, editorBuffer],
     "loading",
   );
   return {
     documentLoad,
-    initialScrollTop,
     /** Names the editor on screen: another one loads its document anew. */
     editorKey,
     /**
@@ -58,4 +49,20 @@ export const useShownDocument = ({
       setDocumentLoad((load) => (load === "loading" ? "unreadable" : load));
     }),
   };
+};
+
+/**
+ * Capture the saved position for this mount and buffer. The first scroll
+ * can be a citation animation. Feeding one frame back to the editor as its
+ * opening position interrupts the animation before it reaches the passage.
+ */
+export const useOpeningScrollTop = (
+  buffer: DocxEditorProps["documentBuffer"],
+  savedScrollTop: number | undefined,
+) => {
+  const [initialScrollTop] = useKeyedState(
+    buffer ? ["document", buffer] : null,
+    savedScrollTop,
+  );
+  return initialScrollTop;
 };

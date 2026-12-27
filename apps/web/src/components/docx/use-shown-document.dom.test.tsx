@@ -14,7 +14,8 @@ import type { DocxDocumentLoad } from "./docx-browser-editor.logic";
 registerDomEnvironment({ url: "http://localhost:3000/workspaces" });
 
 const { act, cleanup, renderHook } = await import("@testing-library/react");
-const { useShownDocument } = await import("./use-shown-document");
+const { useOpeningScrollTop, useShownDocument } =
+  await import("./use-shown-document");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -106,23 +107,29 @@ test("a load that ends as the next one starts does not stand for it", () => {
 });
 
 test("a citation scroll only supplies a starting position for a later load", () => {
-  const given = (buffer: ArrayBuffer, savedScrollTop?: number) => ({
-    ...shownIn(buffer),
-    savedScrollTop,
+  const useOpening = ({
+    buffer,
+    saved,
+  }: {
+    buffer: ArrayBuffer;
+    saved: number | undefined;
+  }) => useOpeningScrollTop(buffer, saved);
+  const { result, rerender, unmount } = renderHook(useOpening, {
+    initialProps: { buffer: PREVIEW, saved: undefined },
   });
-  const { result, rerender } = renderHook(useShownDocument, {
-    initialProps: given(PREVIEW),
-  });
-  act(() => result.current.noteDocumentLoaded());
-  rerender(given(PREVIEW, 633));
-  expect(result.current.initialScrollTop).toBeUndefined();
-  rerender(given(PREVIEW, 1083));
-  expect(result.current.initialScrollTop).toBeUndefined();
+  rerender({ buffer: PREVIEW, saved: 633 });
+  expect(result.current).toBeUndefined();
+  rerender({ buffer: PREVIEW, saved: 1083 });
+  expect(result.current).toBeUndefined();
 
-  rerender(given(DRAFT, 1083));
-  expect(result.current.initialScrollTop).toBe(1083);
-  rerender(given(DRAFT, 0));
-  expect(result.current.initialScrollTop).toBe(1083);
-  rerender(given(PREVIEW, 0));
-  expect(result.current.initialScrollTop).toBe(0);
+  rerender({ buffer: DRAFT, saved: 1083 });
+  expect(result.current).toBe(1083);
+  rerender({ buffer: DRAFT, saved: 0 });
+  expect(result.current).toBe(1083);
+  unmount();
+
+  const reopened = renderHook(useOpening, {
+    initialProps: { buffer: DRAFT, saved: 0 },
+  });
+  expect(reopened.result.current).toBe(0);
 });

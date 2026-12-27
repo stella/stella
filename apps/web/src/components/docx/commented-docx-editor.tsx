@@ -7,6 +7,7 @@ import {
   useDocumentCommentMentions,
 } from "./document-comment-mentions";
 import type { DocumentCommentHolder } from "./document-comment-mentions";
+import { useOpeningScrollTop } from "./use-shown-document";
 
 const COMMENT_COMPONENTS = {
   CommentComposerInput: DocumentCommentInput,
@@ -23,9 +24,14 @@ type CommentedDocxEditorProps = Omit<
 /** The editor of a matter's document, whose comments can name colleagues. */
 export const CommentedDocxEditor = ({
   commentHolder,
+  initialScrollTop: savedScrollTop,
   workspaceId,
   ...editor
 }: CommentedDocxEditorProps) => {
+  const initialScrollTop = useOpeningScrollTop(
+    editor.documentBuffer,
+    savedScrollTop,
+  );
   const { context, onCommentSubmitted } = useDocumentCommentMentions({
     holder: commentHolder,
     workspaceId,
@@ -34,6 +40,7 @@ export const CommentedDocxEditor = ({
     <DocumentCommentContext value={context}>
       <DocxEditor
         {...editor}
+        {...(initialScrollTop === undefined ? {} : { initialScrollTop })}
         components={COMMENT_COMPONENTS}
         onCommentSubmitted={onCommentSubmitted}
       />

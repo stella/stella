@@ -309,18 +309,18 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     state,
   });
   /* oxlint-enable react/refs */
-  const shown = useShownDocument({
-    collaborationSession,
-    editorBuffer,
-    previewFile,
-    savedScrollTop: props.initialScrollTop,
-  });
+  const { documentLoad, editorKey, noteDocumentLoaded, noteEditorError } =
+    useShownDocument({
+      collaborationSession,
+      editorBuffer,
+      previewFile,
+    });
 
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
     compatibility,
-    documentLoad: shown.documentLoad,
+    documentLoad,
     editorRef,
     editSession,
     fieldId,
@@ -484,7 +484,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         workspaceId={workspaceId}
       >
         <CommentedDocxEditor
-          key={shown.editorKey}
+          key={editorKey}
           ref={editorHandle}
           commentHolder={commentHolder(state, collaborationSession)}
           workspaceId={workspaceId}
@@ -500,10 +500,10 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           mode={canEdit ? editorMode : "viewing"}
           onModeChange={handleEditorModeChange}
           onCompatibilityChange={(next) => {
-            shown.noteDocumentLoaded();
+            noteDocumentLoaded();
             handleCompatibilityChange(next);
           }}
-          onError={shown.noteEditorError}
+          onError={noteEditorError}
           {...view.editorProps}
           {...historyProps}
           derivedFields={evidence.derivedFields}
@@ -513,13 +513,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
             isUnlocked ? autosave.handleChange : null,
           )}
           onReadonlyEditAttempt={handleReadonlyEditAttempt}
-          {...givenEditorOptions(
-            {
-              initialScrollTop: shown.initialScrollTop,
-              onScrollTopChange: props.onScrollTopChange,
-            },
-            activeCollaboration,
-          )}
+          {...givenEditorOptions(props, activeCollaboration)}
           loadingIndicator={loadingFallback}
           preserveDocumentWhileLoading
         />
