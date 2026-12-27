@@ -719,8 +719,6 @@ const live = async (world: ReviewWorld, history: Step[]): Promise<void> => {
 
 // One test per shape of history, each a fixed number of short histories. A
 // counterexample is reported as generated: shrinking it would run many more.
-const histories = (numRuns: number) => ({ numRuns, endOnFailure: true });
-
 const OVERLAP = "overlapping batches of a review by the %s leave one true run";
 const FAILURE = "a model call that fails in a review by the %s is no answer";
 const REPEAT = "a repeated review by the %s keeps the decisions that apply";
@@ -762,7 +760,11 @@ if (!databaseUrl || !runPostgresTests) {
       async (executor) =>
         await checkLives(
           overlappingHistory(executor),
-          async (lives) => await assertProperty(OVERLAP, lives, histories(3)),
+          async (lives) =>
+            await assertProperty(OVERLAP, lives, {
+              numRuns: 3,
+              endOnFailure: true,
+            }),
         ),
       limit,
     );
@@ -773,7 +775,11 @@ if (!databaseUrl || !runPostgresTests) {
       async (executor) =>
         await checkLives(
           failingHistory(executor),
-          async (lives) => await assertProperty(FAILURE, lives, histories(2)),
+          async (lives) =>
+            await assertProperty(FAILURE, lives, {
+              numRuns: 2,
+              endOnFailure: true,
+            }),
         ),
       limit,
     );
@@ -784,7 +790,11 @@ if (!databaseUrl || !runPostgresTests) {
       async (executor) =>
         await checkLives(
           repeatedHistory(executor),
-          async (lives) => await assertProperty(REPEAT, lives, histories(2)),
+          async (lives) =>
+            await assertProperty(REPEAT, lives, {
+              numRuns: 2,
+              endOnFailure: true,
+            }),
         ),
       limit,
     );
@@ -795,7 +805,11 @@ if (!databaseUrl || !runPostgresTests) {
       async () =>
         await checkLives(
           referenceHistory,
-          async (lives) => await assertProperty(REFERENCE, lives, histories(3)),
+          async (lives) =>
+            await assertProperty(REFERENCE, lives, {
+              numRuns: 3,
+              endOnFailure: true,
+            }),
         ),
       limit,
     );
@@ -806,7 +820,11 @@ if (!databaseUrl || !runPostgresTests) {
       async () =>
         await checkLives(
           anyHistory,
-          async (lives) => await assertProperty(ANY, lives, histories(4)),
+          async (lives) =>
+            await assertProperty(ANY, lives, {
+              numRuns: 4,
+              endOnFailure: true,
+            }),
         ),
       limit,
     );
