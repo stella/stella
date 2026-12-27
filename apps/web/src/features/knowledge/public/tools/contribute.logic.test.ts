@@ -150,6 +150,16 @@ describe("githubNewFileUrl", () => {
 });
 
 describe("buildSkillManifest", () => {
+  test("a proposed lease review carries its suggested icon", () => {
+    const manifest = buildSkillManifest(
+      githubForm({
+        name: "Commercial lease review",
+        description: "Checks a lease.",
+      }),
+    );
+    expect(manifest["skillIcon"]).toBe("lease");
+  });
+
   test("omits blank optionals and normalizes the repo", () => {
     const manifest = buildSkillManifest(
       githubForm({ repo: "https://github.com/jane/gdpr-helper.git" }),

@@ -4,6 +4,8 @@ import { useTranslations } from "use-intl";
 import type { BuiltInSkillId } from "@stll/skills";
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 import type { StarterSkillSlug } from "@stll/skills/starter-skills";
+import { DEFAULT_SKILL_ICON } from "@stll/ui/skill-icon";
+import type { FixedSkillIconName, SkillIconName } from "@stll/ui/skill-icon";
 
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
@@ -19,6 +21,7 @@ import { queryView } from "@/lib/query-view.logic";
  */
 export const BUILT_IN_SKILL_COPY = {
   "playbook-builder": {
+    icon: "checklist",
     name: "knowledge.agentSkills.builtIn.playbookBuilder.name",
     description: "knowledge.agentSkills.builtIn.playbookBuilder.description",
     openingPrompts: [
@@ -37,6 +40,7 @@ export const BUILT_IN_SKILL_COPY = {
     ],
   },
   "skill-builder": {
+    icon: "invention",
     name: "knowledge.agentSkills.builtIn.skillBuilder.name",
     description: "knowledge.agentSkills.builtIn.skillBuilder.description",
     openingTitle: "knowledge.agentSkills.builtIn.skillBuilder.openingTitle",
@@ -45,6 +49,8 @@ export const BUILT_IN_SKILL_COPY = {
 } as const satisfies Record<
   BuiltInSkillId,
   {
+    /** Its own sign: one of stella's skills never wears the common one. */
+    icon: FixedSkillIconName;
     name: TranslationKey;
     description: TranslationKey;
     /** Heads an empty chat instead of the name: the question the chat opens
@@ -166,6 +172,7 @@ export const useSkillsPages = ({
             ? row
             : {
                 ...row,
+                icon: copy.icon,
                 name: t(copy.name),
                 description: t(copy.description),
               };
@@ -208,6 +215,35 @@ export const useSkillLabel = () => {
       ? t(starter.copy.name)
       : (skill.skillDisplayName ?? skill.skillName);
   };
+};
+
+/**
+ * The icon a chat shows for the skill it names by row or by slug, read from
+ * the skills list when a surface has already loaded it; this hook never starts
+ * that fetch.
+ */
+export const useSkillIconOf = () => {
+  const user = useMaybeAuthenticatedUser();
+  const view = queryView(
+    useSkillsPages({
+      enabled: false,
+      organizationId: user?.activeOrganizationId ?? "",
+      userId: user?.id ?? SIGNED_OUT_QUERY_OWNER,
+    }),
+  );
+  const installed =
+    view.type === "items"
+      ? view.items.pages.flatMap((page) => page.installed)
+      : [];
+  return ({
+    skillId,
+    skillName,
+  }: Pick<SkillNames, "skillId" | "skillName">): SkillIconName =>
+    installed.find((row) =>
+      skillId === undefined ? row.slug === skillName : row.id === skillId,
+    )?.icon ??
+    (skillId === undefined ? builtInSkillCopy(skillName)?.icon : undefined) ??
+    DEFAULT_SKILL_ICON;
 };
 
 type ActiveSkillIntro = {

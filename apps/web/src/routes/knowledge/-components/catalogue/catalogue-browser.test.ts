@@ -9,11 +9,13 @@ describe("getToolDetailPayload", () => {
     const payload = getToolDetailPayload(
       skillEntry({
         chatSkillId: "skill-team",
+        skillIcon: "lease",
         installedSkillId: null,
       }),
       "org-1",
     );
 
+    expect(payload.iconHint.skillIcon).toBe("lease");
     expect(payload.activeSkill).toEqual({
       skillDisplayName: "Review Skill",
       skillId: "skill-team",
@@ -47,6 +49,8 @@ const skillEntry = (overrides: Partial<CatalogueSkill>): CatalogueSkill => ({
   installedSkillId: null,
   invocation: null,
   binding: null,
+  ownSkill: null,
+  skillIcon: null,
   isLocked: false,
   isRecommendedForOrg: false,
   jurisdictions: [],
