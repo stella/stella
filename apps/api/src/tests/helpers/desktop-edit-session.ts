@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/node";
+import { createTestClock } from "@stll/test-kit";
 
 import { member, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
@@ -74,7 +75,7 @@ export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
       organizationId: f.organizationId,
       userId: colleagueId,
       role: "owner",
-      createdAt: new Date(clock.now()),
+      createdAt: new Date(createTestClock().now()),
     });
     await rootDb.insert(workspaceMembers).values({
       id: createSafeId<"workspaceMember">(),
