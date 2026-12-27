@@ -215,6 +215,45 @@ impl DesktopSession {
 
   /// Starts over on the same copy with what the server says of the session;
   /// answers to requests sent before no longer count.
+  fn restored(
+    persisted: PersistedDesktopSession,
+    account_owner: AccountOwner,
+    session_token: String,
+  ) -> Self {
+    Self {
+      phase: SessionPhase::restored(&persisted),
+      editor_state: EditorState::Unknown,
+      account_owner,
+      download_sha: persisted.download_sha,
+      api_base_url: persisted.api_base_url,
+      base_version_number: persisted.base_version_number,
+      entity_id: persisted.entity_id,
+      file_type: persisted.file_type,
+      file_name: persisted.file_name,
+      file_path: persisted.file_path,
+      id: persisted.id,
+      key: persisted.key,
+      last_checkpoint_at: persisted.last_checkpoint_at,
+      last_checkpoint_sha: persisted.last_checkpoint_sha,
+      last_error: persisted.last_error,
+      last_local_sha: persisted.last_local_sha,
+      property_id: persisted.property_id,
+      session_token,
+      workspace_id: persisted.workspace_id,
+      generation: uuid::Uuid::new_v4(),
+      last_observed_file: None,
+      upload_copy: None,
+      pending_remote_close: None,
+      local_open_seen: false,
+      closed_recheck_count: 0,
+      retry_notice_shown: false,
+      watcher: None,
+      checkpoint_timer: None,
+      open_probe_timer: None,
+      sse_listener: None,
+    }
+  }
+
   fn reopen(&mut self, remote: &OpenFileRemoteSession) {
     self.generation = uuid::Uuid::new_v4();
     self.phase = SessionPhase::ready();
@@ -961,14 +1000,16 @@ impl SessionManager {
     pass: RetirementPass,
   ) -> Result<(), String> {
     self
-      .retry_retired_sessions_with_observations(pass, None)
+      .retry_retired_sessions_with_observations(pass, None, None)
       .await
   }
 
+  /// `told` names the session whose notice has already said where its copy is.
   async fn retry_retired_sessions_with_observations(
     &mut self,
     pass: RetirementPass,
     pre_observed: Option<&HashMap<String, EditorState>>,
+    told: Option<&str>,
   ) -> Result<(), String> {
     if self.store_access != SessionStoreAccess::Ready {
       return Err(crate::i18n::t("settings.errorReadState").into());
@@ -1064,7 +1105,8 @@ impl SessionManager {
       set_aside |= matches!(
         self.retired_sessions[index].copy,
         CopyRetirement::Pending { .. }
-      ) && matches!(record.copy, CopyRetirement::Quarantined { .. });
+      ) && matches!(record.copy, CopyRetirement::Quarantined { .. })
+        && told != Some(record.session_id.as_str());
       recovery_changed |= self.retired_sessions[index].copy != record.copy
         || self.retired_sessions[index].token != record.token;
       self.retired_sessions[index] = record;
@@ -1276,38 +1318,7 @@ impl SessionManager {
         }
       };
 
-      let session = DesktopSession {
-        phase: SessionPhase::restored(&persisted),
-        editor_state: EditorState::Unknown,
-        account_owner: owned.owner,
-        download_sha: persisted.download_sha,
-        api_base_url: persisted.api_base_url,
-        base_version_number: persisted.base_version_number,
-        entity_id: persisted.entity_id,
-        file_type: persisted.file_type,
-        file_name: persisted.file_name,
-        file_path: persisted.file_path,
-        id: persisted.id,
-        key: persisted.key,
-        last_checkpoint_at: persisted.last_checkpoint_at,
-        last_checkpoint_sha: persisted.last_checkpoint_sha,
-        last_error: persisted.last_error,
-        last_local_sha: persisted.last_local_sha,
-        property_id: persisted.property_id,
-        session_token,
-        workspace_id: persisted.workspace_id,
-        generation: uuid::Uuid::new_v4(),
-        last_observed_file: None,
-        upload_copy: None,
-        pending_remote_close: None,
-        local_open_seen: false,
-        closed_recheck_count: 0,
-        retry_notice_shown: false,
-        watcher: None,
-        checkpoint_timer: None,
-        open_probe_timer: None,
-        sse_listener: None,
-      };
+      let session = DesktopSession::restored(persisted, owned.owner, session_token);
 
       let key = session.key.clone();
       let id = session.id.clone();
@@ -1388,6 +1399,52 @@ impl SessionManager {
     })
   }
 
+  /// While the keychain cannot be read, an earlier copy waits without a
+  /// session, and opening its document would write over it. stella has just
+  /// sent the token of this edit, so its copy becomes a session again, to go on
+  /// with or to set aside like any other.
+  fn settle_unconfirmed(
+    &mut self,
+    key: &str,
+    remote: &OpenFileRemoteSession,
+    owner: AccountOwner,
+  ) -> Result<(), String> {
+    let mut earlier: Vec<String> = self
+      .unconfirmed_sessions
+      .values()
+      .filter(|session| session.key == key || session.id == remote.session_id)
+      .map(|session| session.id.clone())
+      .collect();
+    // The edit being opened comes first: its copy may hold unsent changes.
+    earlier.sort_by_key(|id| id != &remote.session_id);
+    for id in earlier {
+      let persisted = self.unconfirmed_sessions[&id].clone();
+      if self.sessions.contains_key(&id) {
+        self.unconfirmed_sessions.remove(&id);
+      } else if self.session_ids_by_key.contains_key(key) {
+        let record = RetiredSession::plan(
+          persisted,
+          CheckpointLanding::Unconfirmed,
+          &self.quarantine_root(),
+        )?;
+        self.retired_sessions.push(record);
+        self.unconfirmed_sessions.remove(&id);
+      } else {
+        // Another edit's token is still unknown, and it only gets set aside.
+        let token = if id == remote.session_id {
+          remote.session_token.clone()
+        } else {
+          String::new()
+        };
+        let session = DesktopSession::restored(persisted, owner.clone(), token);
+        self.sessions.insert(id.clone(), session);
+        self.session_ids_by_key.insert(key.to_string(), id.clone());
+        self.unconfirmed_sessions.remove(&id);
+      }
+    }
+    Ok(())
+  }
+
   pub async fn open_file(
     &mut self,
     OpenDocument {
@@ -1410,6 +1467,7 @@ impl SessionManager {
       .await?;
 
     let remote = &request.remote_session;
+    self.settle_unconfirmed(&key, remote, AccountOwner::for_account(account))?;
     let file_type = remote.file_type;
     let managed_file_name = sanitize_file_name(&remote.file_name, file_type);
 
@@ -2756,7 +2814,7 @@ impl SessionManager {
       }
     }
     if let Err(error) = self
-      .cleanup_session_internal(session_id, CheckpointLanding::Unconfirmed)
+      .retire_session(session_id, CheckpointLanding::Unconfirmed, Some(session_id))
       .await
     {
       tracing::warn!(error = %error, "document cleanup remains pending");
@@ -2767,6 +2825,15 @@ impl SessionManager {
     &mut self,
     session_id: &str,
     landing: CheckpointLanding,
+  ) -> Result<(), String> {
+    self.retire_session(session_id, landing, None).await
+  }
+
+  async fn retire_session(
+    &mut self,
+    session_id: &str,
+    landing: CheckpointLanding,
+    told: Option<&str>,
   ) -> Result<(), String> {
     let Some(session) = self.sessions.get(session_id) else {
       return Ok(());
@@ -2785,7 +2852,9 @@ impl SessionManager {
     drop(session);
     self.unconfirmed_sessions.remove(session_id);
     self.persist_sessions_result().await?;
-    self.retry_retired_sessions(RetirementPass::Pending).await?;
+    self
+      .retry_retired_sessions_with_observations(RetirementPass::Pending, None, told)
+      .await?;
     self.emit_state_change();
     Ok(())
   }
@@ -3457,6 +3526,7 @@ async fn run_retry_clock(
         .retry_retired_sessions_with_observations(
           RetirementPass::ObserveEditors,
           Some(&observations),
+          None,
         )
         .await
       {

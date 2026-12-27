@@ -5,6 +5,7 @@
 use crate::types::ErrorResponse;
 
 const TAKEN_OVER_CODE: &str = "desktop_edit_session_taken_over";
+const ENDED_CODE: &str = "desktop_edit_session_ended";
 const PERMISSION_REVOKED_CODE: &str = "desktop_edit_session_permission_revoked";
 const DOCUMENT_REMOVED_CODE: &str = "desktop_edit_session_document_removed";
 
@@ -40,16 +41,14 @@ pub fn read_refusal(status: u16, body: Option<&ErrorResponse>) -> RemoteRefusal 
   let code = body.and_then(|body| body.code.as_deref());
   match (status, code) {
     (409, Some(TAKEN_OVER_CODE)) => RemoteRefusal::TakenOver,
-    (409, _) => RemoteRefusal::Ended(RemoteEnd::Closed),
+    // Only stella's own word ends an edit: a conflict may pass, and a proxy
+    // answers 404 as well.
+    (404 | 409, Some(ENDED_CODE)) => RemoteRefusal::Ended(RemoteEnd::Closed),
     (403, Some(PERMISSION_REVOKED_CODE)) => {
       RemoteRefusal::Ended(RemoteEnd::PermissionRevoked)
     }
     (404, Some(DOCUMENT_REMOVED_CODE)) => {
       RemoteRefusal::Ended(RemoteEnd::DocumentRemoved)
-    }
-    // A proxy's own 404 carries no message from stella.
-    (404, _) if body.is_some_and(|body| body.message.is_some()) => {
-      RemoteRefusal::Ended(RemoteEnd::Closed)
     }
     _ => RemoteRefusal::Other,
   }
@@ -71,8 +70,11 @@ mod tests {
     let ended = |end| RemoteRefusal::Ended(end);
     for (status, code, expected) in [
       (409, Some(TAKEN_OVER_CODE), RemoteRefusal::TakenOver),
-      (409, None, ended(RemoteEnd::Closed)),
-      (404, None, ended(RemoteEnd::Closed)),
+      (409, Some(ENDED_CODE), ended(RemoteEnd::Closed)),
+      (404, Some(ENDED_CODE), ended(RemoteEnd::Closed)),
+      (409, None, RemoteRefusal::Other),
+      (404, None, RemoteRefusal::Other),
+      (404, Some("NOT_FOUND"), RemoteRefusal::Other),
       (
         404,
         Some(DOCUMENT_REMOVED_CODE),

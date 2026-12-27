@@ -196,6 +196,98 @@ async fn an_unchanged_earlier_copy_leaves_nothing_behind() {
   std::fs::remove_dir_all(sandbox).unwrap();
 }
 
+/// The keychain could not be read when the app started, so the earlier copy
+/// waits without a session while its document is opened again.
+async fn reopen_unconfirmed(session_id: &str, checkpointed_since: bool) -> Reopened {
+  crate::i18n::init_en();
+  let sandbox =
+    std::env::temp_dir().join(format!("desktop-reopen-{}", uuid::Uuid::new_v4()));
+  let account = account();
+  let mut manager = test_manager();
+  manager.account_owner = Some(AccountOwner::for_account(&account));
+  manager.store_path = sandbox.join("sessions.json");
+  manager.edit_root = sandbox.join("editing");
+  manager.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
+  let earlier_path = PathBuf::from(
+    manager
+      .write_managed_copy(EARLIER_ID, "Contract.docx", LOCAL_EDIT)
+      .await
+      .unwrap(),
+  );
+  let mut stored = persisted_session_for_test(EARLIER_ID);
+  stored.account_owner = manager.account_owner.clone();
+  stored.download_sha = Some(hash_bytes(DOWNLOAD));
+  stored.editor_state = EditorState::Closed;
+  stored.file_name = "Contract.docx".into();
+  stored.file_path = earlier_path.to_string_lossy().into_owned();
+  stored.key = session_key("matter", "entity", "property");
+  stored.last_checkpoint_at = None;
+  manager
+    .unconfirmed_sessions
+    .insert(EARLIER_ID.into(), stored);
+
+  let mut request = reopened_request();
+  request.remote_session.session_id = session_id.into();
+  request.remote_session.last_checkpoint_at =
+    checkpointed_since.then(|| "2026-01-02T00:00:00Z".into());
+  let opened = manager
+    .open_file(OpenDocument {
+      account: &account,
+      request,
+      prefetched_buffer: CURRENT.to_vec(),
+    })
+    .await
+    .unwrap();
+  assert_eq!(opened.session_id, session_id);
+  assert_eq!(manager.sessions.keys().collect::<Vec<_>>(), [session_id]);
+  assert!(manager.unconfirmed_sessions.is_empty());
+  Reopened {
+    manager,
+    sandbox,
+    earlier_path,
+    next_path: PathBuf::from(opened.file_path),
+  }
+}
+
+#[tokio::test]
+async fn an_unconfirmed_copy_goes_on_when_its_edit_opens_again() {
+  let Reopened {
+    manager,
+    sandbox,
+    next_path,
+    ..
+  } = reopen_unconfirmed(EARLIER_ID, false).await;
+  assert_eq!(std::fs::read(next_path).unwrap(), LOCAL_EDIT);
+  assert_eq!(manager.sessions[EARLIER_ID].session_token, "next-token");
+  assert!(listed(&manager).is_empty());
+  std::fs::remove_dir_all(sandbox).unwrap();
+}
+
+#[tokio::test]
+async fn an_unconfirmed_copy_is_set_aside_when_other_content_opens() {
+  for (session_id, checkpointed_since) in [(NEXT_ID, false), (EARLIER_ID, true)] {
+    let Reopened {
+      manager,
+      sandbox,
+      earlier_path,
+      next_path,
+    } = reopen_unconfirmed(session_id, checkpointed_since).await;
+    assert_ne!(next_path, earlier_path);
+    assert_eq!(std::fs::read(next_path).unwrap(), CURRENT);
+    assert_eq!(listed(&manager), ["Contract.docx"]);
+    let kept = manager
+      .retired_sessions
+      .iter()
+      .find_map(|record| match &record.copy {
+        CopyRetirement::Quarantined { path, .. } => Some(path.clone()),
+        _ => None,
+      })
+      .expect("the copy is set aside");
+    assert_eq!(std::fs::read(kept).unwrap(), LOCAL_EDIT);
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+}
+
 #[test]
 fn only_a_newer_version_is_named_and_an_older_server_names_none() {
   crate::i18n::init_en();
@@ -229,6 +321,7 @@ async fn save_answered(
   let input = mgr.prepare_checkpoint("idle-0").await.unwrap();
   let client = mgr.http_client.clone();
   let answer = SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
+  drop(input.upload);
   mgr
     .apply_checkpoint("idle-0", input.fingerprint, input.generation, answer)
     .await;
@@ -245,7 +338,16 @@ async fn an_edit_that_cannot_go_on_ends_says_why_and_keeps_its_copy() {
       Some("desktop_edit_session_document_removed"),
       "Document moved or no longer available",
     ),
-    (404, None, "Editing ended in stella"),
+    (
+      404,
+      Some("desktop_edit_session_ended"),
+      "Editing ended in stella",
+    ),
+    (
+      409,
+      Some("desktop_edit_session_ended"),
+      "Editing ended in stella",
+    ),
     (
       403,
       Some("desktop_edit_session_permission_revoked"),
@@ -256,7 +358,10 @@ async fn an_edit_that_cannot_go_on_ends_says_why_and_keeps_its_copy() {
     let (manager, _) = save_answered(status, body).await;
     let mgr = manager.lock().await;
     assert!(!mgr.sessions.contains_key("idle-0"), "{title}");
-    let (shown, told) = mgr.notices.lock().unwrap()[0].clone();
+    let notices = mgr.notices.lock().unwrap().clone();
+    let [(shown, told)] = notices.as_slice() else {
+      panic!("one ending is told once: {notices:?}");
+    };
     assert_eq!(shown, title);
     assert!(told.contains("Settings › Set-aside edits"), "{told}");
     let kept = mgr
@@ -275,8 +380,11 @@ async fn an_edit_that_cannot_go_on_ends_says_why_and_keeps_its_copy() {
 #[tokio::test]
 async fn an_edit_that_opening_again_would_continue_stays_open() {
   for (status, code) in [
-    (401, "desktop_edit_session_token_expired"),
-    (503, "unavailable"),
+    (401, Some("desktop_edit_session_token_expired")),
+    (503, Some("unavailable")),
+    // Storage that is busy for a moment, and a proxy's own answer.
+    (409, None),
+    (404, None),
   ] {
     let body = serde_json::json!({ "code": code, "message": "refused" });
     let (manager, path) = save_answered(status, body).await;

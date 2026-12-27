@@ -271,6 +271,12 @@ export const DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE =
 export const DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE =
   "Desktop editing moved to another device. This local copy is preserved.";
 
+/**
+ * The edit is over and no retry can change that. The app sets its local copy
+ * aside on this code alone, so an answer that may still change never carries it.
+ */
+export const DESKTOP_EDIT_SESSION_ENDED_CODE = "desktop_edit_session_ended";
+
 /** The 404 body of a desktop edit; the app reads the code to say why it ended. */
 export const missingDesktopEditSessionBody = ({
   reason,
@@ -280,7 +286,35 @@ export const missingDesktopEditSessionBody = ({
         code: "desktop_edit_session_document_removed",
         message: "The document was moved or is no longer available.",
       }
-    : { message: "Desktop edit session not found." };
+    : {
+        code: DESKTOP_EDIT_SESSION_ENDED_CODE,
+        message: "Desktop edit session not found.",
+      };
+
+/** Why an edit that was live a moment ago is not, once its lock is reached. */
+export const readLapsedDesktopEditSession = async (
+  tx: Pick<Transaction, "select">,
+  sessionId: SafeId<"desktopEditSession">,
+): Promise<
+  Extract<
+    DesktopEditSessionAuthorizationResult,
+    { status: "missing" | "token-expired" }
+  >
+> => {
+  const session = (
+    await tx
+      .select({ status: desktopEditSessions.status })
+      .from(desktopEditSessions)
+      .where(eq(desktopEditSessions.id, sessionId))
+      .limit(1)
+  ).at(0);
+  if (!session) {
+    return { status: "missing", reason: "document-removed" };
+  }
+  return session.status === "open"
+    ? { status: "token-expired" }
+    : { status: "missing", reason: "ended" };
+};
 
 type AuthorizeDesktopEditSessionOptions = {
   sessionId: SafeId<"desktopEditSession">;

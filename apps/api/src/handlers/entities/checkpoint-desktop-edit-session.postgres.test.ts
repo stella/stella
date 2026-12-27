@@ -41,6 +41,7 @@ import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  BROWSER_EDIT_LEASE_MS,
   hashDesktopEditSessionToken,
   SESSION_TOKEN_TTL_MS,
 } from "@/api/lib/desktop-edit-sessions";
@@ -254,7 +255,7 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     const current = await openBrowser();
     const ended = {
       code: 404,
-      response: { message: "Desktop edit session not found." },
+      response: { code: "desktop_edit_session_ended" },
     };
     // Nothing was saved in it, so a finish has nothing left to publish.
     const nothingToPublish = { outcome: "no_changes" };
@@ -701,6 +702,59 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
   });
 
   test.each([
+    ["save", "lapses", 401, "desktop_edit_session_token_expired"],
+    ["save", "ends", 404, "desktop_edit_session_ended"],
+    ["save", "is gone", 404, "desktop_edit_session_document_removed"],
+    ["finish", "lapses", 401, "desktop_edit_session_token_expired"],
+    ["finish", "ends", 404, "desktop_edit_session_ended"],
+    ["finish", "is gone", 404, "desktop_edit_session_document_removed"],
+  ] as const)(
+    "a %s that waits while its edit %s says which it was",
+    async (request, change, code, reason) => {
+      const opened = await openBrowser();
+      const { rotatedSessionToken } = await fixture.save(opened, first);
+      const { sent } = await rootDb.transaction(async (holder) => {
+        await holder
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(eq(workspaces.id, fixture.f.workspaceId))
+          .for("update");
+        const waiting =
+          request === "save"
+            ? fixture.send(opened, second, rotatedSessionToken)
+            : fixture.finish(opened, rotatedSessionToken);
+        await waitForExternalState({
+          description: "the authorized request waits for the matter's row",
+          read: async () =>
+            (await countHeldLockWaiters(
+              async (text) => await holder.execute(sql.raw(text)),
+            )) > 0,
+        });
+        switch (change) {
+          case "lapses":
+            setSystemTime(new Date(clock.now() + 2 * BROWSER_EDIT_LEASE_MS));
+            break;
+          case "ends":
+            await holder
+              .update(desktopEditSessions)
+              .set({ status: "cancelled", closedAt: new Date(clock.now()) })
+              .where(eq(desktopEditSessions.id, opened.sessionId));
+            break;
+          case "is gone":
+            await holder
+              .delete(entities)
+              .where(eq(entities.id, fixture.document.entityId));
+            break;
+          default:
+            change satisfies never;
+        }
+        return { sent: waiting };
+      });
+      expect(await sent).toMatchObject({ code, response: { code: reason } });
+    },
+  );
+
+  test.each([
     ["within a day", "answered"],
     ["after a day", "refused"],
     ["permission lost", "refused"],
@@ -789,6 +843,7 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
       editor: "Word",
       onExpiry: "expire",
       refusal: {
+        code: "desktop_edit_session_ended",
         message:
           "This file changed in stella while you were editing. Your local copy is preserved.",
       },
