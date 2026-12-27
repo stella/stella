@@ -1601,6 +1601,70 @@ const FOLLOW_UP_ID = toSafeId<"invoice">(
 
 test.each([
   {
+    answer: "accepts another correction",
+    removal: { type: "correct-only" },
+    offered: true,
+  },
+  {
+    answer: "refuses another correction",
+    removal: {
+      type: "blocked",
+      reason: "issued_credit_note",
+      nextStep: "The invoice that replaced this one was voided.",
+    },
+    offered: false,
+  },
+] satisfies readonly {
+  answer: string;
+  removal: Invoice["removal"];
+  offered: boolean;
+}[])(
+  "after a voided correction, correcting is offered $offered where the server $answer",
+  async ({ removal, offered }) => {
+    const page = await mountStatusActions("sent", {
+      shown: { lines: [BILLED_LINE], removal },
+    });
+    try {
+      await page.press(messages.common.actions);
+      const menu = within(await page.view.findByRole("menu"));
+      expect(
+        menu.queryByRole("menuitem", {
+          name: messages.billing.invoices.removal.correctInvoice,
+        }) !== null,
+      ).toBe(offered);
+    } finally {
+      page.close();
+    }
+  },
+);
+
+test("a voided replacement stays readable and leads back to the invoice it corrected", async () => {
+  const page = await mountStatusActions("void", {
+    shown: {
+      lines: [BILLED_LINE],
+      correctsInvoiceId: FOLLOW_UP_ID,
+      correctedInvoice: { id: FOLLOW_UP_ID, invoiceNumber: "2026-001" },
+      removal: { type: "blocked", reason: "voided_tax_document", nextStep: "" },
+    },
+  });
+  try {
+    const back = await page.view.findByRole("link", {
+      name: messages.billing.invoices.removal.correctsInvoice.replace(
+        "{number}",
+        "2026-001",
+      ),
+    });
+    expect(back.getAttribute("href")).toContain(FOLLOW_UP_ID);
+    expect(page.view.container.querySelector(STATUS)?.textContent).toBe(
+      STATUS_LABELS.void,
+    );
+  } finally {
+    page.close();
+  }
+});
+
+test.each([
+  {
     opens: "the draft that corrects it",
     start: messages.billing.invoices.removal.correctInvoice,
     confirm: messages.billing.invoices.removal.correctConfirm,

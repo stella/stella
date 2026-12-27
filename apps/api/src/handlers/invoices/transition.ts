@@ -519,8 +519,8 @@ const linkedRecordsRefusal = async (
       code: "invoice_replacement_live",
       message:
         action === "void"
-          ? `Invoice ${replacement} replaces this one, so it cannot be voided`
-          : `Invoice ${replacement} replaces this one, so it cannot be reverted to draft`,
+          ? `Invoice ${replacement.name} replaces this one, so it cannot be voided`
+          : `Invoice ${replacement.name} replaces this one, so it cannot be reverted to draft`,
       hint: LIVE_REPLACEMENT_STEP,
     });
   }

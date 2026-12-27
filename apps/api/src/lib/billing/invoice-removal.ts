@@ -33,6 +33,7 @@ import {
   LIVE_REPLACEMENT_STEP,
   readLiveReplacement,
   readReplacedEntryIds,
+  readUnpairedCorrectionNote,
   releaseReplacedWork,
 } from "@/api/lib/billing/invoice-credit-release";
 import {
@@ -118,8 +119,6 @@ const CREDIT_NOTE_STEPS = {
     "A voided credit note still names this invoice, so it cannot be deleted. Void this invoice with invoices.transition instead, after voiding its payments; its time entries and expenses return to unbilled.",
   voided_note_on_voided_invoice:
     "A voided credit note still names this voided invoice, so both stay on record; nothing more is needed.",
-  voided_replacement:
-    "The invoice that replaced this one was voided, so it cannot be corrected this way again. Issue a credit note with invoices.create that credits whole lines (type full), which makes their work billable again, then bill a new invoice.",
 } as const;
 
 const blocked = (
@@ -228,32 +227,6 @@ const correctionCreditNoteIssuable = async (
 };
 
 /**
- * The replacement a correction already made for this invoice. A correction
- * is two documents; when only its credit note was deleted or voided, a retry
- * credits the invoice again and keeps this replacement. `createReplacement`
- * is the only writer of `correctsInvoiceId` and runs only when this finds
- * none under the original's lock, so an invoice never has two. A voided one
- * is never reused, so `readInvoiceRemoval` refuses the retry.
- */
-const readReplacement = async (
-  tx: Transaction,
-  organizationId: SafeId<"organization">,
-  invoiceId: SafeId<"invoice">,
-) =>
-  (
-    await tx
-      .select({ id: invoices.id, status: invoices.status })
-      .from(invoices)
-      .where(
-        and(
-          eq(invoices.organizationId, organizationId),
-          eq(invoices.correctsInvoiceId, invoiceId),
-        ),
-      )
-      .limit(1)
-  ).at(0) ?? null;
-
-/**
  * Credit notes naming this invoice: the ones issued and not voided, else any
  * draft, else any voided. A voided one credits nothing, so the invoice may be
  * corrected again, but it still names the invoice, which cannot be deleted.
@@ -312,13 +285,8 @@ const issuedCreditStep = async (
   /** The issued credit note when there is just one, null when several. */
   onlyNote: Pick<RemovalSubject, "id" | "status" | "sentAt"> | null,
 ): Promise<string> => {
-  const replacement = await readReplacement(
-    tx,
-    invoice.organizationId,
-    invoice.id,
-  );
   if (
-    (replacement !== null && replacement.status !== INVOICE_STATUS.VOID) ||
+    (await readLiveReplacement(tx, invoice.id)) !== null ||
     !(await creditedWorkStaysBilled(tx, invoice.id))
   ) {
     return NEXT_STEPS.issued_credit_note;
@@ -469,7 +437,7 @@ const deletableUnlessHeld = async (
   if (replacement !== null) {
     return blocked(
       "live_replacement",
-      `Invoice ${replacement} replaces this one. ${LIVE_REPLACEMENT_STEP}`,
+      `Invoice ${replacement.name} replaces this one. ${LIVE_REPLACEMENT_STEP}`,
     );
   }
   return credit === "voided"
@@ -507,7 +475,10 @@ export const readInvoiceRemoval = async (
     case "voided":
       break;
     case "draft":
-      return blocked("draft_credit_note");
+      return (await readUnpairedCorrectionNote(tx, invoice.id)) !== null &&
+        (await correctionBlocker(tx, invoice)) === null
+        ? { type: "correct-only" }
+        : blocked("draft_credit_note");
     case "issued":
       return blocked(
         "issued_credit_note",
@@ -556,17 +527,7 @@ export const readInvoiceRemoval = async (
     case "vat_payer":
     case "unknown": {
       const blocker = await correctionBlocker(tx, invoice);
-      if (blocker !== null) {
-        return blocked(blocker);
-      }
-      const replacement = await readReplacement(
-        tx,
-        invoice.organizationId,
-        invoice.id,
-      );
-      return replacement?.status === INVOICE_STATUS.VOID
-        ? blocked("issued_credit_note", CREDIT_NOTE_STEPS.voided_replacement)
-        : { type: "correct-only" };
+      return blocker === null ? { type: "correct-only" } : blocked(blocker);
     }
     default: {
       vatStatus satisfies never;
@@ -1004,34 +965,41 @@ export const correctInvoiceAsAllowed = async (
   const matterId =
     invoice.workspaceId ?? panic("A correctable invoice bills one matter");
   const lines = await correctableLines(tx, organizationId, invoiceId);
-  const creditNote = await createDraftInvoice(tx, {
-    actorUserId,
-    memberRole,
-    organizationId,
-    workspaceId: matterId,
-    body: createInvoiceInput({
-      documentType: "credit_note",
-      originalInvoiceId: invoiceId,
-      invoiceDate: creditNoteDate,
-      // The correction is made on the day its credit note is issued.
-      taxableSupplyDate: creditNoteDate,
-      currency: invoice.currency,
-      language: invoice.language,
-      timeEntryIds: [],
-      creditLines: creditedLines(lines).map((line) => ({
-        type: "amount" as const,
-        lineId: line.id,
-        netAmountMinor: line.netAmount,
-      })),
-    }),
-    recordAuditEvent,
-  });
+  // Both documents are looked up under the original's lock, so two corrections
+  // cannot create a second one of either.
+  const unpairedNote = await readUnpairedCorrectionNote(tx, invoiceId);
+  const creditNote: Result<{ id: SafeId<"invoice"> }, HandlerError> =
+    unpairedNote === null
+      ? await createDraftInvoice(tx, {
+          actorUserId,
+          memberRole,
+          organizationId,
+          workspaceId: matterId,
+          body: createInvoiceInput({
+            documentType: "credit_note",
+            originalInvoiceId: invoiceId,
+            invoiceDate: creditNoteDate,
+            // The correction is made on the day its credit note is issued.
+            taxableSupplyDate: creditNoteDate,
+            currency: invoice.currency,
+            language: invoice.language,
+            timeEntryIds: [],
+            creditLines: creditedLines(lines).map((line) => ({
+              type: "amount" as const,
+              lineId: line.id,
+              netAmountMinor: line.netAmount,
+            })),
+          }),
+          recordAuditEvent,
+        })
+      : Result.ok({ id: unpairedNote });
   if (creditNote.isErr()) {
     return Result.err(creditNote.error);
   }
-  // Under the original's lock, so two corrections cannot both create one.
-  const kept = await readReplacement(tx, organizationId, invoiceId);
-  const replacement: Result<SafeId<"invoice">, HandlerError> = kept === null
+  // A retry that lost only its credit note keeps the live replacement; a
+  // voided one stays as it is, and a new one takes its place.
+  const live = await readLiveReplacement(tx, invoiceId);
+  const replacement: Result<SafeId<"invoice">, HandlerError> = live === null
     ? await createReplacement(tx, {
         organizationId,
         matterId,
@@ -1040,7 +1008,7 @@ export const correctInvoiceAsAllowed = async (
         creditNoteId: creditNote.value.id,
         recordAuditEvent,
       })
-    : Result.ok(kept.id);
+    : Result.ok(live.id);
   if (replacement.isErr()) {
     return Result.err(replacement.error);
   }

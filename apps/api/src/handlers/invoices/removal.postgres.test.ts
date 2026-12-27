@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import fc from "fast-check";
 
 import { BILLING_STATUS, INVOICE_LINE_SOURCE } from "@stll/api-contract";
@@ -42,6 +42,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
@@ -1520,6 +1521,176 @@ if (!databaseUrl || !runPostgres) {
         });
       },
     );
+
+    /** A delivered invoice whose correction was voided on both sides. */
+    const seedVoidedCorrection = async () => {
+      const work = await seedCorrectedWork();
+      const { scenario, original, creditNoteId, replacementInvoiceId } = work;
+      for (const id of [creditNoteId, replacementInvoiceId]) {
+        for (const action of ["finalize", "void"] as const) {
+          // db-await-in-loop: an invoice is issued before it is voided.
+          expect(await transition(scenario, id, action)).toEqual({ id });
+        }
+      }
+      return { scenario, original, voided: replacementInvoiceId };
+    };
+
+    const replacementsOf = async (original: SafeId<"invoice">) =>
+      await db
+        .select({ id: invoices.id, status: invoices.status })
+        .from(invoices)
+        .where(eq(invoices.correctsInvoiceId, original));
+
+    test("two corrections at once after a voided one make one replacement", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        await Promise.all(
+          Array.from({ length: RACES }, async () => {
+            const { scenario, original, voided } = await seedVoidedCorrection();
+            const answers = await Promise.all([
+              correct(scenario, original, [], openClient().db),
+              correct(scenario, original, [], openClient().db),
+            ]);
+            const made = answers.flatMap((answer) =>
+              "creditNoteId" in answer ? [answer.replacementInvoiceId] : [],
+            );
+            expect(made).toHaveLength(1);
+            expect(
+              answers.filter((answer) => !("creditNoteId" in answer)),
+            ).toMatchObject([
+              { code: 409, response: { code: "invoice_removal_blocked" } },
+            ]);
+            const replacement = made.at(0) ?? panic("No correction was made");
+            const stored = await replacementsOf(original);
+            expect(stored).toHaveLength(2);
+            expect(stored).toContainEqual({ id: voided, status: "void" });
+            expect(stored).toContainEqual({ id: replacement, status: "draft" });
+          }),
+        );
+      });
+    });
+
+    test("the database takes several voided replacements and one live one", async () => {
+      const { scenario, original, voided } = await seedVoidedCorrection();
+      const second = await correct(scenario, original);
+      if (!("creditNoteId" in second)) {
+        panic(`Expected a correction, got ${JSON.stringify(second)}`);
+      }
+      const third = await seedDraft(scenario, scenario.vatSeller);
+      const linkThird = async (status: "draft" | "void") =>
+        await db
+          .update(invoices)
+          .set({ correctsInvoiceId: original, status })
+          .where(eq(invoices.id, third));
+      const expectThirdRefused = async () => {
+        const refused = await linkThird("draft").then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(
+          isPgConstraintError(
+            refused,
+            PG_ERROR.UNIQUE_VIOLATION,
+            "invoices_live_replacement_uidx",
+          ),
+        ).toBe(true);
+      };
+      await expectThirdRefused();
+      const live = second.replacementInvoiceId;
+      expect(await transition(scenario, live, "finalize")).toEqual({
+        id: live,
+      });
+      await expectThirdRefused();
+      await linkThird("void");
+      expect(
+        (await replacementsOf(original)).toSorted((a, b) =>
+          compareCodeUnit(a.id, b.id),
+        ),
+      ).toEqual(
+        [
+          { id: voided, status: "void" as const },
+          { id: live, status: "finalized" as const },
+          { id: third, status: "void" as const },
+        ].toSorted((a, b) => compareCodeUnit(a.id, b.id)),
+      );
+    });
+
+    test("a unique index over voided replacements too cannot be built beside them and then refuses no write", async () => {
+      const { scenario, original, voided } = await seedVoidedCorrection();
+      const second = await correct(scenario, original);
+      if (!("creditNoteId" in second)) {
+        panic(`Expected a correction, got ${JSON.stringify(second)}`);
+      }
+      const secondIds = [second.creditNoteId, second.replacementInvoiceId];
+      for (const id of secondIds) {
+        for (const action of ["finalize", "void"] as const) {
+          // db-await-in-loop: an invoice is issued before it is voided.
+          expect(await transition(scenario, id, action)).toEqual({ id });
+        }
+      }
+      const index = "invoices_corrects_invoice_idx";
+      const expectBuildFails = async (statement: string, copy: string) => {
+        const failure = await db.execute(sql.raw(statement)).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(
+          isPgConstraintError(failure, PG_ERROR.UNIQUE_VIOLATION, copy),
+        ).toBe(true);
+        expect(
+          await db
+            .select({
+              ready: sql<boolean>`indisready`,
+              valid: sql<boolean>`indisvalid`,
+            })
+            .from(sql`pg_index`)
+            .where(
+              sql`indexrelid = to_regclass(${`public.${index}`}) OR indexrelid = to_regclass(${`public.${copy}`})`,
+            ),
+        ).toEqual(
+          Array.from({ length: copy === index ? 1 : 2 }, () => ({
+            ready: false,
+            valid: false,
+          })),
+        );
+      };
+      const changeEachVoided = async (day: string) => {
+        for (const id of [voided, second.replacementInvoiceId]) {
+          // db-await-in-loop: each row meets the index on its own.
+          expect(
+            await db
+              .update(invoices)
+              .set({
+                invoiceDate: day,
+                dueDate: day,
+                paidAt: new Date(testClock.now()),
+              })
+              .where(eq(invoices.id, id))
+              .returning({ id: invoices.id }),
+          ).toEqual([{ id }]);
+        }
+      };
+      try {
+        await expectBuildFails(
+          `CREATE UNIQUE INDEX CONCURRENTLY "${index}" ON public."invoices" USING btree ("corrects_invoice_id") WHERE "corrects_invoice_id" IS NOT NULL`,
+          index,
+        );
+        await changeEachVoided("2026-12-09");
+        await expectBuildFails(
+          `REINDEX INDEX CONCURRENTLY public."${index}"`,
+          `${index}_ccnew`,
+        );
+        await changeEachVoided("2026-12-10");
+        expect(await correct(scenario, original)).toHaveProperty(
+          "replacementInvoiceId",
+        );
+        expect(await replacementsOf(original)).toHaveLength(3);
+      } finally {
+        await db.execute(
+          sql.raw(`DROP INDEX IF EXISTS public."${index}_ccnew"`),
+        );
+        await db.execute(sql.raw(`DROP INDEX IF EXISTS public."${index}"`));
+      }
+    });
 
     test("an advance deducted by a final invoice is blocked", async () => {
       const scenario = await seedScenario();

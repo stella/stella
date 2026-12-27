@@ -1286,12 +1286,14 @@ export const invoices = p.pgTable(
         name: "invoices_corrects_invoice_fk",
       })
       .onDelete("set null"),
-    // One replacement per original: only a correction sets the link, and an
-    // original whose credit note is issued is never corrected again.
+    // One live replacement per original; voided ones stay linked beside it.
+    // Built online (indexes-invoices-live-replacement-uidx).
     p
-      .uniqueIndex("invoices_corrects_invoice_idx")
+      .uniqueIndex("invoices_live_replacement_uidx")
       .on(table.correctsInvoiceId)
-      .where(sql`${table.correctsInvoiceId} IS NOT NULL`),
+      .where(
+        sql`${table.correctsInvoiceId} IS NOT NULL AND ${table.status} <> 'void'`,
+      ),
     // The issued credit of an original sums the credit notes that name it.
     p
       .index("invoices_original_credit_idx")

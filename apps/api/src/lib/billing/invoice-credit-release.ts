@@ -282,16 +282,25 @@ type ReleaseCreditedWorkOptions = ReleaseWorkScope & {
 export const LIVE_REPLACEMENT_STEP =
   "Delete the replacement with invoices.delete, or void it with invoices.transition once it is issued; then try again.";
 
+type LiveReplacement = {
+  id: SafeId<"invoice">;
+  /** As a refusal names it. */
+  name: string;
+};
+
 /**
- * The invoice that replaces this one and is neither deleted nor voided, as a
- * refusal names it: it charges the client for the work billed here, so this
- * one can be neither deleted, voided nor reverted. Correcting takes the
- * invoice's lock, so under it a replacement cannot appear unseen.
+ * The one invoice that replaces this one and is neither deleted nor voided:
+ * it charges the client for the work billed here, so this one can be neither
+ * deleted, voided nor reverted. Voided replacements stay linked beside it and
+ * never count. Correcting takes the invoice's lock, so under it a replacement
+ * cannot appear unseen. `removedId` is the replacement being removed, which
+ * charges nothing any more.
  */
 export const readLiveReplacement = async (
   tx: Transaction,
   originalInvoiceId: SafeId<"invoice">,
-): Promise<string | null> => {
+  removedId?: SafeId<"invoice">,
+): Promise<LiveReplacement | null> => {
   const [replacement] = await tx
     .select({ id: invoices.id, invoiceNumber: invoices.invoiceNumber })
     .from(invoices)
@@ -299,15 +308,20 @@ export const readLiveReplacement = async (
       and(
         eq(invoices.correctsInvoiceId, originalInvoiceId),
         ne(invoices.status, INVOICE_STATUS.VOID),
+        removedId === undefined ? undefined : ne(invoices.id, removedId),
       ),
     )
     .limit(1);
   if (replacement === undefined) {
     return null;
   }
-  return replacement.invoiceNumber === null
-    ? `draft ${replacement.id}`
-    : `${replacement.invoiceNumber} (${replacement.id})`;
+  return {
+    id: replacement.id,
+    name:
+      replacement.invoiceNumber === null
+        ? `draft ${replacement.id}`
+        : `${replacement.invoiceNumber} (${replacement.id})`,
+  };
 };
 
 /**
@@ -453,9 +467,12 @@ const readFullyCredited = async (
     : new Set(read.rows.map((line) => line.id));
 };
 
-type ConvertibleCredit = {
+type UnchangedCorrectionNote = {
   creditNoteId: SafeId<"invoice">;
-  /** Credit-note lines by the original line each credits in full. */
+  /**
+   * Credit-note lines by the original line each credits in full. A line whose
+   * VAT is a cent off the original's is absent.
+   */
   lineIds: ReadonlyMap<SafeId<"invoiceLine">, SafeId<"invoiceLine">>;
 };
 
@@ -470,7 +487,7 @@ const readUnchangedCorrectionNote = async (
   tx: Transaction,
   originalInvoiceId: SafeId<"invoice">,
   billing: readonly BillingLine[],
-): Promise<ConvertibleCredit | null> => {
+): Promise<UnchangedCorrectionNote | null> => {
   // Of two drafts, neither is known to be the one the correction wrote.
   const drafts = await readBounded(
     tx
@@ -548,7 +565,7 @@ const readUnchangedCorrectionNote = async (
       lineIds.set(original.id, credit.id);
     }
   }
-  return lineIds.size === 0 ? null : { creditNoteId: draft.id, lineIds };
+  return { creditNoteId: draft.id, lineIds };
 };
 
 type Replacement = {
@@ -576,11 +593,47 @@ const readWorkWithoutReplacement = async (
   );
   // The note credits every line with an amount, so any line another issued note
   // already credits in full means this is not the correction as it was made.
-  const convertible =
+  const unchangedNote =
     owed.length === 0 || credited.length > 0
       ? null
       : await readUnchangedCorrectionNote(tx, originalInvoiceId, owed);
-  return { credited, owed, convertible };
+  const convertible =
+    unchangedNote === null || unchangedNote.lineIds.size === 0
+      ? null
+      : unchangedNote;
+  return { credited, owed, unchangedNote, convertible };
+};
+
+/**
+ * The unchanged draft credit note of a correction whose replacement was
+ * voided and never followed by another: the half of a correction that a new
+ * replacement completes.
+ */
+export const readUnpairedCorrectionNote = async (
+  tx: Transaction,
+  originalInvoiceId: SafeId<"invoice">,
+): Promise<SafeId<"invoice"> | null> => {
+  const [voided] = await tx
+    .select({ id: invoices.id })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.correctsInvoiceId, originalInvoiceId),
+        eq(invoices.status, INVOICE_STATUS.VOID),
+      ),
+    )
+    .limit(1);
+  if (
+    voided === undefined ||
+    (await readLiveReplacement(tx, originalInvoiceId)) !== null
+  ) {
+    return null;
+  }
+  const { unchangedNote } = await readWorkWithoutReplacement(
+    tx,
+    originalInvoiceId,
+  );
+  return unchangedNote?.creditNoteId ?? null;
 };
 
 /** Whether issued credit notes credit a line in full that still bills its work. */
@@ -647,6 +700,12 @@ export const readInvoiceWorkOnRemoval = async (
     invoiceId: original.id,
     invoiceNumber: original.invoiceNumber,
   };
+  if (
+    [...credited, ...owed].some(billsRecordedWork) &&
+    (await readLiveReplacement(tx, original.id, replacement.id)) !== null
+  ) {
+    return { type: "stays_billed", ...named };
+  }
   const owedWork = owed.filter(billsRecordedWork);
   if (owedWork.length === 0) {
     return { type: "freed" };
@@ -718,8 +777,8 @@ type ReleaseReplacedWorkOptions = ReleaseWorkScope & {
 };
 
 /**
- * Deleting or voiding a replacement leaves nothing that charges the work the
- * original's credit notes already credit in full, so that work is released.
+ * Deleting or voiding the live replacement leaves nothing that charges the work
+ * the original's credit notes already credit in full, so that work is released.
  * While the correction's credit note is an unchanged draft, its lines become
  * full credits instead, and issuing it releases the work.
  *
@@ -749,6 +808,13 @@ export const releaseReplacedWork = async (
   });
   if (original === undefined) {
     return panic("A replacement's original is not in its matter");
+  }
+  // A voided replacement charges nothing: beside a live one, removing it
+  // changes nothing for the work.
+  if (
+    (await readLiveReplacement(tx, originalInvoiceId, replacement.id)) !== null
+  ) {
+    return Result.ok(undefined);
   }
   const { credited, convertible } = await readWorkWithoutReplacement(
     tx,

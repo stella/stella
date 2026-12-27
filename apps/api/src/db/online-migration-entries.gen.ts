@@ -220,8 +220,8 @@ export { default as indexes_invoice_amount_credits } from "./online-migration-en
 export { default as indexes_invoice_lines_credited_line_uidx } from "./online-migration-entries/indexes-invoice-lines-credited-line-uidx";
 export { default as indexes_invoice_lines_workspace_organization_idx } from "./online-migration-entries/indexes-invoice-lines-workspace-organization-idx";
 export { default as indexes_invoices_client_backfill_idx } from "./online-migration-entries/indexes-invoices-client-backfill-idx";
-export { default as indexes_invoices_corrects_invoice_idx } from "./online-migration-entries/indexes-invoices-corrects-invoice-idx";
 export { default as indexes_invoices_id_workspace_unique } from "./online-migration-entries/indexes-invoices-id-workspace-unique";
+export { default as indexes_invoices_live_replacement_uidx } from "./online-migration-entries/indexes-invoices-live-replacement-uidx";
 export { default as indexes_invoices_org_client_created_idx } from "./online-migration-entries/indexes-invoices-org-client-created-idx";
 export { default as indexes_invoices_original_credit_idx } from "./online-migration-entries/indexes-invoices-original-credit-idx";
 export { default as indexes_invoices_ws_original_idx } from "./online-migration-entries/indexes-invoices-ws-original-idx";
@@ -441,6 +441,7 @@ export { default as replacements_case_law_provision_citations_eli_subtree_idx } 
 export { default as replacements_case_law_provision_citations_work_anchor_idx } from "./online-migration-entries/replacements-case-law-provision-citations-work-anchor-idx";
 export { default as replacements_case_law_provision_citations_work_subtree_idx } from "./online-migration-entries/replacements-case-law-provision-citations-work-subtree-idx";
 export { default as replacements_case_law_unread_indexes } from "./online-migration-entries/replacements-case-law-unread-indexes";
+export { default as replacements_invoices_corrects_invoice_idx } from "./online-migration-entries/replacements-invoices-corrects-invoice-idx";
 export { default as replacements_legal_reader_answer_messages_answer_idx } from "./online-migration-entries/replacements-legal-reader-answer-messages-answer-idx";
 export { default as replacements_legislation_documents_eli_current_lang_idx } from "./online-migration-entries/replacements-legislation-documents-eli-current-lang-idx";
 export { default as replacements_legislation_documents_eli_version_lang_idx } from "./online-migration-entries/replacements-legislation-documents-eli-version-lang-idx";

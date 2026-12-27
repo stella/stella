@@ -8,6 +8,15 @@ import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { correctInvoiceAsAllowed } from "@/api/lib/billing/invoice-removal";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+
+/**
+ * The replaced unique index, which also counts voided replacements. It is
+ * dropped online after a rollout, so until then it refuses a second one.
+ * Remove this with its `replacements` entry.
+ */
+const ANY_REPLACEMENT_INDEX = "invoices_corrects_invoice_idx";
 
 const invoiceParamsSchema = v.strictObject({
   workspaceId: resourceIdSchema("workspace"),
@@ -35,7 +44,8 @@ const createInvoiceCorrection = createSafeHandler(
       "correctsInvoiceId names the original. Edit the replacement, then " +
       "finalize both with invoices.transition. workOnRemoval from " +
       "invoices.get says where the work goes if the replacement is deleted " +
-      "or voided. Returns creditNoteId and " +
+      "or voided; once it is, the invoice can be corrected again when no " +
+      "issued credit note credits it. Returns creditNoteId and " +
       "replacementInvoiceId. Any other invoice is refused: delete it with " +
       "invoices.delete, or follow the hint of invoice_removal_blocked.",
     permissions: { invoice: ["create"] },
@@ -64,20 +74,34 @@ const createInvoiceCorrection = createSafeHandler(
     body,
     recordAuditEvent,
   }) {
-    const corrected = yield* Result.await(
-      resultTx(
-        safeDb,
-        async (tx) =>
-          await correctInvoiceAsAllowed(tx, {
-            actorUserId: user.id,
-            memberRole,
-            organizationId: session.activeOrganizationId,
-            workspaceId,
-            invoiceId: params.invoiceId,
-            creditNoteDate: body.creditNoteDate,
-            recordAuditEvent,
-          }),
-      ),
+    const result = await resultTx(
+      safeDb,
+      async (tx) =>
+        await correctInvoiceAsAllowed(tx, {
+          actorUserId: user.id,
+          memberRole,
+          organizationId: session.activeOrganizationId,
+          workspaceId,
+          invoiceId: params.invoiceId,
+          creditNoteDate: body.creditNoteDate,
+          recordAuditEvent,
+        }),
+    );
+    const corrected = yield* result.mapError((error) =>
+      isPgConstraintError(
+        error,
+        PG_ERROR.UNIQUE_VIOLATION,
+        ANY_REPLACEMENT_INDEX,
+      )
+        ? new HandlerError({
+            status: 503,
+            code: "service_unavailable",
+            message:
+              "This invoice cannot be corrected again yet: a database update is still running",
+            hint: "Nothing was created. Try again later.",
+            cause: error,
+          })
+        : error,
     );
     return Result.ok(corrected);
   },

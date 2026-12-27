@@ -41,9 +41,9 @@ const ENTITY_VERSIONS_ID_ENTITY_WS_UIDX = "entity_versions_id_entity_ws_uidx";
 const EXPENSES_ORG_EXTERNAL_UIDX = "expenses_org_external_uidx";
 const INVOICE_LINES_CREDITED_LINE_UIDX = "invoice_lines_credited_line_uidx";
 const INVOICES_CLIENT_NUMBER_UIDX = "invoices_client_number_uidx";
-const INVOICES_CORRECTS_INVOICE_IDX = "invoices_corrects_invoice_idx";
 const INVOICES_ID_ORG_UNIQUE = "invoices_id_org_unique";
 const INVOICES_ID_WORKSPACE_UNIQUE = "invoices_id_workspace_unique";
+const INVOICES_LIVE_REPLACEMENT_UIDX = "invoices_live_replacement_uidx";
 const INVOICES_ORG_EXTERNAL_UIDX = "invoices_org_external_uidx";
 const LEGAL_LISTS_SAMPLE_WORKSPACE_UIDX = "legal_lists_sample_workspace_uidx";
 const LEGAL_READER_ANSWER_MESSAGES_ANSWER_SEQUENCE_IDX =
@@ -118,9 +118,9 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   EXPENSES_ORG_EXTERNAL_UIDX,
   INVOICE_LINES_CREDITED_LINE_UIDX,
   INVOICES_CLIENT_NUMBER_UIDX,
-  INVOICES_CORRECTS_INVOICE_IDX,
   INVOICES_ID_ORG_UNIQUE,
   INVOICES_ID_WORKSPACE_UNIQUE,
+  INVOICES_LIVE_REPLACEMENT_UIDX,
   INVOICES_ORG_EXTERNAL_UIDX,
   LEGAL_LISTS_SAMPLE_WORKSPACE_UIDX,
   LEGAL_READER_ANSWER_MESSAGES_ANSWER_SEQUENCE_IDX,
@@ -331,16 +331,19 @@ export const SKILL_LAW_PROPOSAL_UNIQUE_INDEXES = [
   introducedBy: OnlineStepIntroduction;
 })[];
 
-/** An issued invoice is replaced by at most one correction draft. */
-export const INVOICE_CORRECTION_UNIQUE_INDEXES = [
+/**
+ * An issued invoice has at most one replacement that is not void. Replaces
+ * invoices_corrects_invoice_idx, which counted voided ones too.
+ */
+export const INVOICE_LIVE_REPLACEMENT_UNIQUE_INDEXES = [
   {
-    introducedBy: "20261210184104_invoice_corrections",
+    introducedBy: "20261227175921_invoice_live_replacement_index",
     createSql:
-      'CREATE UNIQUE INDEX CONCURRENTLY "invoices_corrects_invoice_idx" ON public."invoices" USING btree ("corrects_invoice_id") WHERE "corrects_invoice_id" IS NOT NULL',
+      'CREATE UNIQUE INDEX CONCURRENTLY "invoices_live_replacement_uidx" ON public."invoices" USING btree ("corrects_invoice_id") WHERE "corrects_invoice_id" IS NOT NULL AND "status" <> \'void\'',
     definitionBody:
-      "ON public.invoices USING btree (corrects_invoice_id) WHERE (corrects_invoice_id IS NOT NULL)",
+      "ON public.invoices USING btree (corrects_invoice_id) WHERE ((corrects_invoice_id IS NOT NULL) AND (status <> 'void'::text))",
     isUnique: true,
-    name: "invoices_corrects_invoice_idx",
+    name: "invoices_live_replacement_uidx",
     tableName: "invoices",
   },
 ] as const satisfies readonly (OnlineIndexDeclaration & {
@@ -665,7 +668,7 @@ export const ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS: readonly (Omit<
   ...CHAT_TURN_HANDED_OVER_UNIQUE_INDEXES,
   ...INVOICE_CREDITED_LINE_UNIQUE_INDEXES,
   ...SKILL_LAW_PROPOSAL_UNIQUE_INDEXES,
-  ...INVOICE_CORRECTION_UNIQUE_INDEXES,
+  ...INVOICE_LIVE_REPLACEMENT_UNIQUE_INDEXES,
   ...FIRM_BILLING_CODE_UNIQUE_INDEXES,
   ...LEGISLATION_UNIQUE_INDEXES,
   ...FALLBACK_DECISION_UNIQUE_INDEXES,

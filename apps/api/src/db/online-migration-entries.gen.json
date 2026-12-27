@@ -2146,19 +2146,6 @@
     ]
   },
   {
-    "id": "indexes-invoices-corrects-invoice-idx",
-    "lifecycle": "pending",
-    "type": "indexes",
-    "indexes": [
-      {
-        "name": "invoices_corrects_invoice_idx",
-        "tableName": "invoices",
-        "isUnique": true,
-        "definitionBody": "ON public.invoices USING btree (corrects_invoice_id) WHERE (corrects_invoice_id IS NOT NULL)"
-      }
-    ]
-  },
-  {
     "id": "indexes-invoices-id-workspace-unique",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -2168,6 +2155,19 @@
         "tableName": "invoices",
         "isUnique": true,
         "definitionBody": "ON public.invoices USING btree (id, workspace_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-live-replacement-uidx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_live_replacement_uidx",
+        "tableName": "invoices",
+        "isUnique": true,
+        "definitionBody": "ON public.invoices USING btree (corrects_invoice_id) WHERE ((corrects_invoice_id IS NOT NULL) AND (status <> 'void'::text))"
       }
     ]
   },
@@ -3913,6 +3913,11 @@
   },
   {
     "id": "replacements-case-law-unread-indexes",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-invoices-corrects-invoice-idx",
     "lifecycle": "pending",
     "type": "replacements"
   },
