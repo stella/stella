@@ -188,14 +188,31 @@ const left = async (db: GatedTestDb, fixture: Fixture) => ({
     .where(eq(accountDeletionRemainders.userId, fixture.userId)),
 });
 
+type WhileHeldOptions<T> = {
+  /** Takes its locks on the other connection, which keeps them. */
+  hold: (
+    tx: Parameters<Parameters<GatedTestDb["transaction"]>[0]>[0],
+  ) => Promise<void>;
+  /** The work on the first connection that has to wait for them. */
+  work: () => Promise<T>;
+  /** Runs once the work waits, before the locks go. */
+  beforeRelease?: () => Promise<void>;
+};
+
+/** Below the test's own limit, so a wait that never comes names itself. */
+const WAIT_LIMIT_MS = 4000;
+
 const onFixture = async (
   check: (clients: {
     fixture: Fixture;
     observer: GatedTestDb;
     other: GatedTestDb;
     sweep: GatedTestDb;
-    /** Whether the run came to wait for a lock the other connection holds. */
-    waitsForOther: () => Promise<boolean>;
+    /**
+     * Holds locks on the other connection until the work waits for exactly
+     * that connection. The locks go in every case, a failure included.
+     */
+    whileHeld: <T>(options: WhileHeldOptions<T>) => Promise<T>;
   }) => Promise<void>,
 ) => {
   await withGatedTestClients(
@@ -217,13 +234,32 @@ const onFixture = async (
           observer: observerClient.db,
           other: otherClient.db,
           sweep,
-          waitsForOther: async () =>
-            await waitForExternalState({
-              description: "the run waits for the other connection",
-              onTimeout: () => false,
-              timeoutMs: 4000,
-              read: async () => await isBlockedBy(observerClient.sql, pair),
-            }),
+          whileHeld: async ({ hold, work, beforeRelease }) => {
+            const held = Promise.withResolvers<undefined>();
+            const release = Promise.withResolvers<undefined>();
+            const holder = otherClient.db.transaction(async (tx) => {
+              await hold(tx);
+              held.resolve(undefined);
+              await release.promise;
+            });
+            // A holder that fails never holds: its error ends the test here.
+            await Promise.race([held.promise, holder]);
+            const working = work();
+            const observing = (async () => {
+              try {
+                await waitForExternalState({
+                  description: "the work waits for the other connection",
+                  timeoutMs: WAIT_LIMIT_MS,
+                  read: async () => await isBlockedBy(observerClient.sql, pair),
+                });
+                await beforeRelease?.();
+              } finally {
+                release.resolve(undefined);
+              }
+            })();
+            const [result] = await Promise.all([working, holder, observing]);
+            return result;
+          },
         });
       } finally {
         await remove(sweep, fixture);
@@ -286,27 +322,19 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     });
 
     test("an account taken off the list while the run waits keeps its content", async () => {
-      await onFixture(async ({ fixture, other, sweep, waitsForOther }) => {
-        const taken = Promise.withResolvers<undefined>();
-        const commit = Promise.withResolvers<undefined>();
-        const removal = other.transaction(async (raw) => {
-          await lockLegalHoldOrganization({
-            tx: testTransaction(raw),
-            organizationId: fixture.organizationId,
-          });
-          await raw
-            .delete(accountDeletionRemainders)
-            .where(eq(accountDeletionRemainders.userId, fixture.userId));
-          taken.resolve(undefined);
-          await commit.promise;
+      await onFixture(async ({ fixture, sweep, whileHeld }) => {
+        await whileHeld({
+          hold: async (raw) => {
+            await lockLegalHoldOrganization({
+              tx: testTransaction(raw),
+              organizationId: fixture.organizationId,
+            });
+            await raw
+              .delete(accountDeletionRemainders)
+              .where(eq(accountDeletionRemainders.userId, fixture.userId));
+          },
+          work: async () => await run(sweep),
         });
-        await taken.promise;
-        const swept = run(sweep);
-        const waited = await waitsForOther();
-        commit.resolve(undefined);
-        await removal;
-        await swept;
-        expect(waited).toBe(true);
         expect(await left(sweep, fixture)).toEqual({
           chats: 1,
           memories: 1,
@@ -316,24 +344,16 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     });
 
     test("an account whose deletion is undone while the run waits keeps its content", async () => {
-      await onFixture(async ({ fixture, other, sweep, waitsForOther }) => {
-        const undone = Promise.withResolvers<undefined>();
-        const commit = Promise.withResolvers<undefined>();
-        const restore = other.transaction(async (raw) => {
-          await raw
-            .update(user)
-            .set({ deletedAt: null })
-            .where(eq(user.id, fixture.userId));
-          undone.resolve(undefined);
-          await commit.promise;
+      await onFixture(async ({ fixture, sweep, whileHeld }) => {
+        await whileHeld({
+          hold: async (raw) => {
+            await raw
+              .update(user)
+              .set({ deletedAt: null })
+              .where(eq(user.id, fixture.userId));
+          },
+          work: async () => await run(sweep),
         });
-        await undone.promise;
-        const swept = run(sweep);
-        const waited = await waitsForOther();
-        commit.resolve(undefined);
-        await restore;
-        await swept;
-        expect(waited).toBe(true);
         expect(await left(sweep, fixture)).toEqual({
           chats: 1,
           memories: 1,
@@ -402,88 +422,77 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     });
 
     test("a release that waited for the fence counts from when it came free", async () => {
-      await onFixture(
-        async ({ fixture, observer, other, sweep, waitsForOther }) => {
-          const { organizationId, userId, workspaceId } = fixture;
-          const holdId = createSafeId<"legalHold">();
-          await sweep.insert(legalHolds).values({
-            id: holdId,
-            organizationId,
-            scopeType: "matter",
-            workspaceId,
-            placedBy: userId,
-            reason: "Preserve matter evidence",
-          });
-          const held = Promise.withResolvers<undefined>();
-          const commit = Promise.withResolvers<undefined>();
-          const holder = other.transaction(async (raw) => {
+      await onFixture(async ({ fixture, observer, sweep, whileHeld }) => {
+        const { organizationId, userId, workspaceId } = fixture;
+        const holdId = createSafeId<"legalHold">();
+        await sweep.insert(legalHolds).values({
+          id: holdId,
+          organizationId,
+          scopeType: "matter",
+          workspaceId,
+          placedBy: userId,
+          reason: "Preserve matter evidence",
+        });
+        const free: string[] = [];
+        const released = await whileHeld({
+          hold: async (raw) => {
             await lockLegalHoldOrganization({
               tx: testTransaction(raw),
               organizationId,
             });
-            held.resolve(undefined);
-            await commit.promise;
-          });
-          await held.promise;
-          const releasing = sweep.transaction(
-            async (raw) =>
-              await releaseLegalHold({
-                tx: testTransaction(raw),
-                organizationId,
-                actorId: userId,
-                scope: { type: "matter", workspaceId },
-                holdId,
-                reason: "Dispute settled",
-                recordAuditEvent: async () => undefined,
-              }),
-          );
-          const waited = await waitsForOther();
-          const [free] = await observer.execute<{ at: string }>(
-            sql`SELECT clock_timestamp()::text AS at`,
-          );
-          commit.resolve(undefined);
-          await holder;
-          expect((await releasing).isOk()).toBe(true);
-          expect(waited).toBe(true);
-          expect(
-            await sweep
-              .select({
-                later: sql<boolean>`${legalHolds.releasedAt} >= ${free?.at}::timestamptz`,
-              })
-              .from(legalHolds)
-              .where(eq(legalHolds.id, holdId)),
-          ).toEqual([{ later: true }]);
-        },
-      );
+          },
+          work: async () =>
+            await sweep.transaction(
+              async (raw) =>
+                await releaseLegalHold({
+                  tx: testTransaction(raw),
+                  organizationId,
+                  actorId: userId,
+                  scope: { type: "matter", workspaceId },
+                  holdId,
+                  reason: "Dispute settled",
+                  recordAuditEvent: async () => undefined,
+                }),
+            ),
+          beforeRelease: async () => {
+            const rows = await observer.execute<{ at: string }>(
+              sql`SELECT clock_timestamp()::text AS at`,
+            );
+            free.push(...rows.map(({ at }) => at));
+          },
+        });
+        expect(released.isOk()).toBe(true);
+        expect(free).toHaveLength(1);
+        expect(
+          await sweep
+            .select({
+              later: sql<boolean>`${legalHolds.releasedAt} >= ${free.at(0)}::timestamptz`,
+            })
+            .from(legalHolds)
+            .where(eq(legalHolds.id, holdId)),
+        ).toEqual([{ later: true }]);
+      });
     });
 
     test("a hold being placed is waited for, and keeps what it covers", async () => {
-      await onFixture(async ({ fixture, other, sweep, waitsForOther }) => {
-        const placed = Promise.withResolvers<undefined>();
-        const commit = Promise.withResolvers<undefined>();
-        const placement = other.transaction(async (raw) => {
-          await lockLegalHoldOrganization({
-            tx: testTransaction(raw),
-            organizationId: fixture.organizationId,
-          });
-          await raw.insert(legalHolds).values({
-            id: createSafeId<"legalHold">(),
-            organizationId: fixture.organizationId,
-            scopeType: "matter",
-            workspaceId: fixture.workspaceId,
-            placedBy: fixture.userId,
-            reason: "Preserve matter evidence",
-          });
-          placed.resolve(undefined);
-          await commit.promise;
+      await onFixture(async ({ fixture, sweep, whileHeld }) => {
+        await whileHeld({
+          hold: async (raw) => {
+            await lockLegalHoldOrganization({
+              tx: testTransaction(raw),
+              organizationId: fixture.organizationId,
+            });
+            await raw.insert(legalHolds).values({
+              id: createSafeId<"legalHold">(),
+              organizationId: fixture.organizationId,
+              scopeType: "matter",
+              workspaceId: fixture.workspaceId,
+              placedBy: fixture.userId,
+              reason: "Preserve matter evidence",
+            });
+          },
+          work: async () => await run(sweep),
         });
-        await placed.promise;
-        const swept = run(sweep);
-        const waited = await waitsForOther();
-        commit.resolve(undefined);
-        await placement;
-        await swept;
-        expect(waited).toBe(true);
         expect(await left(sweep, fixture)).toEqual({
           chats: 1,
           memories: 1,
