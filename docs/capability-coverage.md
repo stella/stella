@@ -279,6 +279,14 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `flows.runs.start` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-start` | `POST /v1/workspaces/:workspaceId/flows/runs` |
 | `flows.update` | write | stella:matters_write | — | generic invoke → `stella capability flows update` | `PUT /v1/flows/:flowId` |
 
+## inbox
+
+| Capability | Access | Scope | Feature | Reachable via | Route |
+| --- | --- | --- | --- | --- | --- |
+| `inbox.later.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox later-update` | `PUT /v1/inbox/later` |
+| `inbox.list` | read | stella:read | — | generic invoke → `stella capability inbox list` | `GET /v1/inbox` |
+| `inbox.seen.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox seen-update` | `PUT /v1/inbox/seen` |
+
 ## invoice-reports
 
 | Capability | Access | Scope | Feature | Reachable via | Route |
@@ -957,6 +965,6 @@ mechanics, and similar), not gaps in coverage.
 | realtime_stream | 13 |
 | search_ui | 28 |
 | session_token_exchange | 28 |
-| ui_navigation_state | 16 |
+| ui_navigation_state | 17 |
 | upload_mechanics | 41 |
 | url_preview | 2 |
