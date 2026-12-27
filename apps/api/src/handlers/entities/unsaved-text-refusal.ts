@@ -7,7 +7,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
 
 /** A move that must wait for something the caller can do nothing about here. */
-export const transferUnavailable = () =>
+const transferUnavailable = () =>
   new HandlerError({
     status: 409,
     code: "entity_transfer_unavailable",
