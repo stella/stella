@@ -2,6 +2,7 @@ import { createContext } from "react";
 
 import { fitWidthZoom } from "@stll/folio-core/paged-layout/fitWidthZoom";
 
+import { cssPixels } from "@/components/collection-toolbar.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 
 export type DocxReadingPosition = { page: number; fraction: number } | number;
@@ -72,7 +73,7 @@ const requested = (fieldId: string) => {
 // that editor on resize and anchors the center. Keep the top anchored across
 // that one scale change, without replaying it on unrelated layout mutations.
 const pendingFitWidth = (root: HTMLElement, first: HTMLElement) => {
-  const pageWidth = Number.parseFloat(first.style.width);
+  const pageWidth = cssPixels(first.style.width);
   if (!(pageWidth > 0)) {
     return undefined;
   }
