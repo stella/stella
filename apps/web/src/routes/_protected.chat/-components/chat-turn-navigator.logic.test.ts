@@ -47,6 +47,20 @@ describe("chat turn navigation items", () => {
     ]);
   });
 
+  test("the long thread list keeps the latest forty questions in reading order", () => {
+    const items = buildChatTurnNavigationItems({
+      limit: 40,
+      locale: "en",
+      messages: Array.from({ length: 42 }, (_, index) =>
+        textMessage(String(index), "user", String(index)),
+      ),
+      toUserPlainText: userMessageFallbackText,
+    });
+    expect(items).toHaveLength(40);
+    expect(items.at(0)?.id).toBe("2");
+    expect(items.at(-1)?.id).toBe("41");
+  });
+
   test("counts file-only prompts and keeps previews bounded", () => {
     const longResponse = "answer ".repeat(100);
     const fileOnlyMessage: PersistedChatMessage = {

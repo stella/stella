@@ -30,7 +30,7 @@ type StickToBottomContextValue = {
   isScrollable: boolean;
   /** Moves the view to `element` at once and holds it there: a link opened
    *  the transcript at it, so its end no longer has a claim on the view. */
-  holdAt: (element: HTMLElement) => void;
+  holdAt: (element: HTMLElement, block?: ScrollLogicalPosition) => void;
   scrollToBottom: () => void;
 };
 
@@ -154,15 +154,17 @@ export const useStickToBottom = () => {
     }
   });
 
-  const holdAt = useLatestCallback((element: HTMLElement) => {
-    element.scrollIntoView({ behavior: "instant", block: "center" });
-    const el = scrollElementRef.current;
-    if (el === null) {
-      return;
-    }
-    followed.current = el;
-    applyTransition(followAfterHold(el));
-  });
+  const holdAt = useLatestCallback(
+    (element: HTMLElement, block: ScrollLogicalPosition = "center") => {
+      element.scrollIntoView({ behavior: "instant", block });
+      const el = scrollElementRef.current;
+      if (el === null) {
+        return;
+      }
+      followed.current = el;
+      applyTransition(followAfterHold(el));
+    },
+  );
 
   useLayoutSyncEffect(() => {
     const el = scrollElement;

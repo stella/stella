@@ -17,6 +17,7 @@ import {
   AlignJustifyIcon,
   CopyFromMenuIcon,
   DownloadIcon,
+  EllipsisIcon,
   Maximize2Icon,
   WrapTextIcon,
 } from "@stll/ui/icons";
@@ -130,6 +131,7 @@ export const AnswerTable = ({
   const t = useTranslations();
   const { isAnimating } = useContext(StreamdownContext);
   const mode = useAnswerTableTextModeStore((state) => state.mode);
+  const [tools, setTools] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const tableRef = useRef<HTMLTableElement>(null);
   const dialogTableRef = useRef<HTMLTableElement>(null);
@@ -142,23 +144,45 @@ export const AnswerTable = ({
 
   return (
     <div
-      className="bg-card my-4 min-w-0 overflow-hidden rounded-lg border"
+      className="group/answer-table bg-card relative isolate my-4 min-w-0 overflow-hidden rounded-lg border"
       data-slot="answer-table"
       data-streamdown="table-wrapper"
       data-text-mode={mode}
     >
-      <AnswerTableHeader
-        actions={actions}
-        disabled={isAnimating}
-        idBase={idBase}
-        label={label}
-        mode={showsView ? null : mode}
-        onFullscreen={() => setFullscreen(true)}
-        tableRef={tableRef}
-      />
+      <div className="absolute end-1 top-1 z-50 flex items-center justify-end pointer-fine:sr-only pointer-fine:focus-within:not-sr-only">
+        <Button
+          aria-expanded={tools}
+          aria-label={t("common.actions")}
+          onClick={() => setTools(!tools)}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <EllipsisIcon />
+        </Button>
+      </div>
+      <div
+        className={cn(
+          "pointer-coarse:pe-8",
+          !tools &&
+            "hidden pointer-fine:group-focus-within/answer-table:block pointer-fine:group-hover/answer-table:block",
+        )}
+      >
+        <AnswerTableHeader
+          actions={actions}
+          disabled={isAnimating}
+          idBase={idBase}
+          label={label}
+          mode={showsView ? null : mode}
+          onFullscreen={() => setFullscreen(true)}
+          tableRef={tableRef}
+        />
+      </div>
       {notice}
       {view}
-      <div hidden={showsView}>
+      <div
+        className="pointer-coarse:[&_th:last-child]:pe-10"
+        hidden={showsView}
+      >
         <AnswerTableFrame followsStream={streaming} placement="inline">
           <Table
             cellText={mode}

@@ -1,4 +1,4 @@
-import type { DragEvent, ReactNode, Ref } from "react";
+import type { DragEvent, ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -20,19 +20,13 @@ import {
   CHAT_TRANSCRIPT_COLUMN_CLASS_NAME,
 } from "@/components/chat/chat-reading-column";
 import { ChatComposerPending } from "@/components/chat/composer-row.pending";
-import { ComposerVeil } from "@/components/chat/composer-veil.pending";
 import { PendingText } from "@/components/pending-text";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
-/**
- * The thread's transcript column, its bottom padding clear of the floating
- * composer block (`--composer-block-h`, published by the page) and of the
- * fade above it.
- */
 export const CHAT_THREAD_TRANSCRIPT_CLASS = cn(
   CHAT_TRANSCRIPT_COLUMN_CLASS_NAME,
-  "pb-[max(var(--chat-bottom-fade-h),calc(var(--composer-block-h,7rem)+1.5rem))]",
+  "pb-8 @min-[920px]:[--chat-wide-block-measure:min(var(--container-5xl),calc(100cqw_-_9rem))] @min-[1140px]:[--chat-wide-block-measure:calc(100cqw_-_23rem)] @min-[1260px]:[--chat-wide-block-measure:min(var(--container-5xl),calc(100cqw_-_30rem))]",
 );
 
 /** The header's "move to side" control, which narrow screens leave out. */
@@ -46,16 +40,15 @@ export const CHAT_THREAD_NEW_CHAT_LABEL_CLASS =
   "sr-only md:not-sr-only md:text-sm";
 
 type ChatThreadShellProps = {
+  start?: ReactNode;
   /** The page's header actions (`ChromeHeaderActions`), in the app's top bar. */
   headerActions: ReactNode;
   /** A notice above the transcript (the thread this one was forked from). */
   banner?: ReactNode;
   /** The transcript itself. */
   transcript: ReactNode;
-  /** Layers over the transcript (announcer, anonymization, fade). */
+  /** Layers over the transcript (announcer, anonymization). */
   overlays?: ReactNode;
-  /** The floating composer block, which publishes its height for the page. */
-  composerBlockRef?: Ref<HTMLDivElement> | undefined;
   /** Above the composer in its block: follow-up chips, notices. */
   aboveComposer?: ReactNode;
   /** The composer and its status row. */
@@ -73,18 +66,11 @@ type ChatThreadShellProps = {
     | undefined;
 };
 
-/**
- * The chat thread's one layout, drawn by both phases: the header actions,
- * the transcript filling the page, and the composer floating at its foot on
- * the glass tray. The loaded page fills the slots with the live transcript
- * and composer; the pending phase with placeholder turns and the composer's
- * faces, at the same places.
- */
 export const ChatThreadShell = ({
+  start,
   aboveComposer,
   banner,
   composer,
-  composerBlockRef,
   fileDrop,
   headerActions,
   overlays,
@@ -92,19 +78,9 @@ export const ChatThreadShell = ({
 }: ChatThreadShellProps) => (
   <div className="relative flex w-full flex-1 flex-col overflow-hidden">
     {headerActions}
-    {/*
-      Page-level stacking order (bottom → top):
-        1. transcript content   — in-flow, z-auto
-        2. sticky user headers  — z-10 (capped inside the isolated log)
-        3. fade gradient        — z-auto sibling, above the isolated log
-        4. composer             — z-20, floats above everything
-      `isolate` on the log traps every transcript stacking value (sticky
-      headers, scroll button) inside its own context so none of them can
-      leak up and overlay the fade or the composer.
-    */}
     {banner}
     <div
-      className="group/chat-scroll-surface relative flex min-h-0 flex-1 flex-col [--chat-bottom-fade-h:12rem]"
+      className="group/chat-surface relative flex min-h-0 flex-1 flex-col"
       data-composer-host=""
       onDragOver={fileDrop?.onDragOver}
       onDrop={
@@ -120,31 +96,22 @@ export const ChatThreadShell = ({
             }
       }
     >
-      {transcript}
+      {!start && transcript}
       {overlays}
-      {/* Top of the page stacking order: `z-20` beats the isolated log
-          (which caps its sticky headers at z-10) and the z-auto fade.
-
-          No bottom padding: the block hugs the pane bottom so the glass
-          veil behind the tray reaches the bottom edge with no unblurred
-          strip of transcript beneath the status row. The tray's `p-2`
-          keeps the composer breathing inside the veil; on a phone the
-          status row sits closer to the bottom edge. */}
       <div
         className={cn(
           CHAT_COMPOSER_COLUMN_CLASS_NAME,
-          "absolute inset-x-0 bottom-0 z-20",
+          "bg-background relative shrink-0",
+          start && "mt-auto pt-6",
         )}
-        ref={composerBlockRef}
       >
+        {start}
         {aboveComposer}
-        {/* The shared glass veil fills this `relative isolate` tray, so the
-            floating status-row text stays readable over the transcript. */}
         <div className="relative isolate p-2 max-md:pb-1" data-composer-tray="">
-          <ComposerVeil />
           {composer}
         </div>
       </div>
+      {start && transcript}
     </div>
   </div>
 );
@@ -196,7 +163,9 @@ const ChatThreadPendingView = () => (
             leadingContext={<ChatMatterPickerPending />}
           />
         }
-        placeholder={<PendingText barClassName="w-40" id="chat.placeholder" />}
+        placeholder={
+          <PendingText barClassName="w-40" id="chat.threadPlaceholder" />
+        }
       />
     }
     headerActions={<ChatThreadHeaderActionsPending />}

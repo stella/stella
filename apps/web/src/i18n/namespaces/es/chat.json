@@ -280,7 +280,7 @@
       "cannotOpenYet": "{names}: aún sin acceso a este chat.",
       "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
       "notSharedYet": "Aún sin compartir",
-      "onlyPeople": "Solo lo ven personas.",
+      "onlyPeople": "Cualquier persona con acceso a este chat puede leer su comentario. No se envía a la IA.",
       "shareAndComment": "Compartir para ver y comentar",
       "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
     },
@@ -1095,6 +1095,8 @@
     "threadFiles": {
       "title": "Archivos de este chat"
     },
+    "threadGreeting": "¿Qué desea preguntar?",
+    "threadPlaceholder": "Escriba su pregunta",
     "tool": {
       "add_comment": "Añadiendo comentario",
       "add_matter_member": "Añadir un miembro al expediente",
