@@ -2644,9 +2644,9 @@ export const enumerateWriteContracts = ({
         const handler = `${route.endpoint}.handler`;
         resolver.config(handler);
         const enforced = resolver.enforcementFields(handler, type);
-        const missing = required.filter(
-          (field) => field !== undefined && !enforced.has(field),
-        );
+        const missing = required
+          .filter((field) => field !== undefined)
+          .filter((field) => !enforced.has(field));
         if (missing.length > 0 && !hasStaleWriteTest(load, route.endpoint)) {
           for (const field of missing) {
             violations.push(
