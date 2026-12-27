@@ -73,6 +73,7 @@ import {
 } from "./document-annotations";
 import { eInvoicePreviewScalingScenario } from "./e-invoice";
 import { emailReadingScalingScenario } from "./email-reading";
+import { emailSkillsScalingScenario } from "./email-skills";
 import { fileContentScalingScenario } from "./file-content";
 import { fileDeliveryScalingScenario } from "./file-delivery";
 import { filePartListScalingScenario } from "./file-part-list";
@@ -294,6 +295,7 @@ const measuredApiScenarios = [
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,
   myLawSuggestionsScalingScenario,
+  emailSkillsScalingScenario,
 ];
 const measuredApiReads = [
   ...apiApp.routes

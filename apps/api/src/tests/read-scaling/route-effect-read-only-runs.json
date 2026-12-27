@@ -1,4 +1,5 @@
 [
+  "GET /v1/ai/email-skills",
   "GET /v1/case/:country/decisions/resolve",
   "GET /v1/chat/threads/:threadId/turns/:turnId/join",
   "GET /v1/chat/threads/:threadId/turns/:turnId/resume",
