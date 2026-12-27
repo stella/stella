@@ -994,7 +994,6 @@
     "validationOptionNotInSource": "Deve ser um dos valores inseridos em {field}",
     "validationPattern": "Formato inválido",
     "validationRequired": "Este campo é obrigatório",
-    "viewVersion": "Ver",
     "whenNotToUse": "Quando não usar",
     "whenNotToUsePlaceholder": "Quando este modelo deve ser evitado?",
     "whenToUsePlaceholder": "Quando este modelo deve ser usado? (orienta a seleção de modelos pela IA)"

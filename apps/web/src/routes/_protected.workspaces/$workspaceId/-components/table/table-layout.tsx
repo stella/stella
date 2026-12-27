@@ -101,11 +101,11 @@ export const TableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   );
 };
 
-const TASK_DETAILS = new Set<string>([
+const TASK_DETAILS: readonly string[] = [
   getInternalPropertyId("status"),
   getInternalPropertyId("priority"),
   getInternalPropertyId("due-date"),
-]);
+];
 
 const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   const t = useTranslations();
@@ -232,7 +232,7 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
           table
             .getRowModel()
             .rowsById[id]?.getVisibleCells()
-            .filter((cell) => TASK_DETAILS.has(cell.column.id))
+            .filter((cell) => TASK_DETAILS.includes(cell.column.id))
             .map((cell) => (
               <span className="text-muted-foreground text-xs" key={cell.id}>
                 {flexRender(cell.column.columnDef.cell, cell.getContext())}

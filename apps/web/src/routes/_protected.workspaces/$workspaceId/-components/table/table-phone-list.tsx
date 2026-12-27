@@ -326,7 +326,8 @@ const PhoneRow = ({
       className="block w-full"
       focusRing="inside"
       onClick={open}
-      variant="plain"
+      size="inline"
+      variant="ghost"
     >
       {content}
     </Button>

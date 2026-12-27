@@ -359,7 +359,7 @@ export const ViewToolbar = ({
           <>
             <ViewToolbarDivider />
             <RunPlaybookControl workspaceId={workspaceId} />
-            <TableMoreMenu
+            <TableExportMenu
               translate={{
                 entityIds:
                   selectedEntities !== undefined && selectedEntities.length > 0
@@ -544,7 +544,7 @@ const ExportFormatIcon = ({ Icon, pending }: ExportFormatIconProps) => {
   return <Icon className="size-4.5 opacity-100 sm:size-4" />;
 };
 
-type TableMoreMenuProps = {
+type TableExportMenuProps = {
   translate: Pick<
     ComponentProps<typeof TranslateAnswersControl>,
     "entityIds" | "language" | "onLanguageChange" | "propertyIds"
@@ -554,11 +554,11 @@ type TableMoreMenuProps = {
 };
 
 /** What a table does rarely: leave the product as a file, or be translated. */
-const TableMoreMenu = ({
+const TableExportMenu = ({
   translate,
   view,
   workspaceId,
-}: TableMoreMenuProps) => {
+}: TableExportMenuProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
@@ -604,7 +604,7 @@ const TableMoreMenu = ({
 
     if (Result.isError(result)) {
       analytics.captureError(result.error, {
-        fingerprintKey: "TableMoreMenu.handleExport:failure",
+        fingerprintKey: "TableExportMenu.handleExport:failure",
         scope: { type: "handler", handlerId: `table-export.${format}` },
       });
       notifyUserError(result.error, t("workspaces.views.exportFailed"));

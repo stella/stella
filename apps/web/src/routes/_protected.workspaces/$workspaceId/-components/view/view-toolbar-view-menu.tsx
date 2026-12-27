@@ -165,9 +165,10 @@ const SortSubmenu = ({
   const t = useTranslations();
   const sortable = useSortableProperties(properties);
   const directions = sortDirectionLabels((key) => t(key));
-  const names = sorts.flatMap(
-    (sort) => sortable.find(({ id }) => id === sort.propertyId)?.name ?? [],
-  );
+  const names = sorts.flatMap((sort) => {
+    const property = sortable.find(({ id }) => id === sort.propertyId);
+    return property ? [property.name] : [];
+  });
 
   return (
     <MenuSub>

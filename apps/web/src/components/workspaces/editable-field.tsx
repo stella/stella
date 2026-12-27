@@ -998,6 +998,7 @@ const TableFileField = ({
       content={content.fileName}
       render={
         <Button
+          aria-label={content.fileName}
           className="max-w-full min-w-0"
           onClick={() =>
             openFile(

@@ -994,7 +994,6 @@
     "validationOptionNotInSource": "Must be one of the values entered in {field}",
     "validationPattern": "Invalid format",
     "validationRequired": "This field is required",
-    "viewVersion": "View",
     "whenNotToUse": "When not to use",
     "whenNotToUsePlaceholder": "When should this template be avoided?",
     "whenToUsePlaceholder": "When should this template be used? (guides AI template selection)"

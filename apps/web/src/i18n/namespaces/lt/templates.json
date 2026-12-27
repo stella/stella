@@ -994,7 +994,6 @@
     "validationOptionNotInSource": "Turi būti viena iš lauke {field} įvestų reikšmių",
     "validationPattern": "Netinkamas formatas",
     "validationRequired": "Šis laukas yra privalomas",
-    "viewVersion": "Peržiūrėti",
     "whenNotToUse": "Kada nenaudoti",
     "whenNotToUsePlaceholder": "Kada šio šablono vengti?",
     "whenToUsePlaceholder": "Kada turėtų būti naudojamas šis šablonas? (padeda DI pasirinkti šabloną)"

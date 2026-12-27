@@ -29,7 +29,7 @@ export const PhoneListTable = ({
 );
 
 /** Rows enough for a tall phone; the area cuts off what does not fit. */
-const ROWS = ["w-56", "w-64", "w-48", "w-60", "w-52", "w-64", "w-44", "w-56"];
+const ROWS = ["w-56", "w-64", "w-48", "w-60", "w-52", "w-40", "w-44", "w-36"];
 
 /**
  * A matter table loading on a phone held upright: rows of the list it will
@@ -52,9 +52,8 @@ export const TablePhoneListFace = ({
           data-slot="table-phone-list-face"
         >
           <ul className="w-full divide-y">
-            {ROWS.map((width, index) => (
-              // oxlint-disable-next-line react/no-array-index-key -- a fixed list that never reorders
-              <li className={PHONE_LIST_ROW_CLASS} key={index}>
+            {ROWS.map((width) => (
+              <li className={PHONE_LIST_ROW_CLASS} key={width}>
                 <FaceLabelPending className="mt-0.5 size-4 shrink-0" />
                 <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <FaceLabelPending className={width} />

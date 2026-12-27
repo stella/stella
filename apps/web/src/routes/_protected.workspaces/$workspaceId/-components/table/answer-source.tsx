@@ -90,7 +90,8 @@ const AnswerSourceButton = ({
       data-cited-page={placement}
       data-row-expansion-ignore
       onClick={onOpen}
-      variant="plain"
+      size="inline"
+      variant="ghost"
     >
       <span
         className={cn(
