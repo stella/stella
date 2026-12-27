@@ -21,7 +21,10 @@ import {
 } from "@stll/test-kit";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
-import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import {
+  openMemberWaitKeys,
+  type PersistedChatMessage,
+} from "@/components/chat/chat-ui-tools";
 import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
 import {
   createChatRuntime,
@@ -486,20 +489,38 @@ describe("the composer's Stop", () => {
     expect(await sent).toEqual(Result.ok(undefined));
   });
 
-  test("a stopped turn's question waits until the stop reloads it", async () => {
-    const server = installServer([TURN_A], "question");
-    const page = openPage();
-    const sent = send(page, "018f0000-0000-7000-8000-000000000001");
-    await tick();
-    page.runtime.stop();
-    await tick();
-    server.chats[0]?.fail();
-    await tick();
-    server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
-    await sent;
-    expect(page.runtime.getSnapshot().isLoading).toBe(false);
-    expect(page.memberWaits).toBe(1);
-  });
+  for (const streamFailsFirst of [true, false]) {
+    test(`a stopped turn keeps its question when the ${streamFailsFirst ? "stream" : "stop"} settles first`, async () => {
+      const server = installServer([TURN_A], "question");
+      const page = openPage();
+      const sent = send(page, "018f0000-0000-7000-8000-000000000001");
+      await waitFor(
+        () =>
+          openMemberWaitKeys(page.runtime.getSnapshot()).includes(
+            `part:${ASK_CALL_ID}`,
+          )
+            ? true
+            : undefined,
+        { description: "the question to reach the member" },
+      );
+      page.runtime.stop();
+      await server.cancelsReceived(1);
+      expect(page.memberWaits).toBe(0);
+      if (streamFailsFirst) {
+        server.chats[0]?.fail();
+        await sent;
+        expect(page.runtime.getSnapshot().stop.status).toBe("pending");
+        expect(page.reloads).toBe(0);
+        expect(page.memberWaits).toBe(1);
+      }
+      server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
+      await waitForStopReload(page);
+      await sent;
+      expect(page.runtime.getSnapshot().isLoading).toBe(false);
+      expect(page.reloads).toBe(1);
+      expect(page.memberWaits).toBe(1);
+    });
+  }
 
   test("a failed turn's question does not wait", async () => {
     const server = installServer([TURN_A], "question");
