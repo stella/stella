@@ -39,9 +39,8 @@ const config = {
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
     "resource file with its content. `draft` lists the unpublished changes, " +
-    "null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. `citesLaw` says whether it cites a provision of a law; `lawSuggestionWaitsUntil` is until when the first suggested wording for a changed one waits for a member's own computer, null when none waits or you may not edit the skill. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
-    "member of the organization, a bound one only by members who reach its " +
-    "matter or client; a private one only by its author.",
+    "null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. `citesLaw` says whether it cites a provision of a law; `lawSuggestionWaitsUntil` is until when the first suggested wording for a changed one waits for a member's own computer, null when none waits or you may not edit the skill. Pass copyVersion as expectedCopyVersion when editing the skill or its files. Team skills require access through a grant or organization management. " +
+    "A matter or client binding also requires access to the matter or a matter of that client. Only the author sees a private skill.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -84,10 +83,6 @@ const getSkill = createSafeRootHandler(
             },
             async (folder) => {
               const { skill } = folder;
-              // Team skills run on behalf of every member, and members propose
-              // and comment on them, so their bodies are readable org-wide (the
-              // row policy says the same). Editing stays gated on admin/owner
-              // in skills.update.
               const readable = requireReadableSkill(skill, user.id);
               if (Result.isError(readable)) {
                 return readable;
@@ -133,7 +128,10 @@ const getSkill = createSafeRootHandler(
       ),
     );
     const { contents, copyVersion, skill, tier } = yield* read;
-    const editAccess = skillEditAccess({ memberRole, skill: {origin:skill.origin, tier} });
+    const editAccess = skillEditAccess({
+      memberRole,
+      skill: { origin: skill.origin, tier },
+    });
     const citesLaw = contents.editor?.citesLaw ?? false;
     const waitsUntil =
       citesLaw && editAccess === "content"

@@ -1197,7 +1197,7 @@ test("a shared skill of one matter says who can use it, not the whole firm", asy
   const { overview, settingsPage } = messages.knowledge.agentSkills;
   expect(await screen.findByText(overview.audienceMatter)).toBeTruthy();
   await openSettings();
-  expect(screen.getByText(settingsPage.whoMatter)).toBeTruthy();
+  expect(screen.getByText(overview.audienceMatter)).toBeTruthy();
   expect(
     screen.getByRole("button", { name: messages.common.whoHasAccess }),
   ).toBeDefined();

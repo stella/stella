@@ -947,7 +947,7 @@ mechanics, and similar), not gaps in coverage.
 | document_processing | 35 |
 | health_infra | 2 |
 | hosted_billing | 9 |
-| human_confirmation | 6 |
+| human_confirmation | 8 |
 | mcp_transport | 12 |
 | native_device | 6 |
 | native_tool_ui | 28 |

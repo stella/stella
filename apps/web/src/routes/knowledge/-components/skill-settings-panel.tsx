@@ -85,9 +85,11 @@ export const SkillSettingsPanel = ({
       return tSettings("whoPrivate");
     }
     if (boundWorkspaceId !== null) {
-      return tSettings("whoMatter");
+      return t("knowledge.agentSkills.overview.audienceMatter");
     }
-    return boundClientId === null ? null : tSettings("whoClient");
+    return boundClientId === null
+      ? null
+      : t("knowledge.agentSkills.overview.audienceClient");
   })();
   return (
     <ScrollArea className="min-h-0 flex-1">
@@ -157,10 +159,7 @@ export const SkillSettingsPanel = ({
         </SettingsSection>
         <SettingsSection>
           {audience && (
-            <SettingsRow
-              description={tSettings("whoFixed")}
-              title={tSettings("who")}
-            >
+            <SettingsRow title={tSettings("who")}>
               <span className="text-sm">{audience}</span>
             </SettingsRow>
           )}
