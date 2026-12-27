@@ -53,11 +53,13 @@ const mount = ({
   grants,
   mode = "skill",
   canAdmin = true,
+  staged = false,
 }: {
   grants: (SkillGrant &
     Partial<Pick<ListedGrant, "granteeName" | "skillName">>)[];
   mode?: "group" | "skill";
   canAdmin?: boolean;
+  staged?: boolean;
 }) => {
   const commands: GrantCommand[] = [];
   render(
@@ -94,6 +96,7 @@ const mount = ({
             canAdmin
               ? {
                   pending: false,
+                  staged,
                   write: (command) => {
                     commands.push(command);
                   },
@@ -163,7 +166,7 @@ test("an inherited tier stays read-only beside an editable direct grant", async 
   ]);
 });
 
-const add = async (label: string, search: string) => {
+const pick = async (label: string, search: string) => {
   const field = screen.getByRole("combobox", { name: label });
   await act(async () => {
     field.focus();
@@ -179,6 +182,37 @@ const add = async (label: string, search: string) => {
   await act(async () => {
     fireEvent.keyDown(field, { key: "Enter" });
   });
+};
+test("sharing starts a person at Can see without a second Add step", async () => {
+  const commands = mount({ grants: [], staged: true });
+  await pick(labels.accessAdd, "@advokati");
+  expect(commands).toEqual([
+    { type: "set", grant: { ...person, tier: "view" } },
+  ]);
+  expect(
+    screen.queryByRole("button", { name: messages.common.add }),
+  ).toBeNull();
+});
+test("the sharing menu shows effective access and edits the direct level", async () => {
+  const commands = mount({
+    staged: true,
+    grants: [
+      { ...group, tier: "admin" },
+      { ...person, tier: "edit" },
+    ],
+  });
+  const trigger = screen.getByRole("button", { name: "Lucie Vlčková" });
+  expect(trigger.textContent).toContain(messages.organization.roles.admin);
+  fireEvent.click(trigger);
+  const option = await screen.findByRole("menuitemradio", {
+    name: /Can edit/u,
+  });
+  expect(option.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("menuitem", { name: labels.accessRemove }));
+  expect(commands).toEqual([{ type: "remove", target: person }]);
+});
+const add = async (label: string, search: string) => {
+  await pick(label, search);
   fireEvent.click(screen.getByRole("button", { name: messages.common.add }));
 };
 

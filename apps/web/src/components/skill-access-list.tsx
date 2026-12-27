@@ -12,6 +12,7 @@ import {
   ComboboxPopup,
 } from "@stll/ui/combobox";
 import {
+  ChevronDownIcon,
   SharedWithOrganizationIcon,
   SkillIcon,
   UsersIcon,
@@ -19,6 +20,15 @@ import {
 } from "@stll/ui/icons";
 import { List, ListItemMedia } from "@stll/ui/list";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@stll/ui/menu";
 import {
   Select,
   SelectItem,
@@ -55,10 +65,12 @@ type AccessOption = {
   target: GrantTarget;
   name: string;
   description?: string | undefined;
+  fixed?: boolean;
   image?: string | null | undefined;
 };
 type Management = {
   pending: boolean;
+  staged?: boolean;
   write: (command: GrantCommand, onSuccess?: () => void) => void;
 };
 type Mode = "skill" | "group";
@@ -71,6 +83,70 @@ const optionKey = (target: GrantTarget, mode: Mode) =>
         target.granteeGroupId,
         target.granteeUserId,
       ]);
+
+const DESCRIPTIONS = {
+  admin: "knowledge.agentSkills.accessAdminHelp",
+  edit: "knowledge.agentSkills.accessEditHelp",
+  view: "knowledge.agentSkills.accessViewHelp",
+} as const satisfies Record<Tier, TranslationKey>;
+
+const AccessMenu = ({
+  name,
+  grant,
+  effective,
+  management,
+}: {
+  name: string;
+  grant: SkillGrant;
+  effective: Tier;
+  management: Management;
+}) => {
+  const t = useTranslations();
+  const { tier, ...target } = grant;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={management.pending}
+            disabledReason={t("common.saving")}
+            aria-label={name}
+          />
+        }
+      >
+        {t(TIER_LABELS[effective])}
+        <ChevronDownIcon />
+      </MenuTrigger>
+      <MenuPopup align="end" className="w-80 max-w-[calc(100vw-2rem)]">
+        <MenuRadioGroup value={tier}>
+          {TIERS_FROM_HIGHEST.map((level) => (
+            <MenuRadioItem
+              key={level}
+              value={level}
+              onClick={() =>
+                management.write({
+                  type: "set",
+                  grant: { ...target, tier: level },
+                })
+              }
+            >
+              <span className="block font-medium">{t(TIER_LABELS[level])}</span>
+              <span className="text-muted-foreground block text-xs text-pretty">
+                {t(DESCRIPTIONS[level])}
+              </span>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        <MenuSeparator />
+        <MenuItem onClick={() => management.write({ type: "remove", target })}>
+          {t("knowledge.agentSkills.accessRemove")}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+};
 
 const TierSelect = ({
   label,
@@ -187,9 +263,16 @@ const AddAccess = ({
             matchesComboboxItem(option.name, query) ||
             matchesComboboxItem(option.description, query)
           }
-          onValueChange={(option) =>
-            setSelectedKey(option ? optionKey(option.target, mode) : null)
-          }
+          onValueChange={(option) => {
+            if (management.staged && option) {
+              management.write({
+                type: "set",
+                grant: { ...option.target, tier: "view" },
+              });
+              return;
+            }
+            setSelectedKey(option ? optionKey(option.target, mode) : null);
+          }}
         >
           <ComboboxInput
             aria-label={prompt}
@@ -237,32 +320,37 @@ const AddAccess = ({
           </ComboboxPopup>
         </Combobox>
       </div>
-      <TierSelect
-        label={t("common.access")}
-        value={tier}
-        disabled={management.pending}
-        onChange={setTier}
-      />
-      <Button
-        disabled={selected === null || management.pending}
-        disabledReason={management.pending ? t("common.saving") : prompt}
-        onClick={() => {
-          if (selected === null) {
-            return;
-          }
-          management.write(
-            { type: "set", grant: { ...selected.target, tier } },
-            () => {
-              setSelectedKey(null);
-              setTier("view");
-            },
-          );
-        }}
-        size="sm"
-        variant="outline"
-      >
-        {t("common.add")}
-      </Button>
+      {!management.staged && (
+        <>
+          {" "}
+          <TierSelect
+            label={t("common.access")}
+            value={tier}
+            disabled={management.pending}
+            onChange={setTier}
+          />
+          <Button
+            disabled={selected === null || management.pending}
+            disabledReason={management.pending ? t("common.saving") : prompt}
+            onClick={() => {
+              if (selected === null) {
+                return;
+              }
+              management.write(
+                { type: "set", grant: { ...selected.target, tier } },
+                () => {
+                  setSelectedKey(null);
+                  setTier("view");
+                },
+              );
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {t("common.add")}
+          </Button>
+        </>
+      )}
     </div>
   );
 };
@@ -318,7 +406,7 @@ export const SkillAccessList = ({
       .map((grant) => optionKey(grant, mode)),
   );
   const available = options.filter(
-    (option) => !assigned.has(optionKey(option.target, mode)),
+    (option) => !option.fixed && !assigned.has(optionKey(option.target, mode)),
   );
   // On a skill, whoever administers it comes first: they are the ones to ask.
   // In a group, the grant on all skills comes before the single ones.
@@ -330,13 +418,16 @@ export const SkillAccessList = ({
   const shown = grants.toSorted((a, b) => place(a) - place(b));
   return (
     <div className="flex min-w-0 flex-col gap-2">
+      {management?.staged && available.length > 0 && (
+        <AddAccess mode={mode} options={available} management={management} />
+      )}
       {shown.length > 0 && (
         <List>
           {shown.map((grant) => {
             const { tier, granteeName, skillName, ...target } = grant;
             const key = optionKey(target, mode);
             const option = candidates.get(key);
-            const readOnly = inherited(grant);
+            const readOnly = inherited(grant) || option?.fixed;
             const name =
               option?.name ||
               (mode === "group" ? skillName : granteeName) ||
@@ -351,7 +442,7 @@ export const SkillAccessList = ({
             } else if (via?.kind === "allSkills") {
               source = t("knowledge.agentSkills.accessAll");
             }
-            const detail = readOnly
+            const detail = inherited(grant)
               ? t("knowledge.agentSkills.accessInherited")
               : option?.description;
             return (
@@ -372,50 +463,84 @@ export const SkillAccessList = ({
                   option && <AccessMedia mode={mode} option={option} />
                 }
               >
-                {management && !readOnly ? (
-                  <>
-                    <TierSelect
-                      label={name}
-                      value={tier}
-                      effective={effective?.tier ?? tier}
-                      disabled={management.pending}
-                      onChange={(next) =>
-                        management.write({
-                          type: "set",
-                          grant: { ...target, tier: next },
-                        })
-                      }
-                    />
-                    <Button
-                      aria-label={t("common.removeNamed", { name })}
-                      tooltip={t("common.removeNamed", { name })}
-                      disabled={management.pending}
-                      disabledReason={t("common.saving")}
-                      size="icon-xs"
-                      variant="ghost"
-                      onClick={() =>
-                        management.write({ type: "remove", target })
-                      }
-                    >
-                      <XIcon />
-                    </Button>
-                  </>
-                ) : (
-                  <span className="text-muted-foreground text-sm">
-                    {t(TIER_LABELS[effective?.tier ?? tier])}
-                  </span>
-                )}
+                <AccessControl
+                  name={name}
+                  grant={{ ...target, tier }}
+                  effective={effective?.tier ?? tier}
+                  management={readOnly ? null : management}
+                />
               </SkillAccessRow>
             );
           })}
         </List>
       )}
-      {management && available.length > 0 && (
+      {management && !management.staged && available.length > 0 && (
         <AddAccess mode={mode} options={available} management={management} />
       )}
-      <p className="text-muted-foreground text-xs text-pretty">
-        {t("knowledge.agentSkills.accessHelp")}
-      </p>
+      {!management?.staged && (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {t("knowledge.agentSkills.accessHelp")}
+        </p>
+      )}
     </div>
+  );
+};
+
+const AccessControl = ({
+  name,
+  grant,
+  effective,
+  management,
+}: {
+  name: string;
+  grant: SkillGrant;
+  effective: Tier;
+  management: Management | null;
+}) => {
+  const t = useTranslations();
+  if (!management) {
+    return (
+      <span className="text-muted-foreground text-sm">
+        {t(TIER_LABELS[effective])}
+      </span>
+    );
+  }
+  if (management.staged) {
+    return (
+      <AccessMenu
+        name={name}
+        grant={grant}
+        effective={effective}
+        management={management}
+      />
+    );
+  }
+  const { tier, ...target } = grant;
+  return (
+    <>
+      <TierSelect
+        label={name}
+        value={tier}
+        effective={effective}
+        disabled={management.pending}
+        onChange={(next) =>
+          management.write({
+            type: "set",
+            grant: { ...target, tier: next },
+          })
+        }
+      />
+      <Button
+        aria-label={t("common.removeNamed", { name })}
+        tooltip={t("common.removeNamed", { name })}
+        disabled={management.pending}
+        disabledReason={t("common.saving")}
+        size="icon-xs"
+        variant="ghost"
+        onClick={() => management.write({ type: "remove", target })}
+      >
+        <XIcon />
+      </Button>
+    </>
   );
 };

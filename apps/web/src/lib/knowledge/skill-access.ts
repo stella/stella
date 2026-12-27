@@ -11,7 +11,10 @@ import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api-contract";
-import { invokeCapability } from "@/lib/capabilities/capability-request";
+import {
+  invokeAppOnlyWrite,
+  invokeCapability,
+} from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
@@ -28,14 +31,18 @@ export type GrantCommand =
   { type: "set"; grant: SkillGrant } | { type: "remove"; target: GrantTarget };
 
 type SkillAccessQuery = { organizationId: string; userId: string } & (
-  { type: "skill"; skillId: string } | { type: "group"; groupId: string }
+  | { type: "skill"; skillId: string; sharing?: boolean }
+  | { type: "group"; groupId: string }
 );
 
 export const skillAccessOptions = (input: SkillAccessQuery) => {
   const { organizationId, userId } = input;
   const query =
     input.type === "skill"
-      ? { skillId: toSafeId<"agentSkill">(input.skillId) }
+      ? {
+          skillId: toSafeId<"agentSkill">(input.skillId),
+          ...(input.sharing && { sharing: "yes" as const }),
+        }
       : { groupId: toSafeId<"organizationGroup">(input.groupId) };
   return resourceQueryOptions(
     queryOptions({
@@ -97,4 +104,48 @@ export const useManageSkillAccess = () => {
     onError: (error) =>
       notifyUserError(error, t("knowledge.agentSkills.accessNotChanged")),
   });
+};
+
+export const sharingOptions = (
+  organizationId: string,
+  userId: string,
+  id: string,
+) => {
+  const skillId = toSafeId<"agentSkill">(id);
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...knowledgeKeys.skills.user(organizationId, userId),
+        "sharing",
+        skillId,
+      ] as const,
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.skills({ skillId }).share.get({ fetch: { signal } }),
+        ),
+      staleTime: 0,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+};
+
+export const useSaveSkillAccess = (id: string) => {
+  const queryClient = useQueryClient();
+  const skill = api.skills({ skillId: toSafeId<"agentSkill">(id) });
+  const save = resourceMutation({
+    mutation: "manageSkillAccess",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (body: Parameters<typeof skill.share.post>[0]) =>
+      await invokeAppOnlyWrite("skills.share.create", async () =>
+        unwrapApiResponse(await skill.share.post(body)),
+      ),
+  });
+  return useMutation({ mutationFn: save });
 };

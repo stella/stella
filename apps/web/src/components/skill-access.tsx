@@ -1,28 +1,49 @@
+import { useState } from "react";
+
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
 
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import {
   SkillAccessList,
   SkillAccessPending,
 } from "@/components/skill-access-list";
+import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { localizeStarterSkill } from "@/lib/knowledge/built-in-skills";
 import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
   type GrantCommand,
+  sharingOptions,
   skillAccessOptions,
   useManageSkillAccess,
+  useSaveSkillAccess,
 } from "@/lib/knowledge/skill-access";
 import {
   organizationGroupsOptions,
   organizationOptions,
 } from "@/lib/organization/queries";
+import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { type SafeId, toSafeId } from "@/lib/safe-id";
+
+import { SkillAccessFiles } from "./skill-access-files";
+import { SkillAccessRow } from "./skill-access-row";
+import {
+  pendingSkillAccess,
+  stageSkillAccess,
+} from "./skill-access-selection.logic";
 
 const useSkillAccess = (
   subject:
@@ -47,85 +68,275 @@ const useSkillAccess = (
   return { organizationId, userId, view, management };
 };
 
-export const SkillAccess = ({ skillId }: { skillId: string }) => {
+type Changes = ReturnType<typeof stageSkillAccess>;
+type AccessProps = {
+  skillId: string;
+  name: string;
+  first: boolean;
+  changes: Changes;
+  setChanges: (next: Changes) => void;
+  edit: (path: string) => void;
+};
+
+const ShareContent = ({
+  skillId,
+  name,
+  first,
+  changes,
+  setChanges,
+  edit,
+  close,
+}: AccessProps & { close: () => void }) => {
   const t = useTranslations();
-  const { organizationId, userId, view, management } = useSkillAccess({
-    type: "skill",
-    skillId,
-  });
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const access = useQuery(
+    skillAccessOptions({
+      organizationId,
+      userId,
+      type: "skill",
+      skillId,
+      sharing: first,
+    }),
+  );
+  const view = queryView(access);
   const organization = queryView(useQuery(organizationOptions(organizationId)));
   const groups = queryView(
     useQuery(organizationGroupsOptions({ organizationId, userId })),
   );
+  const admin = view.type === "items" && view.items.canAdmin;
+  const preview = useQuery({
+    ...sharingOptions(organizationId, userId, skillId),
+    enabled: admin,
+  });
+  const review = queryView(preview);
+  const save = useSaveSkillAccess(skillId);
+  const [consent, setConsent] = useState<{
+    reviewId: string;
+    paths: string[];
+  }>();
   const id = toSafeId<"agentSkill">(skillId);
+  const reviewId = preview.data?.reviewId;
+  const accepted =
+    consent && consent.reviewId === reviewId ? consent.paths : [];
+  const ready =
+    admin &&
+    !preview.isFetching &&
+    [review, view, organization, groups].every(
+      (item) => item.type === "items" && item.refetchError === undefined,
+    );
+  const needsReview = preview.data?.files.some(
+    (file) => file.status !== "clean" && !accepted.includes(file.path),
+  );
+  const disabledReason = needsReview
+    ? t("knowledge.agentSkills.share.failed")
+    : t("knowledge.agentSkills.accessAdd");
+  const confirm = () => {
+    if (!ready || !reviewId || needsReview || !changes.length) {
+      return;
+    }
+    save.mutate(
+      { reviewId, acknowledged: accepted, changes },
+      {
+        onSuccess: () => {
+          setChanges([]);
+          close();
+        },
+        onError: () => {
+          setConsent(undefined);
+          detached(preview.refetch(), "skill-share.review");
+          detached(access.refetch(), "skill-share.access");
+        },
+      },
+    );
+  };
   return (
     <>
-      <span className="text-muted-foreground pt-0.5 text-xs">
-        {t("common.whoHasAccess")}
-      </span>
-      <div className="flex min-w-0 flex-col gap-2">
+      <DialogHeader>
+        <DialogTitle>
+          {t("knowledge.agentSkills.share.title", { name })}
+        </DialogTitle>
+      </DialogHeader>
+      <DialogPanel className="flex flex-col gap-3">
         <SettledQueryViewFeedback view={view} />
         <SettledQueryViewFeedback view={organization} />
         <SettledQueryViewFeedback view={groups} />
-        {[view, organization, groups].some(
-          ({ type }) => type === "pending",
+        {admin && <SettledQueryViewFeedback view={review} />}
+        {[view, organization, groups, ...(admin ? [review] : [])].some(
+          (item) => item.type === "pending",
         ) && <SkillAccessPending mode="skill" />}
         {view.type === "items" &&
           organization.type === "items" &&
           groups.type === "items" && (
-            <SkillAccessList
-              mode="skill"
-              groups={groups.items.groups}
-              grants={view.items.grants}
-              management={
-                groups.refetchError !== undefined ||
-                organization.refetchError !== undefined
-                  ? null
-                  : management
-              }
-              options={[
-                {
-                  target: {
-                    skillId: id,
-                    granteeType: "organization",
-                    granteeGroupId: null,
-                    granteeUserId: null,
-                  },
-                  name: t("knowledge.skills.form.scopeTeam"),
-                },
-                ...groups.items.groups.map((group) => ({
-                  target: {
-                    skillId: id,
-                    granteeType: "group" as const,
-                    granteeGroupId: group.id,
-                    granteeUserId: null,
-                  },
-                  name: group.name,
-                  description: t("workspaces.overview.membersCount", {
-                    count: group.userIds.length,
-                  }),
-                })),
-                ...organization.items.members.map(
-                  ({ userId: memberId, user }) => ({
+            <>
+              <SkillAccessList
+                mode="skill"
+                groups={groups.items.groups}
+                grants={pendingSkillAccess(
+                  id,
+                  first
+                    ? [
+                        {
+                          skillId: id,
+                          granteeType: "user",
+                          granteeUserId: userId,
+                          granteeGroupId: null,
+                          tier: "admin",
+                          skillName: null,
+                          granteeName: null,
+                        },
+                        ...view.items.grants,
+                      ]
+                    : view.items.grants,
+                  changes,
+                )}
+                management={
+                  view.items.canAdmin
+                    ? {
+                        staged: true,
+                        pending: save.isPending,
+                        write: (command) =>
+                          setChanges(
+                            stageSkillAccess(
+                              changes,
+                              view.items.grants,
+                              command,
+                            ),
+                          ),
+                      }
+                    : null
+                }
+                options={[
+                  {
                     target: {
                       skillId: id,
-                      granteeType: "user" as const,
+                      granteeType: "organization",
                       granteeGroupId: null,
-                      granteeUserId: memberId,
+                      granteeUserId: null,
                     },
-                    name: user.name || user.email,
-                    description: user.email,
-                    image: user.image,
-                  }),
-                ),
-              ]}
-            />
+                    name: t("knowledge.skills.form.scopeTeam"),
+                  },
+                  ...groups.items.groups.map((group) => ({
+                    target: {
+                      skillId: id,
+                      granteeType: "group" as const,
+                      granteeGroupId: group.id,
+                      granteeUserId: null,
+                    },
+                    name: group.name,
+                    description: t("workspaces.overview.membersCount", {
+                      count: group.userIds.length,
+                    }),
+                  })),
+                  ...organization.items.members.map(
+                    ({ userId: memberId, user, role }) => ({
+                      target: {
+                        skillId: id,
+                        granteeType: "user" as const,
+                        granteeGroupId: null,
+                        granteeUserId: memberId,
+                      },
+                      name:
+                        userId === memberId
+                          ? t("common.you")
+                          : user.name || user.email,
+                      fixed: hasOrganizationManagementAccess(role),
+                      description: user.email,
+                      image: user.image,
+                    }),
+                  ),
+                ]}
+              />
+              <SkillAccessRow
+                media={null}
+                name={t("knowledge.agentSkills.accessOwners")}
+              >
+                {t("organization.roles.admin")}
+              </SkillAccessRow>
+            </>
           )}
-      </div>
+        {admin && review.type === "items" && (
+          <SkillAccessFiles
+            key={review.items.reviewId}
+            review={review.items}
+            accepted={accepted}
+            accept={(path) =>
+              setConsent({
+                reviewId: review.items.reviewId,
+                paths: [...new Set([...accepted, path])],
+              })
+            }
+            edit={(path) => {
+              close();
+              edit(path);
+            }}
+          />
+        )}
+        <p className="text-muted-foreground text-sm">
+          {t("knowledge.agentSkills.accessWarning")}
+        </p>
+        {save.isError && (
+          <p role="alert">{t("knowledge.agentSkills.share.failed")}</p>
+        )}
+      </DialogPanel>
+      <DialogFooter>
+        <Button
+          variant="outline"
+          disabled={save.isPending}
+          disabledReason={t("common.saving")}
+          onClick={() => {
+            setChanges([]);
+            close();
+          }}
+        >
+          {t("common.cancel")}
+        </Button>
+        {admin && (
+          <Button
+            disabled={!ready || needsReview || !changes.length}
+            disabledReason={disabledReason}
+            loading={save.isPending}
+            onClick={confirm}
+          >
+            {first ? t("chat.share.action") : t("common.save")}
+          </Button>
+        )}
+      </DialogFooter>
     </>
   );
 };
 
+const PrivateSkillAccess = (props: AccessProps) => {
+  const role = queryView(useQuery(roleOptions));
+  if (role.type !== "items" || !hasOrganizationManagementAccess(role.items)) {
+    return null;
+  }
+  return <AccessDialog {...props} />;
+};
+export const SkillAccess = (props: AccessProps) =>
+  props.first ? <PrivateSkillAccess {...props} /> : <AccessDialog {...props} />;
+const AccessDialog = (props: AccessProps) => {
+  const t = useTranslations();
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          props.setChanges([]);
+        }
+        setOpen(next);
+      }}
+    >
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        {props.first ? t("chat.share.action") : t("common.whoHasAccess")}
+      </Button>
+      <DialogPopup size="lg">
+        {open && <ShareContent {...props} close={() => setOpen(false)} />}
+      </DialogPopup>
+    </Dialog>
+  );
+};
 export const GroupSkillAccess = ({
   groupId,
 }: {

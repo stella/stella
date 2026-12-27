@@ -120,19 +120,25 @@ const commitSkillField = async ({
   expect((await saved).ok()).toBe(true);
 };
 
-/** Clicks and waits until the server took the change of access. */
-const changeAccess = async (
-  page: Page,
-  action: "set" | "remove",
-  by: Locator,
-) => {
+const showAccess = async (page: Page) => {
+  await page
+    .getByRole("button", { name: "Who has access", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+};
+
+const saveAccess = async (page: Page, skillId: string) => {
   const changed = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
-      new URL(response.url()).pathname.endsWith(`/v1/skills/access/${action}`),
+      new URL(response.url()).pathname.endsWith(`/v1/skills/${skillId}/share`),
   );
-  await by.click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
   expect((await changed).ok()).toBe(true);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 };
 
 test(
@@ -199,12 +205,18 @@ test(
       await expect(publish).toHaveCount(0);
       // The owner administers the skill: everyone reads it, and the owner may
       // change that.
+      await showAccess(page);
+      const everyone = page.getByRole("button", {
+        name: EVERYONE,
+        exact: true,
+      });
+      await expect(everyone).toContainText("Can see");
+      await everyone.click();
       await expect(
-        page.getByRole("combobox", { name: EVERYONE, exact: true }),
-      ).toContainText("Can see");
-      await expect(
-        page.getByRole("button", { name: `Remove ${EVERYONE}`, exact: true }),
+        page.getByRole("menuitem", { name: "Remove access" }),
       ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(disableSkill).toBeVisible();
 
       const expectedSkill = {
@@ -344,6 +356,7 @@ test(
         await openSkillSettings(memberPage);
         // Whoever cannot edit reads the settings as text, with the list of who
         // has access but nothing to change it with.
+        await showAccess(memberPage);
         const memberAccess = memberPage
           .getByRole("listitem")
           .filter({ hasText: EVERYONE });
@@ -353,6 +366,9 @@ test(
         await expect(
           memberPage.getByRole("combobox", { name: "Add people or groups" }),
         ).toHaveCount(0);
+        await memberPage
+          .getByRole("button", { name: "Cancel", exact: true })
+          .click();
         await expect(
           memberPage
             .getByText("Name", { exact: true })
@@ -367,11 +383,11 @@ test(
         //    Each time the reopened page, the stored grants and what the
         //    member may do agree, and everyone else's access stays as it was.
         const { user: colleague } = await readOrganizationSession(memberApi);
-        const everyoneTier = page.getByRole("combobox", {
+        const everyoneTier = page.getByRole("button", {
           name: EVERYONE,
           exact: true,
         });
-        const memberTier = page.getByRole("combobox", {
+        const memberTier = page.getByRole("button", {
           name: colleague.name,
           exact: true,
         });
@@ -381,6 +397,7 @@ test(
             timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
           });
           await openSkillSettings(page);
+          await showAccess(page);
           await expect(everyoneTier).toContainText("Can see");
         };
         const storedAccess = async () => {
@@ -407,18 +424,21 @@ test(
             name: new RegExp(escapeRegExp(colleague.email), "u"),
           })
           .click();
-        await changeAccess(
-          page,
-          "set",
-          page.getByRole("button", { name: "Add", exact: true }),
-        );
         await expect(memberTier).toContainText("Can see");
+        expect(await storedAccess()).toEqual({
+          everyone: ["view"],
+          member: [],
+        });
+        await saveAccess(page, createdTeamSkillId);
+        await openAccess();
+        await expect(memberTier).toContainText("Can see");
+        expect(await storedAccess()).toEqual({
+          everyone: ["view"],
+          member: ["view"],
+        });
         await memberTier.click();
-        await changeAccess(
-          page,
-          "set",
-          page.getByRole("option", { name: "Can edit", exact: true }),
-        );
+        await page.getByRole("menuitemradio", { name: /Can edit/u }).click();
+        await saveAccess(page, createdTeamSkillId);
 
         await openAccess();
         await expect(memberTier).toContainText("Can edit");
@@ -435,14 +455,9 @@ test(
           editAccess: "content",
         });
 
-        await changeAccess(
-          page,
-          "remove",
-          page.getByRole("button", {
-            name: `Remove ${colleague.name}`,
-            exact: true,
-          }),
-        );
+        await memberTier.click();
+        await page.getByRole("menuitem", { name: "Remove access" }).click();
+        await saveAccess(page, createdTeamSkillId);
         await openAccess();
         await expect(memberTier).toHaveCount(0);
         expect(await storedAccess()).toEqual({
@@ -483,6 +498,9 @@ test(
         await expect(privateName).toBeEditable({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
+        await expect(
+          memberPage.getByRole("button", { name: "Share", exact: true }),
+        ).toHaveCount(0);
         // A private skill is marked as the member's own and has no access list;
         // unbound, it is used in all matters.
         await expect(

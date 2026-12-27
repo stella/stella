@@ -10,8 +10,6 @@ import type { SkillIconName } from "@stll/ui/skill-icon";
 import { SkillMark } from "@stll/ui/skill-mark";
 import { cn } from "@stll/ui/utils";
 
-import { SkillAccess } from "@/components/skill-access";
-
 import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillExportMenu } from "./skill-export-menu";
 import { SkillIconPicker } from "./skill-icon-picker";
@@ -46,6 +44,7 @@ type SkillSettingsPanelProps = {
   saving: boolean;
   scope: "private" | "team";
   skillId: string;
+  sharing?: ReactNode;
   state: SkillState;
 };
 
@@ -70,6 +69,7 @@ export const SkillSettingsPanel = ({
   scope,
   skill,
   skillId,
+  sharing,
   state,
 }: SkillSettingsPanelProps) => {
   const t = useTranslations();
@@ -171,7 +171,9 @@ export const SkillSettingsPanel = ({
             />
           </SettingsRow>
         </SettingsSection>
-        {scope === "team" && <SkillAccess skillId={skillId} />}
+        {state === "published" &&
+          (scope === "team" || canEditContent) &&
+          sharing}
         <SettingsSection>
           <SettingsRow
             description={tSettings("downloadBody")}
