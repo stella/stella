@@ -18,6 +18,7 @@ export const CASE_LAW_REREAD_RUN_STATUSES = [
   "active",
   "paused",
   "completed",
+  "stopped",
 ] as const;
 
 export type CaseLawRereadRunStatus =
@@ -99,7 +100,10 @@ export const caseLawRereadRuns = p.pgTable(
       .references(() => caseLawSources.id, { onDelete: "restrict" }),
     /** Optional cap on processed items before an explicit restart is required. */
     stopAfter: p.integer("stop_after"),
-    /** Run lifecycle state: active, paused, or completed. */
+    parserVersion: p.integer("parser_version").notNull(),
+    settledCount: p.integer("settled_count").notNull().default(0),
+    technicalStreak: p.integer("technical_streak").notNull().default(0),
+    stopReason: p.text("stop_reason"),
     status: p
       .varchar({ length: 16, enum: CASE_LAW_REREAD_RUN_STATUSES })
       .default("active")
@@ -147,6 +151,10 @@ export const caseLawRereadItems = p.pgTable(
     seq: p.integer("seq").notNull(),
     /** Listed decision id; intentionally unreferenced so deletion does not cascade. */
     decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
+    inputDigest: p.text("input_digest").notNull(),
+    outputDigest: p.text("output_digest").notNull(),
+    attempts: p.integer("attempts").notNull().default(0),
+    settleNo: p.integer("settle_no"),
     /** Current outcome state of this item. */
     state: p
       .varchar({ length: 16, enum: CASE_LAW_REREAD_ITEM_STATES })
@@ -208,6 +216,11 @@ export const caseLawRereadItems = p.pgTable(
       .index("case_law_reread_items_prior_ast_pack_idx")
       .on(packKeyOfPointerSql(t.priorAstS3Key))
       .where(sql`${packKeyOfPointerSql(t.priorAstS3Key)} IS NOT NULL`),
+    p.uniqueIndex("case_law_reread_items_settle_idx").on(t.runId, t.settleNo),
+    p
+      .index("case_law_reread_items_lease_idx")
+      .on(t.runId, t.leaseUntil)
+      .where(sql`${t.leaseUntil} IS NOT NULL`),
     p.check("case_law_reread_items_seq_positive", sql`${t.seq} > 0`),
     p.check(
       "case_law_reread_items_state_values",

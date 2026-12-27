@@ -3404,7 +3404,14 @@ export const installPgliteCaseLawRereadTriggers = async (
       `Case-law reread prior-keys migration trigger statements changed: ${updates.length}`,
     );
   }
-  for (const statement of [...initial, ...updates]) {
+  const ledger = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261227110000_case_law_reread_ledger",
+      "migration.sql",
+    ),
+  ).filter((statement) => /^(CREATE|REVOKE) /u.test(executableSql(statement)));
+  for (const statement of [...initial, ...updates, ...ledger]) {
     await db.execute(sql.raw(statement));
   }
 };

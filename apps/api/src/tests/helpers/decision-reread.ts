@@ -29,6 +29,15 @@ import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 
+export const rereadFixtureDigests = {
+  inputDigest: "1".repeat(64),
+  outputDigest: "2".repeat(64),
+};
+
+export const rereadFixtureEntries = (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+) => decisionIds.map((decisionId) => ({ decisionId, ...rereadFixtureDigests }));
+
 const parseNsDecisionHtml = guardParser(parseUnchecked);
 
 export const replacementFixture = (
@@ -216,7 +225,8 @@ export const replacementFixture = (
       async (tx) =>
         await createSealedRereadRunTx(tx, {
           sourceId,
-          decisionIds: [decisionId],
+          parserVersion: 1,
+          entries: rereadFixtureEntries([decisionId]),
         }),
     );
     return {

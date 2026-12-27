@@ -20,6 +20,7 @@ import {
   caseLawIndexJobs,
   caseLawMatterLinks,
   caseLawReconciliationItems,
+  caseLawRereadItems,
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
@@ -2080,6 +2081,41 @@ const SEEDS = {
       identityKey: "document:fixture",
       payload: { documentId: "fixture" },
       status: "owed",
+    },
+  ),
+  case_law_reread_items_prior_keys_match_state: typedNoRowSeed(
+    caseLawRereadItems,
+    "case_law_reread_items_prior_keys_match_state",
+    {
+      runId: toSafeId(ID_2),
+      seq: 1,
+      decisionId: toSafeId(ID_3),
+      inputDigest: "fixture-input",
+      outputDigest: "fixture-output",
+      state: "pending",
+    },
+    {
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          `INSERT INTO case_law_reread_runs (id, source_id, listed_count, parser_version) VALUES ('${ID_2}', '${ID}', 1, 1)`,
+        ]);
+      },
+    },
+  ),
+  case_law_reread_runs_status_values: noRowSeed(
+    "case_law_reread_runs",
+    "case_law_reread_runs_status_values",
+    async (writer) => {
+      await exec(writer, [
+        `INSERT INTO case_law_reread_runs (id, source_id, listed_count, parser_version) VALUES ('${ID_2}', '${ID}', 0, 1)`,
+        `UPDATE case_law_reread_runs SET status = 'stopped', stop_reason = 'fixture' WHERE id = '${ID_2}'`,
+      ]);
+    },
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
+      },
     },
   ),
   case_law_identifier_retry_shape: noRowSeed(

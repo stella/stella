@@ -26,6 +26,7 @@ const CASE_LAW_DECISIONS_SOURCE_FALLBACK_IDENTITY_IDX =
   "case_law_decisions_source_fallback_identity_idx";
 const CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX =
   "case_law_ingestion_failures_source_record_uidx";
+const CASE_LAW_REREAD_ITEMS_SETTLE_IDX = "case_law_reread_items_settle_idx";
 const CHAT_MESSAGES_ID_THREAD_UIDX = "chat_messages_id_thread_uidx";
 const CHAT_TURNS_ACTIVE_THREAD_V2_UIDX = "chat_turns_active_thread_v2_uidx";
 const CHAT_TURNS_ORG_RUN_ID_UIDX = "chat_turns_org_run_id_uidx";
@@ -75,6 +76,7 @@ const WORKSPACES_ORG_EXTERNAL_UIDX = "workspaces_org_external_uidx";
 export const EXECUTABLE_ONLINE_UNIQUE_INDEX_NAMES = {
   ACCOUNT_PROVIDER_ACCOUNT_ID_UIDX,
   CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX,
+  CASE_LAW_REREAD_ITEMS_SETTLE_IDX,
   CHAT_MESSAGES_ID_THREAD_UIDX,
   CHAT_TURNS_ORG_RUN_ID_UIDX,
   CONTACTS_ORG_ID_UNIQUE,
@@ -103,6 +105,7 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   CASE_LAW_DECISIONS_SOURCE_FALLBACK_CONTENT_IDX,
   CASE_LAW_DECISIONS_SOURCE_FALLBACK_IDENTITY_IDX,
   CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX,
+  CASE_LAW_REREAD_ITEMS_SETTLE_IDX,
   CHAT_MESSAGES_ID_THREAD_UIDX,
   CHAT_TURNS_ACTIVE_THREAD_V2_UIDX,
   CHAT_TURNS_ORG_RUN_ID_UIDX,
@@ -462,6 +465,14 @@ export type ExecutableOnlineUniqueIndex = OnlineIndexDeclaration &
   IntroducedMigrationIndex;
 
 export const EXECUTABLE_ONLINE_UNIQUE_INDEXES = [
+  {
+    createSql: `CREATE UNIQUE INDEX CONCURRENTLY "case_law_reread_items_settle_idx" ON public.case_law_reread_items USING btree (run_id, settle_no)`,
+    definitionBody: `ON public.case_law_reread_items USING btree (run_id, settle_no)`,
+    introducedBy: "20261227110000_case_law_reread_ledger",
+    isUnique: true,
+    name: "case_law_reread_items_settle_idx",
+    tableName: "case_law_reread_items",
+  },
   {
     createSql:
       'CREATE UNIQUE INDEX CONCURRENTLY "contacts_org_id_unique" ON public."contacts" USING btree ("organization_id", "id")',

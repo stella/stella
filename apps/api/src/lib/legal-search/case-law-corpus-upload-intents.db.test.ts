@@ -54,6 +54,7 @@ import {
   backfillCaseLawRedactionTombstones,
 } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import { rereadFixtureEntries } from "@/api/tests/helpers/decision-reread";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -223,7 +224,8 @@ const retain = async (written: WriteCorpusResult, expires: Date) => {
     async (tx) =>
       await createSealedRereadRunTx(tx, {
         sourceId: SOURCE_ID,
-        decisionIds: [DECISION_ID],
+        parserVersion: 1,
+        entries: rereadFixtureEntries([DECISION_ID]),
       }),
   );
   await db

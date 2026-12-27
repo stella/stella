@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 3,
+  "reason": "Lease, retry and settlement bookkeeping on public corpus items has no workspace audit scope."
+}

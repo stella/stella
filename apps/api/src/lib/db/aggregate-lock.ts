@@ -8337,6 +8337,18 @@ export const lockDocxSuggestions = async (
     .limit(limit)
     .for("update");
 
+export const lockRereadRunTx = async (
+  tx: Pick<Transaction, "select">,
+  runId: SafeId<"caseLawRereadRun">,
+) =>
+  (
+    await tx
+      .select()
+      .from(caseLawRereadRuns)
+      .where(eq(caseLawRereadRuns.id, runId))
+      .for("update")
+  ).at(0);
+
 /** Lock after the decision, in the same order as removal and withdrawal. */
 export const lockPendingReplacementTx = async (
   tx: Pick<Transaction, "select">,
@@ -8347,9 +8359,10 @@ export const lockPendingReplacementTx = async (
   }: {
     sourceId: SafeId<"caseLawSource">;
     decisionId: SafeId<"caseLawDecision">;
-    item: { runId: SafeId<"caseLawRereadRun">; seq: number };
+    item: { runId: SafeId<"caseLawRereadRun">; seq: number; leaseUntil?: Date };
   },
 ) =>
+  (await lockRereadRunTx(tx, item.runId))?.status === "active" &&
   (
     await tx
       .select({ seq: caseLawRereadItems.seq })
@@ -8363,6 +8376,12 @@ export const lockPendingReplacementTx = async (
           eq(caseLawRereadItems.runId, item.runId),
           eq(caseLawRereadItems.seq, item.seq),
           eq(caseLawRereadItems.decisionId, decisionId),
+          item.leaseUntil
+            ? and(
+                eq(caseLawRereadItems.leaseUntil, item.leaseUntil),
+                sql`${caseLawRereadItems.leaseUntil} > clock_timestamp()`,
+              )
+            : isNull(caseLawRereadItems.leaseUntil),
           eq(caseLawRereadItems.state, "pending"),
           eq(caseLawRereadRuns.sourceId, sourceId),
           isNotNull(caseLawRereadRuns.sealedAt),
