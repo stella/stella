@@ -149,6 +149,7 @@ export type {
   InvoiceRemoval,
   InvoiceRemovalBlocker,
   InvoiceRemovalType,
+  InvoiceWorkOnRemoval,
   InvoicePaymentMethod,
   InvoiceStatus,
   TimeEntrySource,

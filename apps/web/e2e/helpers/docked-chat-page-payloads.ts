@@ -150,6 +150,7 @@ export const dockedChatPagePayloads = ({
     deductibleAdvances: { type: "complete", rows: [] },
     deductedBy: { type: "complete", rows: [] },
     removal: { type: "deletable-draft" },
+    workOnRemoval: { type: "freed" },
     sentAt: null,
     paidAt: null,
     finalizedAt: null,
