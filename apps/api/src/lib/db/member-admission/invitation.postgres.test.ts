@@ -291,7 +291,7 @@ const waitsOrSettles = async (
     },
   });
 
-describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
+describe.skipIf(!runPostgresTests)(
   "accepting an invitation beside another admission",
   () => {
     const url = databaseUrl ?? "";

@@ -270,6 +270,7 @@ import {
   withAcceptance,
   withMembershipWrites,
 } from "@/api/lib/auth/organization-membership-writes";
+import type { MembershipWriteDependencies } from "@/api/lib/auth/organization-membership-writes";
 import {
   recordAiClientRefusal,
   recordTwoFactorRefusal,
@@ -2153,6 +2154,37 @@ export const createAuth = (
     };
   };
 
+  const membershipWriteDependencies: MembershipWriteDependencies = {
+    auditRecorderFor: (change) => {
+      const endpoint = tryGetCurrentAuthEndpointContext();
+      return memberChangeAuditRecorder({
+        organizationId: change.organizationId,
+        actorUserId: endpoint?.context.session?.user.id,
+        changedUserId: change.subjectUserId,
+        request: endpoint?.request,
+      });
+    },
+    admissionRefusal: async (refused) => {
+      if (refused.reason === "account_deleted") {
+        return new APIError("FORBIDDEN", {
+          code: "account_deleted",
+          message: "This account is being deleted.",
+        });
+      }
+      await refuseBeyondMemberCapacity(
+        refused.organizationId,
+        "membership",
+        refused.tx,
+      );
+      // Nothing the organization set bounds it: it has the most members any
+      // organization can have.
+      return APIError.from(
+        "FORBIDDEN",
+        organizationPlugin.$ERROR_CODES.ORGANIZATION_MEMBERSHIP_LIMIT_REACHED,
+      );
+    },
+  };
+
   const membershipAuthAdapter: typeof rawAuthAdapter.adapter = (options) => {
     const adapter = withAuthRetention({
       // The provider reads OAuth resources only as this code configures
@@ -2160,37 +2192,7 @@ export const createAuth = (
       adapter: withConfiguredOAuthResources(
         withMembershipWrites(
           withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
-          {
-            auditRecorderFor: (change) => {
-              const endpoint = tryGetCurrentAuthEndpointContext();
-              return memberChangeAuditRecorder({
-                organizationId: change.organizationId,
-                actorUserId: endpoint?.context.session?.user.id,
-                changedUserId: change.subjectUserId,
-                request: endpoint?.request,
-              });
-            },
-            admissionRefusal: async (refused) => {
-              if (refused.reason === "account_deleted") {
-                return new APIError("FORBIDDEN", {
-                  code: "account_deleted",
-                  message: "This account is being deleted.",
-                });
-              }
-              await refuseBeyondMemberCapacity(
-                refused.organizationId,
-                "membership",
-                refused.tx,
-              );
-              // Nothing the organization set bounds it: it has the most
-              // members any organization can have.
-              return APIError.from(
-                "FORBIDDEN",
-                organizationPlugin.$ERROR_CODES
-                  .ORGANIZATION_MEMBERSHIP_LIMIT_REACHED,
-              );
-            },
-          },
+          membershipWriteDependencies,
         ),
         oauthResources,
       ),

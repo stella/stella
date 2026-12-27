@@ -88,13 +88,13 @@ export const holdAcceptance = async ({
   };
 };
 
-export type MembershipChange = {
+type MembershipChange = {
   organizationId: SafeId<"organization">;
   /** Accountable when nobody signed in made the change. */
   subjectUserId: SafeId<"user">;
 };
 
-export type RefusedAcceptance = {
+type RefusedAcceptance = {
   tx: AdmissionTx;
   organizationId: SafeId<"organization">;
   reason: Extract<AdmissionOutcome, { status: "refused" }>["reason"];
