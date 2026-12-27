@@ -181,15 +181,24 @@ const buildDocx = async (document: Document, fileName: string) =>
 const readableWords = (lines: string[] | null, document: Document | null) => {
   const live = lines?.join("\n") ?? "";
   if (!document) {
-    return { body: live, words: live };
+    return { body: live, words: live, complete: lines !== null };
   }
   const pkg = document.package;
+  let complete = true;
+  const readStory = (read: () => string) => {
+    const story = Result.try(read);
+    if (Result.isError(story)) {
+      complete = false;
+      return "";
+    }
+    return story.value;
+  };
   const body = live.trim()
     ? live
-    : Result.try(() => getDocumentText(pkg.document)).unwrapOr("");
+    : readStory(() => getDocumentText(pkg.document));
   const parts: string[] = [];
   const append = (read: () => string) => {
-    const text = Result.try(read).unwrapOr("");
+    const text = readStory(read);
     if (text.trim()) {
       parts.push(text);
     }
@@ -215,7 +224,7 @@ const readableWords = (lines: string[] | null, document: Document | null) => {
       append(() => getHeaderFooterText(footer));
     }
   }
-  return { body, words: parts.join("\n\n") };
+  return { body, complete, words: parts.join("\n\n") };
 };
 
 const textDownload = (words: string, fileName: string) =>
@@ -229,7 +238,7 @@ const buildStateCopy = (
   fileName: string,
 ): Result<UnsavedCopyFile, UnsavedCopyError> => {
   const read = Result.try(() => plainLines(editor)).unwrapOr(null);
-  const { body, words } = readableWords(read, document);
+  const { body, complete, words } = readableWords(read, document);
   const state = { version: STATE_VERSION, lines: body.split("\n") };
   const whole = Result.try(() =>
     JSON.stringify({ ...state, document: encodeState(document) }),
@@ -238,11 +247,11 @@ const buildStateCopy = (
     JSON.stringify({ ...state, lines: words.split("\n"), document: null }),
   );
   if (
-    words.trim().length === 0 &&
+    (!complete || words.trim().length === 0) &&
     (document === null || Result.isError(whole))
   ) {
     return Result.err(
-      new UnsavedCopyError({ message: "No document or words to download" }),
+      new UnsavedCopyError({ message: "No complete document or text to keep" }),
     );
   }
   return Result.ok({

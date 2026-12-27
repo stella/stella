@@ -132,8 +132,7 @@ describe("the copies of a document that cannot be written", () => {
     expect(download.name).toBe("Lease.docx.txt");
   });
 
-  test("a text download includes the edited header and body once before and after storage", async () => {
-    refuseEveryBuild();
+  const withHeader = () => {
     const document = createEmptyDocument({ initialText: "Main body" });
     document.package.headers = new Map([
       [
@@ -146,6 +145,30 @@ describe("the copies of a document that cannot be written", () => {
         },
       ],
     ]);
+    return document;
+  };
+
+  test("a readable header alone cannot stand in for an unreadable body", async () => {
+    refuseEveryBuild();
+    const document = withHeader();
+    Object.defineProperty(document.package.document, "content", {
+      get() {
+        throw new Error("Cannot read paragraphs");
+      },
+    });
+    const results = [];
+    for await (const copy of unsavedCopies(
+      { getDocument: () => document, getEditorRef: () => null },
+      "Lease.docx",
+    )) {
+      results.push(Result.isError(copy));
+    }
+    expect(results).toEqual([true]);
+  });
+
+  test("a text download includes the edited header and body once before and after storage", async () => {
+    refuseEveryBuild();
+    const document = withHeader();
     const [state] = await copiesOf({
       getDocument: () => document,
       getEditorRef: () => null,
