@@ -873,6 +873,7 @@ const RecordPaymentForm = ({
                       }
                     }}
                     value={field.state.value ?? sentDay ?? today}
+                    yearlessDate="latest"
                     variant="field"
                   />
                   <FieldError />
