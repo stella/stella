@@ -457,7 +457,7 @@ export const SHAREPOINT_CREATE_ATTEMPT_UNIQUE_INDEXES = [
 /** Each settled decision of a reread run has its own place in the order. */
 export const CASE_LAW_REREAD_SETTLE_UNIQUE_INDEXES = [
   {
-    introducedBy: "20261227014205_case_law_reread_ledger",
+    introducedBy: "20261227030606_case_law_reread_ledger",
     createSql: `CREATE UNIQUE INDEX CONCURRENTLY "case_law_reread_items_settle_idx" ON public.case_law_reread_items USING btree (run_id, settle_no)`,
     definitionBody: `ON public.case_law_reread_items USING btree (run_id, settle_no)`,
     isUnique: true,
