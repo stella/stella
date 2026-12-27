@@ -1748,10 +1748,23 @@ export const reconcileSharedInspectorTabs = (
       tab.type === "pdf" ? [[tab.id, tab.metadataLane] as const] : [],
     ),
   );
+  // Moving a thread into the pane can omit its skill. As in openChat, an
+  // omitted skill does not clear the one already known for this thread.
+  const knownSkills = new Map(
+    state.tabs.flatMap((tab) =>
+      tab.type === "chat" && tab.activeSkill !== undefined
+        ? [[tab.id, tab.activeSkill] as const]
+        : [],
+    ),
+  );
   const localTabIds = new Set(localTabs.map((tab) => tab.id));
   const tabs: InspectorTab[] = sharedTabs
     .filter((tab) => !localTabIds.has(tab.id))
     .map((tab) => {
+      if (tab.type === "chat" && tab.activeSkill === undefined) {
+        const activeSkill = knownSkills.get(tab.id);
+        return activeSkill === undefined ? tab : { ...tab, activeSkill };
+      }
       if (tab.type !== "pdf") {
         return tab;
       }

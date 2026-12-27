@@ -1178,11 +1178,13 @@ describe("revive suggestion", () => {
   test("a second window can open the same saved chat after the page opens it", () => {
     const store = useInspectorTabsStore.getState();
     const id = toChatThreadId("same-chat");
+    const activeSkill = { skillName: "skill-builder" };
     const focus = INSPECTOR_FOCUS_INTENT.claim;
     store.openChat({
       id,
       focus,
       started: true,
+      activeSkill,
       ownerRouteId: "/knowledge/tools_/skills/new",
     });
     const page = useInspectorTabsStore.getState();
@@ -1191,10 +1193,12 @@ describe("revive suggestion", () => {
     const shared = useInspectorTabsStore.getState().tabs;
     useInspectorTabsStore.setState(reconcileSharedInspectorTabs(page, shared));
     const synced = useInspectorTabsStore.getState();
-    expect(synced.tabs).toEqual(shared);
+    const expected = shared.map((tab) => ({ ...tab, activeSkill }));
+    expect(synced.tabs).toEqual(expected);
+    expect(reconcileSharedInspectorTabs(synced, shared).tabs).toEqual(expected);
     expect(synced.activeId).toBe(id);
     store.closeTabsOutsideRoutes(new Set(["__root__"]));
-    expect(useInspectorTabsStore.getState().tabs).toEqual(shared);
+    expect(useInspectorTabsStore.getState().tabs).toEqual(expected);
     expect(
       useInspectorTabsStore.getState().tabs.filter(isWindowLocalTab),
     ).toEqual([]);
