@@ -135,7 +135,10 @@
     "customize": "Pielāgot",
     "date": "Datums",
     "datePicker": {
+      "hint": "Piemēram, 3.4. vai rīt",
+      "invalid": "Ievadiet derīgu datumu.",
       "label": "Datuma atlasītājs",
+      "monthLimit": "Dienu skaits mēnesī ({month}, {year}) ir {days}.",
       "nextDecade": "Nākamā desmitgade",
       "nextMonth": "Nākamais mēnesis",
       "nextYear": "Nākamais gads",

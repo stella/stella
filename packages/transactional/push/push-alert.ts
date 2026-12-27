@@ -24,6 +24,7 @@ const PUSH_ALERT_KEYS = {
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: "pushAlert.inboxItemPassedOn",
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: "pushAlert.requestAccepted",
   [NOTIFICATION_KIND.REQUEST_DECLINED]: "pushAlert.requestDeclined",
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: "pushAlert.requestReopened",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: "pushAlert.localRunLimitReset",
 } as const satisfies Record<
   NotificationKind,

@@ -10,12 +10,14 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { SkillIcon } from "@stll/ui/icons";
+import { cn } from "@stll/ui/utils";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import type { InspectorFocusIntent } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { skillStateLabel } from "@/components/skill-publishing/skill-publish.logic";
+import { useBuildInterview } from "@/features/chat/build-interview";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
@@ -49,6 +51,7 @@ import {
   threadToAddress,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
 import { SkillBuildPending } from "@/routes/knowledge/-member/new-skill.pending";
+import { BuildQuestions } from "@/routes/knowledge/-member/skill-build/build-questions";
 import { LinkedChatLoadFailed } from "@/routes/knowledge/-member/skill-build/linked-chat-load-failed";
 import { OwnFilesSkill } from "@/routes/knowledge/-member/skill-build/own-files-skill";
 import {
@@ -327,6 +330,10 @@ const NewSkill = ({
     }
   }, [buildThread, mode, navigate, threadId]);
 
+  const { interview, close } = useBuildInterview(
+    { organizationId, userId, threadId },
+    mode === "stella" && skillId === undefined && !templatesOpen,
+  );
   const showSkill = (id: string) =>
     detached(
       navigate({
@@ -384,46 +391,65 @@ const NewSkill = ({
 
   return (
     <>
-      <div className="border-b px-6 py-4">
-        <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-4">
-          <Heading className="flex-1" level={1} variant="title">
-            {t("knowledge.agentSkills.newSkill")}
-          </Heading>
-          <p className="text-muted-foreground text-sm">
-            {skillId === undefined ? (
-              tNew("privateDraft")
-            ) : (
-              <SavedState
-                organizationId={organizationId}
-                skillId={skillId}
-                userId={userId}
-              />
+      {interview && (
+        <BuildQuestions
+          interview={interview}
+          threadId={threadId}
+          step={
+            recorded.type === "items" &&
+            recorded.items.build?.country &&
+            recorded.items.build.language
+              ? 1
+              : 0
+          }
+          close={(picks) => {
+            close(picks);
+            openBuildChat(threadId, INSPECTOR_FOCUS_INTENT.reveal);
+          }}
+        />
+      )}
+      <div className={cn(interview ? "hidden" : "contents")}>
+        <div className="border-b px-6 py-4">
+          <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-4">
+            <Heading className="flex-1" level={1} variant="title">
+              {t("knowledge.agentSkills.newSkill")}
+            </Heading>
+            <p className="text-muted-foreground text-sm">
+              {skillId === undefined ? (
+                tNew("privateDraft")
+              ) : (
+                <SavedState
+                  organizationId={organizationId}
+                  skillId={skillId}
+                  userId={userId}
+                />
+              )}
+            </p>
+            {buildThread === undefined && (
+              <Button
+                onClick={() => openBuildChat(threadId)}
+                size="sm"
+                variant="outline"
+              >
+                <SkillIcon className="size-3.5" />
+                {t("knowledge.agentSkills.builtIn.skillBuilder.name")}
+              </Button>
             )}
-          </p>
-          {buildThread === undefined && (
-            <Button
-              onClick={() => openBuildChat(threadId)}
-              size="sm"
-              variant="outline"
-            >
-              <SkillIcon className="size-3.5" />
-              {t("knowledge.agentSkills.builtIn.skillBuilder.name")}
-            </Button>
-          )}
+          </div>
         </div>
+        <StellaSkillBuild
+          onOpenSkill={openSkill}
+          onUseOwnFiles={() => {
+            useInspectorTabsStore.getState().setMinimized(true);
+            setMode("own_files");
+          }}
+          onUseTemplate={() => setTemplatesOpen(true)}
+          organizationId={organizationId}
+          skillId={skillId}
+          threadId={threadId}
+          userId={userId}
+        />
       </div>
-      <StellaSkillBuild
-        onOpenSkill={openSkill}
-        onUseOwnFiles={() => {
-          useInspectorTabsStore.getState().setMinimized(true);
-          setMode("own_files");
-        }}
-        onUseTemplate={() => setTemplatesOpen(true)}
-        organizationId={organizationId}
-        skillId={skillId}
-        threadId={threadId}
-        userId={userId}
-      />
       <BlueprintGallerySheet
         canManageTeam={canManageTeam}
         onCreated={({ id }) => openSkill(id)}

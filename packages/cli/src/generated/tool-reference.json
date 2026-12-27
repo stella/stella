@@ -184,7 +184,7 @@
   {
     "access": "destructive",
     "command": ["document", "field", "set"],
-    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "name": "set_field_value",
     "title": "Set field value"
   },
@@ -352,7 +352,7 @@
   {
     "access": "destructive",
     "command": ["template", "create"],
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, up to 200 MB) or docx_base64 (max 196608 decoded bytes) and never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
     "name": "create_template",
     "title": "Create template"
   },
@@ -394,7 +394,7 @@
   {
     "access": "destructive",
     "command": ["task", "save"],
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     "name": "save_task",
     "title": "Save task"
   },
@@ -415,7 +415,7 @@
   {
     "access": "destructive",
     "command": ["clause", "save"],
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     "name": "save_clause",
     "title": "Save clause"
   },
@@ -464,7 +464,7 @@
   {
     "access": "destructive",
     "command": ["annotation", "update"],
-    "description": "Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
+    "description": "Edit a highlight or comment. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
     "name": "update_reader_annotation",
     "title": "Update reader annotation"
   },
@@ -1245,7 +1245,7 @@
   {
     "access": "destructive",
     "command": ["capability", "entities", "copy"],
-    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Fields whose property has no counterpart in the target matter are dropped rather than remapped, so a move can lose column values; read-only entities are refused, and so is a move while an edit holds text that is in no version: nothing moves, and the answer names the document. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
+    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Fields whose property has no counterpart in the target matter are dropped rather than remapped, so a move can lose column values; read-only entities are refused, and so is a move while an edit holds text that is in no version: nothing moves, and the answer names the document. A move also removes the links between its items and tasks: it is refused with their number until you repeat it with that number as confirmedTaskLinks. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
     "name": "capability:entities.copy",
     "title": "entities.copy"
   },
@@ -1532,7 +1532,7 @@
   {
     "access": "write",
     "command": ["capability", "fields", "upsert"],
-    "description": "Set a document's value for a property (a cell in the matter's table). Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings, replacing the options; or type multi-select-change with added and removed options, keeping the rest), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
+    "description": "Set a document's value for a property (a cell in the matter's table). Pass expectedFieldId from the cell you read, or empty for a blank cell. Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings, replacing the options; or type multi-select-change with added and removed options, keeping the rest), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
     "name": "capability:fields.upsert",
     "title": "fields.upsert"
   },
@@ -1749,7 +1749,7 @@
   {
     "access": "write",
     "command": ["capability", "legal-reader", "annotations-update"],
-    "description": "Change one of the caller's highlights or comments: its words, colour, style, or visibility.",
+    "description": "Pass expectedUpdatedAt from the annotation you read. Change one of the caller's highlights or comments: its words, colour, style, or visibility.",
     "name": "capability:legal-reader.annotations.update",
     "title": "legal-reader.annotations.update"
   },
@@ -3154,7 +3154,7 @@
   {
     "access": "write",
     "command": ["capability", "properties", "update"],
-    "description": "Replace one property's name, value type, and tool (an AI prompt with its dependencies, or manual input) in a matter. A change that affects extraction marks the column, and every column that transitively depends on it, stale so the next run recomputes them. Refused on a circular dependency, on a second document-type classifier, on a file property without a manual-input tool, and on a select fallback that is not one of the supplied options. The dependency rows of a playbook-materialized manual column are preserved rather than rewritten. File types cannot be changed to or from another type. Keep the existing type when renaming; use properties.create for a custom column with another value type.",
+    "description": "Pass expectedUpdatedAt from list_properties. Replace one property's name, value type, and tool (an AI prompt with its dependencies, or manual input) in a matter. A change that affects extraction marks the column, and every column that transitively depends on it, stale so the next run recomputes them. Refused on a circular dependency, on a second document-type classifier, on a file property without a manual-input tool, and on a select fallback that is not one of the supplied options. The dependency rows of a playbook-materialized manual column are preserved rather than rewritten. File types cannot be changed to or from another type. Keep the existing type when renaming; use properties.create for a custom column with another value type.",
     "name": "capability:properties.update",
     "title": "properties.update"
   },
@@ -3598,6 +3598,13 @@
     "description": "List inbox signals visible to the caller: open by default, or snoozed or resolved via `view`; filter by matter, origin, severity, or assignment.",
     "name": "capability:signals.list",
     "title": "signals.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "signals", "reopenings-create"],
+    "description": "Take back the answer to an inbox signal: it is open again for whoever had it. Refused for one accepted as a task or a matter, which is reopened there.",
+    "name": "capability:signals.reopenings.create",
+    "title": "signals.reopenings.create"
   },
   {
     "access": "write",
@@ -4082,7 +4089,7 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "update"],
-    "description": "Change one task in a matter: name, status, priority, due date, list item type, sort order, or the calendar fields of an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, availability, sensitivity, organizer, attendees, recurrence). Only the fields you pass are written and a read-only task is refused. Where governed work is enabled a status change also records a lifecycle event, and workflowReason carries the explanation stored with it.",
+    "description": "Pass expectedUpdatedAt from the task (createdAt if updatedAt is null). Change one task in a matter: name, status, priority, due date, list item type, sort order, or the calendar fields of an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, availability, sensitivity, organizer, attendees, recurrence). Only the fields you pass are written and a read-only task is refused. Where governed work is enabled a status change also records a lifecycle event, and workflowReason carries the explanation stored with it.",
     "name": "capability:tasks.update",
     "title": "tasks.update"
   },

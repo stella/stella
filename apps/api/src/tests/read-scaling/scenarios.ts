@@ -8,7 +8,7 @@ import {
   listRecentSecurityEmailsForUser,
   readUserSsoSignIn,
 } from "@/api/db/root";
-import { organizationSettings } from "@/api/db/schema";
+import { organizationSettings, usageEvents } from "@/api/db/schema";
 import { readMemberOrganizationSsoProviders } from "@/api/handlers/auth/routes";
 import { readBillingDraftSettings } from "@/api/handlers/desktop-time-entries/billing-draft-settings";
 import resolveDesktopMatters from "@/api/handlers/desktop-time-entries/resolve";
@@ -17,6 +17,7 @@ import readFilesystemTree from "@/api/handlers/entities/filesystem-tree/get";
 import readEntities from "@/api/handlers/entities/list";
 import readGroupCounts from "@/api/handlers/entities/read-group-counts";
 import readVersions from "@/api/handlers/entities/versions/list";
+import invoiceAiActivity from "@/api/handlers/invoices/ai-activity";
 import readNotificationPreferences from "@/api/handlers/me/notification-preferences/get";
 import listSecurityEmails from "@/api/handlers/me/security-emails";
 import readSsoSignIn from "@/api/handlers/me/sso-sign-in";
@@ -51,6 +52,7 @@ import type { TwoFactorPolicyDb } from "@/api/lib/db/two-factor-policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { measureDesktopBillingDraftSettings } from "@/api/tests/read-scaling/desktop-billing-drafts";
 import { measureDesktopMatterResolve } from "@/api/tests/read-scaling/desktop-matter-resolve";
 import { measureDocumentCitations } from "@/api/tests/read-scaling/document-citations";
@@ -74,6 +76,70 @@ type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 /** The same endpoint definitions are mounted by the API and exercised by the harness. */
 export const readScalingScenarios = [
   ...monthlyActivityScenarios,
+  {
+    name: "draft invoice AI activity",
+    definition: invoiceAiActivity,
+    expectedRows: 1,
+    measure: async ({
+      db,
+      workspaceId,
+      userId,
+      organizationId,
+      size,
+      safeDb,
+    }: ReadFixture) => {
+      await db.insert(usageEvents).values(
+        Array.from({ length: size }, () => ({
+          workspaceId,
+          userId,
+          organizationId,
+          periodStart: new Date("2026-03-01T00:00:00Z"),
+          periodEnd: new Date("2026-04-01T00:00:00Z"),
+          createdAt: new Date("2026-03-15T00:00:00Z"),
+          actionType: "chat" as const,
+          modelRole: "chat",
+          serviceTier: "standard" as const,
+          unitsConsumed: 1,
+        })),
+      );
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await invoiceAiActivity.handler(
+          asTestRaw<Parameters<typeof invoiceAiActivity.handler>[0]>({
+            workspaceId,
+            user: { id: userId },
+            session: { activeOrganizationId: organizationId },
+            memberRole: sessionMemberRole("owner"),
+            safeDb,
+            featureAccessSnapshot: enrolledTimeBillingSnapshot({
+              organizationId,
+              userId,
+            }),
+            body: { months: ["2026-03"] },
+            request: new Request(
+              "https://example.test/v1/invoices/draft/ai-activity",
+              { method: "POST" },
+            ),
+            route:
+              "/v1/invoices/:workspaceId/ai-activity" satisfies ApiRoutePath,
+          }),
+        );
+        if (
+          response instanceof HttpStatusResponse ||
+          response.at(0)?.uses !== size
+        ) {
+          return panic(
+            "Expected one activity total for the selected invoice month",
+          );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          rows: response.length,
+        };
+      });
+    },
+  },
   {
     name: "entity list",
     expectedRows: 10,

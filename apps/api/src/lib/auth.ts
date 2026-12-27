@@ -5,6 +5,7 @@ import { createAuthEndpoint } from "@better-auth/core/api";
 import {
   getCurrentAdapter,
   queueAfterTransactionHook,
+  runWithTransaction,
   tryGetCurrentAuthEndpointContext,
 } from "@better-auth/core/context";
 import type { BetterAuthPlugin, HookEndpointContext } from "better-auth";
@@ -265,6 +266,12 @@ import {
 } from "@/api/lib/auth/organization-member-removal";
 import { withBatchedOrganizationMemberships } from "@/api/lib/auth/organization-membership-adapter";
 import {
+  holdAcceptance,
+  withAcceptance,
+  withMembershipWrites,
+} from "@/api/lib/auth/organization-membership-writes";
+import type { MembershipWriteDependencies } from "@/api/lib/auth/organization-membership-writes";
+import {
   recordAiClientRefusal,
   recordTwoFactorRefusal,
 } from "@/api/lib/auth/organization-refusal-audit";
@@ -316,6 +323,7 @@ import {
   refuseScimEmailChangeOutsideOrganization,
   refuseScimUserOutsideVerifiedDomains,
 } from "@/api/lib/auth/scim-provisioning";
+import { scimRemovalAddressPlugin } from "@/api/lib/auth/scim-removal-address";
 import { getServiceOAuthClaims } from "@/api/lib/auth/service-client";
 import {
   carriesSessionCredential,
@@ -1971,8 +1979,10 @@ export const createAuth = (
   const refuseBeyondMemberCapacity = async (
     organizationId: SafeId<"organization">,
     kind: "invitation" | "membership",
+    current:
+      | Parameters<typeof checkMemberAdmission>[0]
+      | undefined = currentOrganizationCreationTransaction(),
   ): Promise<void> => {
-    const current = currentOrganizationCreationTransaction();
     const options = { organizationId, kind };
     const admission =
       current === undefined
@@ -2145,12 +2155,46 @@ export const createAuth = (
     };
   };
 
+  const membershipWriteDependencies: MembershipWriteDependencies = {
+    auditRecorderFor: (change) => {
+      const endpoint = tryGetCurrentAuthEndpointContext();
+      return memberChangeAuditRecorder({
+        organizationId: change.organizationId,
+        actorUserId: endpoint?.context.session?.user.id,
+        changedUserId: change.subjectUserId,
+        request: endpoint?.request,
+      });
+    },
+    admissionRefusal: async (refused) => {
+      if (refused.reason === "account_deleted") {
+        return new APIError("FORBIDDEN", {
+          code: "account_deleted",
+          message: "This account is being deleted.",
+        });
+      }
+      await refuseBeyondMemberCapacity(
+        refused.organizationId,
+        "membership",
+        refused.tx,
+      );
+      // Nothing the organization set bounds it: it has the most members any
+      // organization can have.
+      return APIError.from(
+        "FORBIDDEN",
+        organizationPlugin.$ERROR_CODES.ORGANIZATION_MEMBERSHIP_LIMIT_REACHED,
+      );
+    },
+  };
+
   const membershipAuthAdapter: typeof rawAuthAdapter.adapter = (options) => {
     const adapter = withAuthRetention({
       // The provider reads OAuth resources only as this code configures
       // them, whatever a newer release has added to the stored policy.
       adapter: withConfiguredOAuthResources(
-        withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
+        withMembershipWrites(
+          withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
+          membershipWriteDependencies,
+        ),
         oauthResources,
       ),
       ownClientResources: getOwnNativeClientResources,
@@ -2576,7 +2620,7 @@ export const createAuth = (
           "invitation",
         );
       },
-      async beforeAcceptInvitation({ organization: org, user }) {
+      async beforeAcceptInvitation({ invitation, organization: org, user }) {
         requireDemoAccountAccess(
           checkConfiguredDemoAccountAccess({
             email: user.email,
@@ -2593,10 +2637,15 @@ export const createAuth = (
           organizationId: org.id,
           userId: user.id,
         });
-        await refuseBeyondMemberCapacity(
-          brandPersistedOrganizationId(org.id),
-          "membership",
-        );
+        // Last: the person and the organization stay held from here on.
+        await holdAcceptance({
+          invitationId: invitation.id,
+          role: isMemberRole(invitation.role)
+            ? invitation.role
+            : panic("The database stores one product role per invitation"),
+          organizationId: brandPersistedOrganizationId(org.id),
+          userId: brandPersistedUserId(user.id),
+        });
       },
       async beforeAddMember({ organization: org, user, member: addedMember }) {
         const endpoint = tryGetCurrentAuthEndpointContext();
@@ -2696,7 +2745,7 @@ export const createAuth = (
           memberId: updatedMember.id,
           previousRole,
           exemptClientIds: getAiClientPolicyExemptClientIds(),
-          recordAuditEvent: roleChangeAuditRecorder({
+          recordAuditEvent: memberChangeAuditRecorder({
             organizationId: brandPersistedOrganizationId(org.id),
             actorUserId: roleChangeEndpoint?.context.session?.user.id,
             changedUserId: brandPersistedUserId(updatedMember.userId),
@@ -2829,6 +2878,24 @@ export const createAuth = (
       });
     },
   });
+  // The plugin marks the invitation accepted before it opens a transaction for
+  // the membership; run whole, a refused acceptance leaves it open.
+  organizationPlugin.endpoints.acceptInvitation = new Proxy(
+    organizationPlugin.endpoints.acceptInvitation,
+    {
+      apply: async (accept, thisArgument, args): Promise<unknown> => {
+        const { adapter } = await auth.$context;
+        return await runWithTransaction(
+          adapter,
+          async () =>
+            await withAcceptance(
+              async (): Promise<unknown> =>
+                await Reflect.apply(accept, thisArgument, args),
+            ),
+        );
+      },
+    },
+  );
   const removalBody = organizationPlugin.endpoints.removeMember.options.body;
   organizationPlugin.endpoints.removeMember.options.body = removalBody.extend({
     reassign_to: removalBody.shape.memberIdOrEmail.optional(),
@@ -3416,6 +3483,7 @@ export const createAuth = (
       createScimProvisioningPlugin({
         credentialHashSecret: scimCredentialHashSecret(),
       }),
+      scimRemovalAddressPlugin,
       // Holds the organization endpoints to the same SSO decision.
       createSsoOrganizationGuardPlugin(),
       createMemberInvitationSectionsPlugin(
@@ -4211,11 +4279,12 @@ export const TWO_FACTOR_SETUP_REJECTION_BODY = {
 } as const;
 
 /**
- * Records what a member's role change ended: by the administrator who made
- * it, from their request; a change no signed-in request made (provisioning)
- * is the server's, with the changed member accountable.
+ * Records a change to an organization's members or invitations, and what a
+ * role change ended: by whoever made it, from their request; a change no
+ * signed-in request made (provisioning) is the server's, with the changed
+ * person accountable.
  */
-const roleChangeAuditRecorder = ({
+const memberChangeAuditRecorder = ({
   organizationId,
   actorUserId,
   changedUserId,
@@ -4254,7 +4323,7 @@ const roleChangeAuditRecorder = ({
                 actor === null
                   ? {
                       type: "service",
-                      id: "organization_role_change",
+                      id: "organization_member_change",
                       name: null,
                     }
                   : { type: "user", id: actor },

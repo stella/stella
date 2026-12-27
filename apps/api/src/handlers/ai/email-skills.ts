@@ -18,9 +18,11 @@ import { agentSkillResources } from "@/api/db/schema";
 import { resolveEmailWorkspace } from "@/api/handlers/ai/email-workspace";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import {
+  type AvailableChatSkill,
   CHAT_SKILL_SOURCE,
   type ChatSkillChoice,
   listChatSkillChoices,
+  type LoadedChatSkill,
 } from "@/api/lib/agent-skills/skills";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -121,6 +123,20 @@ export const toEmailSkills = (
   });
 };
 
+export const emailSelectionId = (
+  skill: ChatSkillChoice | AvailableChatSkill | LoadedChatSkill,
+  { organizationId, userId, workspaceId }: SelectionScope,
+) =>
+  sha256Hex(
+    JSON.stringify([
+      organizationId,
+      userId,
+      workspaceId,
+      skill.source,
+      skill.source === CHAT_SKILL_SOURCE.installed ? skill.id : skill.name,
+    ]),
+  );
+
 const toEmailSkill = (
   skill: ChatSkillChoice,
   readsMore: boolean,
@@ -129,17 +145,10 @@ const toEmailSkill = (
   // The chat matches this only against its own freshly authorized menu.
   // Scope the id even for built-ins, which are the same in every firm.
   chat: {
-    id: sha256Hex(
-      JSON.stringify([
-        organizationId,
-        userId,
-        workspaceId,
-        skill.source,
-        skill.source === CHAT_SKILL_SOURCE.installed ? skill.id : skill.name,
-      ]),
-    ),
+    id: emailSelectionId(skill, { organizationId, userId, workspaceId }),
     workspaceId,
   },
+  icon: skill.source === CHAT_SKILL_SOURCE.installed ? skill.icon : undefined,
   installedId: skill.source === CHAT_SKILL_SOURCE.installed ? skill.id : null,
   description: skill.description,
   name: skill.displayName,

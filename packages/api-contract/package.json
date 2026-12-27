@@ -83,6 +83,7 @@
     "./record-schema": "./src/record-schema.ts",
     "./transcription": "./src/transcription.ts",
     "./outlook-ai": "./src/outlook-ai.ts",
+    "./outlook-ai-codes": "./src/outlook-ai-codes.ts",
     "./http-input": "./src/http-input.ts",
     "./mcp-capability-catalog": "./src/mcp-capability-catalog.ts",
     "./mcp-cli-annotation": "./src/mcp-cli-annotation.ts",

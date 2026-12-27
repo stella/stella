@@ -525,6 +525,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-signal-events",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-skill-law-proposals",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3788,6 +3793,11 @@
   },
   {
     "id": "repairs-sharepoint-push-attempt-create-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-signal-events",
     "lifecycle": "pending",
     "type": "repairs"
   },

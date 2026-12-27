@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Il tuo report è pronto",
       "requestAccepted": "<bdi>{actorName}</bdi> ha accettato la tua richiesta",
       "requestDeclined": "<bdi>{actorName}</bdi> ha rifiutato la tua richiesta",
+      "requestReopened": "<bdi>{actorName}</bdi> ha riaperto la tua richiesta",
       "taskAssigned": "<bdi>{actorName}</bdi> ti ha assegnato un’attività"
     },
     "loadFailed": "Non è stato possibile caricare le tue notifiche.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "Quando qualcuno rifiuta una tua richiesta.",
           "title": "Richieste rifiutate"
+        },
+        "requestReopened": {
+          "description": "Quando qualcuno riapre una tua richiesta.",
+          "title": "Richieste riaperte"
         },
         "taskAssigned": {
           "description": "Quando qualcuno ti assegna un’attività.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Il testo ripulito viene scritto in questa lingua, qualunque sia la lingua in cui detti.",
     "dictationTranslateOff": "Non tradurre",
     "lockScreenTitle": "Schermata di blocco",
+    "manageProfile": "Gestisci il profilo sul web",
     "server": "Server",
     "signOut": "Esci",
     "signOutFailed": "Non è stato possibile completare l’uscita. Riprova.",

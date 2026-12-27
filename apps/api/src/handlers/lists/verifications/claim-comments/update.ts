@@ -85,6 +85,9 @@ const updateClaimComment = createSafeHandler(
           }),
       ),
     );
+    if (rows instanceof HandlerError) {
+      return Result.err(rows);
+    }
     if (rows.length === 0) {
       return Result.err(
         new HandlerError({ status: 404, message: "Annotation not found" }),

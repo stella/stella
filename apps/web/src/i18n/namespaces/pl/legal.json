@@ -1094,6 +1094,16 @@
         "fromTemplate": "Zacznij od szablonu",
         "fromYourLibrary": "Z Twojej biblioteki",
         "haveFiles": "Mam już pliki",
+        "interview": {
+          "check": "3. Kontrola",
+          "choose": "Wybierz odpowiedź lub wpisz własną.",
+          "colleagues": "4. Zespół",
+          "own": "Własna odpowiedź",
+          "ownHint": "Opisz inną rolę lub inne podejście.",
+          "sources": "2. Źródła",
+          "task": "1. Zadanie",
+          "write": "Najpierw wpisz odpowiedź."
+        },
         "keptAsTheyAre": "Pozostają bez zmian",
         "lawAsOf": "Stan prawny na {date}",
         "letStellaBuild": "Niech utworzy ją stella",

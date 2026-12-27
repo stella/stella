@@ -21,6 +21,7 @@ const installed = ({
   id: toSafeId<"agentSkill">(id),
   requiresTools: false,
   long: false,
+  icon: "court",
   name,
   scope,
   source: "installed",

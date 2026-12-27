@@ -95,6 +95,7 @@ export type AppOnlyWriteId =
   | "folio-collaboration.join"
   | "folio-collaboration.refresh-token"
   | "folio-collaboration.seed.acknowledge"
+  | "invoices.ai-activity.read"
   | "law.statutes.search.read"
   | "library.title-pages.extract"
   | "mcp.connections.write-policy.update"

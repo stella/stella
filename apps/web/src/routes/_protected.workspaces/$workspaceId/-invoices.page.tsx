@@ -130,7 +130,7 @@ const InvoiceListPage = ({
   const documentType = routeApi.useSearch({
     select: (search) => search.documentType ?? null,
   });
-  const navigate = useNavigate();
+  const navigate = routeApi.useNavigate();
   const advanceOpen =
     routeApi.useSearch({ select: (search) => search.advance }) === "new";
   const setAdvanceOpen = (open: boolean) =>
@@ -329,15 +329,17 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
     );
   }
 
-  const outstanding = matterOutstanding(invoices, { complete: !hasNextPage });
+  const outstanding = matterOutstanding(invoices, {
+    complete: !hasNextPage,
+    today,
+  });
   return (
     <>
       {outstanding.type === "known" && (
         <OutstandingLead
           amounts={outstanding.amounts}
-          overdue={
-            invoices.filter((invoice) => isOverdue(invoice, today)).length
-          }
+          overdueAmounts={outstanding.overdueAmounts}
+          overdueCount={outstanding.overdueCount}
         />
       )}
       <InvoicesList {...list} today={today} />
@@ -346,29 +348,38 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
 };
 
 /** What the matter is still owed, whatever the filter leaves below. */
+type KnownOutstanding = Extract<
+  ReturnType<typeof matterOutstanding>,
+  { type: "known" }
+>;
+
 const OutstandingLead = ({
   amounts,
-  overdue,
-}: {
-  amounts: { currency: string; amount: number }[];
-  /** How many of the invoices are past their due date. */
-  overdue: number;
-}) => {
+  overdueAmounts,
+  overdueCount,
+}: Omit<KnownOutstanding, "type">) => {
   const t = useTranslations("billing.invoices");
   const format = useFormatter();
+  const formatAmounts = (entries: KnownOutstanding["amounts"]) =>
+    format.list(
+      entries.map(({ amountCents, currency }) =>
+        formatCurrencyAmount(amountCents, currency),
+      ),
+    );
   return amounts.length === 0 ? (
     <BillingLead>{t("nothingOutstanding")}</BillingLead>
   ) : (
     <BillingLead
-      detail={overdue > 0 ? t("overdueCount", { count: overdue }) : undefined}
+      detail={
+        overdueCount > 0 ? (
+          <>
+            {t("overdueCount", { count: overdueCount })} ·{" "}
+            {formatAmounts(overdueAmounts)}
+          </>
+        ) : undefined
+      }
     >
-      {t("payments.outstandingAmount", {
-        amount: format.list(
-          amounts.map(({ amount, currency }) =>
-            formatCurrencyAmount(amount, currency),
-          ),
-        ),
-      })}
+      {t("payments.outstandingAmount", { amount: formatAmounts(amounts) })}
     </BillingLead>
   );
 };

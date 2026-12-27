@@ -997,6 +997,8 @@ const LOCAL_MICROSOFT_REFERENCES = new Set([
   ".oxlint-plugins/README.md",
   ".oxlint-plugins/__tests__/public-read-transport-ownership.test.ts",
   ".oxlint-plugins/public-law-read-boundary.ts",
+  // Lists every API test file by path.
+  "apps/api/scripts/test-peak-rss.json",
   `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
   "knip.json",
   "scripts/api-worker-imports.test.ts",

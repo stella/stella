@@ -103,6 +103,7 @@ type Messages = {
     "mention": "You were mentioned in a comment";
     "requestAccepted": "Your request was accepted";
     "requestDeclined": "Your request was declined";
+    "requestReopened": "Your request is open again";
     "taskAssigned": "A task was assigned to you";
   };
   "reportExportStatus": {

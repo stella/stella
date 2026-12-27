@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Vaša správa je pripravená",
       "requestAccepted": "<bdi>{actorName}</bdi>: vaša žiadosť bola prijatá",
       "requestDeclined": "<bdi>{actorName}</bdi>: vaša žiadosť bola zamietnutá",
+      "requestReopened": "<bdi>{actorName}</bdi>: vaša žiadosť bola znovu otvorená",
       "taskAssigned": "<bdi>{actorName}</bdi>: nová úloha pre vás"
     },
     "loadFailed": "Vaše oznámenia sa nepodarilo načítať.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "Keď niekto zamietne vašu žiadosť.",
           "title": "Zamietnuté žiadosti"
+        },
+        "requestReopened": {
+          "description": "Keď niekto znovu otvorí vašu žiadosť.",
+          "title": "Znovu otvorené žiadosti"
         },
         "taskAssigned": {
           "description": "Keď vám niekto pridelí úlohu.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Upravený text sa napíše v tomto jazyku, nech diktujete v akomkoľvek jazyku.",
     "dictationTranslateOff": "Neprekladať",
     "lockScreenTitle": "Zamknutá obrazovka",
+    "manageProfile": "Spravovať profil na webe",
     "server": "Server",
     "signOut": "Odhlásiť sa",
     "signOutFailed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova.",

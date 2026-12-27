@@ -1874,6 +1874,7 @@ export const MatterActivityList = ({
           if (item.type === "entity") {
             return (
               <SidebarEntityRow
+                updatedAt={item.activityAt}
                 entityId={item.id}
                 entityKind={item.entityKind}
                 onDelete={(opener) => {

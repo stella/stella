@@ -1094,6 +1094,16 @@
         "fromTemplate": "Começar com um modelo",
         "fromYourLibrary": "Da sua biblioteca",
         "haveFiles": "Já tenho os arquivos",
+        "interview": {
+          "check": "3. Revisão",
+          "choose": "Escolha uma resposta ou escreva a sua.",
+          "colleagues": "4. Equipe",
+          "own": "Minha resposta",
+          "ownHint": "Descreva outra função ou abordagem.",
+          "sources": "2. Fontes",
+          "task": "1. Tarefa",
+          "write": "Primeiro, escreva sua resposta."
+        },
         "keptAsTheyAre": "Mantidos como estão",
         "lawAsOf": "Legislação em {date}",
         "letStellaBuild": "Prefiro que a stella crie",

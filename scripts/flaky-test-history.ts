@@ -35,8 +35,19 @@ import { compareCodeUnit } from "@stll/collation";
 import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 
-import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
-import { DIGEST_VERSION, type FailedTest } from "./ci-failure-digest";
+import {
+  DIGEST_VERSION,
+  type FailedTest,
+  testFileCandidates,
+} from "./ci-failure-digest";
+import {
+  DIGEST_EVIDENCE,
+  type EvidenceArtifact,
+  FLAKE_REPORT_EVIDENCE,
+  flakeReportFileSchema,
+  HISTORY_WINDOW_DAYS,
+  QUARANTINE_EVIDENCE,
+} from "./flaky-test-evidence";
 import {
   annotationData,
   annotationProperty,
@@ -54,23 +65,15 @@ import {
   testId,
 } from "./flaky-test-quarantine";
 
-export const HISTORY_WINDOW_DAYS = 7;
 // Distinct commits on which a test failed and then passed before a quarantine
 // is proposed: one retry is noise, a pattern across commits is a flake.
 export const PROPOSAL_THRESHOLD = 3;
 export const PROPOSED_QUARANTINE_DAYS = 14;
 export const HISTORY_ARTIFACT = "flaky-test-history";
 export const HISTORY_FILE = "flaky-test-history.json";
-const FAILURE_DIGEST_ARTIFACT = "ci-failures";
-const FLAKE_REPORT_ARTIFACT = "flake-gate-report";
 const CI_WORKFLOW = "ci.yml";
 const FULL_DEPTH_WORKFLOWS = ["main-heavy.yml", "main-pr-depth.yml"] as const;
 const SHOWN_OBSERVATIONS = 10;
-
-// One report artifact per ci-tests matrix job.
-export const quarantineArtifactName = (
-  shard: (typeof FULL_TEST_JOB_SHARDS)[number],
-): string => `flaky-test-quarantine-${shard}`;
 
 const sourceFields = {
   at: v.string(),
@@ -259,17 +262,7 @@ export const resolveTestFile = (
   test: FailedTest,
   exists: (file: string) => boolean,
 ): string | undefined => {
-  const file = path.posix.normalize(test.file);
-  if (path.posix.isAbsolute(file) || file.startsWith("../")) {
-    return undefined;
-  }
-  const directory = /^@stll\/([\w.-]+)$/u.exec(test.scope)?.at(1);
-  let candidates: string[] = [];
-  if (test.scope === "") {
-    candidates = [file];
-  } else if (directory !== undefined) {
-    candidates = [`apps/${directory}/${file}`, `packages/${directory}/${file}`];
-  }
+  const candidates = testFileCandidates(test);
   const found = candidates.filter(exists);
   return found.length === 1 ? found.at(0) : undefined;
 };
@@ -776,6 +769,7 @@ const runPagesSchema = v.array(
         head_sha: v.string(),
         conclusion: v.nullable(v.string()),
         run_started_at: v.string(),
+        head_repository: v.nullish(v.object({ full_name: v.string() })),
       }),
     ),
   }),
@@ -867,19 +861,6 @@ const digestFileSchema = v.object({
       tests: v.array(
         v.object({ scope: v.string(), file: v.string(), name: v.string() }),
       ),
-    }),
-  ),
-});
-
-const flakeReportFileSchema = v.object({
-  results: v.array(
-    v.object({
-      file: v.string(),
-      runs: v.number(),
-      // Reports from before this field judged every run. Once they have left
-      // the history window it can be required.
-      judgedRuns: v.optional(v.number()),
-      failedTests: v.record(v.string(), v.number()),
     }),
   ),
 });
@@ -1038,7 +1019,13 @@ const listWorkflowRuns = async ({
       if (runs.isErr()) {
         return runs;
       }
-      pushEach(workflowRuns, runs.value);
+      // Evidence comes from the runs of this repository's branches.
+      pushEach(
+        workflowRuns,
+        runs.value.filter(
+          (run) => run.head_repository?.full_name === repository,
+        ),
+      );
     }
   }
   return Result.ok(workflowRuns);
@@ -1122,9 +1109,9 @@ export const collectEvidence = async ({
   const listedRunIds = new Set(workflowRuns.map(({ id }) => id));
 
   type Located = ArtifactSource & { readonly dir: string };
-  const download = async (
-    name: string,
-  ): Promise<Result<Located[], GhCommandError>> => {
+  const download = async ({
+    artifact: name,
+  }: EvidenceArtifact): Promise<Result<Located[], GhCommandError>> => {
     const listed = await gh([
       "api",
       "--paginate",
@@ -1207,24 +1194,24 @@ export const collectEvidence = async ({
     schema: v.GenericSchema<unknown, T>,
     file: string,
   ): T | undefined => {
-    const parsed = existsSync(file)
-      ? v.safeParse(schema, readJson(file))
-      : undefined;
-    if (parsed?.success !== true) {
+    const parsed = Result.try(() => readJson(file)).map((json) =>
+      v.safeParse(schema, json),
+    );
+    if (parsed.isErr() || !parsed.value.success) {
       skipped += 1;
       return undefined;
     }
-    return parsed.output;
+    return parsed.value.output;
   };
 
-  const digests = await download(FAILURE_DIGEST_ARTIFACT);
+  const digests = await download(DIGEST_EVIDENCE);
   if (digests.isErr()) {
     return digests;
   }
   const parsedDigests = digests.value.flatMap(({ dir, ...source }) => {
     const records = readOr(
       digestFileSchema,
-      path.join(dir, "ci-failures.json"),
+      path.join(dir, DIGEST_EVIDENCE.file),
     )?.failures;
     return records === undefined
       ? []
@@ -1247,13 +1234,13 @@ export const collectEvidence = async ({
   if (receipts.isErr()) {
     return receipts;
   }
-  const flakeReports = await download(FLAKE_REPORT_ARTIFACT);
+  const flakeReports = await download(FLAKE_REPORT_EVIDENCE);
   if (flakeReports.isErr()) {
     return flakeReports;
   }
   const quarantineReports: Located[] = [];
-  for (const shard of FULL_TEST_JOB_SHARDS) {
-    const reports = await download(quarantineArtifactName(shard));
+  for (const evidence of QUARANTINE_EVIDENCE) {
+    const reports = await download(evidence);
     if (reports.isErr()) {
       return reports;
     }
@@ -1272,7 +1259,7 @@ export const collectEvidence = async ({
       flakeReports: flakeReports.value.flatMap(({ dir, ...source }) => {
         const report = readOr(
           flakeReportFileSchema,
-          path.join(dir, "flake-gate-report.json"),
+          path.join(dir, FLAKE_REPORT_EVIDENCE.file),
         );
         return report === undefined
           ? []
@@ -1289,10 +1276,14 @@ export const collectEvidence = async ({
               },
             ];
       }),
-      quarantineReports: quarantineReports.map(({ dir, ...source }) => ({
-        ...source,
-        records: readQuarantineRecords(dir),
-      })),
+      quarantineReports: quarantineReports.flatMap(({ dir, ...source }) => {
+        const records = Result.try(() => readQuarantineRecords(dir));
+        if (records.isErr()) {
+          skipped += 1;
+          return [];
+        }
+        return [{ ...source, records: records.value }];
+      }),
     },
     skipped,
   });
@@ -1344,7 +1335,13 @@ const latestArtifactSchema = v.object({
   artifacts: v.array(
     v.object({
       expired: v.boolean(),
-      workflow_run: v.nullable(v.object({ id: v.number() })),
+      workflow_run: v.nullable(
+        v.object({
+          id: v.number(),
+          repository_id: v.number(),
+          head_repository_id: v.nullish(v.number()),
+        }),
+      ),
     }),
   ),
 });
@@ -1359,7 +1356,7 @@ export const fetchLatestHistory = async ({
 > => {
   const listed = await gh([
     "api",
-    `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=1`,
+    `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=${ARTIFACT_PAGE_SIZE}`,
   ]);
   if (listed.isErr()) {
     return listed;
@@ -1367,7 +1364,11 @@ export const fetchLatestHistory = async ({
   const latest = v
     .parse(latestArtifactSchema, JSON.parse(listed.value))
     .artifacts.find(
-      ({ expired, workflow_run }) => !expired && workflow_run !== null,
+      // The scan publishes from a run of this repository's branches.
+      ({ expired, workflow_run }) =>
+        !expired &&
+        workflow_run !== null &&
+        workflow_run.head_repository_id === workflow_run.repository_id,
     );
   if (latest?.workflow_run === undefined || latest.workflow_run === null) {
     return Result.ok(undefined);

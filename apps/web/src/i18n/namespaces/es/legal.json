@@ -1094,6 +1094,16 @@
         "fromTemplate": "Empezar desde una plantilla",
         "fromYourLibrary": "De tu biblioteca",
         "haveFiles": "Ya tengo los archivos",
+        "interview": {
+          "check": "3. Revisión",
+          "choose": "Elige una respuesta o escribe la tuya.",
+          "colleagues": "4. Equipo",
+          "own": "Mi propia respuesta",
+          "ownHint": "Describe otro papel o enfoque.",
+          "sources": "2. Fuentes",
+          "task": "1. Tarea",
+          "write": "Primero escribe tu respuesta."
+        },
         "keptAsTheyAre": "Se conservan tal cual",
         "lawAsOf": "Legislación a {date}",
         "letStellaBuild": "Prefiero que la cree stella",

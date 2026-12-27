@@ -561,7 +561,10 @@ test.each(["unavailable", "colleague"] as const)(
         await reorderViews.handler(
           createTestHandlerContext<Parameters<typeof reorderViews.handler>[0]>({
             ...context(),
-            body: { viewIds: [viewId, ordinaryId] },
+            body: {
+              expectedOrder: [viewId, ordinaryId].toSorted().join(","),
+              viewIds: [viewId, ordinaryId],
+            },
           }),
         ),
       );
@@ -663,12 +666,13 @@ test("granted AVT targets support rename, conversion and dedicated controls", as
         .select({ id: workspaceViews.id })
         .from(workspaceViews)
         .where(eq(workspaceViews.workspaceId, ids.wsA1))
+        .orderBy(workspaceViews.position, workspaceViews.id)
     ).map((row) => row.id);
     expect(
       await reorderViews.handler(
         createTestHandlerContext<Parameters<typeof reorderViews.handler>[0]>({
           ...context(),
-          body: { viewIds },
+          body: { expectedOrder: viewIds.join(","), viewIds },
         }),
       ),
     ).not.toBeInstanceOf(HttpStatusResponse);
@@ -744,7 +748,10 @@ test("deployment availability remains a ceiling for granted AVT controls", async
       await reorderViews.handler(
         createTestHandlerContext<Parameters<typeof reorderViews.handler>[0]>({
           ...context(),
-          body: { viewIds: [viewId, ordinaryId] },
+          body: {
+            expectedOrder: [viewId, ordinaryId].toSorted().join(","),
+            viewIds: [viewId, ordinaryId],
+          },
         }),
       ),
     );

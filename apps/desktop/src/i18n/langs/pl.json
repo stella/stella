@@ -143,7 +143,7 @@
     "deletionOnly": "Nie można otworzyć zapisanej aktywności, ponieważ klucza, który ją odblokowuje, nie ma już na tym komputerze. Aby zacząć od nowa, możesz usunąć zapisaną aktywność i niedokończone wersje robocze.",
     "detailsManaged": "Twoja organizacja wyłączyła na tym komputerze rejestrowanie tytułów okien i dokumentów. Nazwy aplikacji są nadal rejestrowane.",
     "detailsUnavailable": "Szczegóły są niedostępne na tym urządzeniu. Nazwy aplikacji są nadal rejestrowane.",
-    "detectCalls": "Rejestruj rozmowy",
+    "detectCalls": "Mierz czas rozmów",
     "detectCallsDescription": "Czas, gdy obsługiwana aplikacja do rozmów lub przeglądarka używa mikrofonu, liczy się jako rozmowa. Dźwięk nigdy nie jest nagrywany.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "Dźwięk jest wysyłany do transkrypcji do stella i do dostawcy modelu wybranego w ustawieniach dyktowania. stella go nie przechowuje.",
       "cloudDescriptionModel": "Dźwięk jest wysyłany do transkrypcji do stella i do dostawcy modelu {model}. stella go nie przechowuje.",
+      "cloudDescriptionProvider": "Gdy korzystasz ze stella AI, stella wysyła nagranie do usługi transkrypcji, która używa modelu {model} firmy {provider}. stella nie przechowuje nagrania.",
       "loadingModel": "Sprawdzanie modelu transkrypcji stella AI…",
       "localDescription": "Nagranie zostaje na tym komputerze.",
       "localMissing": "Aby transkrybować na tym komputerze, pobierz model mowy w Ustawieniach, w sekcji Dyktowanie.",

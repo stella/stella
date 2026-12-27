@@ -143,7 +143,7 @@
     "deletionOnly": "Įrašytos veiklos atidaryti negalima, nes šiame kompiuteryje nebėra ją atrakinančio rakto. Norėdami pradėti iš naujo, galite ištrinti įrašytą veiklą ir nebaigtus juodraščius.",
     "detailsManaged": "Jūsų organizacija šiame kompiuteryje išjungė langų pavadinimų ir dokumentų įrašymą. Programų pavadinimai ir toliau įrašomi.",
     "detailsUnavailable": "Šiame įrenginyje detalės nepasiekiamos. Programų pavadinimai ir toliau įrašomi.",
-    "detectCalls": "Registruoti skambučius",
+    "detectCalls": "Skaičiuoti pokalbių trukmę",
     "detectCallsDescription": "Laikas, kai palaikoma skambučių programa ar naršyklė naudoja mikrofoną, skaičiuojamas kaip skambutis. Garsas niekada neįrašomas.",
     "disclosure": {
       "aiDraftInputs": {
@@ -1724,6 +1724,7 @@
       "cloud": "stella DI",
       "cloudDescription": "Garsas transkribuoti siunčiamas programai stella ir diktavimo nustatymuose pasirinkto modelio teikėjui. stella jo nesaugo.",
       "cloudDescriptionModel": "Garsas transkribuoti siunčiamas programai stella ir modelio {model} teikėjui. stella jo nesaugo.",
+      "cloudDescriptionProvider": "Kai naudojate „stella“ DI, stella siunčia garsą transkribavimo paslaugai, kuri naudoja įmonės {provider} modelį {model}. stella garso nesaugo.",
       "loadingModel": "Tikrinamas stella DI transkribavimo modelis…",
       "localDescription": "Įrašas lieka šiame kompiuteryje.",
       "localMissing": "Norėdami transkribuoti šiame kompiuteryje, atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas.",

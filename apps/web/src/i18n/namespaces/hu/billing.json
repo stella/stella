@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Adjon hozzá legalább egy számlatételt.",
       "addSellerProfile": "Hozzon létre eladói profilt a számlázási beállításokban",
+      "aiNote": {
+        "anonymization": "anonimizálás",
+        "assistant": "asszisztensi feladatok",
+        "background": "háttérfeladatok",
+        "chat": "csevegés",
+        "count": "{kind} {count, plural, one {# alkalommal} other {# alkalommal}}",
+        "privateLine": "Csak Ön látja: {details} ({month})",
+        "research": "kutatás",
+        "subtotal": "Adó nélküli részösszeg",
+        "title": "Megjegyzés az AI használatáról",
+        "transcription": "átírás"
+      },
       "billedHours": "Számlázott órák",
       "buyer": "Ügyfél (vevő)",
       "continueToDetails": "Tovább az adatokhoz",

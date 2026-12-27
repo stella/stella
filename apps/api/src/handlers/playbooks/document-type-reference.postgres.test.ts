@@ -503,7 +503,12 @@ if (!databaseUrl || !runPostgresTests) {
                       return yield* updatePlaybookDefinitionHandler({
                         ...writeContext,
                         safeDb,
-                        body,
+                        body: {
+                          ...body,
+                          expectedUpdatedAt:
+                            original?.updatedAt.toISOString() ??
+                            panic("Missing playbook"),
+                        },
                         playbookId,
                       });
                     }).then((result) => result.map(() => ({ id: playbookId })));

@@ -1094,6 +1094,16 @@
         "fromTemplate": "Pradėti nuo šablono",
         "fromYourLibrary": "Iš jūsų bibliotekos",
         "haveFiles": "Failus jau turiu",
+        "interview": {
+          "check": "3. Patikra",
+          "choose": "Pasirinkite atsakymą arba parašykite savo.",
+          "colleagues": "4. Kolegos",
+          "own": "Mano atsakymas",
+          "ownHint": "Aprašykite kitą vaidmenį ar darbo būdą.",
+          "sources": "2. Šaltiniai",
+          "task": "1. Užduotis",
+          "write": "Pirmiausia parašykite atsakymą."
+        },
         "keptAsTheyAre": "Paliekami tokie, kokie yra",
         "lawAsOf": "Teisė {date} dienai",
         "letStellaBuild": "Geriau tegul sukuria stella",

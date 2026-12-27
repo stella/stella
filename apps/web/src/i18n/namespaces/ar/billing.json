@@ -163,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "أضف بندًا واحدًا على الأقل إلى الفاتورة.",
       "addSellerProfile": "أضف ملف بائع في إعدادات الفوترة",
+      "aiNote": {
+        "anonymization": "إخفاء الهوية",
+        "assistant": "مهام المساعد",
+        "background": "مهام الخلفية",
+        "chat": "دردشة",
+        "count": "{kind} {count, plural, zero {# مرة} one {مرة واحدة} two {مرتين} few {# مرات} many {# مرة} other {# مرة}}",
+        "privateLine": "لا يظهر هذا إلا لك: {details} في {month}",
+        "research": "البحث",
+        "subtotal": "المجموع قبل الضريبة",
+        "title": "ملاحظة حول الذكاء الاصطناعي",
+        "transcription": "النسخ"
+      },
       "billedHours": "الساعات المفوترة",
       "buyer": "العميل (المشتري)",
       "continueToDetails": "المتابعة إلى التفاصيل",

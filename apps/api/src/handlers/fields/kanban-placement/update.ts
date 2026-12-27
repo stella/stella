@@ -6,7 +6,7 @@ import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { kanbanPlacementRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { resourceIdSchema, uuidSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
@@ -14,6 +14,7 @@ import {
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import {
   flushEntitySearchRepairs,
   flushSearchRepairsAfterCommit,
@@ -21,6 +22,7 @@ import {
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
 
 const fieldAssignmentSchema = v.object({
+  expectedFieldId: v.union([uuidSchema, v.literal("empty")]),
   propertyId: resourceIdSchema("property"),
   content: upsertFieldContentSchema,
 });
@@ -52,6 +54,7 @@ export const createUpdateKanbanPlacement = ({
       },
       body: v.object({
         entityId: resourceIdSchema("entity"),
+        expectedUpdatedAt: expectedUpdatedAtSchema,
         status: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
         fields: v.pipe(v.array(fieldAssignmentSchema), v.maxLength(2)),
       }),
@@ -94,7 +97,11 @@ export const createUpdateKanbanPlacement = ({
                 workspaceId,
                 userId: user.id,
                 recordAuditEvent,
-                body: { taskId: body.entityId, status },
+                body: {
+                  taskId: body.entityId,
+                  status,
+                  expectedUpdatedAt: body.expectedUpdatedAt,
+                },
               }),
             );
             if (Result.isError(taskResult)) {
@@ -116,6 +123,7 @@ export const createUpdateKanbanPlacement = ({
                     entityId: body.entityId,
                     propertyId: field.propertyId,
                     content: field.content,
+                    expectedFieldId: field.expectedFieldId,
                     flushSearchRepairs: false,
                   }),
                 ),

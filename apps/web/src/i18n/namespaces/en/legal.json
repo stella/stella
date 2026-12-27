@@ -1094,6 +1094,16 @@
         "fromTemplate": "Start from a template",
         "fromYourLibrary": "From your library",
         "haveFiles": "I already have the files",
+        "interview": {
+          "check": "3. Check",
+          "choose": "Choose an answer or write your own.",
+          "colleagues": "4. Colleagues",
+          "own": "My own answer",
+          "ownHint": "Describe a different role or approach.",
+          "sources": "2. Sources",
+          "task": "1. The task",
+          "write": "Write your answer first."
+        },
         "keptAsTheyAre": "Kept as they are",
         "lawAsOf": "Law as of {date}",
         "letStellaBuild": "Let stella build it instead",

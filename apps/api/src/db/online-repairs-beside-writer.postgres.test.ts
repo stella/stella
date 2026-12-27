@@ -1175,6 +1175,11 @@ const SEEDS = {
     "agent_skill_proposals_law_signal_fk",
   ),
 
+  signal_events_type_check: noRowSeed(
+    "signal_events",
+    "signal_events_type_check",
+    `INSERT INTO signal_events (id, organization_id, signal_id, type) VALUES ('${ID_2}', 'org', '${ID}', 'reopened')`,
+  ),
   signals_kind_check: signalSeed("signals_kind_check"),
   signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
   "agent-skill-default-grants": {

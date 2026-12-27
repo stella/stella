@@ -34,14 +34,17 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { pickDefined } from "@/api/lib/pick-defined";
 import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 import type { ClauseMetadata } from "./metadata";
 import { normalizeClauseMetadata } from "./metadata";
 import { updateSearchVector } from "./search-vector";
 
 const updateClauseBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   title: v.exactOptional(defaultVarcharSchema),
   categoryId: v.exactOptional(v.nullable(resourceIdSchema("clauseCategory"))),
   language: v.exactOptional(
@@ -145,6 +148,17 @@ export const updateClauseHandler = async function* ({
         .for("update");
       if (!locked) {
         return { ok: false as const, reason: "missing" as const };
+      }
+      const conflict = enforceWritePrecondition({
+        type: "updatedAt",
+        field: "expectedUpdatedAt",
+        resource: "Clause",
+        expectedUpdatedAt: body.expectedUpdatedAt,
+        storedUpdatedAt: locked.updatedAt,
+        recovery: "editor",
+      });
+      if (conflict) {
+        return { ok: false as const, reason: "stale" as const, conflict };
       }
       if (categoryId) {
         const category = await tx.query.clauseCategories.findFirst({
@@ -286,6 +300,8 @@ export const updateClauseHandler = async function* ({
 
   if (!updated.ok) {
     switch (updated.reason) {
+      case "stale":
+        return Result.err(updated.conflict);
       case "conflict":
         return Result.err(
           new HandlerError({
@@ -374,8 +390,8 @@ const config = {
   effect: "write",
   contract: "replace",
   precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/clauses/update.ts",
+    type: "updatedAt",
+    field: "expectedUpdatedAt",
   },
   description:
     "Change a clause's title, category, language, body, description, usage " +

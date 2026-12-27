@@ -351,6 +351,7 @@
     "scripts/flake-gate-rust-census.test.ts": ["**"],
     "scripts/flake-gate-rust.test.ts": ["**"],
     "scripts/flake-gate.test.ts": ["**"],
+    "scripts/flaky-test-evidence.test.ts": ["**"],
     "scripts/flaky-test-history.test.ts": ["**"],
     "scripts/flaky-test-quarantine-action.test.ts": ["**"],
     "scripts/flaky-test-quarantine-preload.test.ts": ["**"],
@@ -680,8 +681,11 @@
     "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
+      "packages/scripts/src/code-quality-partition.ts",
       "packages/scripts/src/generated-files.ts",
+      "scripts/design-lint-baseline.json",
       "scripts/generated-files.ts",
+      "scripts/product-frontend-files.ts",
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
     ],

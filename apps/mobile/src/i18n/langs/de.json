@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Ihr Bericht ist bereit",
       "requestAccepted": "<bdi>{actorName}</bdi> hat Ihre Anfrage angenommen",
       "requestDeclined": "<bdi>{actorName}</bdi> hat Ihre Anfrage abgelehnt",
+      "requestReopened": "<bdi>{actorName}</bdi> hat Ihre Anfrage wieder geöffnet",
       "taskAssigned": "<bdi>{actorName}</bdi> hat Ihnen eine Aufgabe zugewiesen"
     },
     "loadFailed": "Ihre Benachrichtigungen konnten nicht geladen werden.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "Wenn jemand Ihre Anfrage ablehnt.",
           "title": "Abgelehnte Anfragen"
+        },
+        "requestReopened": {
+          "description": "Wenn jemand Ihre Anfrage wieder öffnet.",
+          "title": "Wieder geöffnete Anfragen"
         },
         "taskAssigned": {
           "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Der überarbeitete Text wird in dieser Sprache geschrieben, egal in welcher Sprache Sie diktieren.",
     "dictationTranslateOff": "Nicht übersetzen",
     "lockScreenTitle": "Sperrbildschirm",
+    "manageProfile": "Profil im Web verwalten",
     "server": "Server",
     "signOut": "Abmelden",
     "signOutFailed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuchen Sie es erneut.",

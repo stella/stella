@@ -1094,6 +1094,16 @@
         "fromTemplate": "Začít ze vzoru",
         "fromYourLibrary": "Z vaší knihovny",
         "haveFiles": "Soubory už mám",
+        "interview": {
+          "check": "3. Kontrola",
+          "choose": "Vyberte odpověď nebo napište vlastní.",
+          "colleagues": "4. Kolegové",
+          "own": "Vlastní odpověď",
+          "ownHint": "Popište jinou roli nebo postup.",
+          "sources": "2. Zdroje",
+          "task": "1. Úkol",
+          "write": "Nejdřív napište odpověď."
+        },
         "keptAsTheyAre": "Beze změn",
         "lawAsOf": "Právní stav k {date}",
         "letStellaBuild": "Ať ji vytvoří stella",

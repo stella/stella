@@ -1094,6 +1094,16 @@
         "fromTemplate": "Kezdés sablonból",
         "fromYourLibrary": "Az Ön könyvtárából",
         "haveFiles": "Már megvannak a fájljaim",
+        "interview": {
+          "check": "3. Ellenőrzés",
+          "choose": "Válasszon egy választ, vagy írja le a sajátját.",
+          "colleagues": "4. Kollégák",
+          "own": "Saját válasz",
+          "ownHint": "Írjon le más szerepet vagy megközelítést.",
+          "sources": "2. Források",
+          "task": "1. Feladat",
+          "write": "Először írja be a válaszát."
+        },
         "keptAsTheyAre": "Változatlanul maradnak",
         "lawAsOf": "Jogállapot: {date}",
         "letStellaBuild": "Inkább a stella hozza létre",

@@ -412,6 +412,7 @@ describe("news of an Inbox item", () => {
     [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON, "passed an item on to you"],
     [NOTIFICATION_KIND.REQUEST_ACCEPTED, "accepted your request"],
     [NOTIFICATION_KIND.REQUEST_DECLINED, "declined your request"],
+    [NOTIFICATION_KIND.REQUEST_REOPENED, "reopened your request"],
   ] as const)(
     "of kind %s names the person and what they did",
     async (kind, words) => {

@@ -1,0 +1,6 @@
+{
+  "metric": "generic-failure-titles",
+  "file": "apps/web/src/components/workspaces/copy-to-matter-report.tsx",
+  "delta": 1,
+  "reason": "The transfer report moved out of copy-to-matter-dialog.tsx with its title; the total is unchanged, and the description names the reason of every item."
+}

@@ -1094,6 +1094,16 @@
         "fromTemplate": "Sākt no veidnes",
         "fromYourLibrary": "No jūsu bibliotēkas",
         "haveFiles": "Man jau ir faili",
+        "interview": {
+          "check": "3. Pārbaude",
+          "choose": "Izvēlieties atbildi vai ierakstiet savu.",
+          "colleagues": "4. Kolēģi",
+          "own": "Mana atbilde",
+          "ownHint": "Aprakstiet citu lomu vai pieeju.",
+          "sources": "2. Avoti",
+          "task": "1. Uzdevums",
+          "write": "Vispirms ierakstiet atbildi."
+        },
         "keptAsTheyAre": "Paliek nemainīti",
         "lawAsOf": "Tiesiskais stāvoklis uz {date}",
         "letStellaBuild": "Lai to izveido stella",

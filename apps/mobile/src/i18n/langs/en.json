@@ -1118,6 +1118,7 @@
       "reportExportSucceeded": "Your report is ready",
       "requestAccepted": "<bdi>{actorName}</bdi> accepted your request",
       "requestDeclined": "<bdi>{actorName}</bdi> declined your request",
+      "requestReopened": "<bdi>{actorName}</bdi> reopened your request",
       "taskAssigned": "<bdi>{actorName}</bdi> assigned you a task"
     },
     "loadFailed": "Your notifications could not be loaded.",
@@ -1179,6 +1180,10 @@
         "requestDeclined": {
           "description": "When someone declines a request you made.",
           "title": "Declined requests"
+        },
+        "requestReopened": {
+          "description": "When someone reopens a request you made.",
+          "title": "Reopened requests"
         },
         "taskAssigned": {
           "description": "When someone assigns a task to you.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "The cleaned-up text is written in this language, whatever language you dictate in.",
     "dictationTranslateOff": "Don’t translate",
     "lockScreenTitle": "Lock Screen",
+    "manageProfile": "Manage profile on the web",
     "server": "Server",
     "signOut": "Sign out",
     "signOutFailed": "Sign-out could not be completed. Try again.",
