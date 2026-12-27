@@ -61,6 +61,7 @@ import {
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 
 import { finalizeExpiredDocxDraft } from "./finalize-desktop-edit-session";
+import { statusDesktopEditSessionHandler } from "./status-desktop-edit-session";
 
 const clock = createTestClock();
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -237,6 +238,40 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
       newerVersionNumber: null,
       sessionId: opened.sessionId,
     });
+  });
+
+  test("a save, a finish and the status say whether the document is gone or only the edit ended", async () => {
+    const answers = async (opened: Awaited<ReturnType<typeof openBrowser>>) => [
+      await fixture.send(opened, first),
+      await fixture.finish(opened),
+      await statusDesktopEditSessionHandler({
+        headers: { authorization: `Bearer ${opened.sessionToken}` },
+        sessionId: opened.sessionId,
+      }),
+    ];
+    const opened = await openBrowser();
+    await restoreFirstVersion();
+    const current = await openBrowser();
+    const ended = {
+      code: 404,
+      response: { message: "Desktop edit session not found." },
+    };
+    // Nothing was saved in it, so a finish has nothing left to publish.
+    const nothingToPublish = { outcome: "no_changes" };
+    expect(await answers(opened)).toMatchObject([
+      ended,
+      nothingToPublish,
+      ended,
+    ]);
+
+    await rootDb
+      .delete(entities)
+      .where(eq(entities.id, fixture.document.entityId));
+    const removed = {
+      code: 404,
+      response: { code: "desktop_edit_session_document_removed" },
+    };
+    expect(await answers(current)).toMatchObject([removed, removed, removed]);
   });
 
   test("answers the stored draft and token again without writing", async () => {

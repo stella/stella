@@ -9,13 +9,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
+use crate::remote_refusal::{RemoteEnd, RemoteRefusal, read_refusal};
 use crate::session_manager::{RemoteClose, SessionManager};
 use crate::types::ErrorResponse;
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const STATUS_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_SSE_FRAME_BYTES: usize = 1024 * 1024;
-const TAKEN_OVER_CODE: &str = "desktop_edit_session_taken_over";
 
 #[derive(Debug, serde::Deserialize)]
 struct SseEvent {
@@ -25,7 +25,7 @@ struct SseEvent {
 }
 
 enum RemoteSessionStatus {
-  Closed(String),
+  Closed(RemoteEnd),
   Open,
   Retry,
   TakenOver {
@@ -82,11 +82,11 @@ pub fn spawn_sse_listener(
               SseRejection::ProbeStatus => {
                 match probe_remote_session_status(&manager, &session_id).await {
                   RemoteSessionStatus::Open | RemoteSessionStatus::Retry => {}
-                  RemoteSessionStatus::Closed(message) => {
+                  RemoteSessionStatus::Closed(end) => {
                     let close = manager
                       .lock()
                       .await
-                      .close_remote_session_public(&session_id, &message)
+                      .close_remote_session_public(&session_id, end)
                       .await;
                     match close {
                       RemoteClose::Closed => return,
@@ -258,10 +258,8 @@ async fn probe_remote_session_status(
 
   let error_body: Option<ErrorResponse> = response.json().await.ok();
 
-  if status.as_u16() == 409 {
-    if error_body.as_ref().and_then(|error| error.code.as_deref())
-      == Some(TAKEN_OVER_CODE)
-    {
+  match read_refusal(status.as_u16(), error_body.as_ref()) {
+    RemoteRefusal::TakenOver => {
       return RemoteSessionStatus::TakenOver {
         message: error_body
           .and_then(|error| error.message)
@@ -269,20 +267,8 @@ async fn probe_remote_session_status(
         probed_token: session_token,
       };
     }
-
-    return RemoteSessionStatus::Closed(
-      error_body
-        .and_then(|error| error.message)
-        .unwrap_or_else(|| "Desktop edit session was closed.".to_string()),
-    );
-  }
-
-  if status.as_u16() == 404 {
-    return RemoteSessionStatus::Closed(
-      error_body
-        .and_then(|error| error.message)
-        .unwrap_or_else(|| "Desktop edit session was closed.".to_string()),
-    );
+    RemoteRefusal::Ended(end) => return RemoteSessionStatus::Closed(end),
+    RemoteRefusal::Other => {}
   }
 
   if matches!(status.as_u16(), 401 | 403) {
@@ -323,7 +309,7 @@ async fn handle_sse_event(
       let close = manager
         .lock()
         .await
-        .close_remote_session_public(session_id, "Desktop edit session was closed.")
+        .close_remote_session_public(session_id, RemoteEnd::Closed)
         .await;
       if close == RemoteClose::AwaitingFinalize {
         tracing::debug!(session_id, "remote close waits for the finalize answer");

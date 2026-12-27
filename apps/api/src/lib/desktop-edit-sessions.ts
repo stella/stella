@@ -59,6 +59,8 @@ type DesktopEditSessionAuthorizationResult =
     }
   | {
       status: "missing";
+      /** A session goes only with its document: moved, deleted, or its matter. */
+      reason: "document-removed" | "ended";
     }
   | {
       status: "token-expired";
@@ -269,6 +271,17 @@ export const DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE =
 export const DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE =
   "Desktop editing moved to another device. This local copy is preserved.";
 
+/** The 404 body of a desktop edit; the app reads the code to say why it ended. */
+export const missingDesktopEditSessionBody = ({
+  reason,
+}: Extract<DesktopEditSessionAuthorizationResult, { status: "missing" }>) =>
+  reason === "document-removed"
+    ? {
+        code: "desktop_edit_session_document_removed",
+        message: "The document was moved or is no longer available.",
+      }
+    : { message: "Desktop edit session not found." };
+
 type AuthorizeDesktopEditSessionOptions = {
   sessionId: SafeId<"desktopEditSession">;
   sessionToken: string;
@@ -383,10 +396,11 @@ const authorizeSession = async (
     .limit(1);
 
   const session = rows.at(0);
-  if (!session || session.sessionStatus !== "open") {
-    return {
-      status: "missing",
-    };
+  if (!session) {
+    return { status: "missing", reason: "document-removed" };
+  }
+  if (session.sessionStatus !== "open") {
+    return { status: "missing", reason: "ended" };
   }
 
   if (!holdsSessionToken(session, authority)) {

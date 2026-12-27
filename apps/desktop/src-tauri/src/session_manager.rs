@@ -28,6 +28,7 @@ use crate::document_sessions::{
   self, AccountOwner, CheckpointLanding, CopyRetirement, EditorState, RetiredSession,
 };
 use crate::http_client::DesktopHttpClient;
+use crate::remote_refusal::{RemoteEnd, RemoteRefusal, read_refusal};
 use crate::session_store::{self, PersistedDesktopSession, StoreLoadIssue};
 use crate::types::*;
 use zip::ZipArchive;
@@ -80,7 +81,6 @@ const KEYCHAIN_RESTORE_TIMEOUT: Duration = Duration::from_secs(10);
 const OPEN_PROBE_INTERVAL: Duration = Duration::from_secs(1);
 const OPEN_PROBE_IDLE_INTERVAL: Duration = Duration::from_secs(15);
 const CLOSED_RECHECK_COUNT: u8 = 5;
-const TAKEN_OVER_CODE: &str = "desktop_edit_session_taken_over";
 const LIBRE_OFFICE_LOCK_PREFIX: &str = ".~lock.";
 const LIBRE_OFFICE_LOCK_SUFFIX: &str = "#";
 const MICROSOFT_OFFICE_LOCK_PREFIX: &str = "~$";
@@ -125,7 +125,7 @@ struct DesktopSession {
   generation: uuid::Uuid,
   last_observed_file: Option<FileFingerprint>,
   upload_copy: Option<UploadCopy>,
-  pending_remote_close: Option<(uuid::Uuid, String)>,
+  pending_remote_close: Option<(uuid::Uuid, RemoteEnd)>,
   local_open_seen: bool,
   closed_recheck_count: u8,
   retry_notice_shown: bool,
@@ -327,6 +327,8 @@ pub struct SessionManager {
   open_file_probe: Arc<dyn OpenFileProbe>,
   #[cfg(test)]
   costs: Arc<SessionCosts>,
+  #[cfg(test)]
+  notices: std::sync::Mutex<Vec<(String, String)>>,
   sessions: HashMap<String, DesktopSession>,
   session_ids_by_key: HashMap<String, String>,
   unconfirmed_sessions: HashMap<String, PersistedDesktopSession>,
@@ -564,6 +566,17 @@ fn sanitize_path_segment(value: &str) -> String {
 
 fn hash_bytes(data: &[u8]) -> String {
   hex::encode(Sha256::digest(data))
+}
+
+fn newer_version_note(remote: &OpenFileRemoteSession) -> Option<String> {
+  let newer = remote.newer_version_number?;
+  Some(crate::i18n::t_fmt(
+    "notification.openedNewerVersion",
+    &[
+      ("baseVersion", &remote.base_version_number.to_string()),
+      ("currentVersion", &newer.to_string()),
+    ],
+  ))
 }
 
 /// An unedited copy is not kept, so its notice names only the file.
@@ -809,6 +822,8 @@ impl SessionManager {
       open_file_probe: default_open_file_probe(),
       #[cfg(test)]
       costs: Arc::new(SessionCosts::default()),
+      #[cfg(test)]
+      notices: std::sync::Mutex::default(),
       sessions: HashMap::new(),
       session_ids_by_key: HashMap::new(),
       unconfirmed_sessions: HashMap::new(),
@@ -1447,11 +1462,14 @@ impl SessionManager {
 
       open_path_native(&file_path)?;
 
-      self.show_notification(
-        NotifType::DocumentReady,
-        crate::i18n::t("settings.stellaDesktop"),
-        Some(&file_name),
-      );
+      match newer_version_note(remote) {
+        Some(note) => self.show_opened(&file_name, &note),
+        None => self.show_notification(
+          NotifType::DocumentReady,
+          crate::i18n::t("settings.stellaDesktop"),
+          Some(&file_name),
+        ),
+      }
 
       return Ok(OpenFileResponse {
         already_open: true,
@@ -1486,9 +1504,25 @@ impl SessionManager {
 
     // Clean up existing session if any
     if let Some(eid) = existing_id {
+      let edited_file = self.unsaved_file_name(&eid).await;
       self
         .cleanup_session_internal(&eid, CheckpointLanding::Unconfirmed)
         .await?;
+      // A copy set aside at once has its own notice. One that waits for its
+      // editor to close would otherwise give way to the new copy unannounced.
+      let waits_for_editor = self.retired_sessions.iter().any(|record| {
+        record.session_id == eid && matches!(record.copy, CopyRetirement::Pending { .. })
+      });
+      if let Some(file_name) = edited_file.filter(|_| waits_for_editor) {
+        self.show_notification(
+          NotifType::SyncIssues,
+          crate::i18n::t("notification.earlierEditsKeptTitle"),
+          Some(&crate::i18n::t_fmt(
+            "notification.earlierEditsKeptBody",
+            &[("fileName", &file_name)],
+          )),
+        );
+      }
     }
 
     if self.retired_sessions.iter().any(|record| {
@@ -1569,28 +1603,45 @@ impl SessionManager {
     self.persist_sessions().await;
     self.emit_state_change();
 
-    let subtitle = if remote.took_over_existing_session {
-      crate::i18n::t("notification.openedResumed")
-    } else if remote.resumed_from_checkpoint {
-      crate::i18n::t("notification.openedRecovered")
-    } else {
-      crate::i18n::t("notification.openedSaveNormally")
-    };
-
-    self.show_notification(
-      NotifType::DocumentReady,
-      crate::i18n::t("notification.openedTitle"),
-      Some(&crate::i18n::t_fmt(
-        "notification.openedBody",
-        &[("fileName", &file_name), ("subtitle", subtitle)],
-      )),
-    );
+    let subtitle = newer_version_note(remote).unwrap_or_else(|| {
+      crate::i18n::t(if remote.took_over_existing_session {
+        "notification.openedResumed"
+      } else if remote.resumed_from_checkpoint {
+        "notification.openedRecovered"
+      } else {
+        "notification.openedSaveNormally"
+      })
+      .to_string()
+    });
+    self.show_opened(&file_name, &subtitle);
 
     Ok(OpenFileResponse {
       already_open: false,
       file_path,
       session_id,
     })
+  }
+
+  fn show_opened(&self, file_name: &str, subtitle: &str) {
+    self.show_notification(
+      NotifType::DocumentReady,
+      crate::i18n::t("notification.openedTitle"),
+      Some(&crate::i18n::t_fmt(
+        "notification.openedBody",
+        &[("fileName", file_name), ("subtitle", subtitle)],
+      )),
+    );
+  }
+
+  /// The file name of an edit whose local copy stella does not hold.
+  async fn unsaved_file_name(&self, session_id: &str) -> Option<String> {
+    let session = self.sessions.get(session_id)?;
+    let local = hash_bytes(&tokio::fs::read(&session.file_path).await.ok()?);
+    let saved = session
+      .last_checkpoint_sha
+      .as_ref()
+      .or(session.download_sha.as_ref());
+    (saved != Some(&local)).then(|| session.file_name.clone())
   }
 
   pub fn open_session_file(&mut self, session_id: &str) -> bool {
@@ -1876,17 +1927,17 @@ impl SessionManager {
   pub async fn close_remote_session_public(
     &mut self,
     session_id: &str,
-    message: &str,
+    end: RemoteEnd,
   ) -> RemoteClose {
     if let Some(session) = self
       .sessions
       .get_mut(session_id)
       .filter(|session| session.phase.finalize_in_flight())
     {
-      session.pending_remote_close = Some((session.generation, message.to_string()));
+      session.pending_remote_close = Some((session.generation, end));
       return RemoteClose::AwaitingFinalize;
     }
-    self.close_remote_session(session_id, message).await;
+    self.close_remote_session(session_id, end).await;
     RemoteClose::Closed
   }
 
@@ -2165,8 +2216,8 @@ impl SessionManager {
         self.mark_session_taken_over(session_id, &message).await;
         false
       }
-      CheckpointResult::SessionClosed(message) => {
-        self.close_remote_session(session_id, &message).await;
+      CheckpointResult::SessionClosed(end) => {
+        self.close_remote_session(session_id, end).await;
         false
       }
       CheckpointResult::Refused(message) | CheckpointResult::Error(message) => {
@@ -2280,22 +2331,19 @@ impl SessionManager {
       let status = response.status();
       let error_body: Option<ErrorResponse> = response.json().await.ok();
 
-      if status.as_u16() == 409 {
-        if let Some(ref err) = error_body
-          && err.code.as_deref() == Some(TAKEN_OVER_CODE)
-        {
-          return CheckpointResult::TakenOver(err.message.clone().unwrap_or_else(
-            || crate::i18n::t("notification.takenOverLocalError").to_string(),
-          ));
+      let refusal = read_refusal(status.as_u16(), error_body.as_ref());
+      let message = error_body.and_then(|e| e.message);
+      match refusal {
+        RemoteRefusal::TakenOver => {
+          return CheckpointResult::TakenOver(message.unwrap_or_else(|| {
+            crate::i18n::t("notification.takenOverLocalError").to_string()
+          }));
         }
-        return CheckpointResult::SessionClosed(
-          error_body
-            .and_then(|e| e.message)
-            .unwrap_or_else(|| "Desktop edit session is already closed.".to_string()),
-        );
+        RemoteRefusal::Ended(end) => return CheckpointResult::SessionClosed(end),
+        RemoteRefusal::Other => {}
       }
 
-      let message = error_body.and_then(|e| e.message).unwrap_or_else(|| {
+      let message = message.unwrap_or_else(|| {
         "stella desktop could not save the latest checkpoint.".to_string()
       });
       return if matches!(status.as_u16(), 400 | 413 | 422) {
@@ -2416,13 +2464,13 @@ impl SessionManager {
       .pending_remote_close
       .take()
       .filter(|(close_gen, _)| *close_gen == generation)
-      .map(|(_, close_message)| close_message);
+      .map(|(_, end)| end);
 
     match result {
       FinalizeResult::Finalized { version_number } => {
         if changed_during_save {
-          if let Some(close_message) = pending_remote_close {
-            self.close_remote_session(session_id, &close_message).await;
+          if let Some(end) = pending_remote_close {
+            self.close_remote_session(session_id, end).await;
             return false;
           }
           session.last_error = Some(
@@ -2460,8 +2508,8 @@ impl SessionManager {
       }
       FinalizeResult::NoChanges => {
         if changed_during_save {
-          if let Some(close_message) = pending_remote_close {
-            self.close_remote_session(session_id, &close_message).await;
+          if let Some(end) = pending_remote_close {
+            self.close_remote_session(session_id, end).await;
             return false;
           }
           session.last_error = Some(
@@ -2491,13 +2539,13 @@ impl SessionManager {
         self.mark_session_taken_over(session_id, &message).await;
         false
       }
-      FinalizeResult::SessionClosed(message) => {
-        self.close_remote_session(session_id, &message).await;
+      FinalizeResult::SessionClosed(end) => {
+        self.close_remote_session(session_id, end).await;
         false
       }
       FinalizeResult::Error(message) => {
-        if let Some(close_message) = pending_remote_close {
-          self.close_remote_session(session_id, &close_message).await;
+        if let Some(end) = pending_remote_close {
+          self.close_remote_session(session_id, end).await;
           return false;
         }
         let session = self.sessions.get_mut(session_id).unwrap();
@@ -2554,24 +2602,19 @@ impl SessionManager {
       let status = response.status();
       let error_body: Option<ErrorResponse> = response.json().await.ok();
 
-      if status.as_u16() == 409 {
-        if let Some(ref err) = error_body
-          && err.code.as_deref() == Some(TAKEN_OVER_CODE)
-        {
-          return FinalizeResult::TakenOver(err.message.clone().unwrap_or_else(|| {
+      let refusal = read_refusal(status.as_u16(), error_body.as_ref());
+      let message = error_body.and_then(|e| e.message);
+      return match refusal {
+        RemoteRefusal::TakenOver => {
+          FinalizeResult::TakenOver(message.unwrap_or_else(|| {
             crate::i18n::t("notification.takenOverLocalError").to_string()
-          }));
+          }))
         }
-        return FinalizeResult::SessionClosed(
-          error_body
-            .and_then(|e| e.message)
-            .unwrap_or_else(|| "Desktop edit session is already closed.".to_string()),
-        );
-      }
-
-      return FinalizeResult::Error(error_body.and_then(|e| e.message).unwrap_or_else(
-        || "stella desktop could not finalize this edit.".to_string(),
-      ));
+        RemoteRefusal::Ended(end) => FinalizeResult::SessionClosed(end),
+        RemoteRefusal::Other => FinalizeResult::Error(message.unwrap_or_else(|| {
+          "stella desktop could not finalize this edit.".to_string()
+        })),
+      };
     }
 
     match response.json::<FinalizeResponse>().await {
@@ -2699,7 +2742,7 @@ impl SessionManager {
     );
   }
 
-  async fn close_remote_session(&mut self, session_id: &str, message: &str) {
+  async fn close_remote_session(&mut self, session_id: &str, end: RemoteEnd) {
     if let Some(file_path) = self.sessions.get(session_id).map(|s| s.file_path.clone())
     {
       let observed_local_sha = tokio::fs::read(&file_path)
@@ -2708,7 +2751,7 @@ impl SessionManager {
         .map(|bytes| hash_bytes(&bytes));
       if let Some(session) = self.sessions.get(session_id) {
         let body = closed_session_body(session, observed_local_sha.as_deref());
-        self.show_notification(NotifType::SyncIssues, message, Some(&body));
+        self.show_notification(NotifType::SyncIssues, end.title(), Some(&body));
       }
     }
     if let Err(error) = self
@@ -2953,6 +2996,13 @@ impl SessionManager {
       return;
     }
 
+    #[cfg(test)]
+    self
+      .notices
+      .lock()
+      .unwrap()
+      .push((title.to_string(), body.unwrap_or_default().to_string()));
+
     if let Some(ref handle) = self.app_handle {
       let mut builder =
         tauri_plugin_notification::NotificationExt::notification(handle)
@@ -3018,7 +3068,7 @@ enum CheckpointResult {
     rotated_token: Option<String>,
   },
   TakenOver(String),
-  SessionClosed(String),
+  SessionClosed(RemoteEnd),
   /// Refused for its content, so never stored.
   Refused(String),
   Error(String),
@@ -3036,7 +3086,7 @@ enum FinalizeResult {
   Finalized { version_number: i64 },
   NoChanges,
   TakenOver(String),
-  SessionClosed(String),
+  SessionClosed(RemoteEnd),
   Error(String),
 }
 
@@ -3958,14 +4008,14 @@ mod tests {
       let finalized = match self {
         Self::Finalized => FinalizeResult::Finalized { version_number: 2 },
         Self::NoChanges => FinalizeResult::NoChanges,
-        Self::FinalizeRefused => FinalizeResult::SessionClosed("closed".into()),
+        Self::FinalizeRefused => FinalizeResult::SessionClosed(RemoteEnd::Closed),
         Self::CheckpointRefused => {
           let fingerprint = FileFingerprint {
             size: 0,
             modified: std::time::UNIX_EPOCH,
             identity: 0,
           };
-          let closed = CheckpointResult::SessionClosed("closed".into());
+          let closed = CheckpointResult::SessionClosed(RemoteEnd::Closed);
           manager
             .apply_checkpoint(id, fingerprint, generation.unwrap(), closed)
             .await;
@@ -3973,7 +4023,7 @@ mod tests {
         }
         Self::RemoteClosed => {
           assert_eq!(
-            manager.close_remote_session_public(id, "closed").await,
+            manager.close_remote_session_public(id, RemoteEnd::Closed).await,
             RemoteClose::Closed
           );
           return;
@@ -4202,7 +4252,7 @@ mod tests {
     manager.prepare_finalize(&edit.id).await.unwrap();
     assert_eq!(
       manager
-        .close_remote_session_public(&edit.id, "closed")
+        .close_remote_session_public(&edit.id, RemoteEnd::Closed)
         .await,
       RemoteClose::AwaitingFinalize
     );
@@ -4229,7 +4279,7 @@ mod tests {
     let input = manager.prepare_finalize(&edit.id).await.unwrap();
     assert_eq!(
       manager
-        .close_remote_session_public(&edit.id, "closed")
+        .close_remote_session_public(&edit.id, RemoteEnd::Closed)
         .await,
       RemoteClose::AwaitingFinalize
     );
