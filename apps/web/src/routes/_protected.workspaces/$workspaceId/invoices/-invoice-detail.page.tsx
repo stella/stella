@@ -103,6 +103,7 @@ import {
   SendInvoiceForm,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-sends";
 import {
+  canTakeInvoiceBack,
   leadingAmount,
   nextInvoiceStep,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-standing.logic";
@@ -436,16 +437,18 @@ const InvoiceDetail = ({
               number: invoice.invoiceNumber ?? "",
             })}
           </span>
-          <InvoiceTransitionButton
-            action="revert_to_draft"
-            onDone={() => setFinalizedHere(false)}
-            size="sm"
-            transition={transition}
-            variant="outline"
-          >
-            <UndoIcon className="size-3.5" />
-            {t("billing.revertToDraft")}
-          </InvoiceTransitionButton>
+          {canTakeInvoiceBack(invoice) && (
+            <InvoiceTransitionButton
+              action="revert_to_draft"
+              onDone={() => setFinalizedHere(false)}
+              size="sm"
+              transition={transition}
+              variant="outline"
+            >
+              <UndoIcon className="size-3.5" />
+              {t("billing.revertToDraft")}
+            </InvoiceTransitionButton>
+          )}
         </div>
       )}
 
