@@ -1218,7 +1218,7 @@
       "isDocumentMarkKind"
     ],
     "./dotted-detail": ["DOTTED_DETAIL_RULE_CLASS", "DottedDetail"],
-    "./duration-field": ["DurationField"],
+    "./duration-field": ["DurationField", "MAX_DAY_MINUTES"],
     "./editable-target": ["isEditableEventTarget"],
     "./effects": [
       "useClockReading",

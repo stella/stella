@@ -24,6 +24,8 @@ import {
 } from "./input-group";
 import { Popover, PopoverPanel, PopoverTrigger } from "./popover";
 
+export { MAX_DAY_MINUTES };
+
 export type DurationFieldLabels = Record<DurationProblem, string> & {
   /** Ways to write a duration, shown while there is nothing to read. */
   hint: string;
@@ -89,10 +91,15 @@ export const DurationField = ({
     return next.type === "minutes" ? next.minutes : 0;
   };
   // Once the form sets another duration, the text follows it.
-  const isTyped = typed !== null && minutesOf(typed) === value;
+  const isTyped = typed !== null && (value === 0 || minutesOf(typed) === value);
   const text = isTyped ? typed : durationText(value, locale);
+  const parsed = read(text);
+  // A clock box accepts digits only. Its rejected text can still look like
+  // a valid duration to the more permissive free-text reader.
   const reading: DurationReading =
-    isTyped || value <= 0 ? read(text) : { type: "minutes", minutes: value };
+    value === 0 && parsed.type === "minutes"
+      ? { type: "problem", problem: "unclear" }
+      : parsed;
   const write = (next: string) => onChange(minutesOf(next), next);
   const failed = reading.type === "problem" && !typing;
   const note = () => {
@@ -161,6 +168,7 @@ export const DurationField = ({
                 labels={labels}
                 locale={locale}
                 onDone={() => setPicking(false)}
+                onInvalidPart={(raw) => onChange(0, raw)}
                 onPick={write}
                 opened={reading.type === "minutes" ? reading.minutes : 0}
               />
@@ -186,6 +194,7 @@ type DurationPickerProps = {
   labels: Pick<DurationFieldLabels, "hours" | "minutes">;
   locale: string;
   onDone: () => void;
+  onInvalidPart: (text: string) => void;
   onPick: (text: string) => void;
   /** What the text says as the boxes open; 0 when it says nothing clear. */
   opened: number;
@@ -196,6 +205,7 @@ const DurationPicker = ({
   labels,
   locale,
   onDone,
+  onInvalidPart,
   onPick,
   opened,
 }: DurationPickerProps) => {
@@ -218,11 +228,11 @@ const DurationPicker = ({
               setParts(next);
               // Boxes that say no duration leave none behind, and the text
               // shows why.
-              onPick(
-                minutes === null
-                  ? `${next.hours}:${next.minutes}`
-                  : durationText(minutes, locale),
-              );
+              if (minutes === null) {
+                onInvalidPart(`${next.hours}:${next.minutes}`);
+              } else {
+                onPick(durationText(minutes, locale));
+              }
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {

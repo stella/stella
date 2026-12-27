@@ -1300,6 +1300,61 @@ describe("my week", () => {
     }
   });
 
+  test("an unrecorded suggestion over a day needs a shorter duration before saving", async () => {
+    const calls = serveWeek({
+      entries: [],
+      suggestions: [
+        {
+          matter: SUPPLY_MATTER,
+          date: MONDAY,
+          items: [{ ...suggestion, durationMinutes: 1446 }],
+        },
+      ],
+    });
+    mount();
+    const edit = await findEnabledAction(
+      `${messages.common.edit}: ${THREAD_TITLE}`,
+    );
+    expect(
+      isDisabledControl(screen.getByRole("button", { name: acceptLabel })),
+    ).toBe(true);
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    const form = within(dialog);
+    const duration = form.getByLabelText(messages.billing.duration);
+    expect(duration).toHaveProperty("value", "24:06");
+    expect(duration.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      form.getByRole("textbox", {
+        name: messages.billing.duration,
+        description: messages.billing.durationField.tooLong,
+      }) === duration,
+    ).toBe(true);
+    expect(
+      isDisabledControl(
+        form.getByRole("button", { name: messages.common.save }),
+      ),
+    ).toBe(true);
+    await act(async () => {
+      submitCreateForm(dialog);
+    });
+    expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    await act(async () => {
+      fireEvent.change(duration, { target: { value: "1:30" } });
+    });
+    const save = await findEnabledAction(messages.common.save);
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await waitFor(() =>
+      expect(calls.filter(({ method }) => method === "POST")).toMatchObject([
+        { body: { decision: { type: "accept", durationMinutes: 90 } } },
+      ]),
+    );
+  });
+
   test("editing a draft entry saves it in its matter and updates the totals", async () => {
     const calls = serveWeek({
       entries: [draftEntry({ narrativeLanguage: "cs" })],

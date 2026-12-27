@@ -11,6 +11,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { MAX_DAY_MINUTES } from "@stll/ui/duration-field";
 import { Form } from "@stll/ui/form";
 import { Label } from "@stll/ui/label";
 
@@ -134,6 +135,20 @@ const timeEntrySaveDisabledReason = ({
   return tBilling("quickEntry.narrativeRequired");
 };
 
+// A suggested duration is a default too, but only recorded time can
+// keep a value over the entry limit.
+const recordedDuration = ({
+  recordedDay,
+  storedValues,
+  defaultValues,
+}: Pick<
+  ManualTimeEntryFormProps,
+  "recordedDay" | "storedValues" | "defaultValues"
+>) =>
+  recordedDay === null
+    ? undefined
+    : (storedValues?.durationMinutes ?? defaultValues.durationMinutes);
+
 export const ManualTimeEntryForm = ({
   recordedDay,
   timezoneId,
@@ -206,7 +221,15 @@ export const ManualTimeEntryForm = ({
   const missingRate = rate.status === "missing";
   const missingRateMessage = useMissingRateMessage();
 
+  const storedMinutes = recordedDuration({
+    recordedDay,
+    storedValues,
+    defaultValues,
+  });
+  const tooLong =
+    durationMinutes > MAX_DAY_MINUTES && durationMinutes !== storedMinutes;
   const valid =
+    !tooLong &&
     refusal === undefined &&
     rate.status === "ready" &&
     dateRefusal === null &&
@@ -238,15 +261,17 @@ export const ManualTimeEntryForm = ({
   const { pending } = submission;
   const saveDisabledReason =
     refusal ??
-    timeEntrySaveDisabledReason({
-      pending,
-      rateStatus: rate.status,
-      missingRateMessage,
-      dateRefusal,
-      durationMinutes,
-      tCommon,
-      tBilling,
-    });
+    (tooLong
+      ? tBilling("durationField.tooLong")
+      : timeEntrySaveDisabledReason({
+          pending,
+          rateStatus: rate.status,
+          missingRateMessage,
+          dateRefusal,
+          durationMinutes,
+          tCommon,
+          tBilling,
+        }));
 
   const dirty =
     dateWorked !== defaultValues.dateWorked ||
@@ -298,9 +323,7 @@ export const ManualTimeEntryForm = ({
                   setDurationMinutes(minutes);
                   setDurationText(text);
                 }}
-                storedMinutes={
-                  storedValues?.durationMinutes ?? defaultValues.durationMinutes
-                }
+                storedMinutes={storedMinutes}
                 text={durationText}
                 value={durationMinutes}
               />

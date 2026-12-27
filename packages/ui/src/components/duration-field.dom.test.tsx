@@ -186,6 +186,19 @@ test("a box that holds more than digits claims no time and says why", async () =
   expect(minutes()).toBe("15");
 });
 
+test("invalid clock digits cannot become valid by reading the combined text", async () => {
+  render(<Host opened={90} />);
+  const boxes = await openPicker();
+  for (const value of [" 30", "\u200f30", "00030"]) {
+    fireEvent.change(boxes.minutes, { target: { value } });
+    expect(boxes.minutes.getAttribute("aria-invalid")).toBe("true");
+    expect(minutes()).toBe("0");
+    expect(note()).toBe(LABELS.unclear);
+  }
+  fireEvent.change(boxes.minutes, { target: { value: "30" } });
+  expect(minutes()).toBe("90");
+});
+
 test("an unfinished text is still there when the field comes back", () => {
   render(<Host opened={0} />);
   type("1:");
