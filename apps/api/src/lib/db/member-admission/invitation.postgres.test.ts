@@ -10,12 +10,12 @@ import { rootDb } from "@/api/db/root";
 import { env } from "@/api/env";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   admitMember,
   lockAdmission,
-} from "@/api/lib/auth/member-admission/admit-member";
-import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/member-admission/admit-member";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -101,19 +101,47 @@ const invitePerson = async ({ owner, organizationId }: Firm) => {
 
 type Invited = Awaited<ReturnType<typeof invitePerson>>;
 
-const accept = ({ person, invitationId }: Invited) => {
+const tracked = (request: () => Promise<number>) => {
   const settled = { done: false };
   const run = async () => {
     try {
-      const response = await post(person, "organization/accept-invitation", {
-        invitationId,
-      });
-      return response.status;
+      return await request();
     } finally {
       settled.done = true;
     }
   };
   return { status: run(), settled };
+};
+
+const accept = ({ person, invitationId }: Invited) =>
+  tracked(async () => {
+    const response = await post(person, "organization/accept-invitation", {
+      invitationId,
+    });
+    return response.status;
+  });
+
+/**
+ * Holds the lock `enforce_organization_member_capacity` takes before a member
+ * is written: an acceptance stops there with its checks behind it.
+ */
+const holdMemberInserts = async (db: GatedTestDb, { organizationId }: Firm) => {
+  const held = Promise.withResolvers<number>();
+  const proceed = Promise.withResolvers<undefined>();
+  const holder = db.transaction(async (tx) => {
+    const [row] = await tx.execute<{ pid: number }>(
+      sql`SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(1843841690, hashtext(${organizationId}))`,
+    );
+    held.resolve(row?.pid ?? panic("Postgres names no backend"));
+    await proceed.promise;
+  });
+  return {
+    pid: await held.promise,
+    release: async () => {
+      proceed.resolve(undefined);
+      await holder;
+    },
+  };
 };
 
 const statusOf = async (invitationId: string) =>
@@ -198,13 +226,125 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
         ]);
         expect(admitted).toEqual({
           status: "fulfilled",
-          value: { status: "admitted", memberId: expect.any(String) },
+          value: {
+            status: "admitted",
+            memberId: expect.any(String),
+            role: "member",
+          },
         });
         expect(status).toEqual({ status: "fulfilled", value: 200 });
       });
       expect(await membershipsOf(firm, invited.person.userId)).toBe(1);
       expect(await statusOf(invited.invitationId)).toBe("accepted");
     });
+
+    test("another admission that comes during the acceptance finds the person a member", async () => {
+      const firm = await createFirm();
+      const invited = await invitePerson(firm);
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const observer = openClient().db;
+        const inserts = await holdMemberInserts(openClient().db, firm);
+        const accepted = accept(invited);
+        const waiting = await waitsOrSettles(
+          observer,
+          inserts.pid,
+          accepted.settled,
+        );
+        const settled = { done: false };
+        const admission = withAggregateTransaction(
+          openClient().db,
+          async (tx) =>
+            await admitMember(tx, {
+              admission: await lockAdmission(tx, {
+                organizationId: firm.organizationId,
+                userId: invited.person.userId,
+                heldBy: { type: "account" },
+              }),
+              route: { type: "company_sign_in", ssoProviderId: "sso_test" },
+              now: new Date(clock.now()),
+            }),
+        ).finally(() => {
+          settled.done = true;
+        });
+        await waitsOrSettles(
+          observer,
+          waiting.pid ?? panic("The acceptance did not wait"),
+          settled,
+        );
+        await inserts.release();
+
+        const [admitted, status] = await Promise.allSettled([
+          admission,
+          accepted.status,
+        ]);
+        expect(status).toEqual({ status: "fulfilled", value: 200 });
+        expect(admitted).toMatchObject({
+          status: "fulfilled",
+          value: { status: "already_member", role: "member" },
+        });
+      });
+      expect(await membershipsOf(firm, invited.person.userId)).toBe(1);
+      expect(await statusOf(invited.invitationId)).toBe("accepted");
+    });
+
+    test.each(["cancelled first", "accepted first"] as const)(
+      "an invitation cancelled while it is accepted ends one way, %s",
+      async (order) => {
+        const firm = await createFirm();
+        const invited = await invitePerson(firm);
+        const statuses = await withGatedTestClients(
+          url,
+          async ({ openClient }) => {
+            const observer = openClient().db;
+            const held = Promise.withResolvers<number>();
+            const proceed = Promise.withResolvers<undefined>();
+            const holder = openClient().db.transaction(async (tx) => {
+              const [row] = await tx.execute<{ pid: number }>(
+                sql`SELECT pg_backend_pid() AS pid FROM organization WHERE id = ${firm.organizationId} FOR UPDATE`,
+              );
+              held.resolve(row?.pid ?? panic("Postgres names no backend"));
+              await proceed.promise;
+            });
+            const holderPid = await held.promise;
+            const cancel = () =>
+              tracked(async () => {
+                const response = await post(
+                  firm.owner,
+                  "organization/cancel-invitation",
+                  { invitationId: invited.invitationId },
+                );
+                return response.status;
+              });
+            const first =
+              order === "cancelled first" ? cancel() : accept(invited);
+            const waiting = await waitsOrSettles(
+              observer,
+              holderPid,
+              first.settled,
+            );
+            const second =
+              order === "cancelled first" ? accept(invited) : cancel();
+            await waitsOrSettles(
+              observer,
+              waiting.pid ?? holderPid,
+              second.settled,
+            );
+            proceed.resolve(undefined);
+            await holder;
+            return [await first.status, await second.status];
+          },
+        );
+
+        expect(statuses).toEqual([200, 400]);
+        const cancelled = order === "cancelled first";
+        expect(await statusOf(invited.invitationId)).toBe(
+          cancelled ? "canceled" : "accepted",
+        );
+        expect(await membershipsOf(firm, invited.person.userId)).toBe(
+          cancelled ? 0 : 1,
+        );
+      },
+    );
 
     test("two people accepting the last place leave the organization at its limit", async () => {
       const firm = await createFirm();
@@ -236,22 +376,11 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
 
       await withGatedTestClients(url, async ({ openClient }) => {
         const observer = openClient().db;
-        const held = Promise.withResolvers<number>();
-        const proceed = Promise.withResolvers<undefined>();
-        // The lock `enforce_organization_member_capacity` takes before a member
-        // is written: an acceptance stops there with its checks behind it.
-        const holder = openClient().db.transaction(async (tx) => {
-          const [row] = await tx.execute<{ pid: number }>(
-            sql`SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(1843841690, hashtext(${firm.organizationId}))`,
-          );
-          held.resolve(row?.pid ?? panic("Postgres names no backend"));
-          await proceed.promise;
-        });
-        const holderPid = await held.promise;
+        const inserts = await holdMemberInserts(openClient().db, firm);
         const firstAccepted = accept(first);
         const waiting = await waitsOrSettles(
           observer,
-          holderPid,
+          inserts.pid,
           firstAccepted.settled,
         );
         const secondAccepted = accept(second);
@@ -260,8 +389,7 @@ describe.skipIf(!runPostgresTests || databaseUrl === undefined)(
           waiting.pid ?? panic("The first acceptance did not wait"),
           secondAccepted.settled,
         );
-        proceed.resolve(undefined);
-        await holder;
+        await inserts.release();
 
         expect(await firstAccepted.status).toBe(200);
         expect(await secondAccepted.status).toBe(403);

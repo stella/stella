@@ -19,6 +19,7 @@ import { readReachedMemberLimit } from "@/api/lib/db/member-admission/member-lim
 import type { ReachedMemberLimit } from "@/api/lib/db/member-admission/member-limits";
 import type { SsoManagementDb } from "@/api/lib/db/sso-management";
 import type { TransitionTransaction } from "@/api/lib/db/transitions";
+import type { MemberRole } from "@/api/lib/member-roles";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 
 /**
@@ -124,11 +125,17 @@ export type AdmissionRoute =
    */
   | { type: "auto_connect" }
   | { type: "approval" }
-  | { type: "directory"; connectionId: string };
+  | { type: "directory"; connectionId: string }
+  | {
+      type: "invitation";
+      role: MemberRole;
+      recordAuditEvent: AuditRecorder;
+    };
 
 export type AdmissionOutcome =
-  | { status: "admitted"; memberId: string }
-  | { status: "already_member" }
+  | { status: "admitted"; memberId: string; role: MemberRole }
+  /** The role stays as it is, also when an invitation names another one. */
+  | { status: "already_member"; memberId: string; role: string }
   | { status: "refused"; reason: "account_deleted" | ReachedMemberLimit };
 
 type AdmissionAudit = { recordAuditEvent: AuditRecorder; event: AuditEvent };
@@ -180,6 +187,8 @@ const admissionAudit = (
         }),
         event: added(null),
       };
+    case "invitation":
+      return { recordAuditEvent: route.recordAuditEvent, event: added(null) };
     default:
       route satisfies never;
       return panic("Unhandled admission route");
@@ -200,15 +209,19 @@ export const admitMember = async (
   if (admission.account === null) {
     return { status: "refused", reason: "account_deleted" };
   }
-  const existing = await tx
-    .select({ id: member.id })
+  const [existing] = await tx
+    .select({ id: member.id, role: member.role })
     .from(member)
     .where(
       and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
     )
     .limit(1);
-  if (existing.length > 0) {
-    return { status: "already_member" };
+  if (existing !== undefined) {
+    return {
+      status: "already_member",
+      memberId: existing.id,
+      role: existing.role,
+    };
   }
   const limit = await readReachedMemberLimit(tx, organizationId);
   if (limit !== null) {
@@ -216,11 +229,12 @@ export const admitMember = async (
   }
 
   const memberId = Bun.randomUUIDv7();
+  const role = route.type === "invitation" ? route.role : "member";
   await tx.insert(member).values({
     id: memberId,
     organizationId,
     userId,
-    role: "member",
+    role,
     createdAt: now,
   });
   await seedDefaultSkills({ organizationId, userId, tx });
@@ -241,5 +255,5 @@ export const admitMember = async (
   if (audit !== null) {
     await audit.recordAuditEvent(tx, audit.event);
   }
-  return { status: "admitted", memberId };
+  return { status: "admitted", memberId, role };
 };

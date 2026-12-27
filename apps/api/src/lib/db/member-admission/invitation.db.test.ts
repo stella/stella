@@ -168,16 +168,82 @@ test("a person who accepts an invitation starts like every other new member", as
       ),
     ),
   ).toBe(0);
-  expect((await memberEntriesOf(firm)).at(-1)).toEqual({
-    userId: person.userId,
-    metadata: expect.objectContaining({
-      change: "member-added",
-      route: "invitation",
-      invitationId,
-      memberId: membership?.id,
+  expect((await memberEntriesOf(firm)).slice(1)).toEqual([
+    {
       userId: person.userId,
-    }),
+      metadata: expect.objectContaining({
+        change: "member-added",
+        route: "invitation",
+        memberId: membership?.id,
+        userId: person.userId,
+      }),
+    },
+    {
+      userId: person.userId,
+      metadata: expect.objectContaining({
+        change: "invitation-accepted",
+        invitationId,
+        memberId: membership?.id,
+        role: "admin",
+        memberRole: "admin",
+      }),
+    },
+  ]);
+});
+
+test("a member who accepts an invitation to a higher role keeps their role, and the answer and the log name both", async () => {
+  const firm = await createFirm();
+  const person = await signInHuman(`already-${unique()}@stella.dev`);
+  const invitationId = await invite(firm, {
+    email: person.email,
+    role: "admin",
   });
+  await getAuth().api.addMember({
+    body: {
+      organizationId: firm.organizationId,
+      userId: person.userId,
+      role: "member",
+    },
+    headers: firm.owner.headers(),
+  });
+
+  const accepted = await post(person, "organization/accept-invitation", {
+    invitationId,
+  });
+
+  expect(accepted.status).toBe(200);
+  expect(await accepted.json()).toMatchObject({
+    invitation: { role: "admin" },
+    member: { role: "member" },
+  });
+  expect(await statusOf(invitationId)).toBe("accepted");
+  expect((await membershipOf(firm, person.userId))?.role).toBe("member");
+  expect((await memberEntriesOf(firm)).at(-1)?.metadata).toMatchObject({
+    change: "invitation-accepted",
+    invitationId,
+    role: "admin",
+    memberRole: "member",
+  });
+});
+
+test("an invitation that was accepted, declined or cancelled can no longer be changed", async () => {
+  const firm = await createFirm();
+  const person = await signInHuman(`settled-${unique()}@stella.dev`);
+  const invitationId = await invite(firm, {
+    email: person.email,
+    role: "member",
+  });
+  const accepted = await post(person, "organization/accept-invitation", {
+    invitationId,
+  });
+  expect(accepted.status).toBe(200);
+
+  const cancelled = await post(firm.owner, "organization/cancel-invitation", {
+    invitationId,
+  });
+
+  expect(cancelled.status).toBe(400);
+  expect(await statusOf(invitationId)).toBe("accepted");
 });
 
 test("the audit log names who invited, invited again, cancelled and declined", async () => {
