@@ -698,6 +698,7 @@
       "moveOption": "Sposta (elimina l’originale)",
       "moved": "Spostato nella pratica",
       "noOtherMatters": "Nessun’altra pratica disponibile",
+      "notMovedCount": "{count, plural, one {# elemento non è stato spostato} many {# elementi non sono stati spostati} other {# elementi non sono stati spostati}}",
       "operation": "Operazione",
       "rootFolder": "(Cartella principale)",
       "sourceChanged": "L’elemento è cambiato durante lo spostamento. Riprova.",
@@ -705,10 +706,16 @@
       "sourceInUse": "L’elemento è attualmente in uso. Termina l’elaborazione, la modifica, la collaborazione o la firma, poi riprova.",
       "sourceListItem": "Questo elemento appartiene a un elenco e non può essere copiato né spostato. Crealo nell’elenco in cui ti serve.",
       "sourceReferenced": "Questo elemento è collegato a registrazioni del tempo o spese e non può essere spostato.",
+      "sourceUnavailable": "Questo elemento non può essere spostato ora. Puoi invece copiarlo.",
       "sourceVersionLimit": "Questo elemento ha troppe versioni o valori di campo per essere spostato.",
       "targetFolder": "Cartella di destinazione (facoltativa)",
       "targetMatter": "Pratica di destinazione",
-      "title": "Copia in una pratica"
+      "title": "Copia in una pratica",
+      "unsavedColleagueDraft": "{editorName} ha modifiche in «{documentName}» non salvate come versione. Chiedi di salvarle o scartarle, poi sposta di nuovo il documento.",
+      "unsavedOwnDesktopEdit": "Le tue modifiche a «{documentName}» fatte nell’app stella desktop non sono salvate come versione. Termina la modifica nell’app. Se non è possibile, carica la copia dal tuo computer come nuova versione e sposta il documento più tardi.",
+      "unsavedOwnDraft": "Hai modifiche in «{documentName}» non salvate come versione. Apri il documento, salvale o scartale, poi spostalo di nuovo.",
+      "unsavedRecoveryDraft": "«{documentName}» conserva una bozza salvata nella colonna «{columnName}», che non esiste nell’altra pratica. Aggiungi lì quella colonna di file, poi sposta di nuovo il documento.",
+      "unsavedSharedEdit": "«{documentName}» contiene modifiche condivise non salvate come versione. Apri il documento, salvale come versione, poi spostalo di nuovo."
     },
     "create": {
       "matterName": "Nome della pratica",

@@ -1,45 +1,70 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
 
-import { organization, user } from "@/api/db/auth-schema";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { compareCodeUnit } from "@stll/collation";
+import { sha256Hex } from "@stll/sha256/node";
+import { dbClock } from "@stll/test-kit/db";
+
+import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
+  bufferObjectCleanupIntents,
   desktopEditSessions,
   documentProcessingRuns,
   entities,
   entityVersions,
   expenses,
   fields,
+  folioCollabRoomRecords,
   folioCollabRooms,
+  ORGANIZATION_ACCESS_STATE,
+  organizationAccessStates,
   pdfSigningSessions,
   properties,
   timeEntries,
+  workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { AUTH_REJECTION_BODY } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
 import { generateVerificationCode } from "@/api/lib/document-reference";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import { createFileKey } from "@/api/lib/file-key";
+import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
+import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  scheduleDesktopEditCheckpointCleanup,
+  UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+} from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createCopyToWorkspace } from "./copy";
 import { copyFileObjects } from "./copy-utils";
+import { eligibleDrafts } from "./recovery-drafts/eligible";
 import { readVersionsHandler } from "./versions/list";
 
 const noAudit = async () => undefined;
@@ -72,13 +97,12 @@ beforeAll(
   },
   { timeout: 30_000 },
 );
+// After every test, so the clean-up does not grow with the number of cases.
+afterEach(async () => {
+  await deleteOrganizationsForTest(db, orgIds.splice(0));
+  await db.delete(user).where(inArray(user.id, userIds.splice(0)));
+});
 afterAll(async () => {
-  if (orgIds.length) {
-    await deleteOrganizationsForTest(db, orgIds);
-  }
-  if (userIds.length) {
-    await db.delete(user).where(inArray(user.id, userIds));
-  }
   await releaseTestDb();
 });
 
@@ -238,13 +262,14 @@ const seed = async (folder: boolean, older: OlderMatter = "source") => {
         "sourceFieldId" | "targetEntityId"
       >
     > = {},
+    role: "owner" | "member" = "owner",
   ) =>
     handler.handler(
       asTestRaw<Parameters<typeof handler.handler>[0]>({
         workspaceId: sourceWorkspaceId,
         user: { id: userId, email: `${userId}@example.test` },
         session: { activeOrganizationId: organizationId },
-        memberRole: sessionMemberRole("owner"),
+        memberRole: sessionMemberRole(role),
         body: {
           entityId: folder ? folderId : documentId,
           targetWorkspaceId,
@@ -441,6 +466,658 @@ test.each(Object.entries(removalBlockers))(
     }
   },
   30_000,
+);
+
+const HOUR_AGO = dbClock.fromNow(-3_600_000);
+const KEPT_TEXT = "kept text";
+
+/** An edit whose lock has ended while its saved text is in no version. */
+const leaveSavedDraft = async (
+  f: Fixture,
+  chosen: Partial<
+    Pick<
+      typeof desktopEditSessions.$inferInsert,
+      "baseVersionId" | "createdBy" | "onExpiry" | "propertyId" | "status"
+    >
+  > & { closedAt?: typeof HOUR_AGO } = {},
+) => {
+  const id = createSafeId<"desktopEditSession">();
+  const checkpointFileId = createSafeId<"userFile">();
+  await db.insert(desktopEditSessions).values({
+    id,
+    workspaceId: f.sourceWorkspaceId,
+    entityId: f.documentId,
+    propertyId: f.propertyId,
+    baseVersionId: f.currentVersionId,
+    createdBy: f.userId,
+    fileType: "docx",
+    fileName: "Source.docx",
+    checkpointFileId,
+    checkpointSha256Hex: sha256Hex(new TextEncoder().encode(KEPT_TEXT)),
+    checkpointSizeBytes: KEPT_TEXT.length,
+    checkpointUpdatedAt: HOUR_AGO,
+    onExpiry: "finalize",
+    sessionTokenHash: sha256Hex(new TextEncoder().encode(id)),
+    tokenExpiresAt: HOUR_AGO,
+    status: "open",
+    ...chosen,
+  });
+  return { id, checkpointFileId };
+};
+
+const addColleague = async () => {
+  const colleagueId = mintAuthProviderId<"user">();
+  await db.insert(user).values({
+    id: colleagueId,
+    name: "Colleague",
+    email: `${colleagueId}@example.test`,
+  });
+  userIds.push(colleagueId);
+  return colleagueId;
+};
+
+const addMember = async (f: Fixture, role: "owner" | "member" = "member") => {
+  const userId = await addColleague();
+  // An organization of several people needs one.
+  await db
+    .insert(organizationAccessStates)
+    .values({
+      organizationId: f.organizationId,
+      state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
+    })
+    .onConflictDoNothing();
+  await db.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId: f.organizationId,
+    userId,
+    role,
+    createdAt: HOUR_AGO,
+  });
+  return userId;
+};
+
+/** A shared edit nobody has been in for an hour, holding a stored state. */
+const leaveSharedEdit = async (
+  f: Fixture,
+  held: "unsaved" | "saved",
+  baseVersionId = f.currentVersionId,
+) => {
+  const snapshotFileId = createSafeId<"userFile">();
+  const wordFileId = createSafeId<"userFile">();
+  const scope = {
+    organizationId: f.organizationId,
+    workspaceId: f.sourceWorkspaceId,
+  };
+  const snapshotKey = createFileKey({
+    ...scope,
+    fileId: snapshotFileId,
+    mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+  });
+  const wordKey = createFileKey({
+    ...scope,
+    fileId: wordFileId,
+    mimeType: DOCX_MIME_TYPE,
+  });
+  const state = new TextEncoder().encode("edited together");
+  f.fake.put(
+    envBase.S3_BUCKET,
+    snapshotKey,
+    state,
+    FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+  );
+  f.fake.put(envBase.S3_BUCKET, wordKey, state, DOCX_MIME_TYPE);
+  await db.insert(folioCollabRooms).values({
+    id: createSafeId<"folioCollabRoom">(),
+    workspaceId: f.sourceWorkspaceId,
+    entityId: f.documentId,
+    propertyId: f.propertyId,
+    baseVersionId,
+    sourceVersionId: baseVersionId,
+    fileName: "Source.docx",
+    docxCheckpointFileId: wordFileId,
+    docxCheckpointUpdatedAt: HOUR_AGO,
+    lastActivityAt: HOUR_AGO,
+    savedSnapshotCut: {
+      versionId: baseVersionId,
+      sha256Hex: held === "saved" ? sha256Hex(state) : "e".repeat(64),
+    },
+    seedClaimedAt: HOUR_AGO,
+    seedClaimedBy: f.userId,
+    seededAt: HOUR_AGO,
+    seedState: "seeded",
+    yjsSnapshotFileId: snapshotFileId,
+    yjsSnapshotRevision: 1,
+    yjsSnapshotSizeBytes: state.byteLength,
+    yjsSnapshotUpdatedAt: HOUR_AGO,
+  });
+  return [snapshotKey, wordKey];
+};
+
+/** An idle shared edit whose changes are records, not a stored state. */
+const leaveRecordedEdit = async (
+  f: Fixture,
+  record: { type: "leased" | "sequenced" },
+) => {
+  const roomId = createSafeId<"folioCollabRoom">();
+  await db.insert(folioCollabRooms).values({
+    id: roomId,
+    workspaceId: f.sourceWorkspaceId,
+    entityId: f.documentId,
+    propertyId: f.propertyId,
+    authorityTerm: 1,
+    baseVersionId: f.currentVersionId,
+    sourceVersionId: f.currentVersionId,
+    fileName: "Source.docx",
+    docxCheckpointFileId: createSafeId<"userFile">(),
+    lastActivityAt: HOUR_AGO,
+    yjsSnapshotFileId: createSafeId<"userFile">(),
+  });
+  await db.insert(folioCollabRoomRecords).values({
+    roomId,
+    workspaceId: f.sourceWorkspaceId,
+    seq: 0,
+    term: 1,
+    record,
+  });
+};
+
+/** Run the clean-up as it will run once everything scheduled is due. */
+const cleanUpWhenDue = async (f: Fixture) => {
+  await db
+    .update(bufferObjectCleanupIntents)
+    .set({ nextAttemptAt: HOUR_AGO })
+    .where(eq(bufferObjectCleanupIntents.organizationId, f.organizationId));
+  await reconcileBufferObjectCleanupIntents({
+    // The scheduler runs it as the owner of the table, not as a member.
+    safeDb: asTestRaw<SafeDb>(async (run: (tx: unknown) => Promise<unknown>) =>
+      Result.ok(await db.transaction(run)),
+    ),
+    limit: 100,
+    deleteObject: async (key, signal) =>
+      await deleteOrganizationFileWithSignal(key, signal, { fileUsageDb }),
+  });
+};
+
+const unsavedText = {
+  "your draft on the current version": async (f: Fixture) => {
+    await leaveSavedDraft(f);
+    return named(f, { kind: "own-draft" });
+  },
+  "your draft on an older version": async (f: Fixture) => {
+    await leaveSavedDraft(f, { baseVersionId: f.firstVersionId });
+    return named(f, { kind: "own-draft" });
+  },
+  "your Word edit past its lock": async (f: Fixture) => {
+    await leaveSavedDraft(f, { onExpiry: "expire" });
+    return named(f, { kind: "own-desktop-edit" });
+  },
+  "a shared edit kept as records": async (f: Fixture) => {
+    await leaveRecordedEdit(f, { type: "sequenced" });
+    return { code: "entity_transfer_unavailable" };
+  },
+  "a colleague's draft": async (f: Fixture) => {
+    await leaveSavedDraft(f, { createdBy: await addMember(f) });
+    return named(f, { kind: "colleague-draft", editorName: "Colleague" });
+  },
+  "a draft of someone who is no longer a member": async (f: Fixture) => {
+    await leaveSavedDraft(f, { createdBy: await addColleague() });
+    return named(f, { kind: "colleague-draft", editorName: null });
+  },
+  "a shared edit nobody is in": async (f: Fixture) => {
+    await leaveSharedEdit(f, "unsaved");
+    return named(f, { kind: "shared-edit" });
+  },
+  "a shared edit of an older version": async (f: Fixture) => {
+    await leaveSharedEdit(f, "unsaved", f.firstVersionId);
+    return { code: "entity_transfer_unavailable" };
+  },
+};
+
+const named = (
+  f: Fixture,
+  text: { kind: string; editorName?: string | null },
+) => ({
+  code: "entity_transfer_unsaved_text",
+  unsavedText: {
+    ...text,
+    documentName: "Original.txt",
+    entityId: f.documentId,
+  },
+});
+
+test.each(
+  Object.entries(unsavedText).flatMap(([text, leave]) =>
+    ([false, true] as const).map((folder) => ({
+      folder,
+      leave,
+      moved: folder ? "folder" : "document",
+      text,
+    })),
+  ),
+)(
+  "a $moved stays whole where it is while $text holds text that is in no version",
+  async ({ folder, leave }) => {
+    const f = await seed(folder);
+    try {
+      const response = await leave(f);
+      const before = await sourceState(f);
+      expect(await f.run(true)).toMatchObject({ code: 409, response });
+      expect(await sourceState(f)).toEqual(before);
+      expect(f.fake.requests.filter(({ method }) => method === "COPY")).toEqual(
+        [],
+      );
+      expect(
+        await db.$count(
+          entities,
+          eq(entities.workspaceId, f.targetWorkspaceId),
+        ),
+      ).toBe(0);
+      expect(await f.run(false)).toHaveProperty("entityId");
+    } finally {
+      f.fake.stop();
+    }
+  },
+);
+
+test("a document moves once its shared edit is saved in a version, and what the edit stored is cleaned up", async () => {
+  const f = await seed(false);
+  try {
+    const storedKeys = await leaveSharedEdit(f, "saved");
+    expect(await f.run(true)).toHaveProperty("entityId");
+    expect(
+      await db.$count(
+        folioCollabRooms,
+        eq(folioCollabRooms.workspaceId, f.sourceWorkspaceId),
+      ),
+    ).toBe(0);
+    const cleanups = await db
+      .select({
+        objectKey: bufferObjectCleanupIntents.objectKey,
+        status: bufferObjectCleanupIntents.status,
+      })
+      .from(bufferObjectCleanupIntents)
+      .where(eq(bufferObjectCleanupIntents.organizationId, f.organizationId));
+    expect(
+      cleanups.toSorted((a, b) => compareCodeUnit(a.objectKey, b.objectKey)),
+    ).toEqual(
+      storedKeys.toSorted(compareCodeUnit).map((objectKey) => ({
+        objectKey,
+        status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+      })),
+    );
+    await cleanUpWhenDue(f);
+    expect(
+      [...f.fake.objects.keys()].filter((key) =>
+        key.includes(f.sourceWorkspaceId),
+      ),
+    ).toEqual([]);
+  } finally {
+    f.fake.stop();
+  }
+});
+
+test("a document moves when its shared edit only reserved ids", async () => {
+  const f = await seed(false);
+  try {
+    await leaveRecordedEdit(f, { type: "leased" });
+    expect(await f.run(true)).toHaveProperty("entityId");
+  } finally {
+    f.fake.stop();
+  }
+});
+
+test.each([
+  { folder: false, deleteSource: true },
+  { folder: true, deleteSource: true },
+  { folder: false, deleteSource: false },
+])(
+  "nothing without files goes into a matter archived since the request (folder: $folder, move: $deleteSource)",
+  async ({ folder, deleteSource }) => {
+    const f = await seed(folder);
+    try {
+      await db
+        .delete(fields)
+        .where(eq(fields.workspaceId, f.sourceWorkspaceId));
+      await db
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.archived })
+        .where(eq(workspaces.id, f.targetWorkspaceId));
+      const before = await sourceState(f);
+      expect(await f.run(deleteSource)).toMatchObject({
+        code: 404,
+        response: { message: "Target workspace not found" },
+      });
+      expect(await sourceState(f)).toEqual(before);
+      expect(
+        await db.$count(
+          entities,
+          eq(entities.workspaceId, f.targetWorkspaceId),
+        ),
+      ).toBe(0);
+    } finally {
+      f.fake.stop();
+    }
+  },
+);
+
+const archiveSource = async (f: Fixture) => {
+  await db
+    .update(workspaces)
+    .set({ status: WORKSPACE_STATUS.archived })
+    .where(eq(workspaces.id, f.sourceWorkspaceId));
+};
+
+/** What the matter's own gate answers before a request reaches the move. */
+const MATTER_NOT_FOUND = {
+  code: 404,
+  response: AUTH_REJECTION_BODY[404],
+};
+
+test.each([
+  { files: "without files", folder: false },
+  { files: "with files", folder: false },
+  { files: "with files", folder: true },
+])(
+  "a move $files out of a matter already archived is refused as the matter's gate does (folder: $folder)",
+  async ({ files, folder }) => {
+    const f = await seed(folder);
+    try {
+      if (files === "without files") {
+        await db
+          .delete(fields)
+          .where(eq(fields.workspaceId, f.sourceWorkspaceId));
+      }
+      await archiveSource(f);
+      const before = await sourceState(f);
+      expect(await f.run(true)).toMatchObject(MATTER_NOT_FOUND);
+      expect(await sourceState(f)).toEqual(before);
+    } finally {
+      f.fake.stop();
+    }
+  },
+);
+
+test("a matter archived while the files are copied keeps its document", async () => {
+  const f = await seed(false);
+  const hold = f.fake.holdNext({
+    method: "COPY",
+    keyIncludes: f.targetWorkspaceId,
+  });
+  const moving = f.run(true);
+  try {
+    await Promise.race([
+      hold.reached,
+      moving.then(() => {
+        throw new TypeError("Transfer settled before storage barrier");
+      }),
+    ]);
+    await archiveSource(f);
+    const before = await sourceState(f);
+    hold.release();
+    expect(await moving).toMatchObject(MATTER_NOT_FOUND);
+    expect(await sourceState(f)).toEqual(before);
+    expect(
+      await db.$count(entities, eq(entities.workspaceId, f.targetWorkspaceId)),
+    ).toBe(0);
+    expect(
+      [...f.fake.objects.keys()].filter((key) =>
+        key.includes(f.targetWorkspaceId),
+      ),
+    ).toEqual([]);
+  } finally {
+    hold.release();
+    await moving;
+    f.fake.stop();
+  }
+});
+
+test("text saved while the files are copied keeps the document where it is", async () => {
+  const f = await seed(false);
+  const hold = f.fake.holdNext({
+    method: "COPY",
+    keyIncludes: f.targetWorkspaceId,
+  });
+  const moving = f.run(true);
+  try {
+    await Promise.race([
+      hold.reached,
+      moving.then(() => {
+        throw new TypeError("Transfer settled before storage barrier");
+      }),
+    ]);
+    const draft = await leaveSavedDraft(f);
+    const before = await sourceState(f);
+    hold.release();
+    expect(await moving).toMatchObject({
+      code: 409,
+      response: { code: "entity_transfer_unsaved_text" },
+    });
+    expect(await sourceState(f)).toEqual(before);
+    expect(
+      await db.$count(
+        desktopEditSessions,
+        eq(desktopEditSessions.id, draft.id),
+      ),
+    ).toBe(1);
+    expect(
+      [...f.fake.objects.keys()].filter((key) =>
+        key.includes(f.targetWorkspaceId),
+      ),
+    ).toEqual([]);
+  } finally {
+    hold.release();
+    await moving;
+    f.fake.stop();
+  }
+});
+
+/** A colleague lost access an hour ago; their saved text is kept for recovery. */
+const keepRecoveryDraft = async (
+  f: Fixture,
+  propertyId: SafeId<"property"> = f.propertyId,
+) => {
+  const draft = await leaveSavedDraft(f, {
+    closedAt: HOUR_AGO,
+    createdBy: await addColleague(),
+    propertyId,
+    status: "revoked",
+  });
+  const [stored] = await db
+    .select({ closedAt: desktopEditSessions.closedAt })
+    .from(desktopEditSessions)
+    .where(eq(desktopEditSessions.id, draft.id));
+  const closedAt = stored?.closedAt ?? panic("The kept draft is not closed");
+  const objectKey = createFileKey({
+    fileId: draft.checkpointFileId,
+    mimeType: DOCX_MIME_TYPE,
+    organizationId: f.organizationId,
+    workspaceId: f.sourceWorkspaceId,
+  });
+  f.fake.put(envBase.S3_BUCKET, objectKey, KEPT_TEXT, DOCX_MIME_TYPE);
+  await db.transaction(async (tx) => {
+    await scheduleDesktopEditCheckpointCleanup(testTransaction(tx), {
+      now: closedAt,
+      sessions: [
+        {
+          checkpointFileId: draft.checkpointFileId,
+          checkpointSizeBytes: KEPT_TEXT.length,
+          fileType: "docx",
+          organizationId: f.organizationId,
+          workspaceId: f.sourceWorkspaceId,
+        },
+      ],
+    });
+  });
+  return { ...draft, closedAt, objectKey };
+};
+
+test.each([false, true])(
+  "a draft kept for recovery travels with its document and ends on the same day (folder: %p)",
+  async (folder) => {
+    const f = await seed(folder);
+    try {
+      const draft = await keepRecoveryDraft(f);
+      const moved = await f.run(true);
+      expect(moved).toHaveProperty("entityId");
+      const [carried] = await db
+        .select()
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.id, draft.id));
+      expect(carried).toMatchObject({
+        workspaceId: f.targetWorkspaceId,
+        status: "revoked",
+        closedAt: draft.closedAt,
+      });
+      const { baseVersionId, checkpointFileId, entityId, propertyId } =
+        carried ?? panic("The draft was removed");
+      expect(
+        await db
+          .select({ name: entities.name })
+          .from(entities)
+          .innerJoin(entityVersions, eq(entityVersions.entityId, entities.id))
+          .innerJoin(fields, eq(fields.entityVersionId, entityVersions.id))
+          .where(
+            and(
+              eq(entities.id, entityId),
+              eq(entityVersions.id, baseVersionId),
+              eq(entityVersions.versionNumber, 2),
+              eq(fields.propertyId, propertyId),
+            ),
+          ),
+      ).toEqual([{ name: "Original.txt" }]);
+
+      const copiedKey = createFileKey({
+        fileId: checkpointFileId,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.targetWorkspaceId,
+      });
+      const copied =
+        f.fake.objects.get(`${envBase.S3_BUCKET}/${copiedKey}`) ??
+        panic("The kept text was not copied");
+      expect(sha256Hex(copied.bytes)).toBe(
+        carried?.checkpointSha256Hex ?? "no digest",
+      );
+      const cleanups = await db
+        .select({
+          objectKey: bufferObjectCleanupIntents.objectKey,
+          nextAttemptAt: bufferObjectCleanupIntents.nextAttemptAt,
+          status: bufferObjectCleanupIntents.status,
+        })
+        .from(bufferObjectCleanupIntents)
+        .where(eq(bufferObjectCleanupIntents.organizationId, f.organizationId));
+      const end = {
+        nextAttemptAt: new Date(
+          draft.closedAt.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+        ),
+        status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+      };
+      expect(
+        cleanups.toSorted((a, b) => compareCodeUnit(a.objectKey, b.objectKey)),
+      ).toEqual(
+        [draft.objectKey, copiedKey]
+          .toSorted(compareCodeUnit)
+          .map((objectKey) => ({ objectKey, ...end })),
+      );
+      await cleanUpWhenDue(f);
+      const left = [...f.fake.objects.keys()];
+      expect(
+        [draft.objectKey, copiedKey].filter((objectKey) =>
+          left.some((key) => key.endsWith(objectKey)),
+        ),
+      ).toEqual([]);
+    } finally {
+      f.fake.stop();
+    }
+  },
+);
+
+test("the target matter alone decides who may recover a draft that travelled", async () => {
+  const f = await seed(false);
+  try {
+    const draft = await keepRecoveryDraft(f);
+    const join = async (
+      role: "owner" | "member",
+      workspaceId: SafeId<"workspace">,
+    ) => {
+      const userId = await addMember(f, role);
+      await db.insert(workspaceMembers).values({ workspaceId, userId });
+      return userId;
+    };
+    const sourceOwner = await join("owner", f.sourceWorkspaceId);
+    const targetOwner = await join("owner", f.targetWorkspaceId);
+    const targetMember = await join("member", f.targetWorkspaceId);
+    const recoverable = async (
+      userId: SafeId<"user">,
+      workspaceId: SafeId<"workspace">,
+      entityId: SafeId<"entity">,
+    ) =>
+      await db.transaction(async (tx) =>
+        (
+          await eligibleDrafts(testTransaction(tx), {
+            entityId,
+            organizationId: f.organizationId,
+            userId,
+            workspaceId,
+          })
+        ).map(({ id }) => id),
+      );
+    const before = [f.sourceWorkspaceId, f.documentId] as const;
+    expect(await recoverable(sourceOwner, ...before)).toEqual([draft.id]);
+    expect(await recoverable(targetOwner, ...before)).toEqual([]);
+
+    expect(await f.run(true)).toHaveProperty("entityId");
+    const [carried] = await db
+      .select({ entityId: desktopEditSessions.entityId })
+      .from(desktopEditSessions)
+      .where(eq(desktopEditSessions.id, draft.id));
+    const after = [
+      f.targetWorkspaceId,
+      carried?.entityId ?? panic("The draft was removed"),
+    ] as const;
+    expect(await recoverable(targetOwner, ...after)).toEqual([draft.id]);
+    expect(await recoverable(sourceOwner, ...after)).toEqual([]);
+    expect(await recoverable(targetMember, ...after)).toEqual([]);
+    expect(await recoverable(sourceOwner, ...before)).toEqual([]);
+  } finally {
+    f.fake.stop();
+  }
+});
+
+test.each([
+  { role: "owner" as const, code: "entity_transfer_unsaved_text" },
+  { role: "member" as const, code: "entity_transfer_unavailable" },
+])(
+  "only someone who may recover drafts learns that one has no column to go to ($role)",
+  async ({ role, code }) => {
+    const f = await seed(false);
+    try {
+      const propertyId = createSafeId<"property">();
+      await db.insert(properties).values({
+        id: propertyId,
+        workspaceId: f.sourceWorkspaceId,
+        name: "Signed copy",
+        content: { type: "file", version: 1 },
+        tool: { type: "manual-input", version: 1 },
+        status: "fresh",
+        kinds: ["document"],
+      });
+      const { id } = await keepRecoveryDraft(f, propertyId);
+      const before = await sourceState(f);
+      const refused = await f.run(true, {}, role);
+      expect(refused).toMatchObject({ code: 409, response: { code } });
+      expect(JSON.stringify(refused).includes("Signed copy")).toBe(
+        role === "owner",
+      );
+      expect(JSON.stringify(refused).includes("draft")).toBe(role === "owner");
+      expect(await sourceState(f)).toEqual(before);
+      expect(
+        await db.$count(desktopEditSessions, eq(desktopEditSessions.id, id)),
+      ).toBe(1);
+    } finally {
+      f.fake.stop();
+    }
+  },
 );
 
 test.each(["desktop", "signing"] as const)(

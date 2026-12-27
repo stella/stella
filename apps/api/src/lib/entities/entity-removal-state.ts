@@ -17,6 +17,16 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { livePdfSigningSessionPredicates } from "@/api/lib/files/pdf-signing/session-predicates";
 import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
 
+/** Someone or something is working on the document; it ends by itself. */
+export const entityInUseRefusal = () =>
+  new HandlerError({
+    status: 409,
+    code: "entity_transfer_source_in_use",
+    retryable: true,
+    message:
+      "Wait for document processing, editing, collaboration, or signing to finish before moving",
+  });
+
 type EntityRemovalStateOptions = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
@@ -46,16 +56,7 @@ export const validateEntityRemovalState = async ({
       ),
     )
     .limit(1);
-  const inUse = () =>
-    Result.err(
-      new HandlerError({
-        status: 409,
-        code: "entity_transfer_source_in_use",
-        retryable: true,
-        message:
-          "Wait for document processing, editing, collaboration, or signing to finish before moving",
-      }),
-    );
+  const inUse = () => Result.err(entityInUseRefusal());
   // Deletion owns cancellation and stored-room cleanup; a transfer cannot
   // carry those states, so its stricter refusal is deliberately separate.
   if (operation === "delete") {

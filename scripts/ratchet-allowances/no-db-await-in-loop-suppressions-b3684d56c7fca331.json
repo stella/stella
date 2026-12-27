@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/folio-collab-rooms.ts",
+  "delta": 3,
+  "reason": "The loops visit only the documents of one move that were edited together. The stored state of a room can be large, so it is read one document at a time instead of all at once."
+}
