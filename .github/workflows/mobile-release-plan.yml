@@ -189,7 +189,6 @@ jobs:
           bun-version-file: "package.json"
 
       - name: Install dependencies
-        timeout-minutes: 10
         uses: ./.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
@@ -202,6 +201,7 @@ jobs:
         run: bunx --bun expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/dist"
 
       - name: Start them in the app's engine
+        timeout-minutes: 20
         uses: ./.github/actions/mobile-bundle-start
         with:
           dist: ${{ runner.temp }}/dist

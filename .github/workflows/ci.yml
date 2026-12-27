@@ -5308,6 +5308,7 @@ jobs:
         run: bun --filter @stll/mobile build
 
       - name: Start the phone bundles in the app's engine
+        timeout-minutes: 20
         uses: $/.github/actions/mobile-bundle-start
         with:
           dist: apps/mobile/dist
