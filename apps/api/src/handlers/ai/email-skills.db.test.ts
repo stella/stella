@@ -1,10 +1,11 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { EMAIL_SKILL_REFUSAL_CODE } from "@stll/api-contract/outlook-ai-codes";
 
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import { createAskEmail } from "@/api/handlers/ai/ask-email";
 import { loadEmailSkill } from "@/api/handlers/ai/email-skill";
 import listEmailSkills from "@/api/handlers/ai/email-skills";
 import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
@@ -17,6 +18,8 @@ import {
   insertTestSkill,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { emailSkillsScalingScenario } from "@/api/tests/read-scaling/email-skills";
 import { readScalingViolations } from "@/api/tests/read-scaling/measurement";
 import {
@@ -219,6 +222,53 @@ describe("the skills the add-in lists", () => {
 });
 
 describe("a skill picked for an email", () => {
+  test("a matter skill searches documents only for a typed question", async () => {
+    const workspaceId = ids.wsA1;
+    const getWorkspaceAccess: ListContext["getWorkspaceAccess"] = async (id) =>
+      id === workspaceId ? { id, status: "active" } : null;
+    const menu = await listEmailSkills.handler({
+      ...context(),
+      getWorkspaceAccess,
+      query: { workspaceId },
+    });
+    const skill =
+      "skills" in menu
+        ? menu.skills.find((row) => row.slug === "of-the-matter")?.chat.id
+        : undefined;
+    if (!skill) {
+      return panic("Expected a selectable matter skill");
+    }
+    const queries: string[] = [];
+    const ask = createAskEmail(
+      () => ({
+        ...cloudOnlyCompletionDeps(),
+        generateText: async () => await Promise.resolve("Reviewed."),
+      }),
+      async ({ query }) => {
+        queries.push(query);
+        return await Promise.resolve(Result.ok([]));
+      },
+    );
+    const run = async (question: string) =>
+      await ask.handler({
+        ...skillHandlerContext<Parameters<typeof ask.handler>[0]>({
+          organizationId: ids.orgA,
+          testDb,
+          userId: ids.userA1,
+          workspaceIds: [workspaceId],
+          body: { question, originalBody: "Can we sign?", skill, workspaceId },
+        }),
+        getWorkspaceAccess,
+        modelAdmission: testModelAdmission(ids.orgA, "email.ask"),
+      });
+    expect(await run("")).toMatchObject({ answer: "Reviewed." });
+    expect(queries).toEqual([]);
+    expect(await run("When can we sign?")).toMatchObject({
+      answer: "Reviewed.",
+    });
+    expect(queries).toEqual(["When can we sign?"]);
+  });
+
   test("loads and is recorded as read", async () => {
     const { events, result } = await load("plain");
 

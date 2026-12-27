@@ -117,7 +117,10 @@ export const citedSources = (
  * through the search summary's own retrieval and the caller's access, travel
  * with the email and the answer cites them.
  */
-export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
+export const createAskEmail = (
+  completionDeps?: EmailCompletionDeps,
+  search = loadMatterSearchContexts,
+) =>
   createSafeRootHandler(
     config,
     async function* ({
@@ -165,7 +168,7 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
         // The search applies the caller's token scopes: a token without matter
         // read access finds no documents, and the answer reads the email alone.
         const contexts = yield* Result.await(
-          loadMatterSearchContexts({
+          search({
             accessibleWorkspaceIds: [workspaceId],
             grantedScopes: session.grantedScopes,
             organizationId,
