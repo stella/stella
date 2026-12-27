@@ -11,12 +11,13 @@
  * organization's AI settings, and the run state and queue Redis holds.
  */
 
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { spyOn } from "bun:test";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import * as concurrency from "@stll/concurrency";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -47,6 +48,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
+import * as findingWrite from "@/api/lib/document-review/finding-write";
 import { openPlaybookRun } from "@/api/lib/document-review/open-playbook-run";
 import { readDocumentReviewRunDetail } from "@/api/lib/document-review/read-run-detail";
 import { referenceGradeSchema } from "@/api/lib/document-review/reference-grade";
@@ -639,11 +641,14 @@ export type BatchOrder = {
 
 type TestClient = ReturnType<GatedTestClientScope["openClient"]>;
 
+type Written = { findings: boolean; failure: boolean };
+
 type OrderedDatabaseOptions = {
   db: GatedTestDb;
   observer: TestClient;
   runId: SafeId<"documentReviewRun">;
   order: BatchOrder;
+  executor: DocumentReviewRunExecutor;
 };
 
 const readProgress = async (
@@ -661,6 +666,17 @@ const readProgress = async (
       .where(eq(documentReviewRuns.id, runId))
   ).at(0) ?? panic("The run under review is gone");
 
+/** A batch another one waited for ended without doing its work. */
+class BatchOrderError extends TaggedError("BatchOrderError")<{
+  message: string;
+}> {}
+
+/** How a batch ended, and what it compared where that is known. */
+type EndedBatch = { positions?: readonly ReviewPosition[]; how: string };
+
+const howItFailed = (error: unknown): string =>
+  `it failed with "${error instanceof Error ? error.message : String(error)}"`;
+
 /** The executor's database, with every commit observed and findings committed
  *  in the order the review asks for. */
 const orderedDatabase = ({
@@ -668,11 +684,16 @@ const orderedDatabase = ({
   observer,
   runId,
   order,
+  executor,
 }: OrderedDatabaseOptions) => {
   const seen: Progress[] = [];
   let batches = 0;
   let nextBatchReady = false;
-  const firstBatch = Promise.withResolvers<undefined>();
+  let isFirstBatchIn = false;
+  let isAwaited = false;
+  let failedFirst = false;
+  let failure: BatchOrderError | null = null;
+  let nextBatchEnd: string | null = null;
   let queue = Promise.resolve();
   let afterFirstBatch = Promise.resolve();
   let observed = Promise.resolve();
@@ -686,20 +707,41 @@ const orderedDatabase = ({
     await observed;
   };
 
-  const isBatch = async (tx: DriverTransaction): Promise<boolean> => {
-    const rows = await testTransaction(tx).execute<{ wrote: boolean }>(
+  const failOrder = (message: string): BatchOrderError => {
+    failure ??= new BatchOrderError({ message });
+    return failure;
+  };
+
+  /** Told of every batch that can do no more, so that what waits for one ends
+   *  with it. Before the first batch is in, only that one can be unnamed: the
+   *  others wait for it. */
+  const batchEnded = ({ positions, how }: EndedBatch): void => {
+    const isFirst = positions?.includes(order.first) ?? batches === 0;
+    const named = positions?.join(", ") ?? "of the inspector";
+    if (!isFirst) {
+      nextBatchEnd ??= `The batch after the first (${named}) ended without writing or waiting: ${how}`;
+    } else if (batches === 0) {
+      failOrder(
+        `The first batch (${order.first}) ended without writing: ${how}`,
+      );
+    }
+  };
+
+  /** Whether the transaction wrote findings, or that the review failed. */
+  const writtenBy = async (tx: DriverTransaction): Promise<Written> => {
+    const rows = await testTransaction(tx).execute<Written>(
       sql`SELECT EXISTS (
         SELECT 1 FROM ${documentReviewFindings}
         WHERE ${documentReviewFindings.runId} = ${runId}
           AND ${documentReviewFindings}.xmin = pg_current_xact_id_if_assigned()::xid
-      ) OR EXISTS (
+      ) AS findings, EXISTS (
         SELECT 1 FROM ${documentReviewRuns}
         WHERE ${documentReviewRuns.id} = ${runId}
           AND ${documentReviewRuns.status} = 'failed'
           AND ${documentReviewRuns}.xmin = pg_current_xact_id_if_assigned()::xid
-      ) AS wrote`,
+      ) AS failure`,
     );
-    return rows.at(0)?.wrote ?? panic("The transaction answered nothing");
+    return rows.at(0) ?? panic("The transaction answered nothing");
   };
 
   const holdForNextBatch = async (tx: DriverTransaction): Promise<void> => {
@@ -710,29 +752,50 @@ const orderedDatabase = ({
     await waitForExternalState({
       description: "the next batch does its work or waits on the first",
       timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
-      read: async () =>
-        nextBatchReady || (await isBlockingAny(observer.sql, pid)),
+      read: async () => {
+        if (nextBatchReady || (await isBlockingAny(observer.sql, pid))) {
+          return true;
+        }
+        if (nextBatchEnd !== null) {
+          throw failOrder(nextBatchEnd);
+        }
+        return false;
+      },
     });
   };
 
   const transact: DriverRlsDatabase["transaction"] = async (run) => {
+    let wasFirstBatch = false;
     const committed = db.transaction(async (tx) => {
       const answer = await run(tx);
-      if (!(await isBatch(tx))) {
+      const written = await writtenBy(tx);
+      if (!written.findings && !written.failure) {
         return { answer, isFirstBatch: false };
       }
       batches += 1;
       const isFirstBatch = batches === 1;
+      wasFirstBatch = isFirstBatch;
       nextBatchReady = !isFirstBatch;
-      if (isFirstBatch && order.type === "overlap") {
-        firstBatch.resolve(undefined);
+      // A batch of the table may fail the run itself. The inspector fails it
+      // only after its batches, so one that failed first had none.
+      if (
+        isFirstBatch &&
+        !written.findings &&
+        executor === DOCUMENT_REVIEW_RUN_EXECUTOR.WORKER
+      ) {
+        failedFirst = true;
+      } else if (isFirstBatch && order.type === "overlap" && failure === null) {
+        isFirstBatchIn = true;
         await holdForNextBatch(tx);
       }
       return { answer, isFirstBatch };
     });
-    // A batch that cannot be written must fail the review, not hang it.
-    committed.catch(() => {
-      firstBatch.resolve(undefined);
+    committed.catch((error: unknown) => {
+      if (wasFirstBatch) {
+        failOrder(
+          `The first batch (${order.first}) was not committed: ${howItFailed(error)}`,
+        );
+      }
     });
     const { answer, isFirstBatch } = await committed;
     await observe();
@@ -741,7 +804,7 @@ const orderedDatabase = ({
       // with `afterFirstBatch` for the caller and the review goes on.
       afterFirstBatch = order.afterFirstBatch(runId);
       await Promise.allSettled([afterFirstBatch]);
-      firstBatch.resolve(undefined);
+      isFirstBatchIn = true;
     }
     return answer;
   };
@@ -765,10 +828,50 @@ const orderedDatabase = ({
   return {
     database: applicationRoleDatabase(database),
     seen,
-    firstBatch: firstBatch.promise,
-    /** Settles as what happened after the first batch did. */
-    settleAfterFirstBatch: async () => {
+    batchEnded,
+    firstBatchIsIn: async () => {
+      isAwaited = true;
+      await waitForExternalState({
+        description: `the first batch (${order.first}) is in`,
+        timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
+        read: () => {
+          if (failedFirst) {
+            throw failOrder(
+              `The first batch (${order.first}) never came: the review failed before it`,
+            );
+          }
+          if (failure !== null) {
+            throw failure;
+          }
+          return isFirstBatchIn;
+        },
+        onTimeout: () => {
+          throw failOrder(
+            `The first batch (${order.first}) was not in after ${API_TEST_WAIT_TIMEOUT_MS} ms: ${batches === 0 ? "it neither wrote nor failed" : "it wrote, but what follows it has not ended"}; last seen ${JSON.stringify(seen.at(-1) ?? "nothing")}`,
+          );
+        },
+      });
+    },
+    /** Carries the review out. Fails if a batch waited for one that never
+     *  came, whatever the executor made of that, and as what happened after
+     *  the first batch did. */
+    carryOut: async (review: () => Promise<void>): Promise<void> => {
+      const carriedOut = await Result.tryPromise({
+        try: review,
+        catch: (cause) => cause,
+      });
+      if (isAwaited && (batches === 0 || failedFirst)) {
+        failOrder(
+          `The first batch (${order.first}) never came: the review ${failedFirst ? "failed" : "ended"} before it`,
+        );
+      }
+      if (failure !== null) {
+        throw failure;
+      }
       await afterFirstBatch;
+      if (Result.isError(carriedOut)) {
+        throw carriedOut.error;
+      }
     },
   };
 };
@@ -899,20 +1002,41 @@ type RunningReview = {
   referencePositionId: string;
   referenceFieldId: SafeId<"field">;
   /** The position whose batch every other comparison waits for. */
-  firstBatch: { position: ReviewPosition; isIn: Promise<undefined> } | null;
+  firstBatch: { position: ReviewPosition; isIn: () => Promise<void> } | null;
+  batchEnded: (batch: EndedBatch) => void;
+};
+
+/** Parts of what the histories seeded could not be removed. */
+class ReviewDeskError extends TaggedError("ReviewDeskError")<{
+  message: string;
+  cause: readonly unknown[];
+}> {}
+
+type SeededHistory = {
+  organizationId: SafeId<"organization">;
+  userIds: readonly SafeId<"user">[];
 };
 
 type ReviewDesk = {
   db: GatedTestDb;
   observer: TestClient;
   /** What the histories seeded, to be removed at the end. */
-  organizationIds: SafeId<"organization">[];
-  userIds: SafeId<"user">[];
+  seeded: SeededHistory[];
   runState: ReturnType<typeof heldRunStates>["store"];
   review: { running: RunningReview | null };
 };
 
 export type ReviewWorld = Awaited<ReturnType<typeof openReviewWorld>>;
+
+/** The positions a table batch compares with the rules; none for any other. */
+const verdictPositions = (batch: unknown): RulePosition[] => {
+  const planned = JSON.stringify(batch);
+  return planned.includes('"playbook-verdict"')
+    ? RULE_POSITIONS.filter((position) =>
+        planned.includes(RULE_TEXTS[position].ideal),
+      )
+    : [];
+};
 
 /** Puts the scripted model and the held run state in place of the real ones. */
 const installScriptedModel = ({
@@ -930,6 +1054,8 @@ const installScriptedModel = ({
   ) => await answerQuestions(running().script)(options);
   const timeLimits: TimeLimits = new WeakMap();
   const { computeVerdictBatch } = verdictEngine;
+  const { drainFanOut } = concurrency;
+  const { writeReviewFindingBatch } = findingWrite;
 
   return [
     spyOn(rootRunStateStore, "getRootWorkflowRunStateStore").mockReturnValue(
@@ -960,6 +1086,53 @@ const installScriptedModel = ({
           generateWorkflowData: generateAnswers,
         }),
     ),
+    // The table's batches: each is one operation of a level, however it ends.
+    spyOn(concurrency, "drainFanOut").mockImplementation(
+      async (fanOut) =>
+        await drainFanOut({
+          ...fanOut,
+          operation: async (batch, signal) => {
+            const positions = verdictPositions(batch);
+            const outcome = await Result.tryPromise({
+              try: async () => await fanOut.operation(batch, signal),
+              catch: (cause) => cause,
+            });
+            if (positions.length > 0) {
+              review.running?.batchEnded({
+                positions,
+                how: Result.isError(outcome)
+                  ? howItFailed(outcome.error)
+                  : "its job returned",
+              });
+            }
+            if (Result.isError(outcome)) {
+              throw outcome.error;
+            }
+            return outcome.value;
+          },
+        }),
+    ),
+    // The inspector's: each ends in one write, or fails the review.
+    spyOn(findingWrite, "writeReviewFindingBatch").mockImplementation(
+      async (args) => {
+        const written = await Result.tryPromise({
+          try: async () => await writeReviewFindingBatch(args),
+          catch: (cause) => cause,
+        });
+        const isInspector =
+          args.executor === DOCUMENT_REVIEW_RUN_EXECUTOR.WORKER;
+        if (Result.isError(written)) {
+          if (isInspector) {
+            running().batchEnded({ how: howItFailed(written.error) });
+          }
+          throw written.error;
+        }
+        if (isInspector && args.rows.length === 0) {
+          running().batchEnded({ how: "it had no finding to write" });
+        }
+        return written.value;
+      },
+    ),
     // Each batch keeps the limits the table gives it, and gets one more that
     // the script ends, so that no clock decides which comparison runs out.
     spyOn(verdictEngine, "computeVerdictBatch").mockImplementation(
@@ -981,7 +1154,7 @@ const installScriptedModel = ({
             firstBatch !== null &&
             !comparedPositions(request).includes(firstBatch.position)
           ) {
-            await firstBatch.isIn;
+            await firstBatch.isIn();
           }
           return v.parse(
             request.outputSchema,
@@ -1022,42 +1195,83 @@ export const withReviewDesk = async (
   const desk: ReviewDesk = {
     db,
     observer: openClient(),
-    organizationIds: [],
-    userIds: [],
+    seeded: [],
     runState: heldRunStates().store,
     review: { running: null },
   };
   const spies: { mockRestore: () => void }[] = [];
 
-  try {
-    spies.push(...installScriptedModel(desk));
-    await run(async () => await openReviewWorld(desk));
-  } finally {
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-    // A column another one reads from cannot be removed before it.
-    await db
-      .delete(propertyDependencies)
-      .where(
-        inArray(
-          propertyDependencies.workspaceId,
-          db
-            .select({ id: workspaces.id })
-            .from(workspaces)
-            .where(inArray(workspaces.organizationId, desk.organizationIds)),
-        ),
-      );
-    await deleteOrganizationsForTest(db, desk.organizationIds);
-    await db.delete(user).where(inArray(user.id, desk.userIds));
+  const lived = await Result.tryPromise({
+    try: async () => {
+      spies.push(...installScriptedModel(desk));
+      await run(async () => await openReviewWorld(desk));
+    },
+    catch: (cause) => cause,
+  });
+  for (const spy of spies) {
+    spy.mockRestore();
   }
+  const failures: unknown[] = [];
+  for (const history of desk.seeded) {
+    failures.push(...(await removeHistory(db, history)));
+  }
+  const removal = `The removal failed: ${failures.map(howItFailed).join("; ")}`;
+  if (Result.isError(lived)) {
+    // The test's own error stays the one thrown, with its stack and diff.
+    if (failures.length > 0 && lived.error instanceof Error) {
+      lived.error.message += `\n${removal}`;
+    }
+    throw lived.error;
+  }
+  if (failures.length > 0) {
+    throw new ReviewDeskError({ message: removal, cause: failures });
+  }
+};
+
+/** Removes what one history seeded, each part whether or not another could be;
+ *  answers every failure. */
+const removeHistory = async (
+  db: GatedTestDb,
+  { organizationId, userIds }: SeededHistory,
+): Promise<unknown[]> => {
+  const removals = [
+    // A column another one reads from cannot be removed before it.
+    async () =>
+      await db
+        .delete(propertyDependencies)
+        .where(
+          inArray(
+            propertyDependencies.workspaceId,
+            db
+              .select({ id: workspaces.id })
+              .from(workspaces)
+              .where(eq(workspaces.organizationId, organizationId)),
+          ),
+        ),
+    async () => await deleteOrganizationsForTest(db, [organizationId]),
+    ...userIds.map(
+      (userId) => async () => await db.delete(user).where(eq(user.id, userId)),
+    ),
+  ];
+  const failures: unknown[] = [];
+  for (const remove of removals) {
+    const removed = await Result.tryPromise({
+      try: async () => {
+        await remove();
+      },
+      catch: (cause) => cause,
+    });
+    if (Result.isError(removed)) {
+      failures.push(removed.error);
+    }
+  }
+  return failures;
 };
 
 const openReviewWorld = async ({
   db,
   observer: observerClient,
-  organizationIds,
-  userIds,
+  seeded,
   runState,
   review,
 }: ReviewDesk) => {
@@ -1066,8 +1280,7 @@ const openReviewWorld = async ({
   const clientId = createSafeId<"contact">();
   const reviewerId = mintAuthProviderId<"user">();
   const colleagueId = mintAuthProviderId<"user">();
-  organizationIds.push(organizationId);
-  userIds.push(reviewerId, colleagueId);
+  seeded.push({ organizationId, userIds: [reviewerId, colleagueId] });
   const target = reviewed();
   const reference = reviewed();
   const playbookId = createSafeId<"playbookDefinition">();
@@ -1324,6 +1537,7 @@ const openReviewWorld = async ({
       db,
       observer: observerClient,
       runId,
+      executor: DOCUMENT_REVIEW_RUN_EXECUTOR.WORKER,
       // The rules are one batch and the reference another. Without a rule to
       // compare there is a single batch, and nothing to overlap with.
       order:
@@ -1335,25 +1549,27 @@ const openReviewWorld = async ({
             }
           : order,
     });
+    running.batchEnded = ordered.batchEnded;
     // What no model compares is written once the comparisons are in, so none
     // of them can wait for it.
     running.firstBatch = isComparedByModel(running.script, order.first)
-      ? { position: order.first, isIn: ordered.firstBatch }
+      ? { position: order.first, isIn: ordered.firstBatchIsIn }
       : null;
-    await reviewQueue.processDocumentReviewRun(
-      createRootRunActor(
-        {
-          organizationId,
-          workspaceId: target.workspaceId,
-          userId: reviewerId,
-          runId,
-        },
-        brandPersistedDocumentReviewRunId,
-        ordered.database,
-      ),
-      testModelAdmission(organizationId),
-    );
-    await ordered.settleAfterFirstBatch();
+    await ordered.carryOut(async () => {
+      await reviewQueue.processDocumentReviewRun(
+        createRootRunActor(
+          {
+            organizationId,
+            workspaceId: target.workspaceId,
+            userId: reviewerId,
+            runId,
+          },
+          brandPersistedDocumentReviewRunId,
+          ordered.database,
+        ),
+        testModelAdmission(organizationId),
+      );
+    });
     return { type: "ended", runId, seen: ordered.seen };
   };
 
@@ -1414,26 +1630,32 @@ const openReviewWorld = async ({
       db,
       observer: observerClient,
       runId: run.id,
+      executor: DOCUMENT_REVIEW_RUN_EXECUTOR.TABLE,
       order,
     });
-    running.firstBatch = { position: order.first, isIn: ordered.firstBatch };
-    await processWorkflowEntityRun({
-      actor: createRootRunActor(
-        {
-          organizationId,
-          workspaceId: target.workspaceId,
-          userId: reviewerId,
-          runId: data.requestId,
-        },
-        brandPersistedExtractionRunId,
-        ordered.database,
-      ),
-      admission: testModelAdmission(organizationId),
-      data,
-      signal: new AbortController().signal,
-      extractionRuns,
+    running.batchEnded = ordered.batchEnded;
+    running.firstBatch = {
+      position: order.first,
+      isIn: ordered.firstBatchIsIn,
+    };
+    await ordered.carryOut(async () => {
+      await processWorkflowEntityRun({
+        actor: createRootRunActor(
+          {
+            organizationId,
+            workspaceId: target.workspaceId,
+            userId: reviewerId,
+            runId: data.requestId,
+          },
+          brandPersistedExtractionRunId,
+          ordered.database,
+        ),
+        admission: testModelAdmission(organizationId),
+        data,
+        signal: new AbortController().signal,
+        extractionRuns,
+      });
     });
-    await ordered.settleAfterFirstBatch();
     return { type: "ended", runId: run.id, seen: ordered.seen };
   };
 
@@ -1520,6 +1742,7 @@ const openReviewWorld = async ({
         referencePositionId: sourceIds.payment,
         referenceFieldId: reference.fileFieldId,
         firstBatch: null,
+        batchEnded: () => undefined,
       };
       review.running = running;
       try {
