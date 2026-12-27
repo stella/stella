@@ -14,7 +14,7 @@ unsaved_document_copies.workspace_id  safeWorkspaceId  fk,not null       unsaved
 unsaved_document_copies.entity_id     safeUuid         fk,not null       unsaved-document-copies.ts:54
 unsaved_document_copies.session_id    safeUuid         not null          unsaved-document-copies.ts:56  Retained after the editing session closes or expires.
 unsaved_document_copies.property_id   safeUuid         not null          unsaved-document-copies.ts:58  Original file column, retained even if the column goes away.
-unsaved_document_copies.created_by    text             fk,null           unsaved-document-copies.ts:63  The person who typed the text, and the only one who reads it.
+unsaved_document_copies.created_by    text             fk,not null       unsaved-document-copies.ts:62  The person who typed the text, and the only one who reads it.
 unsaved_document_copies.file_name     varchar          not null          unsaved-document-copies.ts:67  The document's file name when the text was kept.
 unsaved_document_copies.revision      integer          not null          unsaved-document-copies.ts:69  Counts the states of one run; a lower one never replaces a higher.
 unsaved_document_copies.format        text             not null          unsaved-document-copies.ts:70
