@@ -36,7 +36,10 @@ import {
   indexSearchesOf,
   metricsFromPlan,
   scaleViolations,
+  summarize,
 } from "./measurement";
+import { QUERY_PERF_OWNER_DEADLINES } from "./owner-deadlines";
+import { SERVER_STATEMENT_TIMEOUT_MS } from "./plan-analyzer";
 import { READ_BUDGET_PROFILES } from "./registry";
 import { withQueryPerfRollback } from "./rollback";
 import type { CapturedStatement } from "./scheduled-run";
@@ -70,6 +73,8 @@ const SUBMITTED = 1000;
 /** One submitted entry in this many names an approver outside its matter. */
 const UNDECIDABLE_EVERY = 100;
 const PAGE_SIZE = 25;
+/** Firms beside the measured one, each with `PEOPLE` members and matters. */
+const OTHER_FIRMS = 200;
 /** Approved entries beside the open ones, at both sizes. */
 const HISTORIES = [10_000, 20_000] as const;
 
@@ -135,6 +140,65 @@ const seedFirm = async (db: GatedTestDb) => {
         ].map((person) => ({ workspaceId, userId: personAt(person) })),
       ),
     );
+};
+
+/** Other firms' members and matters, which the measured reads must not visit. */
+const seedOtherFirms = async (db: GatedTestDb) => {
+  const firms = Array.from({ length: OTHER_FIRMS }, () =>
+    mintAuthProviderId<"organization">(),
+  );
+  const others = firms.flatMap((organizationId) =>
+    Array.from({ length: PEOPLE }, () => ({
+      organizationId,
+      userId: mintAuthProviderId<"user">(),
+    })),
+  );
+  await db.insert(organization).values(
+    firms.map((id) => ({
+      createdAt: NOW,
+      id,
+      name: "Another firm",
+      slug: id,
+    })),
+  );
+  for (const organizationId of firms) {
+    // db-await-in-loop: the owner of the access state records one firm at a time.
+    await recordNewOrganizationAccessState(db, { organizationId, now: NOW });
+  }
+  for (let start = 0; start < others.length; start += INSERT_CHUNK) {
+    const chunk = others.slice(start, start + INSERT_CHUNK);
+    // db-await-in-loop: seeds the people in bounded chunks before the measured reads.
+    await db.insert(user).values(
+      chunk.map(({ userId: id }) => ({
+        id,
+        name: "Another firm's person",
+        email: `${id}@example.test`,
+        emailVerified: true,
+      })),
+    );
+    // db-await-in-loop: seeds the memberships in bounded chunks before the measured reads.
+    await db.insert(member).values(
+      chunk.map((seat) => ({
+        ...seat,
+        id: mintAuthProviderIdValue(),
+        role: "member",
+        createdAt: NOW,
+      })),
+    );
+    // db-await-in-loop: seeds the matters in bounded chunks before the measured reads.
+    await db.insert(workspaces).values(
+      chunk.map(({ organizationId }) => {
+        const id = createSafeId<"workspace">();
+        return {
+          id,
+          organizationId,
+          name: "Another firm's matter",
+          reference: id,
+          visibility: "admins_and_assigned" as const,
+        };
+      }),
+    );
+  }
 };
 
 const insertEntries = async (
@@ -272,7 +336,7 @@ describe.skipIf(!enabled)("the owner's approval queue", () => {
     testState.setConfig("FEATURE_TIME_BILLING", true);
   });
 
-  // timeout: seeds one firm and 21,000 entries on PostgreSQL.
+  // timeout: seeds 201 firms and 21,000 entries on PostgreSQL.
   test(
     "the page and the count stay within their budgets beside any approved work",
     async () => {
@@ -288,6 +352,7 @@ describe.skipIf(!enabled)("the owner's approval queue", () => {
         run: async (db, deadline, openClient) => {
           await deadline.run("seed", async () => {
             await seedFirm(db);
+            await seedOtherFirms(db);
             await insertEntries(db, { count: SUBMITTED, status: "submitted" });
           });
           const pages = new Map<string, { blocks: number; searches: number }>();
@@ -314,6 +379,18 @@ describe.skipIf(!enabled)("the owner's approval queue", () => {
               // db-await-in-loop: the measured run follows its own warmup.
               const document = await explainRead(db, statement);
               const metrics = metricsFromPlan(document);
+              const { planViolations } = summarize(
+                [metrics],
+                [document],
+                budgetId,
+                // Without a deadline of its own, a request's statement runs
+                // under the server's.
+                QUERY_PERF_OWNER_DEADLINES[budgetId] ??
+                  SERVER_STATEMENT_TIMEOUT_MS,
+                statement.text,
+                "approval_queue",
+              );
+              problems.push(...planViolations.map(({ message }) => message));
               const searches = indexSearchesOf(document.Plan);
               process.stdout.write(
                 `${JSON.stringify({ event: "approval_queue_measurement", budgetId, history, ...metrics, searches })}\n`,
