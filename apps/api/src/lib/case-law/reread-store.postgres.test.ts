@@ -45,6 +45,7 @@ import {
   clearExpiredRereadPriorStates,
   clearRereadPriorStateForDecisionsTx,
   createSealedRereadRunTx,
+  settleRereadItemTx,
 } from "@/api/lib/case-law/reread-store";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import {
@@ -342,6 +343,65 @@ if (!databaseUrl || !runPostgresTests) {
       });
       expect(await claimNext(scopedDb, runId, 1)).toBe(1);
     });
+
+    test.each(["technical", "cap", "completed"])(
+      "a stop is final whether the run works or is paused, whatever its reason (%s)",
+      async (reason) => {
+        await ensureSource();
+        for (const settled of [0, 1]) {
+          const { runId } = await scopedDb(
+            async (tx) =>
+              await createSealedRereadRunTx(tx, {
+                sourceId,
+                parserVersion: 1,
+                stopAfter: 1,
+                entries: rereadFixtureEntries([
+                  createSafeId<"caseLawDecision">(),
+                  createSafeId<"caseLawDecision">(),
+                ]),
+              }),
+          );
+          runIds.push(runId);
+          const readRun = async () => {
+            const [run] = await db
+              .select({
+                status: caseLawRereadRuns.status,
+                stopReason: caseLawRereadRuns.stopReason,
+              })
+              .from(caseLawRereadRuns)
+              .where(eq(caseLawRereadRuns.id, runId));
+            return run;
+          };
+          if (settled === 1) {
+            const item = await claimNext(scopedDb, runId, 1);
+            if (typeof item !== "object") {
+              expect.unreachable("the run has a free item");
+            }
+            await scopedDb(
+              async (tx) =>
+                await settleRereadItemTx(tx, {
+                  runId,
+                  seq: item.seq,
+                  outcome: { state: "moved" },
+                }),
+            );
+            expect(await claimNext(scopedDb, runId, 1)).toBe(0);
+            expect(await readRun()).toEqual({
+              status: "paused",
+              stopReason: null,
+            });
+          }
+
+          await scopedDb(async (tx) => await stopReread(tx, runId, reason));
+
+          expect(await readRun()).toEqual({
+            status: "stopped",
+            stopReason: reason,
+          });
+          expect(await claimNext(scopedDb, runId, 1)).toBe(1);
+        }
+      },
+    );
 
     const seedDecision = async (bodyText: string) => {
       await ensureSource();
