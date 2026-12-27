@@ -17,6 +17,13 @@ import * as v from "valibot";
  */
 export const ALWAYS_PLANNED_PREDICATE = `\${{ !cancelled() && inputs.heavy_only != true && inputs.pr_depth_only != true && github.event_name == 'pull_request' && github.event.pull_request.draft != true && github.event.action != 'enqueued' }}`;
 
+// Only the version batch can wait without publishing a ci-result. Keep the
+// complete predicate here so no other job or branch can use this exception.
+const VERSION_GATE_PREDICATE = ALWAYS_PLANNED_PREDICATE.replace(
+  " }}",
+  " && (github.head_ref != 'changeset-release/main' || needs.ci-plan.outputs.version_deferred != 'true') }}",
+);
+
 const JOB_PLACEHOLDER = "<job>";
 const OUTPUT_PLACEHOLDER = "<output>";
 
@@ -190,6 +197,14 @@ export function isModeled({
   }
   const condition = normalize(definition.if);
   if (output === null && condition === ALWAYS_PLANNED_PREDICATE) {
+    return true;
+  }
+  if (
+    job === "pr-heavy-gate" &&
+    output === null &&
+    needsPlan(definition) &&
+    condition === VERSION_GATE_PREDICATE
+  ) {
     return true;
   }
   if (output === null && !needsPlan(definition)) {

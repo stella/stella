@@ -3515,6 +3515,49 @@ test("no workflow string that embeds an expression exceeds GitHub's expression l
   expect(offenders).toEqual([]);
 });
 
+test("only an explicitly deferred version PR can wait without the heavy gate", () => {
+  const result = v.parse(v.object({ name: v.string() }), ciJobs["ci-result"]);
+  const gate = bareExpression(jobIf(ciJobs["pr-heavy-gate"]));
+  const outcome = jobIf(evaluationSteps.at(0));
+  for (const [head, deferred, waiting] of [
+    ["changeset-release/main", "true", true],
+    ["changeset-release/main", "", false],
+    ["changeset-release/main", "unknown", false],
+    ["changeset-release/main", "false", false],
+    ["ordinary", "true", false],
+    ["ordinary", "", false],
+    ["ordinary", "unknown", false],
+    ["release/v1.2.3", "true", false],
+  ] as const) {
+    const context = {
+      status: { cancelled: false },
+      values: {
+        "needs.ci-plan.result": "success",
+        "needs.ci-plan.outputs.version_deferred": deferred,
+        "github.event_name": EVENT.pullRequest,
+        "github.head_ref": head,
+        "github.event.pull_request.draft": false,
+        "inputs.heavy_only": false,
+      },
+    };
+    expect(evaluate(gate, context)).toBe(!waiting);
+    expect(evaluate(outcome, context)).toBe(!waiting);
+    expect(evaluate(bareExpression(result.name), context)).toBe(
+      waiting ? "version-waiting" : "ci-result",
+    );
+    if (!waiting) {
+      expect(
+        evaluateResult({
+          event: EVENT.pullRequest,
+          headRef: head,
+          plannedOutputs: { version_deferred: deferred },
+          results: { "pr-heavy-gate": "skipped" },
+        }),
+      ).toBe(1);
+    }
+  }
+});
+
 test("metadata runs report the required result while scope-changing labels still run", () => {
   const plan = v.parse(
     v.object({
@@ -3528,19 +3571,6 @@ test("metadata runs report the required result while scope-changing labels still
     ciJobs["ci-result"],
   );
   expect(result.if).toBe("always()");
-  for (const deferred of ["true", "false", ""]) {
-    expect(
-      evaluateExpression(bareExpression(result.name), {
-        values: {
-          "needs.ci-plan.result": "success",
-          "needs.ci-plan.outputs.version_deferred": deferred,
-          "github.event_name": "pull_request",
-          "github.head_ref": "changeset-release/main",
-          "github.event.pull_request.draft": false,
-        },
-      }),
-    ).toBe(deferred === "true" ? "version-waiting" : "ci-result");
-  }
   for (const status of ["failure", "cancelled"] as const) {
     for (const deferred of ["", "true"]) {
       expect(
@@ -4817,6 +4847,7 @@ const runsAtDepth = (
         "inputs.heavy_only": heavyOnly === true,
         "inputs.pr_depth_only": false,
         "needs.ci-plan.outputs.pr_depth_reused": prDepthReused,
+        "github.head_ref": "feature",
         "needs.ci-plan.outputs.version_deferred": "",
         // An unarmed pull request; a merge group without armed proof.
         "needs.ci-plan.outputs.heavy_proof": String(
@@ -8909,6 +8940,7 @@ const armedRuns = (
         "inputs.heavy_only": event === EVENT.workflowDispatch,
         "inputs.pr_depth_only": false,
         "needs.ci-plan.outputs.heavy_proof": heavyProof,
+        "github.head_ref": "feature",
         "needs.ci-plan.outputs.version_deferred": "",
         "needs.ci-plan.outputs.armed_delta":
           event === EVENT.pullRequest && heavyProof === "true"

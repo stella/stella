@@ -1932,7 +1932,7 @@ jobs:
   # Other events execute the same steps in their standalone quick-check job.
   pr-heavy-gate:
     needs: ci-plan
-    if: ${{ !cancelled() && inputs.heavy_only != true && inputs.pr_depth_only != true && github.event_name == 'pull_request' && github.event.pull_request.draft != true && github.event.action != 'enqueued' && needs.ci-plan.outputs.version_deferred != 'true' }}
+    if: ${{ !cancelled() && inputs.heavy_only != true && inputs.pr_depth_only != true && github.event_name == 'pull_request' && github.event.pull_request.draft != true && github.event.action != 'enqueued' && (github.head_ref != 'changeset-release/main' || needs.ci-plan.outputs.version_deferred != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -7492,7 +7492,7 @@ jobs:
   ci-result:
     # A deferred batch must leave the required context absent. A skipped
     # job named ci-result would satisfy branch protection.
-    name: ${{ ((needs.ci-plan.result == 'success' && needs.ci-plan.outputs.version_deferred == 'true') || (needs.ci-plan.result == 'skipped' && github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.draft == true)) && 'version-waiting' || 'ci-result' }}
+    name: ${{ ((github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && needs.ci-plan.result == 'success' && needs.ci-plan.outputs.version_deferred == 'true') || (needs.ci-plan.result == 'skipped' && github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' && github.event.pull_request.draft == true)) && 'version-waiting' || 'ci-result' }}
     if: always()
     needs:
       [
@@ -7593,7 +7593,7 @@ jobs:
           CI_RESULT_PLAN_JSON
 
       - name: Evaluate CI outcome
-        if: needs.ci-plan.result != 'success' || needs.ci-plan.outputs.version_deferred != 'true'
+        if: github.event_name != 'pull_request' || github.head_ref != 'changeset-release/main' || needs.ci-plan.result != 'success' || needs.ci-plan.outputs.version_deferred != 'true'
         id: outcome
         env:
           EVENT: ${{ github.event_name }}

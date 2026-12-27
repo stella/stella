@@ -42,6 +42,7 @@ type ModelledStep = {
 export type ModelledRunContext = {
   github: {
     event_name: Event;
+    head_ref: string;
     ref: string;
     sha: string;
     workflow_sha: string;
@@ -365,6 +366,7 @@ export const ciExpressionContext = ({
   return {
     github: {
       event_name: event,
+      head_ref: event === "pull_request" ? "feature" : "",
       ref: REF_BY_EVENT[event],
       sha: "",
       workflow_sha: "",

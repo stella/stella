@@ -563,6 +563,7 @@ test("reused depth prevents every nonstructural CI job and expensive planner ste
         "inputs.heavy_only": false,
         "inputs.pr_depth_only": false,
         "needs.ci-plan.result": "success",
+        "github.head_ref": "feature",
         "needs.ci-plan.outputs.version_deferred": "",
         "needs.ci-plan.outputs.run_required": "false",
         "steps.completed-depth.outputs.run_required": "false",

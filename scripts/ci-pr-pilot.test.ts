@@ -217,6 +217,7 @@ const conditionContext = (
     "vars.CI_POSTGRES_PR_SELECTION": "",
     "vars.QUEUE_BROWSER_SUITES": "",
     "needs.ci-plan.outputs.coverage_profile": profile,
+    "github.head_ref": "feature",
     "needs.ci-plan.outputs.version_deferred": "",
     "needs.ci-plan.outputs.run_required": "true",
     "needs.ci-plan.outputs.pr_depth_reused": "false",
