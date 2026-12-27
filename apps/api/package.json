@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "module": "src/server.ts",
   "imports": {
-    "#quickjs-release-asyncify.wasm": "@jitl/quickjs-wasmfile-release-asyncify/wasm",
+    "#quickjs-release-sync.wasm": "@jitl/quickjs-wasmfile-release-sync/wasm",
     "#resvg.wasm": "@resvg/resvg-wasm/index_bg.wasm",
     "#text-shaper.wasm": "@stll/folio-core/text-shaping/wasm",
     "#typst-ts-web-compiler.wasm": {
@@ -132,7 +132,7 @@
     "@firecrawl/anydoc": "0.2.5",
     "@gdp-ts/core": "0.1.0",
     "@google/genai": "^3.12.0",
-    "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@modelcontextprotocol/server": "2.6.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
     "@openrouter/sdk": "1.5.245",
