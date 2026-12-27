@@ -620,7 +620,7 @@ const markNoteCalls = (
     const list = map.get(key);
     if (list === undefined) {
       map.set(key, [note]);
-    } else if (!list.includes(note)) {
+    } else if (list.length === 1 && list[0] !== note) {
       list.push(note);
     }
   };
@@ -707,14 +707,21 @@ const markNoteCalls = (
     ) {
       continue;
     }
-    const [note, ...others] = candidates(call, element);
+    const matches = candidates(call, element);
+    const note = matches.at(0);
     if (note === undefined) {
       // An in-document link to something else is not a note call.
       result.unmatchedMarks += call.kind === "mark" ? 1 : 0;
       continue;
     }
-    if (others.length > 0) {
+    if (matches.length > 1) {
       result.ambiguous += 1;
+      continue;
+    }
+    if (
+      noteMarkOf(courtListenerNodeText(element)) !==
+      noteMarkOf(vocabulary.footnote(note)?.label ?? "")
+    ) {
       continue;
     }
     const number = String(result.targets.size + 1);

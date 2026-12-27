@@ -132,7 +132,11 @@ export type ParsedOpinionText = {
 
 export type FormatParse =
   | { readonly status: "parsed"; readonly text: ParsedOpinionText }
-  | { readonly status: "unusable"; readonly reason: TextCandidateUnusable }
+  | {
+      readonly status: "unusable";
+      readonly stopSelection?: boolean;
+      readonly reason: TextCandidateUnusable;
+    }
   | {
       readonly status: "requires-assets";
       /** Graphic constructs found, by element name. */

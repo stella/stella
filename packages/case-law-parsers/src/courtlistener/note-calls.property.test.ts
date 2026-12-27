@@ -352,3 +352,38 @@ test("a note whose raised return ends a paragraph owns the following block", () 
     }
   }
 });
+test("raised ids inside prose need their own matching return", () => {
+  for (const mark of ["1", "2"]) {
+    const parsed = COURTLISTENER_HTML_PARSERS.html({
+      text: `<p>Held<a id="r" href="#exp">${mark}</a></p><div class="footnote" id="n" label="1"><p>x<sup id="exp">${mark}</sup></p></div>`,
+      prefix: "o1",
+      rowType: "020lead",
+      budget: createTextBudget(),
+    });
+    expect(
+      parsed.status === "parsed" && parsed.text.counts.noteCalls.linked,
+    ).toBe(0);
+  }
+});
+// timeout: walk three documents of 20,000 elements with source ranges.
+test("long whitespace and repeated note labels stay bounded", () => {
+  const n = 20_000;
+  for (const text of [
+    `<p><footnote_body><sup><a href="#r">1</a></sup>${" ".repeat(
+      n,
+    )}!</footnote_body>`,
+    `<p>${"<footnotemark>1</footnotemark>".repeat(
+      n,
+    )}</p>${'<div class="footnote" label="1">Costs</div>'.repeat(n)}`,
+    `<table><tr>${"<td>A</td>".repeat(n)}</tr></table>`,
+  ]) {
+    const budget = createTextBudget();
+    const parsed = COURTLISTENER_HTML_PARSERS.html({
+      text,
+      prefix: "o1",
+      rowType: "020lead",
+      budget: { ...budget, recordRanges: true },
+    });
+    expect(parsed.status).toBe("parsed");
+  }
+}, 15_000);

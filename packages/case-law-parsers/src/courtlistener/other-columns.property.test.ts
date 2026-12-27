@@ -23,6 +23,7 @@ import {
 } from "./other-columns";
 import { createTextBudget } from "./outcome";
 import { plainTextStructureOf } from "./plain-text-structure";
+import { readingRecord } from "./reading-record";
 import {
   COURTLISTENER_TEXT_FORMATS,
   type CourtListenerTextFormat,
@@ -287,11 +288,11 @@ describe("columns of one opinion", () => {
     const opinions = [{ row, type: "020lead" }] as const;
     expect(composeCourtListenerText(opinions).status).toBe("parsed");
     let published = false;
-    expect(() =>
+    expect(
       composeCourtListenerText(opinions, {}, () => {
         published = true;
-      }),
-    ).toThrow("Unrecorded");
+      }).status,
+    ).toBe("scope-defect");
     expect(published).toBe(false);
   });
 
@@ -1257,14 +1258,7 @@ test(
             const [first] = columns;
             const removed =
               read.opinions[index]?.duplicateCaptionParagraphs ?? 0;
-            return (first?.held ?? []).filter(
-              ({ element, text }) =>
-                removed === 0 ||
-                text !== CAPTION ||
-                (first?.format !== "xml_harvard" &&
-                  first?.format !== "plain_text" &&
-                  (element === "h2" || element === "td")),
-            );
+            return (first?.held ?? []).slice(removed);
           });
           expect(wordsIn(decision)).toEqual(
             wordsIn([caption ?? "", joined(shown)].join("\n\n")),
@@ -1310,27 +1304,6 @@ test(
   propertyTestTimeout(60_000),
 );
 
-test("empty markup between styled runs separates the printed words", () => {
-  for (const tag of ["italic", "emphasis", "spacing"]) {
-    const value = compose({
-      html: `<p><em>First</em><${tag} /><em>motion</em></p>`,
-    });
-    expect(value.text).toBe("First motion");
-  }
-});
-test("empty markup at a headnote bullet keeps the bullet and prose", () => {
-  for (const tag of ["gss", "grr", "outline"]) {
-    const value = composeCourtListenerText(
-      [{ row: opinionRow({ html: html(FACTS, ORDER) }), type: "020lead" }],
-      { headnotes: `<p>■<${tag}>Notice given.</p>` },
-    );
-    if (value.status !== "parsed") {
-      panic("Expected headnotes");
-    }
-    expect(value.blocks[0]?.plainText).toBe("■ Notice given.");
-  }
-});
-
 test("signs and quoted markup remain distinct from empty separators", () => {
   for (const tag of ["X", "g^", "S=", "gss title='Held'", "g=s"]) {
     const text = `■<${tag}>Notice given.`;
@@ -1343,4 +1316,96 @@ test("signs and quoted markup remain distinct from empty separators", () => {
     compose({ html: "<p><em>First</em>&lt;spacing /&gt;<em>motion</em></p>" })
       .text,
   ).toBe("First<spacing />motion");
+});
+test("a paragraph after the opening run stays in the opinion", () => {
+  const { blocks } = composeAll(
+    [{ columns: { html: html(CAPTION, FACTS, ORDER) }, type: "020lead" }],
+    { headmatter: html(CAPTION, ORDER) },
+  );
+  expect(blocks.filter((b) => b.plainText === ORDER)).toHaveLength(2);
+});
+test("ambiguous separators do not supply wording", () => {
+  for (const markup of [
+    "<p><em>non</em><spacing/><em>payment</em></p>",
+    '<p class="case_cite">12</p><p>ABC &amp;AMP; DEF</p>',
+  ]) {
+    const row = opinionRow({ html_with_citations: markup, plain_text: FACTS });
+    expect(composeCourtListenerText([{ row, type: "020lead" }]).status).toBe(
+      "held",
+    );
+  }
+  const row = opinionRow({ html: html(FACTS, ORDER) });
+  expect(
+    composeCourtListenerText([{ row, type: "020lead" }], {
+      headnotes: "<p>■<fcc>Notice</p>",
+    }).status,
+  ).toBe("held");
+});
+test("a repaired note and a transferred page retain their source ranges", () => {
+  for (const end of ["", "</p>"]) {
+    const row = opinionRow({
+      html: `<p><page-number label="21">*21</page-number>${CAPTION}</p><p>Held<sup id="r"><a href="#n">1</a></sup></p><p><footnote_body><sup id="n"><a href="#r">1</a></sup>${end}<p>Costs.</p></footnote_body><p>A &lt; B.</p>`,
+    });
+    let page;
+    const result = composeCourtListenerText(
+      [{ row, type: "020lead" }],
+      { headmatter: html(CAPTION) },
+      (fields) => {
+        page = fields.flatMap((f) => f.entries).find((e) => e.kind === "page");
+      },
+    );
+    expect(result.status).toBe("parsed");
+    expect(page).toMatchObject({ block: "cl-headmatter-b1", offset: 0 });
+  }
+});
+
+test("the source walk rejects shifted pages and missing word borders", () => {
+  const opinion = {
+    row: opinionRow({
+      html: '<p>now here<page-number label="21">*21</page-number>after</p>',
+    }),
+    type: "020lead" as const,
+  };
+  const selection = selectOpinionText({
+    ...opinion,
+    budget: { ...createTextBudget(), recordRanges: true },
+  });
+  if (selection.status !== "parsed") {
+    panic("Expected opinion");
+  }
+  const units = selection.text.units;
+  const block = units.at(0)?.blocks.at(0);
+  if (block?.type !== "paragraph") {
+    panic("Expected paragraph");
+  }
+  const page = block.inlines.find((item) => item.type === "page-anchor");
+  if (!page) {
+    panic("Expected page");
+  }
+  const read = () =>
+    readingRecord({
+      front: {},
+      fields: undefined,
+      rows: [{ opinion, selection, units }],
+      header: [],
+    });
+  const record = read();
+  if (typeof record === "string") {
+    panic(record);
+  }
+  expect(record[0]?.entries.find((e) => e.kind === "page")).toMatchObject({
+    offset: 8,
+  });
+  for (const first of ["nowhere", "now herea"]) {
+    const last = first.endsWith("a") ? "fter" : "after";
+    block.inlines.splice(
+      0,
+      block.inlines.length,
+      { type: "text", text: first },
+      page,
+      { type: "text", text: last },
+    );
+    block.plainText = first + last;
+    expect(read()).toMatch(/Unrecorded/u);
+  }
 });

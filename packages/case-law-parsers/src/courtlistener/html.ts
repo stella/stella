@@ -55,7 +55,7 @@ import {
   type TextBudget,
   type TextUnit,
 } from "./outcome";
-import { WalkRanges } from "./walk-ranges";
+import { applyEdits, WalkRanges } from "./walk-ranges";
 
 export const COURTLISTENER_HTML_FORMATS = [
   "html_with_citations",
@@ -308,24 +308,16 @@ const prepareNotes = (
     }
   });
   let removed = 0;
-  // Read before any note's backlinks, which may hold them, are removed.
-  const targetIds = new WeakMap<Element, readonly string[]>(
-    notes.map((note) => [note, noteTargetIds(note)]),
-  );
+  const targetIds = new WeakMap<Element, readonly string[]>();
   for (const note of notes) {
-    const ids = [
-      attribute(note, "id"),
-      ...$(note)
-        .find("sup[id]")
-        .toArray()
-        .map((element) => attribute(element, "id")),
-    ];
+    const ids = noteTargetIds(note, callouts);
+    targetIds.set(note, ids);
     const callout = ids
-      .flatMap((id) => (id === undefined ? [] : [callouts.get(id)]))
+      .map((id) => callouts.get(id))
       .find((entry) => entry !== undefined);
     const label = attribute(note, "label") ?? callout?.label ?? "";
     labels.set(note, label);
-    if (callout === undefined) {
+    if (callout === undefined || callout.label !== label) {
       continue;
     }
     for (const anchor of $(note).find("a[href]").toArray()) {
@@ -342,9 +334,7 @@ const prepareNotes = (
       ranges?.remove({
         note,
         anchor,
-        sourceId:
-          ids.find((id) => id !== undefined && callouts.get(id) === callout) ??
-          "",
+        sourceId: ids.find((id) => callouts.get(id) === callout) ?? "",
       });
       removed += printed.length;
       $(anchor).remove();
@@ -357,17 +347,42 @@ const prepareNotes = (
  * The ids a call can link a note by: its own, or a raised mark's inside it.
  * A note nested inside it answers for its own ids.
  */
-const noteTargetIds = (note: Element): readonly string[] => {
-  const ids: string[] = [];
+const noteTargetIds = (
+  note: Element,
+  calls: ReadonlyMap<string, { label: string; returnIds: Set<string> }>,
+) => {
+  const own = attribute(note, "id");
+  const ids = own ? [own] : [];
+  let first = true;
+  const label =
+    attribute(note, "label") ?? (own ? calls.get(own)?.label : undefined);
   const visit = (element: Element) => {
-    const id = attribute(element, "id");
-    if (id !== undefined && (element === note || nameOf(element) === "sup")) {
-      ids.push(id);
-    }
     for (const child of element.children) {
-      if (isTag(child) && !isNote(child)) {
-        visit(child);
+      if (isText(child) && child.data.trim()) {
+        first = false;
       }
+      if (!isTag(child) || isNote(child)) {
+        continue;
+      }
+      const id = attribute(child, "id");
+      if (id && nameOf(child) === "sup") {
+        const call = calls.get(id);
+        const printed = courtListenerNodeText(child).trim();
+        const back = (a: Element) =>
+          nameOf(a) === "a" &&
+          call?.returnIds.has((attribute(a, "href") ?? "").slice(1)) &&
+          attribute(a, "href")?.startsWith("#");
+        if (
+          printed === call?.label &&
+          (!label || label === printed) &&
+          (first ||
+            (child.parent && isTag(child.parent) && back(child.parent)) ||
+            child.children.some((c) => isTag(c) && back(c)))
+        ) {
+          ids.push(id);
+        }
+      }
+      visit(child);
     }
   };
   visit(note);
@@ -702,33 +717,6 @@ const wrappedOpinion = ($: cheerio.CheerioAPI): string | null => {
     : opinion;
 };
 
-const decodeReporterSeparators = ($: cheerio.CheerioAPI, source: string) => {
-  if (!source.includes("&amp;AMP;") || $("p.case_cite").length === 0) {
-    return;
-  }
-  // Only the encoded conjunction between uppercase names in reporter prose.
-  // Do not decode quoted entities, examples, attributes or nested escapes.
-  for (const paragraph of $("p").toArray()) {
-    for (const child of paragraph.children) {
-      if (!isText(child) || !child.data.includes("&AMP;")) {
-        continue;
-      }
-      const location = child.sourceCodeLocation;
-      if (
-        location &&
-        source
-          .slice(location.startOffset, location.endOffset)
-          .includes("&amp;AMP;")
-      ) {
-        child.data = child.data.replace(
-          /(\b[A-Z]{2,}\.?\s+)&AMP;(?=\s+[A-Z]{2,}\b)/gu,
-          "$1&",
-        );
-      }
-    }
-  }
-};
-
 /**
  * HTML parsing does not recurse, so the tree is measured before any walk can
  * recurse through it.
@@ -745,75 +733,63 @@ const loadDocument = (budget: TextBudget, html: string) => {
     : (spendDomNodes(budget, rootOf(tree.$)) ?? tree);
 };
 
+// All repairs use source coordinates. Replacements never consume prose.
+const opinionMarkup = (published: string) => {
+  const edits: { start: number; end: number; value: string }[] = [];
+  const ambiguous = new Set<number>();
+  const escaped = escapeMarks(published, (at) => {
+    const before = published.slice(Math.max(0, at - 64), at);
+    const after = published.slice(at, at + 64);
+    if (
+      /^<[a-z]+\s*\/>/iu.test(after) ||
+      (/[■●•]$/u.test(before) && /^<[a-z]{3,}>/iu.test(after))
+    ) {
+      ambiguous.add(at);
+    }
+    edits.push({ start: at, end: at + 1, value: "&lt;" });
+    return undefined;
+  });
+  if (ambiguous.size || published.includes("&amp;AMP;")) {
+    return "ambiguous";
+  }
+  if (escaped.status === "unsettled") {
+    return null;
+  }
+  const pattern =
+    /(<p\b[^>]*>\s*)(<footnote_body\b[^>]*>\s*<sup\b[^>]*>\s*<a\b[^>]*>[^<]+<\/a>\s*<\/sup>)(?:\s*(<\/p>))?(?=\s*<(?:p|blockquote|div|pre|section|h[1-6]|address|ul|ol|dl|article|aside|footer|header|main|center|table)\b)/giu;
+  for (const m of published.matchAll(pattern)) {
+    const start = m.index + (m[1]?.length ?? 0);
+    edits.push({ start, end: start, value: "</p>" });
+    if (m[3]) {
+      const end = m.index + m[0].length;
+      edits.push({ start: end - 4, end, value: "" });
+    }
+  }
+  return applyEdits(published, edits);
+};
 const captureRanges = ({
   budget,
   wrapped,
   published,
   text,
+  shift,
   excludedElements,
 }: {
   budget: TextBudget;
   wrapped: string | null;
   published: string;
   text: string;
+  shift: (i: number) => number;
   excludedElements: readonly Element[];
 }) => {
-  const ranges =
-    budget.recordRanges && wrapped === null
-      ? new WalkRanges(published, text)
-      : undefined;
-  if (ranges) {
-    for (const element of excludedElements) {
-      ranges.add(element, { kind: "chrome" });
-    }
+  if (!budget.recordRanges || wrapped !== null) {
+    return undefined;
+  }
+  const ranges = new WalkRanges(published, text, 0, shift);
+  for (const element of excludedElements) {
+    ranges.add(element, { kind: "chrome" });
   }
   return ranges;
-};
-// Only unpaired, attribute-free marks at structural boundaries separate
-// runs. Keep signs, quoted syntax and marks embedded in prose literal.
-const separatorLength = (source: string, at: number, front: boolean) => {
-  const before = source.slice(Math.max(0, at - 64), at);
-  const after = source.slice(at, at + 64);
-  const run = /<\/([a-z]+)>$/u.exec(before)?.[1];
-  const empty = /^<[a-z]{3,} *\/>/u.exec(after)?.[0];
-  if (run && empty && after.startsWith(`<${run}>`, empty.length)) {
-    return empty.length;
-  }
-  if (front && /<p>[■●•]$/u.test(before)) {
-    return /^<[a-z]{3,}>(?=\p{Lu})/u.exec(after)?.[0].length ?? 0;
-  }
-  return 0;
-};
-const opinionMarkup = (published: string, front: boolean) => {
-  const offsets = new Set<number>();
-  let rawStart = 0;
-  let raw = "";
-  // A void element keeps the adjacent words in separate source spans.
-  const escaped = escapeMarks(published, (at, offset) => {
-    const length = separatorLength(published, at, front);
-    if (!length) {
-      return undefined;
-    }
-    const marker = `${"<wbr".padEnd(length - 1)}>`;
-    raw += published.slice(rawStart, at) + marker;
-    rawStart = at + length;
-    offsets.add(offset);
-    return marker;
-  });
-  return { escaped, offsets, raw: `${raw}${published.slice(rawStart)}` };
-};
-const restoreSeparators = (
-  $: cheerio.CheerioAPI,
-  offsets: ReadonlySet<number>,
-) => {
-  if (offsets.size) {
-    $("wbr").each((_, element) => {
-      const offset = element.sourceCodeLocation?.startOffset;
-      if (offset !== undefined && offsets.has(offset)) {
-        $(element).replaceWith(" ");
-      }
-    });
-  }
 };
 const parseHtml =
   (
@@ -824,28 +800,21 @@ const parseHtml =
     if (published.trim() === "") {
       return { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK };
     }
-    const { escaped, offsets, raw } = opinionMarkup(
-      published,
-      context === "headmatter",
-    );
-    if (escaped.status === "unsettled") {
+    const markup = opinionMarkup(published);
+    if (markup === null || markup === "ambiguous") {
+      const stopSelection = markup === "ambiguous";
       return {
         status: "unusable",
         reason: TEXT_CANDIDATE_UNUSABLE.UNSETTLED_MARKUP,
+        stopSelection,
       };
     }
-    // A paragraph closing immediately after the raised return would
-    // implicitly close the note before its first block. End the paragraph
-    // before the note instead, keeping the explicit note boundary.
-    const text = escaped.markup.replace(
-      /(<p\b[^>]*>\s*)(<footnote_body\b[^>]*>\s*<sup\b[^>]*>\s*<a\b[^>]*>[^<]+<\/a>\s*<\/sup>)\s*(?:<\/p>)?(?=\s*<[a-z])/giu,
-      "$1</p>$2",
-    );
+    const { text, shift } = markup;
     const outer = loadDocument(budget, text);
     if (outer.status === "over-limit") {
       return outer;
     }
-    restoreSeparators(outer.$, offsets);
+
     const wrapped =
       context === "opinion" && text.includes("Return to Decision List")
         ? wrappedOpinion(outer.$)
@@ -855,13 +824,6 @@ const parseHtml =
       return inner;
     }
     const { $ } = inner;
-    if (
-      wrapped === null &&
-      context === "opinion" &&
-      format === "html_with_citations"
-    ) {
-      decodeReporterSeparators($, text);
-    }
     const [pageBody] = $("body").toArray();
     if (pageBody === undefined || !hasChildren(pageBody)) {
       return {
@@ -913,8 +875,9 @@ const parseHtml =
     const ranges = captureRanges({
       budget,
       wrapped,
-      published: raw,
+      published,
       text,
+      shift,
       excludedElements,
     });
     const preparedNotes = prepareNotes($, notes, ranges);

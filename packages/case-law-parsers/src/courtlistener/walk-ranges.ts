@@ -1,5 +1,3 @@
-import { panic } from "better-result";
-
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 
 import type { PageAnchor } from "./blocks";
@@ -15,6 +13,38 @@ type Range = {
   block?: string;
   cell?: number;
 } & Piece;
+
+type Edit = { start: number; end: number; value: string };
+export const applyEdits = (raw: string, edits: Edit[]) => {
+  let from = 0;
+  let text = "";
+  const changes: { at: number; delta: number }[] = [];
+  for (const { start, end, value } of edits.toSorted(
+    (a, b) => a.start - b.start,
+  )) {
+    if (start < from || end > raw.length) {
+      return null;
+    }
+    text += raw.slice(from, start) + value;
+    from = end;
+    changes.push({ at: text.length, delta: end - text.length });
+  }
+  text += raw.slice(from);
+  const shift = (index: number) => {
+    let lo = 0;
+    let hi = changes.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if ((changes[mid]?.at ?? Infinity) <= index) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return index + (changes[lo - 1]?.delta ?? 0);
+  };
+  return { text, shift };
+};
 
 // HTML locations refer to the escaped, sometimes wrapped fragment. XML
 // indices are inclusive and start after the declaration.
@@ -54,26 +84,29 @@ export class WalkRanges {
   private pending: Range[] = [];
   private cell = 0;
   private readonly shift: (offset: number) => number;
-  constructor(raw: string, parsed: string, offset = 0) {
-    if (raw === parsed) {
-      this.shift = (index) => index + offset;
+  invalid = false;
+  private pendingStart = 0;
+  constructor(
+    raw: string,
+    parsed: string,
+    offset = 0,
+    shift?: (i: number) => number,
+  ) {
+    if (shift || raw === parsed) {
+      this.shift = shift ?? ((i) => i + offset);
       return;
     }
-    const changes = new Map<number, number>();
-    let i = 0;
-    for (let j = 0; j < parsed.length; j++) {
+    const edits: Edit[] = [];
+    for (let i = 0, j = 0; i < raw.length; i++, j++) {
       if (raw[i] !== parsed[j]) {
-        const escaped = Bun.escapeHTML(raw.charAt(i));
-        if (!escaped || !parsed.startsWith(escaped, j)) {
-          this.shift = () => -1;
-          return;
-        }
-        j += escaped.length - 1;
+        const value = Bun.escapeHTML(raw.charAt(i));
+        edits.push({ start: i, end: i + 1, value });
+        j += value.length - 1;
       }
-      i++;
-      changes.set(j + 1, i + offset);
     }
-    this.shift = (index) => (index === 0 ? offset : (changes.get(index) ?? -1));
+    const result = applyEdits(raw, edits);
+    this.invalid = result?.text !== parsed;
+    this.shift = result?.shift ?? (() => -1);
   }
   private line = 0;
   private readonly lines = new Map<number, Range[]>();
@@ -132,6 +165,7 @@ export class WalkRanges {
     const start = this.shift(location?.startOffset ?? node.startIndex ?? -1);
     const end = this.shift(location?.endOffset ?? (node.endIndex ?? -2) + 1);
     const span = { start, end, ...piece };
+    this.invalid ||= start < 0 || end <= start || this.spans.has(start);
     this.spans.set(start, span);
     if (piece.kind !== "chrome") {
       this.pending.push(span);
@@ -157,8 +191,11 @@ export class WalkRanges {
     }
   }
   finishCell() {
-    for (const span of this.pending) {
-      span.cell ??= this.cell;
+    for (; this.pendingStart < this.pending.length; this.pendingStart++) {
+      const span = this.pending[this.pendingStart];
+      if (span) {
+        span.cell = this.cell;
+      }
     }
     this.cell++;
   }
@@ -167,14 +204,12 @@ export class WalkRanges {
       span.block = block;
     }
     this.pending = [];
+    this.pendingStart = 0;
     this.cell = 0;
   }
   finish(block: string | undefined) {
     if (block) {
       this.commit(block);
-    }
-    if (this.spans.has(-1)) {
-      panic("Unrecorded DOM location");
     }
   }
 }

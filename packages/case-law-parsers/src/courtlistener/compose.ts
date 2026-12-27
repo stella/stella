@@ -413,6 +413,10 @@ const choicesFor = (selected: readonly SelectedOpinion<ParsedSelection>[]) =>
     })),
   );
 
+const scopeDefect = (
+  defect: string,
+  opinions: readonly OpinionTextReport[],
+) => ({ status: "scope-defect" as const, defect, opinions });
 const chooseRows = (
   opinions: readonly CourtListenerTextOpinion[],
   record: boolean,
@@ -435,7 +439,9 @@ const chooseRows = (
 export const composeCourtListenerText = (
   opinions: readonly CourtListenerTextOpinion[],
   frontMatter: CourtListenerFrontMatter = {},
-  onRecord?: (record: ReturnType<typeof readingRecord>) => void,
+  onRecord?: (
+    record: Exclude<ReturnType<typeof readingRecord>, string>,
+  ) => void,
 ): CourtListenerTextOutcome => {
   const chosen = chooseRows(opinions, !!onRecord);
   const hold = (reason: HeldReason): CourtListenerTextOutcome => ({
@@ -479,7 +485,7 @@ export const composeCourtListenerText = (
   if (front.status === "held") {
     return hold(front.reason);
   }
-  const originalHeader = onRecord ? [...front.blocks] : undefined;
+
   // Only headmatter equality removes a paragraph; repeated body language is
   // never deduplicated. Scope construction follows removal, so no stale IDs remain.
   const { captions: captionText, transfer } = captionPlan(
@@ -566,22 +572,20 @@ export const composeCourtListenerText = (
     citationScopes,
   );
   if (Result.isError(indexed)) {
-    return {
-      status: "scope-defect",
-      defect: indexed.error.defect,
-      opinions: opinionsInOrder,
-    };
+    return scopeDefect(indexed.error.defect, opinionsInOrder);
   }
 
-  if (onRecord && originalHeader) {
-    onRecord(
-      readingRecord({
-        front: frontMatter,
-        header: originalHeader,
-        rows: composed,
-        fields: front.recorded,
-      }),
-    );
+  if (onRecord) {
+    const result = readingRecord({
+      front: frontMatter,
+      header: front.blocks,
+      rows: composed,
+      fields: front.recorded,
+    });
+    if (typeof result === "string") {
+      return scopeDefect(result, opinionsInOrder);
+    }
+    onRecord(result);
   }
   const bodyBlocks = principal
     .flatMap((unit) => unit.blocks)

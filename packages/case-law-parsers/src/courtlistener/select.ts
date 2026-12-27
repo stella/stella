@@ -221,6 +221,7 @@ type ColumnReading =
     }
   | {
       readonly status: "unusable";
+      readonly stopSelection?: boolean;
       readonly structure: TextStructure;
       readonly reason: TextCandidateUnusable;
     }
@@ -264,7 +265,7 @@ const readColumn = (options: ReadColumnOptions): ColumnReading => {
       }
     }
     case "unusable":
-      return { status: "unusable", structure, reason: parsed.reason };
+      return { structure, ...parsed };
     case "requires-assets":
     case "over-limit":
       return parsed;
@@ -330,7 +331,8 @@ export const selectOpinionText = ({
           reason: reading.reason,
         });
         if (
-          reading.reason === TEXT_CANDIDATE_UNUSABLE.UNCLASSIFIED_PAGE_CHROME
+          reading.reason === TEXT_CANDIDATE_UNUSABLE.UNCLASSIFIED_PAGE_CHROME ||
+          reading.stopSelection
         ) {
           return { status: "no-usable-text", attempts };
         }

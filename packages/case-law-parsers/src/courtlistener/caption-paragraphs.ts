@@ -86,20 +86,24 @@ export const withoutCaptions = (
   transfer?: (block: Paragraph) => void,
 ): { readonly units: readonly TextUnit[]; readonly removed: number } => {
   let removed = 0;
+  let opening = true;
   const composed = units.flatMap((unit) => {
     const dropped: Paragraph[] = [];
     const kept = unit.blocks.filter((block) => {
       if (
+        !opening ||
         block.type !== "paragraph" ||
         block.note !== undefined ||
         !captions.has(block.plainText)
       ) {
+        opening = false;
         return true;
       }
       dropped.push(block);
       return false;
     });
     if (kept.length === 0 && unit.kind === "opinion") {
+      opening = false;
       return unit.blocks.length === 0 ? [] : [unit];
     }
     if (transfer !== undefined) {

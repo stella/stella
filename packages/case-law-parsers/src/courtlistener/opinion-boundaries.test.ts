@@ -113,14 +113,10 @@ test("extra text inside a return form cannot be discarded", () => {
   }
 });
 
-test("only a reporter's encoded uppercase name separator is unwrapped", () => {
-  const heading = '<p class="case_cite">1 Rep. 2</p>';
-  const authors = "<p>ALPHA &amp;AMP; BETA, GAMMA. &amp;AMP; DELTA.</p>";
-  expect(prose(heading + authors)).toBe(
-    "1 Rep. 2 ALPHA & BETA, GAMMA. & DELTA.",
-  );
-  expect(prose(authors)).toContain("ALPHA &AMP; BETA");
-  expect(
-    prose(`${heading}<p>Literal: &amp;AMP; and &amp;lt;i&amp;gt;</p>`),
-  ).toContain("Literal: &AMP; and &lt;i&gt;");
+test("encoded entities do not authorize an extra decoding pass", () => {
+  const value = "<p>ALPHA &amp;AMP; BETA</p>";
+  for (const prefix of ["", '<p class="case_cite">1 Rep.</p>']) {
+    expect(parse(prefix + value).status).toBe("unusable");
+  }
+  expect(prose("<p>A &amp; B.</p>")).toBe("A & B.");
 });

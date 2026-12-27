@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import { decodeHTMLStrict, decodeXML } from "entities";
 
 import {
@@ -24,7 +23,7 @@ import { WalkRanges } from "./walk-ranges";
 type Span = { start: number; end: number };
 type Operation =
   | { kind: "copy" | "entity" | "space" | "line-break" | "markup" | "chrome" }
-  | { kind: "page"; label: string }
+  | { kind: "page"; label: string; block: string; offset: number }
   | {
       kind: "note-return";
       call: string;
@@ -74,7 +73,7 @@ const runEnd = (text: string, start: number) => {
 const projectionOf = (inlines: readonly Inline[], printed: string) => {
   const text = plainTextOf(inlines);
   if (projectPlainText(inlines) !== printed) {
-    return panic("Unrecorded projection");
+    return "Unrecorded projection";
   }
   const changes: Projection[] = [];
   let i = 0;
@@ -84,7 +83,7 @@ const projectionOf = (inlines: readonly Inline[], printed: string) => {
     const next = runEnd(printed, j);
     if (end > i || next > j) {
       if (end === i) {
-        return panic("Unrecorded separator");
+        return "Unrecorded separator";
       }
       let kind: "space" | "line-break" | "letter-join" = text
         .slice(i, end)
@@ -113,13 +112,13 @@ const projectionOf = (inlines: readonly Inline[], printed: string) => {
         prefix + text.slice(i, past),
       ).slice(prefix.length);
       if (!normalized.startsWith("^") || !printed.startsWith(normalized, j)) {
-        return panic("Unrecorded index");
+        return "Unrecorded index";
       }
       changes.push({ kind: "numeric-index", start: i, end: past });
       i = past;
       j += normalized.length;
     } else {
-      return panic("Unrecorded search");
+      return "Unrecorded search";
     }
   }
   return changes;
@@ -128,6 +127,10 @@ const projectionOf = (inlines: readonly Inline[], printed: string) => {
 const tag =
   /<\/?[a-zA-Z](?:[^"'<>]|"[^"]*"|'[^']*')*>|<\?xml\s[^?]*\?>|<!--[\s\S]*?-->/uy;
 const reference = /&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][\da-zA-Z]+);/uy;
+const wordBorders = (value: string) =>
+  value
+    .replace(/\s+/gu, " ")
+    .replace(/(?<![\p{L}\p{N}]) | (?![\p{L}\p{N}])/gu, "");
 const pagePositions = (nodes: readonly Inline[]) => {
   const pages: { offset: number; label: string }[] = [];
   let offset = 0;
@@ -155,24 +158,16 @@ type FieldInput = Pick<FieldRecord, "row" | "field" | "structure"> & {
   prefix?: number;
 };
 
-const fieldRecord = ({
-  row,
-  field,
-  structure,
-  raw,
-  blocks,
-  duplicates,
-  ranges,
-  shared,
-  prefix = 0,
-}: FieldInput): FieldRecord => {
+const sourceReader = (raw: string, structure: TextStructure) => {
   const entries: Entry[] = [];
-  const destinations: Destination[] = [];
+
   let index = 0;
   let byte = 0;
+  let invalid = false;
   const take = (end: number, op: Operation) => {
     if (end <= index || end > raw.length) {
-      panic("Unrecorded range");
+      invalid = true;
+      return;
     }
     const past = byte + Buffer.byteLength(raw.slice(index, end));
     entries.push({ ...op, start: byte, end: past });
@@ -186,25 +181,33 @@ const fieldRecord = ({
     });
   const before = (limit: number) => index < limit;
   const gap = (limit: number) => {
+    let space = "";
     while (before(limit)) {
       const end = runEnd(raw, index);
       if (end > index) {
+        space = " ";
         spaces(Math.min(limit, end));
         continue;
       }
       tag.lastIndex = index;
       const token = structure === "plain" ? undefined : tag.exec(raw)?.[0];
       if (!token || index + token.length > limit) {
-        panic("Unrecorded markup");
+        invalid = true;
+        return space;
+      }
+      if (/^<br\b/iu.test(token)) {
+        space = " ";
       }
       take(index + token.length, { kind: "markup" });
     }
+    return space;
   };
   const text = (limit: number) => {
     let visible = "";
     while (before(limit)) {
       const end = runEnd(raw, index);
       if (end > index) {
+        visible += " ";
         spaces(Math.min(end, limit));
         continue;
       }
@@ -230,8 +233,26 @@ const fieldRecord = ({
     }
     return visible;
   };
-  if (!ranges) {
-    return panic("Unrecorded structure");
+  return { entries, take, text, gap, at: () => index, invalid: () => invalid };
+};
+const fieldRecord = ({
+  row,
+  field,
+  structure,
+  raw,
+  blocks,
+  duplicates,
+  ranges,
+  shared,
+  prefix = 0,
+}: FieldInput): FieldRecord | string => {
+  const destinations: Destination[] = [];
+  const { entries, take, text, gap, at, invalid } = sourceReader(
+    raw,
+    structure,
+  );
+  if (!ranges || ranges.invalid) {
+    return "Unrecorded structure";
   }
   const spans = [...ranges.spans.values()].toSorted(
     (a, b) => a.start - b.start,
@@ -245,7 +266,11 @@ const fieldRecord = ({
   ) => {
     const first = entries.length;
     let visible = "";
+    const duplicateOf = duplicates?.get(block.id);
     const pages = pagePositions(inlines);
+    const rendered = plainTextOf(inlines);
+    let from = 0;
+    let counted = 0;
     let page = 0;
     while (cursor < spans.length) {
       const span = spans[cursor];
@@ -257,9 +282,9 @@ const fieldRecord = ({
         break;
       }
       cursor++;
-      gap(span.start - prefix);
-      if (index !== span.start - prefix) {
-        panic("Unrecorded overlap");
+      visible += gap(span.start - prefix);
+      if (at() !== span.start - prefix) {
+        return "Unrecorded overlap";
       }
       const end = span.end - prefix;
       switch (span.kind) {
@@ -269,12 +294,29 @@ const fieldRecord = ({
         case "chrome":
           take(end, { kind: "chrome" });
           break;
-        case "page":
-          if (pages[page++]?.label !== span.label) {
-            panic("Unrecorded page");
+        case "page": {
+          const mark = pages[page++];
+          if (
+            !mark ||
+            mark.label !== span.label ||
+            visible.slice(counted).replace(/\s+/gu, " ").trimStart() !==
+              rendered
+                .slice(from, mark.offset)
+                .replace(/\s+/gu, " ")
+                .trimStart()
+          ) {
+            return "Unrecorded page";
           }
-          take(end, { kind: "page", label: span.label });
+          counted = visible.length;
+          from = mark.offset;
+          take(end, {
+            kind: "page",
+            label: span.label,
+            block: duplicateOf ?? block.id,
+            offset: mark.offset,
+          });
           break;
+        }
         case "return": {
           const note = "note" in block ? block.note : undefined;
           if (
@@ -286,7 +328,7 @@ const fieldRecord = ({
               span.label,
             )
           ) {
-            panic("Unrecorded backlink");
+            return "Unrecorded backlink";
           }
           take(end, {
             kind: "note-return",
@@ -301,36 +343,50 @@ const fieldRecord = ({
     }
     if (
       page !== pages.length ||
-      visible.replace(/\s/gu, "") !== plainTextOf(inlines).replace(/\s/gu, "")
+      wordBorders(visible) !== wordBorders(rendered)
     ) {
-      panic("Unrecorded text");
+      return "Unrecorded text";
     }
-    const duplicateOf = duplicates?.get(block.id);
+
+    const projection = projectionOf(inlines, printed);
+    if (typeof projection === "string") {
+      return projection;
+    }
     destinations.push({
       block: block.id,
       cell,
       first,
       past: entries.length,
-      projection: projectionOf(inlines, printed),
+      projection,
       ...(duplicateOf ? { duplicateOf } : {}),
     });
+    return undefined;
   };
   for (const block of blocks) {
     if (block.type === "image") {
-      return panic("Unrecorded image");
+      return "Unrecorded image";
     }
     if (block.type === "table") {
       for (const [cell, item] of block.rows.flat().entries()) {
-        consume(block, cell, item.inlines, item.plainText);
+        const problem = consume(block, cell, item.inlines, item.plainText);
+        if (problem) {
+          return problem;
+        }
       }
     } else {
-      consume(block, 0, block.inlines, block.plainText);
+      const problem = consume(block, 0, block.inlines, block.plainText);
+      if (problem) {
+        return problem;
+      }
     }
   }
   if (cursor !== spans.length) {
-    return panic("Unrecorded destination");
+    return "Unrecorded destination";
   }
   gap(raw.length);
+  if (invalid()) {
+    return "Unrecorded markup";
+  }
   return {
     row,
     field,
@@ -341,6 +397,24 @@ const fieldRecord = ({
   };
 };
 
+const sameCaption = (block: Block, target: Block) =>
+  target.type === "paragraph" &&
+  block.type === "paragraph" &&
+  (!block.inlines.some((i) => i.type === "page-anchor") ||
+    JSON.stringify(pagePositions(block.inlines)) ===
+      JSON.stringify(pagePositions(target.inlines)));
+const captionTargets = (header: readonly Block[]) => {
+  const captions = new Map<string, Block | null>();
+  for (const block of header) {
+    if (block.id.startsWith("cl-headmatter-")) {
+      captions.set(
+        block.plainText,
+        captions.has(block.plainText) ? null : block,
+      );
+    }
+  }
+  return captions;
+};
 export const readingRecord = ({
   front,
   header,
@@ -365,7 +439,7 @@ export const readingRecord = ({
     }
     const escaped = escapeStrayMarks(raw);
     if (escaped.status === "unsettled") {
-      return panic("Unrecorded apparatus");
+      return "Unrecorded apparatus";
     }
     const source = recorded?.get(field);
     const plain = field !== "headmatter" && !escaped.hasTag;
@@ -374,7 +448,7 @@ export const readingRecord = ({
     const prefix = field === "headmatter" ? 0 : field.length + 2;
     if (plain && ranges && source) {
       if (source.blocks.length !== 1) {
-        return panic("Unrecorded field");
+        return "Unrecorded field";
       }
       ranges.spans.clear();
       ranges.spans.set(0, {
@@ -384,19 +458,22 @@ export const readingRecord = ({
         block: source.blocks[0]?.id ?? "",
       });
     }
-    fields.push(
-      fieldRecord({
-        row: "cluster",
-        field,
-        raw,
-        structure: plain ? "plain" : "html",
-        blocks: source?.blocks ?? [],
-        ranges,
-        shared: source?.shared,
-        prefix: plain ? 0 : prefix,
-      }),
-    );
+    const record = fieldRecord({
+      row: "cluster",
+      field,
+      raw,
+      structure: plain ? "plain" : "html",
+      blocks: source?.blocks ?? [],
+      ranges,
+      shared: source?.shared,
+      prefix: plain ? 0 : prefix,
+    });
+    if (typeof record === "string") {
+      return record;
+    }
+    fields.push(record);
   }
+  const captions = captionTargets(header);
   for (const {
     opinion: { row },
     selection,
@@ -409,29 +486,26 @@ export const readingRecord = ({
     const duplicates = new Map<string, string>();
     for (const block of blocks) {
       if (!kept.has(block.id)) {
-        const targets = header.filter(
-          (item) =>
-            item.id.startsWith("cl-headmatter-") &&
-            item.plainText === block.plainText,
-        );
-        const target = targets.at(0);
-        if (!target || targets.length !== 1) {
-          return panic("Unrecorded caption");
+        const target = captions.get(block.plainText);
+        if (!target || !sameCaption(block, target)) {
+          return "Unrecorded caption";
         }
         duplicates.set(block.id, target.id);
       }
     }
-    fields.push(
-      fieldRecord({
-        row: row.id,
-        field: selection.format,
-        structure: selection.structure,
-        raw: row[selection.format],
-        ranges: selection.text.ranges,
-        blocks,
-        duplicates,
-      }),
-    );
+    const record = fieldRecord({
+      row: row.id,
+      field: selection.format,
+      structure: selection.structure,
+      raw: row[selection.format],
+      ranges: selection.text.ranges,
+      blocks,
+      duplicates,
+    });
+    if (typeof record === "string") {
+      return record;
+    }
+    fields.push(record);
   }
   return fields;
 };
