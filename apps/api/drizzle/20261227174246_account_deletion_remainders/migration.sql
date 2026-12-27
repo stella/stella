@@ -2,8 +2,10 @@
 -- new table: nothing existing reads or writes it. The account's deletion
 -- writes the row, legalHolds.finishAccountDeletions deletes the content once
 -- no hold retains it, then the row. The sweeps ask for lately released holds
--- through legal_holds_released_org_idx, built concurrently after deploy by its
--- online migration entry in src/db/online-migration-entries/.
+-- through legal_holds_released_org_idx, and for one person's rows through an
+-- index by person on each table that lacked one. Their online migration entries
+-- in src/db/online-migration-entries/ build all of these concurrently after
+-- deploy.
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 CREATE TABLE "account_deletion_remainders" (
