@@ -85,24 +85,24 @@ export const readHeldOAuthScopes = async ({
 };
 
 /** Whether every one of the scopes is among those the person granted. */
-const isCoveredBy = (scopes: readonly string[], granted: readonly string[]) => {
+export const isCoveredBy = (
+  scopes: readonly string[],
+  granted: readonly string[],
+) => {
   const held = new Set(granted);
   return scopes.every((scope) => held.has(scope));
 };
 
-/**
- * Whether the person still grants the app everything an authorization code
- * reaches. stella's own agent clients skip consent and store none.
- */
-export const isOAuthCodeCovered = async ({
+/** What the person grants the app now, and whether the app needs no consent. */
+export const readOAuthCodeGrant = async ({
   clientId,
   referenceId,
-  scopes,
   userId,
-}: FindOAuthGrantIdentityOptions & {
-  scopes: readonly string[];
-}): Promise<boolean> => {
-  const rows = await rootDb
+}: FindOAuthGrantIdentityOptions): Promise<{
+  granted: string[] | null;
+  skipConsent: boolean;
+}> => {
+  const client = await rootDb
     .select({
       granted: oauthConsent.scopes,
       skipConsent: oauthClient.skipConsent,
@@ -116,12 +116,13 @@ export const isOAuthCodeCovered = async ({
         eq(oauthConsent.referenceId, referenceId),
       ),
     )
-    .where(eq(oauthClient.clientId, clientId));
-  return rows.some(
-    ({ granted, skipConsent }) =>
-      skipConsent === true ||
-      (granted !== null && isCoveredBy(scopes, granted)),
-  );
+    .where(eq(oauthClient.clientId, clientId))
+    .limit(1)
+    .then((rows) => rows.at(0));
+  return {
+    granted: client?.granted ?? null,
+    skipConsent: client?.skipConsent === true,
+  };
 };
 
 /**
@@ -146,7 +147,7 @@ export const recordOAuthGrantingSession = async ({
         eq(oauthConsent.referenceId, referenceId),
       ),
     )
-    .returning({ id: oauthConsent.id })
+    .returning({ id: oauthConsent.id, scopes: oauthConsent.scopes })
     .then((rows) => rows.at(0));
 
 export type OAuthConnectionSummary = {

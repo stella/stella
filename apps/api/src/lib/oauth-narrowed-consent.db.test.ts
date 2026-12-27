@@ -16,6 +16,7 @@ import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { disconnectOAuthConnectionForUser } from "@/api/lib/oauth-connections";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { handleMcpHttpRequest } from "@/api/mcp/server";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -341,28 +342,44 @@ describe("consent to less than an app asks for", () => {
       },
     },
   ]) {
-    test(`a code from before ${after} is worth nothing`, async () => {
-      const browser = await signedInMember();
-      const client = await registerOAuthClient();
-      const { codeVerifier, redirect } = await authorizeOAuthClient(
-        browser,
-        client,
-        REQUESTED_SCOPES.join(" "),
-      );
-      const withCode = await consentOAuthClient({
-        browser,
-        consentPage: redirect,
-        scopes: REQUESTED_SCOPES,
+    for (const { resource, tokens } of [
+      { resource: getMcpResourceUrl(), tokens: "signed" },
+      { resource: null, tokens: "stored" },
+    ]) {
+      test(`a code from before ${after} gets no ${tokens} tokens`, async () => {
+        const browser = await signedInMember();
+        const client = await registerOAuthClient();
+        const codeFor = async () => {
+          const { codeVerifier, redirect } = await authorizeOAuthClient(
+            browser,
+            client,
+            REQUESTED_SCOPES.join(" "),
+            "consent",
+            undefined,
+            resource,
+          );
+          return {
+            client,
+            codeVerifier,
+            redirect: await consentOAuthClient({
+              browser,
+              consentPage: redirect,
+              scopes: REQUESTED_SCOPES,
+            }),
+            resource,
+          };
+        };
+        // The same exchange works while the person still grants it.
+        const current = await requestOAuthCodeExchange(await codeFor());
+        expect(current.status).toBe(200);
+
+        const earlier = await codeFor();
+        await end(browser, client);
+        const response = await requestOAuthCodeExchange(earlier);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ error: "invalid_grant" });
       });
-      await end(browser, client);
-      const response = await requestOAuthCodeExchange({
-        client,
-        codeVerifier,
-        redirect: withCode,
-      });
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ error: "invalid_grant" });
-    });
+    }
   }
 
   test("the answer cannot add what the app did not ask for", async () => {

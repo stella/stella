@@ -172,6 +172,8 @@ export const authorizeOAuthClient = async (
   scope: string | null = GRANTED_SCOPES.join(" "),
   prompt?: string,
   redirectUri: string = REDIRECT_URI,
+  // `null` names no resource, which ends in stored instead of signed tokens.
+  resource: string | null = getMcpResourceUrl(),
 ): Promise<AuthorizationStart> => {
   const codeVerifier = `${Bun.randomUUIDv7()}${Bun.randomUUIDv7()}`;
   const authorizeUrl = new URL(getAuthEndpointUrl("oauth2/authorize"));
@@ -180,7 +182,7 @@ export const authorizeOAuthClient = async (
     code_challenge: await toCodeChallenge(codeVerifier),
     code_challenge_method: "S256",
     redirect_uri: redirectUri,
-    resource: getMcpResourceUrl(),
+    ...(resource === null ? {} : { resource }),
     response_type: "code",
     ...(scope === null ? {} : { scope }),
     ...(prompt === undefined ? {} : { prompt }),
@@ -337,6 +339,7 @@ type ExchangeOAuthCodeOptions = {
   /** The redirect back to the client that carries the code. */
   redirect: URL;
   redirectUri?: string;
+  resource?: string | null;
 };
 
 /** Present the code a redirect back to the client carries; returns the raw response. */
@@ -345,6 +348,7 @@ export const requestOAuthCodeExchange = async ({
   codeVerifier,
   redirect,
   redirectUri = REDIRECT_URI,
+  resource = getMcpResourceUrl(),
 }: ExchangeOAuthCodeOptions): Promise<Response> =>
   await sendAuthRequest(
     getAuth(),
@@ -357,7 +361,7 @@ export const requestOAuthCodeExchange = async ({
       code_verifier: codeVerifier,
       grant_type: "authorization_code",
       redirect_uri: redirectUri,
-      resource: getMcpResourceUrl(),
+      ...(resource === null ? {} : { resource }),
     }),
   );
 

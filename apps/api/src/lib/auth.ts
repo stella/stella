@@ -234,8 +234,9 @@ import { readProfilePhoto } from "@/api/lib/auth/microsoft365/profile-photo";
 import { sendNewDeviceNotice } from "@/api/lib/auth/new-device-notice";
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
 import {
+  admitOAuthCode,
+  admitStoredTokenCode,
   createOAuthConsentAnswerPlugin,
-  refuseUncoveredOAuthCode,
 } from "@/api/lib/auth/oauth-consent-answer";
 import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
 import {
@@ -3349,7 +3350,8 @@ export const createAuth = (
                   // refresh leaves the grant ended. Introspection re-derives
                   // an opaque token's claims with no grant type.
                   let recorded:
-                    { grant: { id: string } | undefined } | undefined;
+                    | { grant: { id: string; scopes: string[] } | undefined }
+                    | undefined;
                   let autoConnectClaims: Record<string, string> = {};
                   if (
                     input.grantType !== undefined &&
@@ -3406,6 +3408,15 @@ export const createAuth = (
                         }),
                       };
                     }
+                    if (input.grantType === "authorization_code") {
+                      valueOrThrow(
+                        admitOAuthCode({
+                          granted: recorded?.grant?.scopes ?? null,
+                          scopes: input.scopes,
+                          skipConsent: input.client.skipConsent === true,
+                        }),
+                      );
+                    }
                   }
                   const claims = await getServiceOAuthClaims(input);
                   if (Result.isError(claims)) {
@@ -3453,7 +3464,8 @@ export const createAuth = (
           ],
           customTokenResponseFields: async ({ scopes, verificationValue }) => {
             valueOrThrow(
-              await refuseUncoveredOAuthCode({
+              await admitStoredTokenCode({
+                body: tryGetCurrentAuthEndpointContext()?.body,
                 code: verificationValue,
                 scopes,
               }),

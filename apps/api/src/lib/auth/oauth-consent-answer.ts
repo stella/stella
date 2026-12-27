@@ -19,8 +19,9 @@ import {
   getVerifiedOAuthOrigins,
 } from "@/api/lib/auth/oauth-consent-info";
 import {
-  isOAuthCodeCovered,
+  isCoveredBy,
   readHeldOAuthScopes,
+  readOAuthCodeGrant,
   replaceNarrowedOAuthGrant,
 } from "@/api/lib/oauth-connections";
 import {
@@ -80,6 +81,10 @@ export const createOAuthConsentAnswerPlugin = (
             const active = await getSessionFromCtx(ctx);
             if (request === null || active === null) {
               // The endpoint itself refuses an answer without a session.
+              return undefined;
+            }
+            if (request.named && narrowedOAuthConsent(ctx.body) === null) {
+              // A yes to everything takes nothing away and needs no filling in.
               return undefined;
             }
             const heldScopes = await readHeldOAuthScopes({
@@ -154,27 +159,18 @@ export const createOAuthConsentAnswerPlugin = (
 /**
  * Refuses an authorization code that reaches further than what the person
  * grants the app now: they answered with less, or disconnected it, after the
- * code was issued. Runs before any token of the exchange is written.
+ * code was issued. stella's own agent clients skip consent and store none.
  */
-export const refuseUncoveredOAuthCode = async ({
-  code,
+export const admitOAuthCode = ({
+  granted,
   scopes,
+  skipConsent,
 }: {
-  code:
-    | { query: { client_id: string }; referenceId?: string; userId: string }
-    | undefined;
+  granted: readonly string[] | null;
   scopes: readonly string[];
-}) => {
-  if (!code?.referenceId) {
-    return Result.ok(undefined);
-  }
-  const covered = await isOAuthCodeCovered({
-    clientId: code.query.client_id,
-    referenceId: code.referenceId,
-    scopes,
-    userId: code.userId,
-  });
-  return covered
+  skipConsent: boolean;
+}): Result<undefined, APIError> =>
+  skipConsent || (granted !== null && isCoveredBy(scopes, granted))
     ? Result.ok(undefined)
     : Result.err(
         new APIError("BAD_REQUEST", {
@@ -182,4 +178,45 @@ export const refuseUncoveredOAuthCode = async ({
           error_description: "The authorization is no longer valid.",
         }),
       );
+
+/**
+ * Whether an exchange ends in a signed access token, which the provider issues
+ * whenever the exchange or else its code names a resource. Its claims hook
+ * decides the code with the grant it reads anyway.
+ */
+const signsAccessToken = (body: unknown, codeResources: readonly string[]) => {
+  const requested = isRecord(body) ? body["resource"] : undefined;
+  return requested === undefined
+    ? codeResources.length > 0
+    : typeof requested === "string" && requested !== "";
+};
+
+/** Decides a code exchanged for stored tokens, before any of them is written. */
+export const admitStoredTokenCode = async ({
+  body,
+  code,
+  scopes,
+}: {
+  body: unknown;
+  code:
+    | {
+        query: { client_id: string };
+        referenceId?: string;
+        resource?: string[];
+        userId: string;
+      }
+    | undefined;
+  scopes: readonly string[];
+}): Promise<Result<undefined, APIError>> => {
+  if (!code?.referenceId || signsAccessToken(body, code.resource ?? [])) {
+    return Result.ok(undefined);
+  }
+  return admitOAuthCode({
+    ...(await readOAuthCodeGrant({
+      clientId: code.query.client_id,
+      referenceId: code.referenceId,
+      userId: code.userId,
+    })),
+    scopes,
+  });
 };
