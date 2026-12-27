@@ -16,6 +16,7 @@ import { List, ListItem, ListItemTitle } from "@stll/ui/list";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import { AssistTurnView } from "@/components/assist-turn";
+import type { MatterView } from "@/components/filing-section";
 import { RowMark } from "@/components/panel";
 import type { Translate } from "@/components/panel";
 import type { AssistKind, AssistTurn } from "@/hooks/assist-turns.logic";
@@ -25,8 +26,8 @@ import type { MailSnapshot } from "@/types";
 type AssistSectionProps = {
   /** What stands above the conversation: the matter. */
   children: ReactNode;
-  /** Whether questions also draw on a matter's documents. */
-  hasMatter: boolean;
+  /** Only the full matter card already explains what questions can use. */
+  matterView: MatterView | null;
   isBusy: boolean;
   /** The pane still shows the former email: nothing here can be pressed. */
   isCatchingUp: boolean;
@@ -67,7 +68,7 @@ const readyMessage = (turn: AssistTurn | undefined, t: Translate): string => {
  */
 export const AssistSection = ({
   children,
-  hasMatter,
+  matterView,
   isBusy,
   isCatchingUp,
   onAsk,
@@ -80,6 +81,12 @@ export const AssistSection = ({
 }: AssistSectionProps) => {
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
+  const answerContext = (() => {
+    if (matterView === null) {
+      return t("answersUseEmail");
+    }
+    return matterView === "card" ? t("answersNoticeTitle") : t("answersUse");
+  })();
   const typed = text.trim();
   const canSummarize = snapshot.bodyText.trim().length > 0;
   const isReply = snapshot.draftKind === "reply";
@@ -284,10 +291,12 @@ export const AssistSection = ({
         />
         <p className="text-muted-foreground px-1 text-xs">
           <DottedDetail
-            detail={hasMatter ? t("answersNotice") : t("answersNoticeEmail")}
+            detail={
+              matterView !== null ? t("answersNotice") : t("answersNoticeEmail")
+            }
             title={t("answersNoticeTitle")}
           >
-            {hasMatter ? t("answersNoticeTitle") : t("answersUseEmail")}
+            {answerContext}
           </DottedDetail>
         </p>
       </footer>

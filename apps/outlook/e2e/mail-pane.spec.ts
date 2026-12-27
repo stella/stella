@@ -579,6 +579,29 @@ test("the former email stays, out of reach, until the next one is read", async (
   expect(writes).toEqual([]);
 });
 
+test("choosing a matter after a summary explains the new source for questions", async ({
+  page,
+}) => {
+  await openMailPane(page, {
+    messages: [LUNCH],
+    answer: async (route, pathname) =>
+      await answerJson(
+        route,
+        pathname.includes("/ai/")
+          ? { ranOn: { target: "cloud" }, summary: "Lunch at noon." }
+          : MATTERS,
+      ),
+  });
+  await page.getByRole("button", { name: "Summarize" }).click();
+  await expect(page.getByText("Lunch at noon.")).toBeVisible();
+  await expect(foot(page).getByText("Answers use this email")).toBeVisible();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  await page.getByRole("button", { name: /^Supply agreement/u }).click();
+  await expect(
+    foot(page).getByText("Answers can draw on documents in this matter."),
+  ).toBeVisible();
+});
+
 test("a question folds the matter to one row, which opens again", async ({
   page,
 }) => {

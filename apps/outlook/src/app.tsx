@@ -378,7 +378,7 @@ const MessageApp = ({
 
   return (
     <AssistSection
-      hasMatter={matter !== null}
+      matterView={matter === null ? null : matterView}
       isBusy={assist.isBusy}
       isCatchingUp={isCatchingUp}
       onAsk={async ({ onAsked, ...request }) => {
