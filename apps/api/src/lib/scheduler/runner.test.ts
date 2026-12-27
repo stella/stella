@@ -1754,7 +1754,7 @@ test.each([
       expect(failure?.attributes).toMatchObject({
         ...expected,
         "scheduler.failure_summary":
-          "Reference-rate refresh failed for cz-cnb-repo, ecb-mro",
+          "Reference-rate refresh failed for cz-cnb-repo, ecb-mro, de-bundesbank-base",
       });
     } finally {
       recording.restore();
