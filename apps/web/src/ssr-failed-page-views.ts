@@ -7,7 +7,7 @@ import { withTimeout } from "@stll/concurrency/with-timeout";
 import {
   splitPendingViews,
   withoutPendingView,
-} from "@/routes/-route-pending-view";
+} from "@/routes/-split-pending-view.logic";
 
 /**
  * The longest a failed page waits for its loading views. They are files of
@@ -73,8 +73,7 @@ export const loadFailedPageViews = async (
 };
 
 /**
- * The routes whose view did not load in time. A stuck load keeps whatever
- * waits for it, so this never sees the request's router.
+ * The routes whose view did not load in time, and what ended the wait early.
  */
 const missingAfterWait = async (
   views: ReturnType<typeof splitPendingViews>,
