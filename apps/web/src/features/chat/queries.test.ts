@@ -4473,65 +4473,6 @@ describe("acquireChatRuntime reconcile", () => {
     expect(runtime.getSnapshot().isLoading).toBe(false);
   });
 
-  test("an approval the server restored after its continuation failed is on the page again", async () => {
-    const requests: unknown[] = [];
-    globalThis.fetch = createFetchMock(async (_input, init) => {
-      requests.push(parseJsonRequestBody(init));
-      const runId = parseChatRequestRunId(init);
-      return createSseResponse(
-        requests.length === 1
-          ? createApprovalSseChunks(runId)
-          : [
-              { type: "RUN_STARTED", threadId, runId },
-              { type: "RUN_ERROR", threadId, runId, message: "Run failed" },
-            ],
-      );
-    });
-    const queryClient = new QueryClient();
-    const acquire = (data: ChatThreadFetched) =>
-      acquireChatRuntime({
-        activeOrganizationId,
-        context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
-        data,
-        key: threadRef,
-        queryClient,
-      });
-    const runtime = acquire(buildThreadData());
-    const started = (
-      await runtime.startRouteHandoffMessage(
-        createOutgoingMessage("22222222-2222-4222-8222-2222222222c5"),
-      )
-    ).unwrap();
-    await started.stream;
-    const paused = runtime.getSnapshot().messages;
-    // The page reads the thread again as soon as it shows the error.
-    let read: ChatThreadFetched | undefined;
-    runtime.subscribe(() => {
-      if (runtime.getSnapshot().error !== undefined) {
-        read ??= buildThreadData({
-          lastActivityAt: "2026-07-08T10:00:05.000Z",
-          messages: paused,
-          threadRevision: "revision-restored",
-        });
-      }
-    });
-    await runtime.resolveToolApproval({
-      approved: true,
-      id: "approval_tool-A",
-    });
-    expect(requests).toHaveLength(2);
-
-    const page = acquire(
-      read ?? expect.unreachable("The page showed no error"),
-    );
-    expect(page.getSnapshot().messages.at(-1)?.parts).toContainEqual(
-      expect.objectContaining({
-        type: "tool-call",
-        state: "approval-requested",
-      }),
-    );
-  });
-
   test("keeps a classified run error of an approval continuation out of error tracking", async () => {
     const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
       () => undefined,

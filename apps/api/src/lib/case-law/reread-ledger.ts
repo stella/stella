@@ -20,22 +20,18 @@ type RunId = Run["id"];
 type Attempt = Pick<typeof items.$inferSelect, "runId" | "seq" | "attempts">;
 const technical = "technical";
 
-async function finish(tx: Transaction, id: RunId, reason: string) {
-  let to: "completed" | "paused" | "stopped" = "stopped";
-  if (reason === "cap") {
-    to = "paused";
-  }
-  if (reason === "completed") {
-    to = "completed";
-  }
+type Ending =
+  { to: "completed" | "paused" } | { to: "stopped"; reason: string };
+
+async function finish(tx: Transaction, id: RunId, ending: Ending) {
   const result = await transition({
     tx,
     spec: TRANSITIONS.caseLawRereadRuns,
     id,
     options: {
-      from: ["active"],
-      to,
-      set: { stopReason: to === "stopped" ? reason : null },
+      from: ending.to === "stopped" ? ["active", "paused"] : ["active"],
+      to: ending.to,
+      set: { stopReason: ending.to === "stopped" ? ending.reason : null },
     },
     recordTransitionAuditEvent: async () => {
       // audit: skip — internal public corpus run state
@@ -44,12 +40,14 @@ async function finish(tx: Transaction, id: RunId, reason: string) {
   if (result.type !== "transitioned") {
     tx.rollback();
   }
-  return to === "stopped" ? (1 as const) : (0 as const);
+  return ending.to === "stopped" ? (1 as const) : (0 as const);
 }
 
+/** Ends a run for good, whether it is working or paused at its cap. */
 export async function stopReread(tx: Transaction, id: RunId, reason: string) {
-  if ((await lockRereadRunTx(tx, id))?.status === "active") {
-    await finish(tx, id, reason);
+  const status = (await lockRereadRunTx(tx, id))?.status;
+  if (status === "active" || status === "paused") {
+    await finish(tx, id, { to: "stopped", reason });
   }
 }
 
@@ -91,7 +89,7 @@ async function release(
       .where(and(change.setWhere, eq(items.runId, runId), eq(items.seq, seq)));
   }
   if (!busy && technicalStreak >= 3) {
-    await finish(tx, runId, technical);
+    await finish(tx, runId, { to: "stopped", reason: technical });
   }
 }
 
@@ -121,7 +119,7 @@ export async function releaseReread(
   }
 }
 
-async function stopReason(tx: Transaction, run: Run) {
+async function endingOf(tx: Transaction, run: Run): Promise<Ending | null> {
   const { settledCount, id } = run;
   if (settledCount >= 3) {
     const recent = await tx
@@ -134,20 +132,20 @@ async function stopReason(tx: Transaction, run: Run) {
       .orderBy(desc(items.settleNo))
       .limit(settledCount >= 100 ? 100 : 3);
     if (recent.slice(0, 3).every((row) => row.state === "done" && row.open)) {
-      return "mirrors";
+      return { to: "stopped", reason: "mirrors" };
     }
     if (
       recent.length === 100 &&
       recent.filter((row) => row.state === "refused").length > 10
     ) {
-      return "refusals";
+      return { to: "stopped", reason: "refusals" };
     }
   }
   if (settledCount === run.listedCount) {
-    return "completed";
+    return { to: "completed" };
   }
   if (settledCount === (run.stopAfter ?? run.listedCount)) {
-    return "cap";
+    return { to: "paused" };
   }
   return null;
 }
@@ -167,11 +165,14 @@ export async function claimNext(
       return run.status === "stopped" ? (1 as const) : (0 as const);
     }
     if (run.parserVersion !== parserVersion) {
-      return await finish(tx, runId, "reader_version");
+      return await finish(tx, runId, {
+        to: "stopped",
+        reason: "reader_version",
+      });
     }
-    const reason = await stopReason(tx, run);
-    if (reason) {
-      return await finish(tx, runId, reason);
+    const ending = await endingOf(tx, run);
+    if (ending) {
+      return await finish(tx, runId, ending);
     }
     const listed = eq(items.runId, runId);
     const [expired] = await tx

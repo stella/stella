@@ -20,27 +20,10 @@ test("the nearest declared shell scope owns descendant matches", () => {
   expect(matchedAppFrameScope([])).toBe(APP_FRAME_SCOPE.none);
 });
 
-test("shell selection follows declared scope across route names", () => {
-  for (const routeIds of [
-    ["__root__", "/new-section"],
-    ["__root__", "/law"],
-    ["__root__", "/_protected"],
-  ]) {
-    expect(
-      selectAppFrame({
-        scope: APP_FRAME_SCOPE.member,
-        routeIds,
-        hasRouteUser: true,
-        publicKnowledge: true,
-      }),
-    ).toBe("member");
-    expect(
-      selectAppFrame({
-        scope: APP_FRAME_SCOPE.none,
-        routeIds,
-        hasRouteUser: true,
-        publicKnowledge: true,
-      }),
-    ).toBe("none");
-  }
+test("shell selection follows the declared scope", () => {
+  const frameOf = (
+    scope: (typeof APP_FRAME_SCOPE)[keyof typeof APP_FRAME_SCOPE],
+  ) => selectAppFrame({ scope, hasRouteUser: true, publicKnowledge: true });
+  expect(frameOf(APP_FRAME_SCOPE.member)).toBe("member");
+  expect(frameOf(APP_FRAME_SCOPE.none)).toBe("none");
 });

@@ -102,61 +102,60 @@ export const CorrespondenceView = ({
   const newCount =
     items?.filter(({ handlingState }) => handlingState === "new").length ?? 0;
   // Only a read that succeeded may say that nothing has come.
-  if (items?.length === 0 && queryViewError(view) === undefined) {
-    return (
-      <>
-        {title}
-        <CorrespondenceViewBody>
-          <NoCorrespondence workspaceId={workspaceId} />
-          <CorrespondenceDrops workspaceId={workspaceId} />
-        </CorrespondenceViewBody>
-      </>
-    );
-  }
+  const isEmpty = items?.length === 0 && queryViewError(view) === undefined;
   return (
     <>
-      {items === null && title}
+      {(items === null || isEmpty) && title}
       <CorrespondenceViewBody>
-        <div className="flex flex-col gap-1">
-          {items !== null && (
-            <Heading level={1} variant="title">
-              {newCount === 0
-                ? t("correspondence.title")
-                : t("correspondence.newMessages", {
-                    count: newCount,
-                    // Pages not read yet may hold more.
-                    shown: `${format.number(newCount)}${messages.hasNextPage ? "+" : ""}`,
-                  })}
-            </Heading>
-          )}
-          <MatterAddress workspaceId={workspaceId} />
-        </div>
-        <QueryViewFeedback
-          onRetry={
-            messages.isFetchNextPageError ? messages.fetchNextPage : undefined
-          }
-          view={view}
-        />
-        {items !== null && items.length > 0 && (
-          <CorrespondenceList items={items} workspaceId={workspaceId} />
-        )}
-        {messages.hasNextPage && (
-          <div className="flex justify-center">
-            <Button
-              disabled={messages.isFetchingNextPage}
-              disabledReason={t("common.loading")}
-              onClick={() =>
-                detached(
-                  messages.fetchNextPage(),
-                  "correspondence.fetch-next-page",
-                )
+        {isEmpty ? (
+          <NoCorrespondence workspaceId={workspaceId} />
+        ) : (
+          <>
+            <div className="flex flex-col gap-1">
+              {items !== null && (
+                <Heading level={1} variant="title">
+                  {newCount === 0
+                    ? t("correspondence.title")
+                    : t("correspondence.newMessages", {
+                        count: newCount,
+                        // Pages not read yet may hold more.
+                        shown: `${format.number(newCount)}${messages.hasNextPage ? "+" : ""}`,
+                      })}
+                </Heading>
+              )}
+              <MatterAddress workspaceId={workspaceId} />
+            </div>
+            <QueryViewFeedback
+              onRetry={
+                messages.isFetchNextPageError
+                  ? messages.fetchNextPage
+                  : undefined
               }
-              variant="ghost"
-            >
-              {t("common.loadMore")}
-            </Button>
-          </div>
+              view={view}
+            />
+            {items !== null && items.length > 0 && (
+              <CorrespondenceList items={items} workspaceId={workspaceId} />
+            )}
+            {messages.hasNextPage && (
+              <div className="flex justify-center">
+                <Button
+                  disabled={messages.isFetchingNextPage}
+                  disabledReason={t("common.loading")}
+                  onClick={() =>
+                    detached(
+                      messages.fetchNextPage(),
+                      "correspondence.fetch-next-page",
+                    )
+                  }
+                  variant="ghost"
+                >
+                  {t("common.loadMore")}
+                </Button>
+              </div>
+            )}
+          </>
         )}
+        {/* One place for both, so it stays open when the first message comes. */}
         <CorrespondenceDrops workspaceId={workspaceId} />
       </CorrespondenceViewBody>
     </>

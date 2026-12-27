@@ -12,7 +12,7 @@ import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
-import { chatMessages, chatTurns } from "@/api/db/schema";
+import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import type { ResponseHeaders } from "@/api/http/context";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
@@ -881,7 +881,13 @@ describe("chat run admission follows owned settlement", () => {
       const writtenTurns: Record<string, unknown>[] = [];
       const db = createScopedDbMock({
         insert: () => ({ values: async () => undefined }),
-        select: () => createSelectQueryMock([]),
+        // The settlement locks the thread it writes under.
+        select: () => ({
+          from: (table: unknown) =>
+            createSelectQueryMock(
+              table === chatThreads ? [{ id: "thread_checkpoint" }] : [],
+            ).from(),
+        }),
         query: {
           chatThreadCompactions: {
             findFirst: async () => await Promise.resolve(null),

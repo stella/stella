@@ -294,6 +294,19 @@ pub fn remember_granted(granted: &mut Vec<Permission>, rows: &[PermissionRow]) {
   }
 }
 
+/// Forgets the listed permissions the user leaves off. One that was turned off
+/// after the list was made stays remembered, so setup still asks about it.
+pub fn forget_declined(
+  granted: &mut Vec<Permission>,
+  listed: &[Permission],
+  rows: &[PermissionRow],
+) {
+  let still_off = revoked(granted, rows);
+  granted.retain(|permission| {
+    !(listed.contains(permission) && still_off.contains(permission))
+  });
+}
+
 pub struct Onboarding {
   progress: Progress,
   /// The step the last snapshot reported; kept for this run only.
@@ -851,8 +864,9 @@ pub async fn onboarding_complete(
   close_window(&app)
 }
 
-/// Closes a fix or an introduction. A permission still off is forgotten so
-/// setup does not ask again at every launch; an introduction is not repeated.
+/// Closes a fix or an introduction. A permission the fix listed and that is
+/// still off is forgotten, so setup does not ask again at every launch; an
+/// introduction is not repeated.
 #[tauri::command]
 pub async fn onboarding_dismiss(app: AppHandle) -> Result<(), String> {
   let rows = permission_rows(&app).await?;
@@ -862,11 +876,8 @@ pub async fn onboarding_dismiss(app: AppHandle) -> Result<(), String> {
     let mode = onboarding.mode.clone();
     onboarding.update_history(|progress| match mode {
       Mode::Tour => {}
-      Mode::Fix { .. } => {
-        let still_off = revoked(&progress.granted, &rows);
-        progress
-          .granted
-          .retain(|permission| !still_off.contains(permission));
+      Mode::Fix { permissions } => {
+        forget_declined(&mut progress.granted, &permissions, &rows);
       }
       Mode::Introduce { feature } => record_introduced(progress, feature),
     });
@@ -1509,6 +1520,41 @@ mod tests {
       &rows(&[(Permission::Notifications, PermissionStatus::Granted)]),
     );
     assert_eq!(granted, before);
+  }
+
+  #[test]
+  fn declining_forgets_only_the_listed_permissions_that_are_still_off() {
+    // Notifications: listed and left off. Accessibility: listed and turned
+    // back on. Microphone: turned off after the list was made.
+    let mut granted = vec![
+      Permission::Notifications,
+      Permission::Accessibility,
+      Permission::Microphone,
+    ];
+    let current = rows(&[
+      (Permission::Notifications, PermissionStatus::Denied),
+      (Permission::Accessibility, PermissionStatus::Granted),
+      (Permission::Microphone, PermissionStatus::Denied),
+    ]);
+    forget_declined(
+      &mut granted,
+      &[Permission::Notifications, Permission::Accessibility],
+      &current,
+    );
+    assert_eq!(
+      granted,
+      vec![Permission::Accessibility, Permission::Microphone]
+    );
+    let history = SetupHistory {
+      granted,
+      ..SetupHistory::default()
+    };
+    assert_eq!(
+      launch_mode(Progress::Completed, &history, &current),
+      Some(Mode::Fix {
+        permissions: vec![Permission::Microphone]
+      })
+    );
   }
 
   const SCREEN: WorkArea = WorkArea {

@@ -276,6 +276,10 @@ export const brandPersistedChatThreadCompactionId = (
 ): SafeId<"chatThreadCompaction"> =>
   toSafeId<"chatThreadCompaction">(chatThreadCompactionId);
 
+export const brandPersistedChatSubagentRunId = (
+  value: string,
+): SafeId<"chatSubagentRun"> => toSafeId<"chatSubagentRun">(value);
+
 export const brandPersistedChatMessageId = (
   chatMessageId: string,
 ): SafeId<"chatMessage"> => toSafeId<"chatMessage">(chatMessageId);
