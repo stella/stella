@@ -87,6 +87,7 @@ import type {
   FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   OrganizationLeaveRefusalCode,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
@@ -299,6 +300,7 @@ export type DomainApiRefusalCode =
   | typeof MATTER_REFERENCE_RETIRED_CODE
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE
+  | typeof MATTER_DELETION_BUSY_CODE
   | typeof MEMBER_REMOVAL_BUSY_CODE
   | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
@@ -473,6 +475,10 @@ export type StructuralApiRefusalCode =
   | "inbox_day_not_ahead"
   | "inbox_item_needs_decision"
   | "inbox_item_not_found"
+  | "inbox_item_not_passable"
+  | "inbox_pass_on_to_self"
+  | "inbox_person_cannot_finish"
+  | "inbox_person_without_access"
   | "internal_error"
   | "internal_server_error"
   | "invalid_config"
@@ -652,6 +658,7 @@ export type StructuralApiRefusalCode =
   | "seat_limit_reached"
   | "seller_profile_not_found"
   | "service_unavailable"
+  | "signal_already_decided"
   | "skill_install_failed"
   | "skill_name_conflict"
   | "skill_proposal_comments_required"

@@ -144,7 +144,7 @@
     "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
     "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a beszélgetést, vagy nyissa meg a böngészőben.",
-    "emptyTitle": "Még nincsenek beszélgetések",
+    "emptyDescription": "Kérdezzen az ügyeiről és dokumentumairól, és később térjen vissza bármelyik válaszhoz.",
     "failure": {
       "aiDeadlineExceeded": "Az AI nem válaszolt időben. Próbálja újra egy pillanat múlva.",
       "aiOutputInvalid": "Az AI válasza váratlan formátumú volt. Próbálja újra.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Névtelen fájl"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Mit változtat az új ítélet?",
+      "notice": "Mennyi a felmondási idő a bérleti szerződésben?",
+      "reply": "Írj választervezetet a másik fél ügyvédjének"
+    },
+    "example": "Példa"
+  },
   "header": {
     "search": "Keresés"
   },
@@ -1069,8 +1077,7 @@
     "create": "Létrehozás",
     "createFailed": "Az ügyet nem sikerült létrehozni. Próbálja újra.",
     "duplicatesFailed": "A hasonló nevű ügyeket nem sikerült ellenőrizni.",
-    "emptyDescription": "A legutóbbi ügyei itt jelennek meg.",
-    "emptyTitle": "Még nincsenek ügyek",
+    "emptyDescription": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
     "findClient": "Kapcsolat keresése vagy hozzáadása",
     "groupBy": "Csoportosítás",
     "loadFailed": "Az ügyeit nem sikerült betölteni.",
@@ -1458,7 +1465,6 @@
     },
     "dueOn": "határidő: {day}",
     "dueTitle": "Határidő",
-    "emptyDescription": "Itt jelennek meg az Önhöz rendelt nyitott feladatok.",
     "emptyFilteredDescription": "A szűrőnek megfelelő feladatok itt jelennek meg.",
     "emptyFilteredTitle": "Nincsenek feladatok",
     "emptyTitle": "Nincsenek nyitott feladatok",

@@ -452,7 +452,7 @@ const conclude = async <Setup>(
   const texts = await Promise.all(
     // A fresh array, sorted in place: Hermes has no `toSorted`.
     [...job.pieces.entries()]
-      .sort(([first], [second]) => first - second)
+      .toSorted(([first], [second]) => first - second)
       .map(async ([, text]) => await text),
   );
   const heard = texts.filter((text) => text !== null);

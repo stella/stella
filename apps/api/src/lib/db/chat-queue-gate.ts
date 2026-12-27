@@ -691,7 +691,7 @@ const readQueueHeadHoldAndActiveOnTx = async ({
  * (one behind an expired message goes in its place).
  * A turn waiting on the member is active, so no wait of any kind lets the
  * queue go; Send now ends such a turn first. The caller holds the thread lock
- * and has ended a running turn whose lease lapsed (`canAcceptChatTurnOnTx`).
+ * and has ended a running turn whose lease lapsed (`reserveChatTurnOnTx`).
  */
 export const readChatQueueGateOnTx = async ({
   threadId,
