@@ -702,6 +702,9 @@ export const describeDecisionRow = ({
   };
 };
 
+const retainsCitations = ({ inputProvenance }: DecisionRowWrite) =>
+  inputProvenance.type === "stored" && !!inputProvenance.replacement;
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -751,7 +754,11 @@ export const describeRowUpdateTx = async (
     scopeState,
     writtenMetadata: metadataWrite,
   } = describeDecisionRow({ write, existing, replacedState });
-  const describedColumns = { ...statedColumns, ...provenance };
+  const { citationExtractionVersion: _version, ...parser } = provenance;
+  const describedColumns = {
+    ...statedColumns,
+    ...(retainsCitations(write) ? parser : provenance),
+  };
   const writtenPayload = payloadNeedsGuard ? {} : payloadColumns;
   const contentChanged = sql`(
     ${identifiersRewritten(write.plan, replacedState)}::boolean
@@ -1048,12 +1055,14 @@ export const finishRefreshedRowTx = async ({
     });
   }
 
-  await rewriteStoredDecisionCitationsTx(tx, {
-    decisionId: existing.id,
-    citations,
-    observedAt,
-  });
-
+  // A checked re-read retains the reviewed graph attached to the same decision.
+  if (!retainsCitations(write)) {
+    await rewriteStoredDecisionCitationsTx(tx, {
+      decisionId: existing.id,
+      citations,
+      observedAt,
+    });
+  }
   await runDecisionWriteExtension(tx, existing.id, {
     payload: {
       ...write.plan.corpusPayload,

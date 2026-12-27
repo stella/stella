@@ -1,0 +1,302 @@
+import { panic, Result } from "better-result";
+import { and, count, eq, gt, sql } from "drizzle-orm";
+
+import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
+
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import {
+  caseLawDecisions as decisions,
+  caseLawRereadItems as items,
+  caseLawRereadRuns as runs,
+  caseLawSources as sources,
+} from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  claimNext,
+  releaseReread,
+  stopReread,
+} from "@/api/lib/case-law/reread-ledger";
+import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
+import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
+
+import { czNsAdapter } from "./adapters/cz-ns";
+import {
+  applyReread,
+  prepareReread,
+  readPrior,
+  type RereadContext,
+} from "./reread-run";
+
+const version = PARSER_VERSIONS[czNsAdapter.key];
+const refuse = () => panic("Offline reread");
+export const offlineGate = {
+  createPublisherRequestSlot: refuse,
+  openPublisherConnection: refuse,
+  publisherGateReserves: () => true,
+};
+
+type RunId = SafeId<"caseLawRereadRun">;
+type ListOptions = {
+  decisionIds: SafeId<"caseLawDecision">[];
+  stopAfter: number;
+  apply: boolean;
+  signal?: AbortSignal;
+};
+export async function createList(
+  ctx: RereadContext,
+  { decisionIds, stopAfter, apply, signal }: ListOptions,
+) {
+  const { sourceId, scopedDb } = ctx;
+  const counts = new Map<string, number>();
+  const entries = [];
+  for (const id of new Set(decisionIds)) {
+    signal?.throwIfAborted();
+    const plan = await prepareReread(ctx, id);
+    let reason = "eligible";
+    if (typeof plan === "string") {
+      reason = plan;
+    } else if (plan.gate.type === "refuse") {
+      reason = plan.gate.reason;
+    } else if (plan.gate.type === "unchanged") {
+      reason = "unchanged";
+    } else {
+      entries.push({
+        decisionId: id,
+        inputDigest: plan.inputDigest,
+        outputDigest: plan.outputDigest,
+      });
+    }
+    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+  signal?.throwIfAborted();
+  const preview = Object.fromEntries(counts);
+  if (!apply || !entries.length) {
+    return preview;
+  }
+  return await scopedDb(async (tx) => {
+    await lockCaseLawSourceRows({
+      tx,
+      sourceIds: [sourceId],
+      strength: "update",
+    });
+    const [active] = await tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.sourceId, sourceId), eq(runs.status, "active")))
+      .limit(1);
+    signal?.throwIfAborted();
+    if (active) {
+      return panic("Active run");
+    }
+    const sealed = await createSealedRereadRunTx(tx, {
+      sourceId,
+      entries,
+      parserVersion: version,
+      stopAfter,
+    });
+    signal?.throwIfAborted();
+    return { ...preview, ...sealed };
+  });
+}
+
+export async function sourceForList(db: ScopedDb, runId?: RunId) {
+  const source = eq(sources.adapterKey, czNsAdapter.key);
+  const filter = runId
+    ? sql`exists(select 1 from ${runs} where ${runs.id}=${runId} and ${runs.sourceId}=${sources.id} and ${runs.sealedAt} is not null)`
+    : undefined;
+  const [row] = await db(
+    async (tx) =>
+      await tx
+        .select({ id: sources.id })
+        .from(sources)
+        .where(and(source, filter))
+        .limit(1),
+  );
+  return row?.id ?? panic("Unknown source or run");
+}
+
+type Controls = {
+  maintenance: ScopedDb;
+  progress?: (value: unknown) => void;
+  signal: AbortSignal;
+  admitted: () => Promise<boolean>;
+  clock: () => number;
+  wait: () => Promise<void>;
+};
+export async function runList(
+  ctx: RereadContext,
+  runId: RunId,
+  { signal, admitted, clock, wait, maintenance, progress }: Controls,
+) {
+  let denied: number | undefined;
+  let errors = 0;
+  let reason = "signal";
+  let code = 75;
+  const step = async () => {
+    if (!(await admitted())) {
+      denied ??= clock();
+      if (clock() - denied > 600_000) {
+        return "load";
+      }
+      await wait();
+      return "retry";
+    }
+    if (signal.aborted) {
+      return "signal";
+    }
+    denied = undefined;
+    const item = await claimNext(maintenance, runId, version);
+    if (typeof item !== "object") {
+      return item;
+    }
+    if (item.settled && item.settled % 25 === 0) {
+      progress?.({ settled: item.settled });
+    }
+    const attempt = await Result.tryPromise(
+      async () => await applyReread(ctx, item),
+    );
+    if (attempt.isOk() && attempt.value === "finished") {
+      return "retry";
+    }
+    const busy = attempt.isOk() && attempt.value === "busy";
+    await maintenance(async (tx) => await releaseReread(tx, item, busy));
+    return busy ? "source_busy" : "retry";
+  };
+  while (!signal.aborted) {
+    const result = await Result.tryPromise(step);
+
+    if (result.isErr()) {
+      if (++errors < 3) {
+        await wait();
+        continue;
+      }
+      await maintenance(async (tx) => await stopReread(tx, runId, "technical"));
+      code = 1;
+      reason = "technical";
+      break;
+    }
+    errors = 0;
+    if (result.value === "retry") {
+      continue;
+    }
+    if (typeof result.value === "number") {
+      code = result.value;
+      reason = "leased";
+    } else {
+      reason = result.value;
+    }
+    break;
+  }
+  const summary = await reportList(ctx.scopedDb, runId, false);
+  const finalReason =
+    summary.stopReason ?? (code === 0 ? summary.status : reason);
+  progress?.({
+    ...summary,
+    reason: summary.openMirrors && code === 0 ? "mirrors" : finalReason,
+  });
+  if (summary.status === "stopped") {
+    return 1;
+  }
+  return summary.openMirrors && code === 0 ? 75 : code;
+}
+
+export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
+  const report = await db(async (tx) => {
+    const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
+    if (!run) {
+      return panic("Missing run");
+    }
+    const rows = await tx
+      .select({
+        state: items.state,
+        reason: items.refusalReason,
+        n: count(),
+        attempts: sql<number>`sum(${items.attempts})::int`,
+        leases: sql<number>`count(*) filter(where ${items.leaseUntil}>statement_timestamp())::int`,
+        mirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select 1 from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled'))::int`,
+        ...(ids
+          ? {
+              ids: sql<
+                string[]
+              >`array_agg(${items.decisionId} order by ${items.seq})`,
+            }
+          : {}),
+      })
+      .from(items)
+      .where(eq(items.runId, runId))
+      .groupBy(items.state, items.refusalReason);
+    return { run, rows };
+  });
+  const { run, rows } = report;
+  const counts = new Map(rows.map((row) => [row.state, row.n]));
+  return {
+    status: run.status,
+    cap: run.stopAfter,
+    stopReason: run.stopReason,
+    attempts: rows.reduce((n, r) => n + r.attempts, 0),
+    openLeases: rows.reduce((n, r) => n + r.leases, 0),
+    openMirrors: rows.reduce((n, r) => n + r.mirrors, 0),
+    listed: rows.reduce((total, row) => total + row.n, 0),
+    changed: counts.get("done") ?? 0,
+    pending: counts.get("pending") ?? 0,
+    moved: counts.get("moved") ?? 0,
+    unchanged: counts.get("unchanged") ?? 0,
+    refused: Object.fromEntries(
+      rows
+        .filter((row) => row.state === "refused")
+        .map((row) => [row.reason ?? panic("Missing refusal reason"), row.n]),
+    ),
+    ...(ids ? { groups: rows } : {}),
+  };
+}
+
+export async function* restoreCheck(
+  ctx: RereadContext,
+  runId: RunId,
+  signal?: AbortSignal,
+) {
+  let after = 0;
+  for (;;) {
+    if (signal?.aborted) {
+      return;
+    }
+    const cursor = after;
+    const [row] = await ctx.scopedDb(
+      async (tx) =>
+        await tx
+          .select({
+            seq: items.seq,
+            id: items.decisionId,
+            prior: items.priorSnapshot,
+            until: items.priorExpiresAt,
+            live: sql<boolean>`${items.priorExpiresAt}>now()`,
+          })
+          .from(items)
+          .where(
+            and(
+              eq(items.runId, runId),
+              gt(items.seq, cursor),
+              eq(items.state, "done"),
+            ),
+          )
+          .orderBy(items.seq)
+          .limit(1),
+    );
+    if (!row) {
+      return;
+    }
+    after = row.seq;
+    const { prior, id, until } = row;
+    const check = await Result.tryPromise(async () => {
+      if (
+        !prior ||
+        !row.live ||
+        JSON.parse(prior.decisionState).row.id !== id
+      ) {
+        return false;
+      }
+      return !!(await readPrior(ctx, id, prior));
+    });
+    yield { id, until, readable: check.isOk() ? check.value : "unknown" };
+  }
+}

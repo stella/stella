@@ -1,0 +1,161 @@
+/**
+ * create --source cz-ns --file ids.txt --stop-after N [--apply]
+ * run | report [--ids] | restore-check --run UUID
+ */
+import { panic } from "better-result";
+import { parseArgs } from "node:util";
+
+import { registerPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
+import { decideStart } from "@stll/db-load-gate/health";
+
+import { createDatabaseLoadVerdictReader } from "../src/db/backfill-runtime";
+import { czNsAdapter } from "../src/handlers/case-law/ingestion/adapters/cz-ns";
+import { caseLawCorpusDependencies } from "../src/handlers/case-law/ingestion/pipeline/dependencies";
+import {
+  createList,
+  offlineGate,
+  reportList,
+  restoreCheck,
+  runList,
+  sourceForList,
+} from "../src/handlers/case-law/ingestion/reread-list";
+import { toSafeId } from "../src/lib/branded-types";
+import {
+  type CaseLawScriptHandles,
+  enterCaseLawMaintenanceLane,
+  openCaseLawReadOnlySession,
+} from "../src/lib/case-law/maintenance-lane";
+import { schedulerBackfillConfig } from "../src/lib/scheduler/backfill-config";
+
+registerPublisherRequestGate(offlineGate);
+const output = (value: unknown) =>
+  process.stdout.write(`${JSON.stringify(value)}\n`);
+const stop = new AbortController();
+for (const name of ["SIGINT", "SIGTERM"]) {
+  process.on(name, () => stop.abort());
+}
+async function main() {
+  const {
+    values,
+    positionals: [mode, ...extra],
+  } = parseArgs({
+    args: Bun.argv.slice(2),
+    allowPositionals: true,
+    options: {
+      source: { type: "string" },
+      file: { type: "string" },
+      "stop-after": { type: "string" },
+      apply: { type: "boolean" },
+      run: { type: "string" },
+      ids: { type: "boolean" },
+    },
+  });
+  if (extra.length || (values.apply && mode !== "create")) {
+    return 1;
+  }
+  const work = async ({
+    rootDb,
+    ingestionDb: scopedDb,
+  }: CaseLawScriptHandles) => {
+    const corpus = caseLawCorpusDependencies();
+    if (mode === "create") {
+      const stopAfter = Number(values["stop-after"]);
+      if (
+        values.source !== czNsAdapter.key ||
+        !values.file ||
+        !Number.isSafeInteger(stopAfter) ||
+        stopAfter < 1 ||
+        stopAfter > 2_147_483_647
+      ) {
+        return 1;
+      }
+      const decisionIds = (await Bun.file(values.file).text())
+        .trim()
+        .split(/\s+/u)
+        .map((id) => toSafeId<"caseLawDecision">(id.toLowerCase()));
+      const sourceId = await sourceForList(scopedDb);
+      output(
+        await createList(
+          { scopedDb, sourceId, corpus },
+          {
+            decisionIds,
+            stopAfter,
+            signal: stop.signal,
+            apply: !!values.apply,
+          },
+        ),
+      );
+      return 0;
+    }
+    const runId = toSafeId<"caseLawRereadRun">(
+      values.run ?? panic("Missing run"),
+    );
+    const sourceId = await sourceForList(scopedDb, runId);
+    const ctx = { scopedDb, sourceId, corpus };
+    switch (mode) {
+      case "report": {
+        const report = await reportList(scopedDb, runId, !!values.ids);
+        stop.signal.throwIfAborted();
+        output(report);
+        return 0;
+      }
+      case "restore-check":
+        for await (const row of restoreCheck(ctx, runId, stop.signal)) {
+          stop.signal.throwIfAborted();
+          output(row);
+        }
+        return 0;
+      case "run": {
+        const config = schedulerBackfillConfig();
+        const read = createDatabaseLoadVerdictReader({
+          db: rootDb,
+          config,
+          tableName: "case_law_decisions",
+          warn: () => output({ gate: "unavailable" }),
+        });
+        return await runList(ctx, runId, {
+          progress: output,
+          maintenance: rootDb.transaction,
+          signal: stop.signal,
+          clock: () => performance.now(),
+          wait: async () => await sleepUntilAborted(5000, stop.signal),
+          admitted: async () =>
+            decideStart(await read(), "backfill_batch", config).decision ===
+            "start",
+        });
+      }
+      default:
+        return 1;
+    }
+  };
+  if (mode !== "run" && !values.apply) {
+    return await work(
+      await openCaseLawReadOnlySession({ reads: "paged", signal: stop.signal }),
+    );
+  }
+  const result = await enterCaseLawMaintenanceLane({
+    mode: "bounded",
+    laneWaitMs: 1000,
+    workTimeoutMs: 86_400_000,
+    statementTimeout: 30_000,
+    lockTimeout: 2000,
+    signal: stop.signal,
+    work,
+  });
+  if (result.status === "ran") {
+    return result.value;
+  }
+  output({
+    reason: stop.signal.aborted ? "signal" : "lane_busy",
+    processed: 0,
+  });
+  return 75;
+}
+try {
+  const code = await main();
+  process.exitCode = stop.signal.aborted && code === 0 ? 75 : code;
+} catch {
+  output({ reason: stop.signal.aborted ? "signal" : "command_failed" });
+  process.exitCode = stop.signal.aborted ? 75 : 1;
+}

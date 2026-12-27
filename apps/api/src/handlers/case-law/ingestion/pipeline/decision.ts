@@ -1517,15 +1517,17 @@ export const processStoredDecision = async (
   }
   const { item, original, prior, gate, mode, ...attempt } = options;
   const owner = { decisionId, sourceId, item: { ...item } };
+  let settle = item.leaseUntil === undefined;
   try {
     const replacement = verifyReplacementInput(
       { item, original, prior, gate, mode },
       options,
     );
     if (replacement === null) {
+      settle = true;
       return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
     }
-    return await processDecisionFromInput(
+    const result = await processDecisionFromInput(
       {
         ...attempt,
         refresh: DECISION_REFRESH.ALWAYS,
@@ -1534,9 +1536,18 @@ export const processStoredDecision = async (
       resolveStoredAttemptIdentity,
       resolveSourceContract,
     );
+    // A leased attempt must remain retryable after a technical failure.
+    settle ||=
+      result.isOk() &&
+      (result.value.status !== PROCESS_DECISION_STATUS.RETRYABLE ||
+        (result.value.reason !== PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE &&
+          result.value.reason !==
+            PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE));
+    return result;
   } finally {
-    // Includes resolution misses, withdrawals, contention, aborts and failed plans.
-    await finishPendingReplacement(scopedDb, owner);
+    if (settle) {
+      await finishPendingReplacement(scopedDb, owner);
+    }
   }
 };
 

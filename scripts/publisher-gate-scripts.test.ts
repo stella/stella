@@ -92,6 +92,7 @@ const UNPACED_GATE_TESTS = [
 
 /** Everything outside a test file that can register a gate of its own. */
 const GATE_REGISTRARS = [
+  "apps/api/scripts/reread.ts",
   ...UNPACED_GATE_IMPORTERS,
   // The shared gate.
   PUBLISHER_GATE_INSTALLER,

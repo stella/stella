@@ -218,7 +218,11 @@ export type DecisionRecoveryFence = {
 
 export type ProtectedReplacement = {
   readonly mode: "reread";
-  readonly item: { runId: SafeId<"caseLawRereadRun">; seq: number };
+  readonly item: {
+    runId: SafeId<"caseLawRereadRun">;
+    seq: number;
+    leaseUntil?: Date;
+  };
   readonly gate: RereadGateDecision;
   /** Payload already read from the prior corpus addresses. Never persisted in the ledger. */
   readonly prior: CorpusPayload;

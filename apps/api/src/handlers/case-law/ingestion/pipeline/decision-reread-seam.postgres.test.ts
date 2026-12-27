@@ -1,19 +1,33 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
+import {
+  and,
+  eq,
+  getColumns,
+  inArray,
+  isNotNull,
+  sql,
+  TransactionRollbackError,
+} from "drizzle-orm";
+import { zstdCompressSync } from "node:zlib";
 
+import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  caseLawCitations,
   caseLawCorpusUploadIntents,
+  caseLawDecisionMassime,
   caseLawDecisions,
   caseLawDroppedCopies,
-  caseLawIndexJobs,
   caseLawRereadItems,
   caseLawRereadRuns,
   caseLawSources,
+  corpusIndexProjectionStates as queue,
 } from "@/api/db/schema";
+import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { settleReplacementTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-reread";
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
@@ -23,13 +37,22 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
+import { claimNext } from "@/api/lib/case-law/reread-ledger";
+import {
+  createSealedRereadRunTx,
+  settleRereadItemTx,
+} from "@/api/lib/case-law/reread-store";
+import {
+  currentRowSql,
+  savedRows,
+} from "@/api/lib/case-law/saved-decision-state";
 import {
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   corpusKeys,
+  planCorpusDocumentWrite,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
@@ -37,9 +60,23 @@ import {
   guardPostgresSuiteSeeding,
   insertProjectedFixtureDecisions,
 } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
-import { replacementFixture } from "@/api/tests/helpers/decision-reread";
+import {
+  replacementFixture,
+  rereadFixtureEntries,
+} from "@/api/tests/helpers/decision-reread";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+
+import {
+  createList,
+  offlineGate,
+  reportList,
+  restoreCheck,
+  runList,
+} from "../reread-list";
+import { prepareReread, readPrior, type RereadContext } from "../reread-run";
+import type { CaseLawCorpusDependencies } from "./dependencies";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -80,9 +117,7 @@ if (!databaseUrl || !runPostgresTests) {
         await db
           .delete(caseLawDroppedCopies)
           .where(inArray(caseLawDroppedCopies.decisionId, ids));
-        await db
-          .delete(caseLawIndexJobs)
-          .where(inArray(caseLawIndexJobs.decisionId, ids));
+
         await db
           .delete(caseLawDecisions)
           .where(inArray(caseLawDecisions.id, ids));
@@ -112,6 +147,715 @@ if (!databaseUrl || !runPostgresTests) {
         ).at(0);
       return { options, item, decision, row: fixture.row };
     };
+
+    const controls = {
+      maintenance: scopedDb,
+      signal: new AbortController().signal,
+      clock: () => 0,
+      admitted: async () => await Promise.resolve(true),
+      wait: async () => await Promise.resolve(),
+    };
+    const parserVersion = PARSER_VERSIONS["cz-ns"];
+    const seal = async (
+      ctx: RereadContext,
+      decisionIds: SafeId<"caseLawDecision">[],
+      stopAfter = decisionIds.length,
+    ) => {
+      const entries = [];
+      for (const decisionId of decisionIds) {
+        const plan = await prepareReread(ctx, decisionId);
+        if (typeof plan === "string") {
+          return panic(plan);
+        }
+        entries.push({
+          decisionId,
+          inputDigest: plan.inputDigest,
+          outputDigest: plan.outputDigest,
+        });
+      }
+      return await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            parserVersion,
+            entries,
+            stopAfter,
+          }),
+      );
+    };
+    const makeList = async (size: number, stopAfter: number) =>
+      (
+        await scopedDb(
+          async (tx) =>
+            await createSealedRereadRunTx(tx, {
+              sourceId,
+              stopAfter,
+              parserVersion,
+              entries: rereadFixtureEntries(
+                Array.from({ length: size }, () =>
+                  createSafeId<"caseLawDecision">(),
+                ),
+              ),
+            }),
+        )
+      ).runId;
+
+    test("the operator gate refuses both publisher entry points before any network work", () => {
+      expect(() => offlineGate.createPublisherRequestSlot()).toThrow(
+        "Offline reread",
+      );
+      expect(() => offlineGate.openPublisherConnection()).toThrow(
+        "Offline reread",
+      );
+    });
+    const storedFixture = async () => {
+      const { row, base, gateInput } = replacementFixture(sourceId, scopedDb);
+      ids.push(row.id);
+      const html = new TextDecoder()
+        .decode(gateInput.rawBytes)
+        .replace(
+          "</table>",
+          "<tr><td><b><font>Datum rozhodnutí:</font></b></td><td><b><font>15.06.2021</font></b></td></tr><tr><td><b><font>Typ rozhodnutí:</font></b></td><td><b><font>judgment</font></b></td></tr></table>",
+        );
+      const sourceRaw = JSON.stringify({ printHtml: html, webHtml: html });
+      const sourceHash = sourceFingerprint({ sourceRaw });
+      const sourceRawS3Key = row.sourceRawS3Key.replace(
+        row.sourceHash,
+        () => sourceHash,
+      );
+      await insertProjectedFixtureDecisions(db, [
+        {
+          ...row,
+          sourceRawS3Key,
+          sourceHash,
+          sourceRawContentType: "text/html",
+          sourceDocumentId: row.id.replaceAll("-", "").toUpperCase(),
+          sourceObservationOrder: 0n,
+          citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION - 1,
+        },
+      ]);
+      const objects = new Map<string, Uint8Array>();
+      const corpus = {
+        mode: "dual-write",
+        readBytes: {
+          readObject: async (options) =>
+            objects.get(options.key) ??
+            (await base.corpus.readBytes.readObject(options)),
+        },
+        transfer: {
+          layout: "objects",
+          writeObjects: async (input) => {
+            const plan = planCorpusDocumentWrite(input);
+            if (plan.type !== "put") {
+              return await Promise.resolve(Result.ok(plan));
+            }
+            const { written } = plan;
+            for (const [key, value] of [
+              [written.textKey, input.text],
+              [written.astKey, JSON.stringify(input.ast)],
+              [written.sectionsKey, JSON.stringify(input.sections)],
+            ] as const) {
+              objects.set(key, zstdCompressSync(Buffer.from(value ?? "")));
+            }
+            return await Promise.resolve(
+              Result.ok({ type: "written" as const, written }),
+            );
+          },
+        },
+      } satisfies CaseLawCorpusDependencies;
+      const ctx = {
+        ...base,
+        corpus,
+        raw: async () =>
+          await Promise.resolve(Result.ok(new TextEncoder().encode(sourceRaw))),
+      };
+      return { row, ctx };
+    };
+    test("preview excludes a separate parsed original before reading objects", async () => {
+      const { row, ctx } = await storedFixture();
+      await db
+        .update(caseLawDecisions)
+        .set({
+          parsedSourceRawS3Key: row.sourceRawS3Key,
+          parsedSourceHash: row.sourceHash,
+          parsedSourceHashVersion: 1,
+        })
+        .where(eq(caseLawDecisions.id, row.id));
+      expect(
+        await createList(ctx, {
+          decisionIds: [row.id],
+          stopAfter: 1,
+          apply: false,
+        }),
+      ).toEqual({ separate_parsed_original: 1 });
+    });
+
+    test("preview deduplicates the file and only one concurrent apply seals the list", async () => {
+      const { row, ctx } = await storedFixture();
+      const options = {
+        decisionIds: [row.id, row.id, createSafeId<"caseLawDecision">()],
+        stopAfter: 1,
+      };
+      expect(await createList(ctx, { ...options, apply: false })).toEqual({
+        eligible: 1,
+        not_in_source: 1,
+      });
+      const apply = async () =>
+        await createList(ctx, { ...options, apply: true });
+      const race = await Promise.allSettled([apply(), apply()]);
+      expect(
+        race.filter((result) => result.status === "fulfilled"),
+      ).toHaveLength(1);
+      const sealed = await db
+        .select()
+        .from(caseLawRereadRuns)
+        .where(eq(caseLawRereadRuns.sourceId, sourceId));
+      expect(sealed).toMatchObject([{ listedCount: 1, status: "active" }]);
+      const runId = sealed.at(0)?.id ?? panic("Missing run");
+      const stop = new AbortController();
+      const raw = async () => {
+        stop.abort();
+        return await ctx.raw();
+      };
+      expect(
+        await runList({ ...ctx, raw }, runId, {
+          ...controls,
+          signal: stop.signal,
+        }),
+      ).toBe(75);
+      expect(await reportList(scopedDb, runId, true)).toMatchObject({
+        changed: 1,
+        groups: [{ ids: [row.id] }],
+      });
+      expect(await runList(ctx, runId, controls)).toBe(0);
+    });
+
+    // timeout: repeat a complete database write for every interrupted operation.
+    test(
+      "a fresh worker recovers after every committed transaction and object read",
+      async () => {
+        const exercise = async (cut: number) => {
+          const { row, ctx } = await storedFixture();
+          const { runId } = await seal(ctx, [row.id]);
+          const stop = new AbortController();
+          let step = 0;
+          const boundary = () => {
+            if (++step === cut) {
+              stop.abort();
+              panic("Lost worker");
+            }
+          };
+          // Once the worker dies even its cleanup transactions cannot commit.
+          const interrupted: ScopedDb = async (work) => {
+            stop.signal.throwIfAborted();
+            const result = await scopedDb(work);
+            boundary();
+            return result;
+          };
+          const raw = async () => {
+            const result = await ctx.raw();
+            boundary();
+            return result;
+          };
+          const read =
+            ctx.corpus.readBytes?.readObject ?? panic("Missing reader");
+          const corpus: CaseLawCorpusDependencies = {
+            ...ctx.corpus,
+            mode: "off",
+            readBytes: {
+              readObject: async (options) => {
+                const bytes = await read(options);
+                boundary();
+                return bytes;
+              },
+            },
+          };
+          const result = await Result.tryPromise(
+            async () =>
+              await runList(
+                { ...ctx, corpus, raw, scopedDb: interrupted },
+                runId,
+                { ...controls, maintenance: interrupted, signal: stop.signal },
+              ),
+          );
+          if (cut === 0) {
+            expect(result.unwrap()).toBe(0);
+            return step;
+          }
+          expect(stop.signal.aborted).toBe(true);
+          await db
+            .update(caseLawSources)
+            .set({ ingestionLeaseExpiresAt: new Date(0) })
+            .where(
+              and(
+                eq(caseLawSources.id, sourceId),
+                isNotNull(caseLawSources.ingestionLeaseToken),
+              ),
+            );
+          await db
+            .update(caseLawRereadItems)
+            .set({ leaseUntil: new Date(0) })
+            .where(
+              and(
+                eq(caseLawRereadItems.runId, runId),
+                eq(caseLawRereadItems.state, "pending"),
+              ),
+            );
+          expect(
+            await runList(
+              { ...ctx, corpus: { ...ctx.corpus, mode: "off" } },
+              runId,
+              controls,
+            ),
+          ).toBe(0);
+          expect(await reportList(scopedDb, runId, false)).toMatchObject({
+            changed: 1,
+            pending: 0,
+          });
+          const [stored] = await db
+            .select({ fulltext: caseLawDecisions.fulltext })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, row.id));
+          expect(stored?.fulltext).toContain("Soud žalobu zamítl.");
+          return step;
+        };
+        const steps = await exercise(0);
+        expect(steps).toBeGreaterThan(5);
+        for (let cut = 1; cut <= steps; cut++) {
+          await exercise(cut);
+        }
+      },
+      { timeout: 60_000 },
+    );
+
+    for (const mismatch of ["version", "input", "output"] as const) {
+      test(`sealed ${mismatch} mismatch leaves the decision untouched`, async () => {
+        const { row, ctx } = await storedFixture();
+        const plan = await prepareReread(ctx, row.id);
+        if (typeof plan === "string") {
+          return panic(plan);
+        }
+        const { runId } = await scopedDb(
+          async (tx) =>
+            await createSealedRereadRunTx(tx, {
+              sourceId,
+              parserVersion: parserVersion + (mismatch === "version" ? 1 : 0),
+              entries: [
+                {
+                  decisionId: row.id,
+                  inputDigest:
+                    mismatch === "input" ? "a".repeat(64) : plan.inputDigest,
+                  outputDigest:
+                    mismatch === "output" ? "b".repeat(64) : plan.outputDigest,
+                },
+              ],
+            }),
+        );
+        const read = async () =>
+          await db
+            .select()
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, row.id));
+        const before = await read();
+        expect(await runList(ctx, runId, controls)).toBe(
+          mismatch === "input" ? 0 : 1,
+        );
+        expect(await read()).toEqual(before);
+        expect(await reportList(scopedDb, runId, false)).toMatchObject(
+          mismatch === "input"
+            ? { moved: 1 }
+            : {
+                status: "stopped",
+                stopReason:
+                  mismatch === "version" ? "reader_version" : "output_changed",
+              },
+        );
+      });
+    }
+    test("a reclaimed lease fences its previous writer even after a complete plan", async () => {
+      const { options, decision, item } = await seed();
+      const { runId } = options.item;
+      const a = await claimNext(scopedDb, runId, 1);
+      if (typeof a !== "object") {
+        return panic("Missing lease");
+      }
+      const original = await decision();
+      await db
+        .update(caseLawRereadItems)
+        .set({ leaseUntil: new Date(0) })
+        .where(eq(caseLawRereadItems.runId, runId));
+      expect(await claimNext(scopedDb, runId, 1)).toBe("retry");
+      const b = await claimNext(scopedDb, runId, 1);
+      if (typeof b !== "object") {
+        return panic("Missing takeover");
+      }
+      (await processStoredDecision({ ...options, item: a }, contract)).unwrap();
+      expect(await decision()).toEqual(original);
+      expect(await item()).toMatchObject({
+        state: "pending",
+        leaseUntil: b.leaseUntil,
+      });
+      (await processStoredDecision({ ...options, item: b }, contract)).unwrap();
+      expect(await item()).toMatchObject({ state: "done" });
+    });
+    test("technical attempts survive separate workers and stop after the third", async () => {
+      const { row, base } = replacementFixture(sourceId, scopedDb);
+      ids.push(row.id);
+      await insertProjectedFixtureDecisions(db, [row]);
+      const { runId } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            parserVersion,
+            entries: rereadFixtureEntries([
+              row.id,
+              createSafeId<"caseLawDecision">(),
+            ]),
+          }),
+      );
+      const calls = { n: 0 };
+      for (const attempt of [1, 2, 3]) {
+        const stop = new AbortController();
+        const raw = () => {
+          calls.n++;
+          stop.abort();
+          return panic("Storage unavailable");
+        };
+        expect(
+          await runList({ ...base, raw }, runId, {
+            ...controls,
+            signal: stop.signal,
+          }),
+        ).toBe(attempt === 3 ? 1 : 75);
+        expect(calls.n).toBe(attempt);
+        const first = (
+          await db
+            .select()
+            .from(caseLawRereadItems)
+            .where(eq(caseLawRereadItems.runId, runId))
+            .orderBy(caseLawRereadItems.seq)
+        ).at(0);
+        expect(first?.leaseUntil).toBeNull();
+        expect(first?.state).toBe(attempt === 3 ? "refused" : "pending");
+      }
+      expect(await runList(base, runId, controls)).toBe(1);
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        pending: 1,
+        refused: { technical: 1 },
+      });
+    });
+    // timeout: two workers perform 200 separate PostgreSQL settlements.
+    test(
+      "two workers restart an abandoned lease and stop at exactly the sealed cap",
+      async () => {
+        const runId = await makeList(1000, 200);
+        const { base: ctx } = replacementFixture(sourceId, scopedDb);
+        let time = 0;
+        const held = {
+          ...controls,
+          clock: () => time,
+          admitted: async () => await Promise.resolve(false),
+          wait: async () => {
+            time += 300_001;
+          },
+        };
+        expect(await runList(ctx, runId, held)).toBe(75);
+        expect(time).toBe(600_002);
+        const claim = await claimNext(scopedDb, runId, parserVersion);
+        expect(claim).toMatchObject({ seq: 1 });
+        expect(
+          await Promise.all([
+            runList(ctx, runId, controls),
+            runList(ctx, runId, controls),
+          ]),
+        ).toEqual([75, 75]);
+        expect(await reportList(scopedDb, runId, false)).toMatchObject({
+          moved: 199,
+          pending: 801,
+        });
+        await db
+          .update(caseLawRereadItems)
+          .set({ leaseUntil: new Date(0) })
+          .where(
+            eq(
+              caseLawRereadItems.decisionId,
+              typeof claim !== "object"
+                ? panic("Missing claim")
+                : claim.decisionId,
+            ),
+          );
+        const run = async () => await runList(ctx, runId, controls);
+        expect(await Promise.all([run(), run()])).toContain(0);
+        expect(await run()).toBe(0);
+        expect(await reportList(scopedDb, runId, false)).toMatchObject({
+          listed: 1000,
+          moved: 200,
+          pending: 800,
+        });
+      },
+      { timeout: 60_000 },
+    );
+
+    // timeout: the window requires 101 independent commits.
+    test(
+      "the eleventh refusal stops the full window across restarts",
+      async () => {
+        const runId = await makeList(102, 102);
+        const { base } = replacementFixture(sourceId, scopedDb);
+        const refuse = async (seq: number) =>
+          await scopedDb(
+            async (tx) =>
+              await settleRereadItemTx(tx, {
+                runId,
+                seq,
+                outcome: {
+                  state: "refused",
+                  refusalReason: "identity_changed",
+                },
+              }),
+          );
+        for (let seq = 1; seq <= 100; seq++) {
+          if (seq > 90) {
+            await refuse(seq);
+          } else {
+            await scopedDb(
+              async (tx) =>
+                await settleRereadItemTx(tx, {
+                  runId,
+                  seq,
+                  outcome: { state: "unchanged" },
+                }),
+            );
+          }
+        }
+        expect(await claimNext(scopedDb, runId, parserVersion)).toMatchObject({
+          seq: 101,
+        });
+        await refuse(101);
+        expect(await runList(base, runId, controls)).toBe(1);
+        expect(await reportList(scopedDb, runId, false)).toMatchObject({
+          pending: 1,
+          refused: { identity_changed: 11 },
+        });
+      },
+      { timeout: 30_000 },
+    );
+
+    // timeout: seed 100 decisions and commit 20 dual writes.
+    test(
+      "two runners finish exactly twenty replacements after an interruption",
+      async () => {
+        const fixtures = [];
+        const readers = new Map<
+          string,
+          Awaited<
+            ReturnType<typeof storedFixture>
+          >["ctx"]["corpus"]["readBytes"]
+        >();
+        for (let index = 0; index < 100; index++) {
+          const fixture = await storedFixture();
+          fixtures.push(fixture);
+          const { row, ctx } = fixture;
+          for (const key of [
+            row.textS3Key,
+            row.astS3Key,
+            row.normalizedS3Key,
+          ]) {
+            readers.set(key, ctx.corpus.readBytes);
+          }
+        }
+        const { ctx } = fixtures.at(0) ?? panic("Missing fixture");
+        const corpus = {
+          ...ctx.corpus,
+          readBytes: {
+            readObject: async (options) =>
+              await (
+                readers.get(options.key) ?? panic("Unexpected address")
+              ).readObject(options),
+          },
+        } satisfies CaseLawCorpusDependencies;
+        const decisionIds = fixtures.map(({ row }) => row.id);
+        const { runId } = await seal({ ...ctx, corpus }, decisionIds, 20);
+        const stop = new AbortController();
+        const worker = { ...ctx, corpus };
+        const raw = async () => {
+          stop.abort();
+          return await ctx.raw();
+        };
+        expect(
+          await runList({ ...worker, raw }, runId, {
+            ...controls,
+            signal: stop.signal,
+          }),
+        ).toBe(75);
+        expect(await reportList(scopedDb, runId, false)).toMatchObject({
+          changed: 1,
+          pending: 99,
+        });
+        const run = async () => await runList(worker, runId, controls);
+        await Promise.all([run(), run()]);
+        expect(await run()).toBe(0);
+        expect(await reportList(scopedDb, runId, false)).toMatchObject({
+          changed: 20,
+          pending: 80,
+        });
+        const rows = await db
+          .select({
+            id: caseLawDecisions.id,
+            hash: caseLawDecisions.contentHash,
+          })
+          .from(caseLawDecisions)
+          .where(inArray(caseLawDecisions.id, decisionIds));
+        const prior = new Map(
+          fixtures.map(({ row }) => [row.id, row.contentHash]),
+        );
+        expect(rows).toHaveLength(100);
+        expect(
+          rows.filter(({ id, hash }) => prior.get(id) !== hash),
+        ).toHaveLength(20);
+      },
+      { timeout: 60_000 },
+    );
+
+    test("restore the complete decision and its objects from a kept snapshot", async () => {
+      const { row, ctx } = await storedFixture();
+      // Projection epochs fence index workers and cannot move backwards.
+      const { projectionEpoch, contentChangedAt, ...columns } =
+        getColumns(caseLawDecisions);
+      const read = async () => {
+        const [record] = await db
+          .select({
+            epoch: projectionEpoch,
+            contentChangedAt,
+            state: sql<string>`${currentRowSql(columns)}::text`,
+            textS3Key: caseLawDecisions.textS3Key,
+            normalizedS3Key: caseLawDecisions.normalizedS3Key,
+            astS3Key: caseLawDecisions.astS3Key,
+            contentHash: caseLawDecisions.contentHash,
+            sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, row.id));
+        if (!record) {
+          return panic("Missing decision");
+        }
+        const objects = await readPrior(ctx, row.id, record);
+        if (!objects) {
+          return panic("Missing objects");
+        }
+        return {
+          epoch: record.epoch,
+          changed: record.contentChangedAt,
+          state: record.state,
+          original: objects.original,
+          corpus: objects.prior,
+        };
+      };
+      const before = await read();
+      const { runId } = await seal(ctx, [row.id]);
+      expect(await runList(ctx, runId, controls)).toBe(0);
+      expect((await read()).corpus).not.toEqual(before.corpus);
+      const [item] = await db
+        .select()
+        .from(caseLawRereadItems)
+        .where(eq(caseLawRereadItems.runId, runId));
+      if (!item?.priorSnapshot) {
+        return panic("Missing prior state");
+      }
+      const prior = savedRows(
+        [{ decisionId: row.id, state: item.priorSnapshot.decisionState }],
+        columns,
+      );
+      const assignments = Object.entries(columns).map(
+        ([field, column]) =>
+          sql`${sql.identifier(column.name)} = prior.${sql.identifier(field)}`,
+      );
+      await db.execute(sql`UPDATE ${caseLawDecisions} SET ${sql.join(assignments, sql`, `)}
+        FROM ${prior.relation} WHERE ${caseLawDecisions.id}=prior.id`);
+      // Restoring different content fires the content-change timestamp trigger.
+      const restored = await read();
+      expect(restored.changed?.getTime()).toBeGreaterThan(
+        before.changed?.getTime() ?? panic("Missing content clock"),
+      );
+      expect(restored).toEqual({
+        ...before,
+        epoch: before.epoch + 1n,
+        changed: restored.changed,
+      });
+    });
+
+    test("stored pages drive replacement without any outgoing request", async () => {
+      const { row, ctx } = await storedFixture();
+      const { runId } = await seal(ctx, [row.id]);
+      const jobs = async () =>
+        await db
+          .select({ epoch: queue.desiredEpoch, action: queue.desiredAction })
+          .from(queue)
+          .where(eq(queue.entityId, row.id));
+      const [before] = await jobs();
+      const headnote = {
+        decisionId: row.id,
+        massimaId: "1",
+        payload: { text: "Abstract" },
+      };
+      await db.insert(caseLawDecisionMassime).values(headnote);
+      const citation = {
+        citingDecisionId: row.id,
+        citationText: "7 Cdo 100/2026",
+      };
+      await db.insert(caseLawCitations).values(citation);
+      let outgoing = 0;
+      await withTestFetchInterceptor(
+        () => {
+          outgoing++;
+          return panic("Unexpected request");
+        },
+        async () => {
+          expect(await runList(ctx, runId, controls)).toBe(0);
+          expect(await runList(ctx, runId, controls)).toBe(0);
+          expect(await reportList(scopedDb, runId, false)).toMatchObject({
+            changed: 1,
+          });
+          expect(await jobs()).toEqual([
+            {
+              epoch: (before ?? panic("Missing projection")).epoch + 1n,
+              action: "upsert",
+            },
+          ]);
+          expect(
+            await db
+              .select({ payload: caseLawDecisionMassime.payload })
+              .from(caseLawDecisionMassime)
+              .where(eq(caseLawDecisionMassime.decisionId, row.id)),
+          ).toEqual([{ payload: { text: "Abstract" } }]);
+          expect(
+            await db
+              .select({ text: caseLawCitations.citationText })
+              .from(caseLawCitations)
+              .where(eq(caseLawCitations.citingDecisionId, row.id)),
+          ).toEqual([{ text: "7 Cdo 100/2026" }]);
+          const changed = await jobs();
+          expect(
+            await db
+              .select({ version: caseLawDecisions.citationExtractionVersion })
+              .from(caseLawDecisions)
+              .where(eq(caseLawDecisions.id, row.id)),
+          ).toEqual([{ version: CASE_LAW_CITATION_EXTRACTION_VERSION - 1 }]);
+          expect(
+            await createList(ctx, {
+              decisionIds: [row.id],
+              stopAfter: 1,
+              apply: true,
+            }),
+          ).toEqual({ unchanged: 1 });
+          expect(await jobs()).toEqual(changed);
+          for await (const entry of restoreCheck(ctx, runId)) {
+            expect(entry.readable).toBe(true);
+          }
+        },
+      );
+      expect(outgoing).toBe(0);
+    });
 
     for (const settlement of ["commit", "rollback"] as const) {
       test(`replacement sets a 30-day deadline and protects all prior keys through mirror ${settlement} and collection`, async () => {
@@ -275,6 +1019,39 @@ if (!databaseUrl || !runPostgresTests) {
       sourceRaw: null,
       analysis: null,
     };
+    for (const change of ["erased", "withdrawn", "metadata"] as const) {
+      test(`runner never overwrites a decision changed during object reads (${change})`, async () => {
+        const { row, ctx } = await storedFixture();
+        const { runId } = await seal(ctx, [row.id]);
+        const select = async () =>
+          await db
+            .select()
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, row.id));
+        let winner: Awaited<ReturnType<typeof select>> | undefined;
+        const raw = async () => {
+          const updates = {
+            erased,
+            withdrawn: { textWithdrawnAt: sql`now()` },
+            metadata: { metadata: { appeal: { deadline: 5 } } },
+          };
+          await db
+            .update(caseLawDecisions)
+            .set(updates[change])
+            .where(eq(caseLawDecisions.id, row.id));
+          winner = await select();
+          return await ctx.raw();
+        };
+        expect(await runList({ ...ctx, raw }, runId, controls)).toBe(0);
+        expect(winner).toBeDefined();
+        expect(await select()).toEqual(
+          winner ?? panic("Missing competing write"),
+        );
+        expect(await reportList(scopedDb, runId, false)).toMatchObject({
+          moved: 1,
+        });
+      });
+    }
     for (const reason of ["erased", "withdrawn"] as const) {
       test(`a completed replacement releases its entire prior row when ${reason}`, async () => {
         const { options, item } = await seed();

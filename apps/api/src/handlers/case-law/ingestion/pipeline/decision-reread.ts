@@ -22,6 +22,30 @@ import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 import { rawDocumentPayloadKey } from "@/api/lib/legal-search/raw-source-storage";
 
+export const replacementIdentity = {
+  id: decisions.id,
+  caseNumber: decisions.caseNumber,
+  caseNumberType: decisions.caseNumberType,
+  court: decisions.court,
+  courtId: decisions.courtId,
+  country: decisions.country,
+  language: decisions.language,
+  sheetNumber: decisions.sheetNumber,
+  decisionDate: decisions.decisionDate,
+  decisionType: decisions.decisionType,
+  ecli: decisions.ecli,
+  sourceDocumentId: decisions.sourceDocumentId,
+  sourceRawS3Key: decisions.sourceRawS3Key,
+  contentHash: decisions.contentHash,
+  textS3Key: decisions.textS3Key,
+  normalizedS3Key: decisions.normalizedS3Key,
+  astS3Key: decisions.astS3Key,
+  redactedAt: decisions.redactedAt,
+  retiredAt: decisions.retiredAt,
+  withdrawnAt: decisions.textWithdrawnAt,
+  metadata: decisions.metadata,
+};
+
 type Owner = Pick<DecisionRowWrite, "decisionId" | "sourceId">;
 const verified = Symbol("verified replacement");
 export type VerifiedReplacement = Pick<
@@ -101,13 +125,11 @@ export const finishPendingReplacement = async (
 type Update = Awaited<ReturnType<typeof describeRowUpdateTx>>;
 type Allowed = Extract<VerifiedReplacement["gate"], { type: "allow" }>;
 
-const matchesCorpus = (
-  plan: DecisionRowWrite["plan"],
-  set: Update["set"],
+export const matchesRereadPayload = (
+  corpusPayload: ProtectedReplacement["prior"],
   gate: Allowed,
 ) => {
   const { newDoc } = gate.preconditions;
-  const { corpusPayload } = plan;
   const { ast, text, sections } = corpusPayload;
   if (text === null || !ast || !hasDocumentBlocks(ast)) {
     return false;
@@ -137,7 +159,17 @@ const matchesCorpus = (
       sections,
       expectedSections.length ? expectedSections : null,
     ) &&
-    corpusContentHash(corpusPayload) === newDoc.contentHash &&
+    corpusContentHash(corpusPayload) === newDoc.contentHash
+  );
+};
+const matchesCorpus = (
+  plan: DecisionRowWrite["plan"],
+  set: Update["set"],
+  gate: Allowed,
+) => {
+  const { ast, text, sections } = plan.corpusPayload;
+  return (
+    matchesRereadPayload(plan.corpusPayload, gate) &&
     plan.pendingMirrorPayload === null &&
     (plan.storedPayloadUnchanged ||
       ("fulltext" in set &&
@@ -218,29 +250,7 @@ export const admitReplacementTx = async (
       parsedSourceRawS3Key: decisions.parsedSourceRawS3Key,
       parserVersion: decisions.parserVersion,
       observationOrder: decisions.sourceObservationOrder,
-      identity: {
-        id: decisions.id,
-        caseNumber: decisions.caseNumber,
-        caseNumberType: decisions.caseNumberType,
-        court: decisions.court,
-        courtId: decisions.courtId,
-        country: decisions.country,
-        language: decisions.language,
-        sheetNumber: decisions.sheetNumber,
-        decisionDate: decisions.decisionDate,
-        decisionType: decisions.decisionType,
-        ecli: decisions.ecli,
-        sourceDocumentId: decisions.sourceDocumentId,
-        sourceRawS3Key: decisions.sourceRawS3Key,
-        contentHash: decisions.contentHash,
-        textS3Key: decisions.textS3Key,
-        normalizedS3Key: decisions.normalizedS3Key,
-        astS3Key: decisions.astS3Key,
-        redactedAt: decisions.redactedAt,
-        retiredAt: decisions.retiredAt,
-        withdrawnAt: decisions.textWithdrawnAt,
-        metadata: decisions.metadata,
-      },
+      identity: replacementIdentity,
     })
     .from(decisions)
     .innerJoin(caseLawSources, eq(caseLawSources.id, decisions.sourceId))
@@ -254,6 +264,8 @@ export const admitReplacementTx = async (
   const judge = identity.metadata?.["judge"] ?? null;
   const { blocks: _blocks, ...expected } = gate.preconditions.oldRow;
   if (
+    (row.parsedSourceRawS3Key !== null &&
+      row.parsedSourceRawS3Key !== identity.sourceRawS3Key) ||
     row.source !== gate.preconditions.source ||
     row.sourceHash !== gate.preconditions.rawHash ||
     write.result.rawHash !== row.sourceHash ||
