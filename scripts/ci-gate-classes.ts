@@ -134,7 +134,15 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
       },
     },
   },
-  "ci-tests": { class: "correctness" },
+  "ci-tests": {
+    class: "correctness",
+    steps: {
+      "Upload the repeats for the flaky-test history": {
+        class: "advisory",
+        owner: "ci",
+      },
+    },
+  },
   "api-test-durations": { class: "advisory" },
   "ci-browser": { class: "correctness" },
   "ci-browser-cancel": { class: "advisory" },
