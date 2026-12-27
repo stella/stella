@@ -226,7 +226,13 @@ export const ConsentPermissions = ({
         />
       }
       note={
-        switches?.startOff === true ? t("consent.switchesStartOff") : undefined
+        switches?.startOff === true
+          ? t(
+              switches.verified
+                ? "consent.switchesAsGranted"
+                : "consent.switchesStartOff",
+            )
+          : undefined
       }
       rows={PERMISSION_ROW_ORDER.map(row)}
     />

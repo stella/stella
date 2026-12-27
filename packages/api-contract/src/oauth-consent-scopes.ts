@@ -94,9 +94,11 @@ export const canSwitchOAuthScopeGroups = ({
   );
 
 /**
- * The groups that start off: none for a verified app. For any other app, each
- * group with a permission it does not already hold, so an app that asks again
- * for what it was given keeps it and a wider request starts off.
+ * The groups that start off, so an app that asks again keeps exactly what it
+ * was given. An app stella has not verified starts without each group that
+ * has a permission it does not already hold. A verified app starts with
+ * everything the first time, and later without each group it holds nothing
+ * of: that one was left off.
  */
 export const startingSwitchedOffGroups = ({
   heldScopes,
@@ -106,14 +108,21 @@ export const startingSwitchedOffGroups = ({
   /** What the person already granted the app in this organization. */
   heldScopes: readonly string[];
 }): ReadonlySet<SwitchableOAuthScopeGroup> => {
-  if (verified) {
+  if (
+    (verified && heldScopes.length === 0) ||
+    !canSwitchOAuthScopeGroups({ scopes, verified })
+  ) {
     return new Set();
   }
   const held = new Set(heldScopes);
   return new Set(
-    scopes.flatMap((scope) => {
-      const group = switchableGroupOf(scope);
-      return group === null || held.has(scope) ? [] : [group];
+    SWITCHABLE_OAUTH_SCOPE_GROUPS.filter((group) => {
+      const asked = scopes.filter(
+        (scope) => switchableGroupOf(scope) === group,
+      );
+      return verified
+        ? asked.length > 0 && !asked.some((scope) => held.has(scope))
+        : asked.some((scope) => !held.has(scope));
     }),
   );
 };

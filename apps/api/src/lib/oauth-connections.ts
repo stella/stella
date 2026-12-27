@@ -1,8 +1,13 @@
 import { Result } from "better-result";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, arrayContained, desc, eq, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { oauthClient, oauthConsent, organization } from "@/api/db/auth-schema";
+import {
+  oauthClient,
+  oauthConsent,
+  oauthRefreshToken,
+  organization,
+} from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { oauthGrantRevocations } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -77,6 +82,46 @@ export const readHeldOAuthScopes = async ({
     )
     .limit(1);
   return rows.at(0)?.scopes ?? [];
+};
+
+/** Whether every one of the scopes is among those the person granted. */
+const isCoveredBy = (scopes: readonly string[], granted: readonly string[]) => {
+  const held = new Set(granted);
+  return scopes.every((scope) => held.has(scope));
+};
+
+/**
+ * Whether the person still grants the app everything an authorization code
+ * reaches. stella's own agent clients skip consent and store none.
+ */
+export const isOAuthCodeCovered = async ({
+  clientId,
+  referenceId,
+  scopes,
+  userId,
+}: FindOAuthGrantIdentityOptions & {
+  scopes: readonly string[];
+}): Promise<boolean> => {
+  const rows = await rootDb
+    .select({
+      granted: oauthConsent.scopes,
+      skipConsent: oauthClient.skipConsent,
+    })
+    .from(oauthClient)
+    .leftJoin(
+      oauthConsent,
+      and(
+        eq(oauthConsent.clientId, oauthClient.clientId),
+        eq(oauthConsent.userId, userId),
+        eq(oauthConsent.referenceId, referenceId),
+      ),
+    )
+    .where(eq(oauthClient.clientId, clientId));
+  return rows.some(
+    ({ granted, skipConsent }) =>
+      skipConsent === true ||
+      (granted !== null && isCoveredBy(scopes, granted)),
+  );
 };
 
 /**
@@ -230,6 +275,8 @@ const endOAuthGrant = async ({
 
 type ReplaceNarrowedOAuthGrantOptions = {
   clientId: string;
+  /** What the app held before the answer; null when that is not known. */
+  heldScopes: readonly string[] | null;
   keptScopes: string[];
   referenceId: SafeId<"organization">;
   request: Request;
@@ -241,15 +288,35 @@ type ReplaceNarrowedOAuthGrantOptions = {
  * one consent row per app and organization and leaves the tokens of an
  * earlier, wider answer alive, so the row is replaced under a new identity and
  * everything issued under the old one ends. The code just issued names no
- * grant; it becomes a token of the new one.
+ * grant; it becomes a token of the new one. An answer that takes nothing away
+ * ends nothing: the app's other sign-ins go on.
  */
 export const replaceNarrowedOAuthGrant = async ({
   clientId,
+  heldScopes,
   keptScopes,
   referenceId,
   request,
   userId,
 }: ReplaceNarrowedOAuthGrantOptions) => {
+  if (heldScopes !== null && isCoveredBy(heldScopes, keptScopes)) {
+    // The stored answer can be narrower than a token issued before it.
+    const wider = await rootDb
+      .select({ id: oauthRefreshToken.id })
+      .from(oauthRefreshToken)
+      .where(
+        and(
+          eq(oauthRefreshToken.userId, userId),
+          eq(oauthRefreshToken.clientId, clientId),
+          eq(oauthRefreshToken.referenceId, referenceId),
+          not(arrayContained(oauthRefreshToken.scopes, keptScopes)),
+        ),
+      )
+      .limit(1);
+    if (wider.length === 0) {
+      return;
+    }
+  }
   await endOAuthGrant({
     grant: and(
       eq(oauthConsent.clientId, clientId),

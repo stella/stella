@@ -3406,6 +3406,7 @@
   "consent.summaryStaySignedIn": "Stay signed in",
   "consent.summaryTemplates": "templates",
   "consent.summaryTemplatesAnonymized": "anonymized templates",
+  "consent.switchesAsGranted": "What is off is access this app does not have yet. Turn it on only if you want to add it.",
   "consent.switchesStartOff": "Switches start off because stella has not verified this app. Turn on only what you need.",
   "consent.title": "Authorize access",
   "consent.unverifiedNamed": "Unverified app, it chose its own name",

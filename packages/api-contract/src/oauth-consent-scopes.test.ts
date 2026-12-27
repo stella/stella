@@ -54,6 +54,23 @@ describe("what an app starts with", () => {
     ).toEqual(["stella:read", "stella:skills"]);
   });
 
+  test("a verified app keeps what was left off, and what it was given", () => {
+    expect(
+      startingScopes({
+        heldScopes: ["stella:read"],
+        scopes: WIDE,
+        verified: true,
+      }),
+    ).toEqual(["stella:read"]);
+    expect(
+      startingScopes({
+        heldScopes: ["stella:read", "stella:matters_write"],
+        scopes: ["stella:read", "stella:matters_write", "stella:admin_write"],
+        verified: true,
+      }),
+    ).toEqual(["stella:read", "stella:matters_write", "stella:admin_write"]);
+  });
+
   test("holding one change does not carry another one in", () => {
     expect(
       startingScopes({

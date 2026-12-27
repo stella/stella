@@ -7,10 +7,15 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { oauthConsent } from "@/api/db/auth-schema";
+import { rootDb } from "@/api/db/root";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { disconnectOAuthConnectionForUser } from "@/api/lib/oauth-connections";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { handleMcpHttpRequest } from "@/api/mcp/server";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -22,11 +27,13 @@ import {
 import {
   authorizeOAuthClient,
   consentAndExchange,
+  consentOAuthClient,
   exchangeOAuthCode,
   OAUTH_CONSENT_PAGE_PATH,
   readSignedQuery,
   refreshOAuthGrant,
   registerOAuthClient,
+  requestOAuthCodeExchange,
   requestOAuthConsent,
 } from "@/api/tests/helpers/oauth-grant";
 import type { RegisteredOAuthClient } from "@/api/tests/helpers/oauth-grant";
@@ -264,6 +271,100 @@ describe("consent to less than an app asks for", () => {
     expect(refreshed.status).toBe(200);
   });
 
+  test("the same narrower answer again leaves the app's other access alone", async () => {
+    const browser = await signedInMember();
+    const client = await registerOAuthClient();
+    const connect = async () => {
+      const { codeVerifier, redirect } = await authorizeOAuthClient(
+        browser,
+        client,
+        REQUESTED_SCOPES.join(" "),
+        "consent",
+      );
+      return await consentAndExchange({
+        browser,
+        client,
+        codeVerifier,
+        consentPage: redirect,
+        scopes: READ_SCOPES,
+      });
+    };
+    const first = await connect();
+    await connect();
+    const refreshed = await refreshOAuthGrant({
+      client,
+      refreshToken: first.refreshToken,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(new Set((await consentInfo(browser, client)).heldScopes)).toEqual(
+      new Set(READ_SCOPES),
+    );
+  });
+
+  for (const { after, end } of [
+    {
+      after: "a narrower answer",
+      end: async (browser: HumanBrowser, client: RegisteredOAuthClient) => {
+        const { redirect } = await authorizeOAuthClient(
+          browser,
+          client,
+          REQUESTED_SCOPES.join(" "),
+          "consent",
+        );
+        await consentOAuthClient({
+          browser,
+          consentPage: redirect,
+          scopes: READ_SCOPES,
+        });
+      },
+    },
+    {
+      after: "a disconnect",
+      end: async (_browser: HumanBrowser, client: RegisteredOAuthClient) => {
+        const consent = (
+          await rootDb
+            .select({ id: oauthConsent.id, userId: oauthConsent.userId })
+            .from(oauthConsent)
+            .where(eq(oauthConsent.clientId, client.clientId))
+        ).at(0);
+        if (!consent?.userId) {
+          panic("the app was not connected");
+        }
+        const ended = await disconnectOAuthConnectionForUser({
+          consentId: consent.id,
+          request: new Request("http://localhost/disconnect"),
+          userId: brandPersistedUserId(consent.userId),
+        });
+        if (ended.isErr() || ended.value === null) {
+          panic("the app was not disconnected");
+        }
+      },
+    },
+  ]) {
+    test(`a code from before ${after} is worth nothing`, async () => {
+      const browser = await signedInMember();
+      const client = await registerOAuthClient();
+      const { codeVerifier, redirect } = await authorizeOAuthClient(
+        browser,
+        client,
+        REQUESTED_SCOPES.join(" "),
+      );
+      const withCode = await consentOAuthClient({
+        browser,
+        consentPage: redirect,
+        scopes: REQUESTED_SCOPES,
+      });
+      await end(browser, client);
+      const response = await requestOAuthCodeExchange({
+        client,
+        codeVerifier,
+        redirect: withCode,
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "invalid_grant" });
+    });
+  }
+
   test("the answer cannot add what the app did not ask for", async () => {
     const browser = await signedInMember();
     const client = await registerOAuthClient();
@@ -364,6 +465,33 @@ describe("an answer that names no permissions", () => {
     });
     expect(new Set(grant.scope.split(" "))).toEqual(new Set(REQUESTED_SCOPES));
     expect((await createMatter(grant.accessToken)).error).toBeUndefined();
+  });
+
+  test("gives a verified app nothing back that was left off", async () => {
+    const browser = await signedInMember();
+    const client = await registerVerifiedClient();
+    const first = await authorizeOAuthClient(
+      browser,
+      client,
+      REQUESTED_SCOPES.join(" "),
+      "consent",
+      VERIFIED_REDIRECT,
+    );
+    await consentAndExchange({
+      browser,
+      client,
+      codeVerifier: first.codeVerifier,
+      consentPage: first.redirect,
+      redirectUri: VERIFIED_REDIRECT,
+      scopes: READ_SCOPES,
+    });
+    const again = await connectUnnamed({
+      browser,
+      client,
+      redirectUri: VERIFIED_REDIRECT,
+    });
+    expect(new Set(again.scope.split(" "))).toEqual(new Set(READ_SCOPES));
+    await expectWriteRefused(again.accessToken);
   });
 
   test("an address that only resembles a documented one is unverified", async () => {

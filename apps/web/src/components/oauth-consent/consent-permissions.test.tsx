@@ -182,6 +182,10 @@ describe("consent permissions", () => {
     const scopes = ["stella:read", "stella:matters_write"];
     const why = en.consent.switchesStartOff;
     expect(render(scopes, { startOff: true, verified: false })).toContain(why);
+    // For a verified app the reason is what it was given before.
+    const verified = render(scopes, { startOff: true });
+    expect(verified).toContain(en.consent.switchesAsGranted);
+    expect(verified).not.toContain(why);
     expect(render(scopes, { verified: false })).not.toContain(why);
     expect(render(scopes)).not.toContain(why);
   });

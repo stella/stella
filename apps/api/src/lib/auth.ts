@@ -231,9 +231,12 @@ import type {
 import { createMemberInvitationSectionsPlugin } from "@/api/lib/auth/member-invitation-sections";
 import { grantsProfileRead } from "@/api/lib/auth/microsoft365/capabilities";
 import { readProfilePhoto } from "@/api/lib/auth/microsoft365/profile-photo";
-import { narrowedOAuthConsent } from "@/api/lib/auth/narrowed-oauth-consent";
 import { sendNewDeviceNotice } from "@/api/lib/auth/new-device-notice";
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
+import {
+  createOAuthConsentAnswerPlugin,
+  refuseUncoveredOAuthCode,
+} from "@/api/lib/auth/oauth-consent-answer";
 import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
@@ -380,7 +383,6 @@ import type { SessionLookup } from "@/api/lib/auth/stored-session-guard";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
 import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
-import { createUnnamedOAuthConsentPlugin } from "@/api/lib/auth/unnamed-oauth-consent";
 import { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
 import { validateUserLocale } from "@/api/lib/auth/user-locale";
 import { createUserProjectionUpdateHook } from "@/api/lib/auth/user-projection-updates";
@@ -480,10 +482,7 @@ import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignme
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { mapMembershipInvariantError } from "@/api/lib/membership-role-invariants";
-import {
-  recordOAuthGrantingSession,
-  replaceNarrowedOAuthGrant,
-} from "@/api/lib/oauth-connections";
+import { recordOAuthGrantingSession } from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
   getAllowedClientResourceIdentifiers,
@@ -1753,45 +1752,6 @@ const oauthUiFragmentBridgePlugin = {
             loginProvider,
           });
           await Promise.resolve();
-        }),
-      },
-    ],
-  },
-} satisfies BetterAuthPlugin;
-
-/**
- * An answer that leaves out some of what an app asked for ends what the app
- * held before. It runs once the provider has stored the answer, and a failure
- * here fails the answer, so the app never gets the code while older, wider
- * access stays.
- */
-const narrowedOAuthConsentPlugin = {
-  id: "stella-narrowed-oauth-consent",
-  hooks: {
-    after: [
-      {
-        matcher: (ctx: HookEndpointContext) => ctx.path === "/oauth2/consent",
-        handler: createAuthMiddleware(async (ctx) => {
-          const activeSession = ctx.context.session;
-          const narrowed = narrowedOAuthConsent(ctx.body);
-          const referenceId = getSessionActiveOrganizationId(
-            activeSession?.session,
-          );
-          if (
-            narrowed === null ||
-            activeSession === null ||
-            referenceId === undefined ||
-            ctx.context.returned instanceof Error
-          ) {
-            return;
-          }
-          await replaceNarrowedOAuthGrant({
-            ...narrowed,
-            referenceId: brandPersistedOrganizationId(referenceId),
-            request:
-              ctx.request ?? panic("A consent answer arrives as a request"),
-            userId: brandPersistedUserId(activeSession.user.id),
-          });
         }),
       },
     ],
@@ -3491,6 +3451,15 @@ export const createAuth = (
                 ),
             }),
           ],
+          customTokenResponseFields: async ({ scopes, verificationValue }) => {
+            valueOrThrow(
+              await refuseUncoveredOAuthCode({
+                code: verificationValue,
+                scopes,
+              }),
+            );
+            return {};
+          },
           accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,
           refreshTokenExpiresIn: REFRESH_TOKEN_EXPIRES_IN,
           refreshTokenReuseInterval: REFRESH_TOKEN_REUSE_INTERVAL,
@@ -3629,8 +3598,7 @@ export const createAuth = (
         },
       ),
       // After the provider, whose own hook checks the request's signature.
-      createUnnamedOAuthConsentPlugin([env.FRONTEND_URL, getAuthIssuerUrl()]),
-      narrowedOAuthConsentPlugin,
+      createOAuthConsentAnswerPlugin([env.FRONTEND_URL, getAuthIssuerUrl()]),
       oauthUiFragmentBridgePlugin,
       createSocialLinkHintPlugin(getOAuthState),
       createSessionTokenRedactionPlugin(createAuthMiddleware),

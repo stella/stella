@@ -172,12 +172,15 @@ const UNVERIFIED_APP = { type: "unverified", name: "Claude" };
 const serveConsent = (
   answer: (body: unknown) => Response,
   {
+    activeSession,
     client = VERIFIED_APP,
     heldScopes = [],
     organizations = () => Response.json([]),
   }: {
+    /** The session once the page has switched the organization. */
+    activeSession?: () => unknown;
     client?: typeof VERIFIED_APP | typeof UNVERIFIED_APP;
-    heldScopes?: string[];
+    heldScopes?: string[] | (() => string[]);
     organizations?: () => Response;
   } = {},
 ) => {
@@ -197,8 +200,15 @@ const serveConsent = (
           redirectTargets: ["connector.example"],
           clientIdHost: null,
           aiClientAccess: "allowed",
-          heldScopes,
+          heldScopes:
+            typeof heldScopes === "function" ? heldScopes() : heldScopes,
         });
+      }
+      if (activeSession && pathname.endsWith("/set-active")) {
+        return Response.json({ id: "org-other" });
+      }
+      if (activeSession && pathname.endsWith("/get-session")) {
+        return Response.json(activeSession());
       }
       if (pathname.endsWith("/oauth2/consent")) {
         return answer(await request.json());
@@ -308,6 +318,62 @@ test("an unverified app that asks again starts with what it was given", async ()
   );
   expect(await isOn(ui, canChange)).toBe(true);
   expect(await isOn(ui, canUse)).toBe(false);
+});
+
+test("a verified app starts without what was left off before", async () => {
+  serveConsent(() => Response.json({ message: "No" }, { status: 400 }), {
+    heldScopes: ["stella:read", "stella:skills"],
+  });
+  const { ui } = await openConsent(
+    consentAddress("stella:read stella:matters_write stella:skills"),
+  );
+  expect(await isOn(ui, canChange)).toBe(false);
+  expect(await isOn(ui, canUse)).toBe(true);
+  expect(ui.container.textContent).toContain(
+    messages.consent.switchesAsGranted,
+  );
+});
+
+test("a switch turned on for one organization is off again in another", async () => {
+  serveConsent(() => Response.json({ message: "No" }, { status: 400 }), {
+    activeSession: () => ({
+      ...MEMBER_SESSION,
+      session: { ...MEMBER_SESSION.session, activeOrganizationId: "org-other" },
+    }),
+    client: UNVERIFIED_APP,
+  });
+  const { ui } = await openConsent(
+    consentAddress("stella:read stella:matters_write"),
+  );
+  await flip(ui, canChange);
+  expect(await isOn(ui, canChange)).toBe(true);
+  const picker = await ui.findByRole("combobox", {
+    name: messages.organization.switchOrganization,
+  });
+  await act(async () => fireEvent.click(picker));
+  const option = await ui.findByRole("option", { name: "Other organization" });
+  await act(async () => {
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+  });
+  await waitFor(async () => expect(await isOn(ui, canChange)).toBe(false));
+});
+
+test("coming back to the page shows what the app has by then", async () => {
+  let held = ["stella:read", "stella:matters_write"];
+  serveConsent(() => Response.json({ message: "No" }, { status: 400 }), {
+    client: UNVERIFIED_APP,
+    heldScopes: () => held,
+  });
+  const { ui } = await openConsent(
+    consentAddress("stella:read stella:matters_write"),
+  );
+  expect(await isOn(ui, canChange)).toBe(true);
+  held = [];
+  await act(async () => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(async () => expect(await isOn(ui, canChange)).toBe(false));
 });
 
 test("with nothing left on there is nothing to allow", async () => {

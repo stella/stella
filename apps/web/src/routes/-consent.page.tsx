@@ -150,13 +150,22 @@ const ConsentJurisdictionsNotice = ({
  * Which switches are on: as the server's record of the app has them start,
  * until the person moves one. Null while the app's details are loading.
  */
-const useConsentSwitches = (
-  info: OAuthConsentInfo | null | undefined,
-  scopes: readonly string[],
-) => {
-  const [moved, setMoved] = useState<
-    ReadonlyMap<SwitchableOAuthScopeGroup, boolean>
-  >(new Map());
+const useConsentSwitches = ({
+  info,
+  organizationId,
+  scopes,
+}: {
+  info: OAuthConsentInfo | null | undefined;
+  organizationId: string | null;
+  scopes: readonly string[];
+}) => {
+  const [choice, setChoice] = useState<{
+    moved: ReadonlyMap<SwitchableOAuthScopeGroup, boolean>;
+    organizationId: string | null;
+  }>({ moved: new Map(), organizationId });
+  // A switch moved for one organization says nothing about another.
+  const moved =
+    choice.organizationId === organizationId ? choice.moved : new Map();
   if (!info) {
     return { keptScopes: [...scopes], nothingOn: false, switches: null };
   }
@@ -177,7 +186,12 @@ const useConsentSwitches = (
     nothingOn: reachesStella(scopes) && !reachesStella(keptScopes),
     switches: {
       onSwitch: (group: SwitchableOAuthScopeGroup, on: boolean) => {
-        setMoved((current) => new Map(current).set(group, on));
+        setChoice((current) => ({
+          moved: new Map(
+            current.organizationId === organizationId ? current.moved : [],
+          ).set(group, on),
+          organizationId,
+        }));
       },
       startOff: starting.size > 0,
       switchedOff,
@@ -236,6 +250,8 @@ const ConsentRequest = ({
     // organization switch on this page reads it again.
     queryKey: ["oauth-consent-info", clientId, activeOrganizationId],
     resourceReads: { type: "independent" },
+    // The app may have been disconnected in another tab meanwhile.
+    refetchOnWindowFocus: "always",
     queryFn: async ({ signal }) => {
       if (!clientId) {
         return null;
@@ -256,10 +272,11 @@ const ConsentRequest = ({
 
   const aiClientRefused = isConsentAiClientRefused(clientQuery.data);
   const scopes = scope ? scope.split(" ").filter(Boolean) : [];
-  const { keptScopes, nothingOn, switches } = useConsentSwitches(
-    clientQuery.data,
+  const { keptScopes, nothingOn, switches } = useConsentSwitches({
+    info: clientQuery.data,
+    organizationId: activeOrganizationId,
     scopes,
-  );
+  });
   const identity = resolveConsentClientIdentity(
     clientQuery.data,
     t("consent.defaultClientName"),
