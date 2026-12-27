@@ -6581,7 +6581,7 @@
   "settings.account.confirmDelete": "Confirm delete account",
   "settings.account.dangerZone": "Danger zone",
   "settings.account.deleteAccount": "Delete account",
-  "settings.account.deleteAccountConfirmDescription": "Are you sure you want to delete your account? You will lose access permanently.",
+  "settings.account.deleteAccountConfirmDescription": "You will lose access permanently. Unsaved changes to documents are deleted too, unless a legal hold applies. Download what you want to keep first.",
   "settings.account.deleteAccountConfirmationLabel": "Type this phrase to continue",
   "settings.account.deleteAccountConfirmationPhrase": "Deletion is irreversible.",
   "settings.account.deleteAccountOtpDescription": "We sent a 6-digit verification code to your email. Enter it below to confirm deletion.",
