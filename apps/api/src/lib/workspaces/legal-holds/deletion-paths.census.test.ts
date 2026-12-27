@@ -168,6 +168,29 @@ const HOLD_FENCES = new Set([
   "lockOrganizationForWholeOrganizationWork",
   "shareLegalHoldFences",
 ]);
+/**
+ * The calls that hold a chat's row for the rest of the transaction. What a
+ * chat drew on is written under its row, so a deletion of the chat holds it
+ * before it reads the hold: the check then covers all the chat ever held.
+ */
+const CHAT_ROW_LOCKS = new Set([
+  "lockChatThreadForHistoryRewrite",
+  "lockChatThreadForTurnOnTx",
+  "lockChatThreadWithLegalHoldFence",
+  "lockChatThreadsBeforeMatterOnTx",
+  "lockChatThreadsNoWaitOnTx",
+]);
+/** The chat deletes that need no row, by module and function. */
+const CHAT_ROW_EXCEPTIONS = new Map([
+  [
+    "lib/organization-storage-teardown.ts#completeOrganizationDeletion",
+    "Any active hold of the organization refuses its deletion, whatever a chat in it drew on.",
+  ],
+  [
+    "scripts/seed-dev.ts#seed",
+    "Development fixture replacement operates only on disposable seeded data.",
+  ],
+]);
 // Each entry names the concrete ownership boundary that permits this module's
 // deletions. The reverse census removes exceptions when their call sites vanish.
 const EXCEPTIONS = new Map([
@@ -405,6 +428,10 @@ const DELETE_OWNERS = new Map([
 
 type Deletion = {
   location: string;
+  /** The top-level function or constant the delete is in. */
+  within: string | undefined;
+  /** A delete of chats, whose rows no call holds before the hold is read. */
+  unheldChat: boolean;
   /** The calls the delete is, or is chained into, an argument of. */
   passedTo: string[];
   guarded: boolean;
@@ -425,6 +452,7 @@ const censusSource = (
   const imports = new Map<string, string>();
   const ownerChecks = new Set<string>();
   const fenceCalls = new Set<string>();
+  const chatRowCalls = new Set<string>();
   /** Each imported hold predicate, by its local name. */
   const heldPredicates = new Map<string, string>();
   for (const statement of topLevelImports(program)) {
@@ -436,6 +464,14 @@ const censusSource = (
         statement.source.value.endsWith(domainModule)
       ) {
         ownerChecks.add(local);
+      }
+      if (
+        CHAT_ROW_LOCKS.has(imported) &&
+        /\/(?:db\/aggregate-lock|legal-holds\/holds)$/u.test(
+          statement.source.value,
+        )
+      ) {
+        chatRowCalls.add(local);
       }
       if (!statement.source.value.includes("/legal-holds/")) {
         continue;
@@ -500,8 +536,24 @@ const censusSource = (
   };
   /** Where each transaction first checks a hold. */
   const checkedFrom = new Map<Node, number>();
+  /** Every place each transaction checks a hold. */
+  const checks = new Map<Node, number[]>();
+  /** Where each transaction first holds a chat's row. */
+  const chatRowsFrom = new Map<Node, number>();
   /** Where each transaction first takes a hold fence. */
   const fencedFrom = new Map<Node, number>();
+  /** Whether `node` is the `try` of `Result.tryPromise`, which runs in place. */
+  const runsInPlace = (node: Node): boolean => {
+    const property = parents.get(node);
+    const options = property && parents.get(property);
+    const call = options && parents.get(options);
+    return (
+      property?.type === "Property" &&
+      canonicalName(property.key) === "try" &&
+      call?.type === "CallExpression" &&
+      canonicalName(call.callee) === "tryPromise"
+    );
+  };
   const transactionOwner = (node: Node): Node => {
     let nearestFunction: Node | undefined;
     for (const current of ancestorsOf(node, parents)) {
@@ -512,7 +564,7 @@ const censusSource = (
       ) {
         return current;
       }
-      if (!isFunctionLike(current)) {
+      if (!isFunctionLike(current) || runsInPlace(current)) {
         continue;
       }
       nearestFunction ??= current;
@@ -543,6 +595,11 @@ const censusSource = (
     }
     if (ownerChecks.has(node.callee.name)) {
       startsFrom(checkedFrom, node);
+      const owner = transactionOwner(node);
+      checks.set(owner, [...(checks.get(owner) ?? []), node.start]);
+    }
+    if (chatRowCalls.has(node.callee.name)) {
+      startsFrom(chatRowsFrom, node);
     }
     if (fenceCalls.has(node.callee.name)) {
       startsFrom(fencedFrom, node);
@@ -656,6 +713,26 @@ const censusSource = (
     }
     return calls;
   };
+  /** Whether the chat's row is held before the last check ahead of `node`. */
+  const holdsChatRow = (node: Node): boolean => {
+    const owner = transactionOwner(node);
+    const lastCheck = checks.get(owner)?.findLast((at) => at < node.start);
+    const heldFrom = chatRowsFrom.get(owner);
+    return heldFrom !== undefined && heldFrom < (lastCheck ?? node.start);
+  };
+  const topLevelName = (node: Node): string | undefined => {
+    let name: string | undefined;
+    for (const current of ancestorsOf(node, parents)) {
+      if (
+        (current.type === "VariableDeclarator" ||
+          current.type === "FunctionDeclaration") &&
+        current.id?.type === "Identifier"
+      ) {
+        name = current.id.name;
+      }
+    }
+    return name;
+  };
   const deletions: Deletion[] = [];
   const recordDeletion = ({
     node,
@@ -670,6 +747,8 @@ const censusSource = (
     const fenced = follows(fencedFrom, node);
     deletions.push({
       location: `${locate(node.start).line}:${name}`,
+      within: topLevelName(node),
+      unheldChat: name === "chatThreads" && !holdsChatRow(node),
       passedTo: receivingCalls(node),
       guarded: checked || (excludesHeld && fenced),
       unfenced: !checked && excludesHeld && !fenced,
@@ -873,6 +952,21 @@ const uncoveredModule = (path: string, source: string): string[] => {
     )
     .map(({ location }) => `${path}:${location}`);
 };
+
+/**
+ * The deletes of chats whose rows nothing holds before the hold is read. One
+ * that runs through its module's owner is held there (`holdGovernedRows`).
+ */
+const unheldChatDeletes = (path: string, source: string) =>
+  censusSource(source, path)
+    .deletions.filter(
+      ({ passedTo, unheldChat }) =>
+        unheldChat && !passedTo.includes(DELETE_OWNERS.get(path) ?? ""),
+    )
+    .map(({ location, within }) => ({
+      location: `${path}:${location}`,
+      owner: `${path}#${within ?? "module"}`,
+    }));
 
 // Test modules and isolated fixture helpers own disposable test databases;
 // production script modules remain in the census alongside application code.
@@ -1110,7 +1204,7 @@ describe("legal hold deletion path census", () => {
       "await tx.execute(sql`DELETE FROM workspace_contacts WHERE id = " +
       "$" +
       "{id}`);";
-    expect(censusSource(source).deletions).toEqual([
+    expect(censusSource(source).deletions).toMatchObject([
       {
         location: "1:workspaceContacts",
         passedTo: ["execute"],
@@ -1237,6 +1331,36 @@ describe("legal hold deletion path census", () => {
     }
   });
 
+  test("a chat's delete holds its row before the hold is read", () => {
+    const path = "handlers/chat/fixture.ts";
+    const lock = "await lockChatThreadForTurnOnTx({ threadId, tx });";
+    const inPlace =
+      "await Result.tryPromise({ try: async () => await lockChatThreadsNoWaitOnTx({ threadIds, tx }) });";
+    const later = `const lockLater = async () => { ${lock} };`;
+    const check = "await requireNoHold({ tx, organizationId, target });";
+    const remove = "await tx.delete(chatThreads).where(where);";
+    for (const [body, held] of [
+      [`${lock} ${check} ${remove}`, true],
+      [`${inPlace} ${check} ${remove}`, true],
+      [`${check} ${lock} ${check} ${remove}`, true],
+      [`${lock} ${remove}`, true],
+      [`${check} ${remove}`, false],
+      [`${check} ${lock} ${remove}`, false],
+      [`${check} ${remove} ${lock}`, false],
+      [`${later} ${check} ${remove}`, false],
+    ] as const) {
+      expect(
+        unheldChatDeletes(
+          path,
+          `import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+           import { lockChatThreadForTurnOnTx, lockChatThreadsNoWaitOnTx } from "@/api/lib/db/aggregate-lock";
+           export const remove = async (tx) => { ${body} };`,
+        ).map(({ owner }) => owner),
+        body,
+      ).toEqual(held ? [] : [`${path}#remove`]);
+    }
+  });
+
   test("a derived record's delete comes after the fence, in the same transaction", () => {
     const path = "lib/scheduler/tasks/fixture.ts";
     const remove = "await tx.delete(aiMemories).where(not(aiMemoryHeld));";
@@ -1276,6 +1400,7 @@ describe("legal hold deletion path census", () => {
     const exercisedExceptions = new Set<string>();
     const computedTableModules = new Set<string>();
     const callerFencedModules = new Set<string>();
+    const unheldChats = new Set<string>();
     for (const [root, directory] of Object.entries(SOURCE_ROOTS)) {
       for await (const relativePath of new Glob("**/*.{ts,tsx}").scan({
         cwd: directory,
@@ -1309,6 +1434,13 @@ describe("legal hold deletion path census", () => {
           callerFencedModules.add(path);
         }
         uncovered.push(...uncoveredModule(path, source));
+        for (const { location, owner } of unheldChatDeletes(path, source)) {
+          if (CHAT_ROW_EXCEPTIONS.has(owner)) {
+            unheldChats.add(owner);
+          } else {
+            uncovered.push(location);
+          }
+        }
       }
     }
     expect(uncovered, uncovered.join("\n")).toEqual([]);
@@ -1321,10 +1453,14 @@ describe("legal hold deletion path census", () => {
     expect([...CALLER_FENCED.keys()].toSorted()).toEqual(
       [...callerFencedModules].toSorted(),
     );
+    expect([...CHAT_ROW_EXCEPTIONS.keys()].toSorted()).toEqual(
+      [...unheldChats].toSorted(),
+    );
     for (const reason of [
       ...EXCEPTIONS.values(),
       ...COMPUTED_TABLE_EXCEPTIONS.values(),
       ...CALLER_FENCED.values(),
+      ...CHAT_ROW_EXCEPTIONS.values(),
     ]) {
       expect(reason.trim().length).toBeGreaterThan(30);
     }

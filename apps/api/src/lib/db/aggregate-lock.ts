@@ -5681,13 +5681,14 @@ export const holdsChatThreadRows = (
 };
 
 /**
- * Keep a chat while its search documents are written. A deletion holds the
- * chat's row before its cascade reaches those documents, and an edit that
- * removes messages holds it too, so a writer that starts here meets them at
- * the row and never at a document. `FOR KEY SHARE` lets a plain update of the
- * chat through. False when the chat is gone.
+ * Keep a chat while something in it is written: its search documents, or a
+ * subagent run. A deletion holds the chat's row before it reads the legal
+ * holds and before its cascade, and an edit that removes messages holds it
+ * too, so a writer that starts here meets them at the row. `FOR KEY SHARE`
+ * lets a plain update of the chat through. False when the chat is gone, or
+ * the caller may no longer write it.
  */
-export const lockChatThreadForSearchOnTx = async ({
+export const lockChatThreadAgainstDeletionOnTx = async ({
   threadId,
   tx,
 }: {

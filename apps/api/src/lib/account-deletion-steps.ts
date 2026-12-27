@@ -1047,16 +1047,36 @@ const requireFencedRows = (
 };
 
 /** The rows a delete returns. A select does not fit: it has no `returning`. */
-type DeletedRows<TRow extends Record<string, unknown>> = PromiseLike<TRow[]> & {
-  readonly _: { readonly returning: TRow };
+type DeletedRows<
+  TTable extends PgTable,
+  TRow extends Record<string, unknown>,
+> = PromiseLike<TRow[]> & {
+  readonly _: { readonly returning: TRow; readonly table: TTable };
 };
 
+/** Whether every row of the table is a chat or belongs to one. */
+type IsOfChat<TTable extends PgTable> = true extends {
+  [K in keyof TTable["_"]["columns"]]: [
+    TTable["_"]["columns"][K]["_"]["data"],
+  ] extends [SafeId<"chatThread">]
+    ? TTable["_"]["columns"][K]["_"]["notNull"]
+    : false;
+}[keyof TTable["_"]["columns"]]
+  ? true
+  : false;
+
 type HoldGovernedRowsOptions<
+  TTable extends PgTable,
   TRow extends { organizationId: SafeId<"organization"> },
 > = {
   tx: Transaction;
-  /** The chat whose hold retains the row; null when a chat has no part. */
-  chatOf: ((row: TRow) => SafeId<"chatThread">) | null;
+  /**
+   * The chat whose hold retains the row. The table decides: one whose rows
+   * are chats, or each belong to one, has to name it, and no other can.
+   */
+  chatOf: IsOfChat<TTable> extends true
+    ? (row: TRow) => SafeId<"chatThread">
+    : null;
 };
 
 /**
@@ -1067,10 +1087,11 @@ type HoldGovernedRowsOptions<
  * `deletion-paths.census.test.ts`).
  */
 const holdGovernedRows = async <
+  TTable extends PgTable,
   TRow extends { organizationId: SafeId<"organization"> },
 >(
-  deleted: DeletedRows<TRow>,
-  { tx, chatOf }: HoldGovernedRowsOptions<TRow>,
+  deleted: DeletedRows<TTable, TRow>,
+  { tx, chatOf }: HoldGovernedRowsOptions<TTable, TRow>,
 ): Promise<TRow[]> => {
   const rows = await deleted;
   requireFencedRows(tx, rows);
@@ -1305,7 +1326,7 @@ type QueueDeletedObjectsOptions<TRow extends Record<string, unknown>> = {
  * them through this.
  */
 const queueDeletedObjects = async <TRow extends Record<string, unknown>>(
-  deleted: DeletedRows<TRow> | Promise<TRow[]>,
+  deleted: DeletedRows<PgTable, TRow> | Promise<TRow[]>,
   { keysOf, s3KeysToDelete }: QueueDeletedObjectsOptions<TRow>,
 ): Promise<TRow[]> => {
   const rows = await deleted;
