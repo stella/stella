@@ -1,54 +1,50 @@
+import { DRAFT_WORDS, withoutMarks } from "@/draft-words";
 import { listedAttachments } from "@/lib/mail-snapshot";
 import type { DraftCheck, MailAddress, MailSnapshot } from "@/types";
 
-const ATTACHMENT_WORDS = [
-  "attach",
-  "attached",
-  "attachment",
-  "enclosed",
-  "příloze",
-  "priloze",
-] as const;
+const LANGUAGES = Object.values(DRAFT_WORDS);
+const { en, hu, lt } = DRAFT_WORDS;
 
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-] as const;
-/** Read as months only beside a day or a year: "Sept" alone is no date. */
-const SHORT_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sept",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-const WEEKDAYS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-] as const;
-const RELATIVE_DAYS = ["Today", "Tomorrow"] as const;
+/** Letters and digits of any script; `\b` knows only the Latin ones. */
+const WORD_START = String.raw`(?<![\p{L}\p{Nd}])`;
+const WORD_END = String.raw`(?![\p{L}\p{Nd}])`;
+
+/**
+ * These endings as one pattern that reads each shared beginning once. The
+ * lists hold hundreds of words, and a plain "a|b|c" would try every one of
+ * them at every word of the text.
+ */
+const anyEnding = (endings: readonly string[]): string => {
+  const byLetter = new Map<string, string[]>();
+  for (const ending of endings) {
+    const letter = ending.slice(0, 1);
+    if (letter !== "") {
+      byLetter.set(letter, [
+        ...(byLetter.get(letter) ?? []),
+        ending.slice(letter.length),
+      ]);
+    }
+  }
+  if (byLetter.size === 0) {
+    return "";
+  }
+  const branches = [...byLetter].map(
+    ([letter, rest]) =>
+      (letter === "*" ? String.raw`\p{L}*` : letter) + anyEnding(rest),
+  );
+  return `(?:${branches.join("|")})${endings.includes("") ? "?" : ""}`;
+};
+
+/** One of these words, also written without its marks: "unora" for "února". */
+const anyOf = (words: readonly string[]): string =>
+  anyEnding(words.flatMap((word) => [word, withoutMarks(word)]));
+
+const ATTACHMENT_PATTERN = new RegExp(
+  WORD_START +
+    anyOf(LANGUAGES.flatMap(({ attachment }) => attachment)) +
+    WORD_END,
+  "iu",
+);
 
 /**
  * The most spaces between two parts of one date. Every repetition below has
@@ -57,27 +53,61 @@ const RELATIVE_DAYS = ["Today", "Tomorrow"] as const;
 const MAX_GAP = 8;
 const SPACE = String.raw`[^\S\n]`;
 const GAP = `${SPACE}{1,${MAX_GAP}}`;
-const DAY = String.raw`\d{1,2}(?:st|nd|rd|th)?(?!\d)`;
-const DAYS = String.raw`${DAY}(?:${SPACE}{0,${MAX_GAP}}[-–]${SPACE}{0,${MAX_GAP}}${DAY}|${GAP}(?:and|to)${GAP}${DAY})?`;
-const YEAR = String.raw`\d{4}(?!\d)`;
-const MONTH = String.raw`(?:(?:${MONTHS.join("|")})\b|(?:${SHORT_MONTHS.join("|")})\b\.?)`;
-const WEEKDAY = `(?:${WEEKDAYS.join("|")})`;
-const NUMERIC_DATE = String.raw`\d{4}-\d{1,2}-\d{1,2}\b|\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b`;
+/** The Latin comma and the Arabic one. */
+const COMMA = "[,،]";
+const MAYBE_GAP = `${SPACE}{0,${MAX_GAP}}`;
+const DAY_SUFFIX = String.raw`(?:st|nd|rd|th|er)${WORD_END}|\.?[ºª°]|-\p{L}{1,4}${WORD_END}`;
+/** "8", "8th", "1er", "1.º", Hungarian "8-án". */
+const BARE_DAY = String.raw`\p{Nd}{1,2}(?!\p{Nd})(?:${DAY_SUFFIX})?`;
+/** The same, and "8." where a month follows. */
+const DAY = String.raw`\p{Nd}{1,2}(?!\p{Nd})(?:${DAY_SUFFIX}|\.)?`;
+const DAY_LINK =
+  "(?:and|to|a|až|do|i|und|bis|et|au|y|al|e|és|ja|kuni|ir|iki|un|līdz|و|إلى)";
+const daysOf = (day: string): string =>
+  `${day}(?:${MAYBE_GAP}[-–]${MAYBE_GAP}${day}|${GAP}${DAY_LINK}${GAP}${day})?`;
+const DAYS = daysOf(DAY);
+/** After the month a full stop ends the sentence, not the day. */
+const LAST_DAYS = daysOf(BARE_DAY);
+/** "2027", Lithuanian "2027 m.", Latvian "2027. gada". */
+const YEAR = String.raw`\p{Nd}{4}(?!\p{Nd})`;
+const YEAR_FIRST = String.raw`${YEAR}(?:\.?${GAP}(?:m\.|gada)|\.)?`;
+const month = (languages: readonly (typeof LANGUAGES)[number][]): string =>
+  `(?:${anyOf(languages.flatMap(({ months }) => months))}${WORD_END}|${anyOf(
+    languages.flatMap(({ shortMonths }) => shortMonths),
+  )}${WORD_END}\\.?)`;
+const ANY_MONTH = month(LANGUAGES);
+/** The languages that write the day after its month: "január 8". */
+const LEADING_MONTH = month([en, hu, lt]);
+const WEEKDAY = anyOf(LANGUAGES.flatMap(({ weekdays }) => weekdays));
+const DAY_NUMBER = String.raw`(?:0?[1-9]|[12]\d|3[01])`;
+const MONTH_NUMBER = String.raw`(?:0?[1-9]|1[0-2])`;
+const NUMERIC_DATE = [
+  // "2027. 01. 08." and "8. 1. 2027", also without the year.
+  String.raw`\d{4}\.${MAYBE_GAP}${MONTH_NUMBER}\.${MAYBE_GAP}${DAY_NUMBER}(?!\d)`,
+  String.raw`${DAY_NUMBER}\.${GAP}${MONTH_NUMBER}\.(?:${MAYBE_GAP}${YEAR})?`,
+  String.raw`\p{Nd}{4}-\p{Nd}{1,2}-\p{Nd}{1,2}${WORD_END}`,
+  String.raw`\p{Nd}{1,2}[./-]\p{Nd}{1,2}(?:[./-]\p{Nd}{2,4})?${WORD_END}`,
+].join("|");
 
 /**
  * Dates as a draft writes them, each with every part it names, so the longest
- * form comes first: "Friday, 8 January 2027", "January 8, 2027", "January
- * 2027", then a numeric date, and a month or weekday that stands alone.
+ * form comes first: "Friday, 8 January 2027", "8 de enero de 2027", "2027.
+ * január 8-án", "January 8, 2027", "January 2027", then a numeric date, and a
+ * weekday that stands alone. A month alone counts in English only: elsewhere
+ * too many of them are words of another language.
  */
 const DATE_PATTERN = new RegExp(
   [
-    String.raw`\b(?:${WEEKDAY},?${GAP}(?:the${GAP})?)?(?:${[
-      `${DAYS}${GAP}(?:of${GAP})?${MONTH}(?:,?${GAP}${YEAR})?`,
-      `${MONTH}${GAP}${DAYS}(?:,?${GAP}${YEAR})?`,
+    String.raw`${WORD_START}(?:${WEEKDAY}${COMMA}?${GAP}(?:(?:the|le|el|den|dem|der)${GAP})?)?(?:${[
+      `${YEAR_FIRST}${GAP}(?:${DAYS}${GAP}${ANY_MONTH}|${LEADING_MONTH}${GAP}${LAST_DAYS}(?:${GAP}d\\.)?)`,
+      `${DAYS}(?:${GAP}|(?<=\\.))(?:(?:of|de)${GAP})?${ANY_MONTH}(?:(?:${COMMA}|${GAP}de)?${GAP}${YEAR})?`,
+      `${LEADING_MONTH}${GAP}${LAST_DAYS}(?:${GAP}d\\.|${COMMA}?${GAP}${YEAR})?`,
       NUMERIC_DATE,
     ].join("|")})`,
-    String.raw`\b${MONTH}${GAP}${YEAR}`,
-    String.raw`\b(?:${[...MONTHS, ...WEEKDAYS, ...RELATIVE_DAYS].join("|")})\b`,
+    `${WORD_START}${ANY_MONTH}${GAP}(?:de${GAP})?${YEAR}`,
+    `${WORD_START}(?:${anyOf(en.months)}|${WEEKDAY}|${LANGUAGES.flatMap(
+      ({ relativeDays }) => relativeDays,
+    ).join("|")})${WORD_END}`,
   ].join("|"),
   "giu",
 );
@@ -86,21 +116,32 @@ const NUMBERED_PART_BEFORE = new RegExp(
   String.raw`\b(?:articles?|clauses?|items?|paragraphs?|points?|sections?)${GAP}$`,
   "iu",
 );
-/** Longer than any numbered part with its gap, so it never cuts into one. */
-const NUMBERED_PART_WINDOW = 32;
+/** "la mañana", "Guten Morgen": the morning, not tomorrow. */
+const MORNING_BEFORE = new RegExp(
+  String.raw`(?:^|\P{L})(?:la|esta|cada|una|guten|am|jeden|diesen)${GAP}$`,
+  "iu",
+);
+/** Longer than any word looked for before a match, with its gap. */
+const BEFORE_WINDOW = 32;
 
 /**
- * Whether a match that ends in "may" holds the verb: "we may", "clause 8 may
- * apply". Any other day beside it makes a date: one too many costs a look,
- * one missing costs a deadline.
+ * Whether a match is another word than a date. "May" is the verb in "we may"
+ * and "clause 8 may apply"; any other day beside it makes a date: one too
+ * many costs a look, one missing costs a deadline.
  */
-const isVerbMay = ({ 0: match, index, input }: RegExpExecArray): boolean =>
-  match === "may" ||
-  (/\d/u.test(match) &&
-    match.toLowerCase().endsWith("may") &&
-    NUMBERED_PART_BEFORE.test(
-      input.slice(Math.max(0, index - NUMBERED_PART_WINDOW), index),
-    ));
+const isAnotherWord = ({ 0: match, index, input }: RegExpExecArray) => {
+  const before = input.slice(Math.max(0, index - BEFORE_WINDOW), index);
+  const word = match.toLowerCase();
+  if (word === "morgen" || word === "mañana") {
+    return MORNING_BEFORE.test(before);
+  }
+  return (
+    match === "may" ||
+    (/\d/u.test(match) &&
+      word.endsWith("may") &&
+      NUMBERED_PART_BEFORE.test(before))
+  );
+};
 
 const sentenceSplitPattern = /(?<=[.!?])\s+/u;
 
@@ -127,11 +168,9 @@ const getExternalRecipients = ({
   });
 };
 
-/** Whether the text names an attachment ("attached", "enclosed", "v příloze"). */
-const mentionsAttachment = (text: string): boolean => {
-  const haystack = text.toLowerCase();
-  return ATTACHMENT_WORDS.some((word) => haystack.includes(word));
-};
+/** Whether the text names an attachment ("attached", "v příloze", "anbei"). */
+const mentionsAttachment = (text: string): boolean =>
+  ATTACHMENT_PATTERN.test(text);
 
 export const hasAttachmentMention = (snapshot: MailSnapshot): boolean =>
   mentionsAttachment(`${snapshot.subject}\n${snapshot.bodyText}`);
@@ -149,7 +188,7 @@ const MAX_DATES = 8;
 const extractDates = (text: string): string[] => {
   const dates = new Set<string>();
   for (const match of text.matchAll(DATE_PATTERN)) {
-    if (isVerbMay(match)) {
+    if (isAnotherWord(match)) {
       continue;
     }
     dates.add(match[0]);
