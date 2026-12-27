@@ -5,6 +5,7 @@ import { SignedOutError, TokenError } from "@/connection/errors";
 import { ApiRequestError } from "@/state/api-request";
 
 import {
+  expiryOf,
   keptDictationSchema,
   keptFor,
   lacksPiece,
@@ -14,7 +15,6 @@ import {
   refusalOf,
   retriesByItself,
   retryDelayMs,
-  stillOffered,
   transcribedTexts,
   withTranscribed,
 } from "./dictation-kept";
@@ -141,10 +141,8 @@ describe("kept dictations", () => {
         recoveredAt: 5000,
       },
     };
-    expect(stillOffered(recovered, 5000)).toBe(true);
-    expect(stillOffered(recovered, 5000 + RECOVERED_OFFER_MS - 1)).toBe(true);
-    expect(stillOffered(recovered, 5000 + RECOVERED_OFFER_MS)).toBe(false);
-    expect(stillOffered(KEPT, 5000)).toBe(false);
+    expect(expiryOf(recovered)).toBe(5000 + RECOVERED_OFFER_MS);
+    expect(expiryOf(KEPT)).toBeNull();
   });
 
   test("a retry keeps the spoken order, whichever recordings it transcribed", () => {
