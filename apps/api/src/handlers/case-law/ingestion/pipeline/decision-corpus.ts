@@ -32,7 +32,7 @@ import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
-import { ownsPendingReread } from "../reread-restore";
+import { ownsPendingReread } from "../reread-proof";
 
 /**
  * Stage a new decision's payloads before its row, where the batch offers a

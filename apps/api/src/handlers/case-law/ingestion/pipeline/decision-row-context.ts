@@ -44,7 +44,7 @@ import type { StagedCorpusWrite } from "@/api/lib/legal-search/corpus-pack-batch
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
-import { recordRereadTx } from "../reread-restore";
+import { recordRereadTx } from "../reread-proof";
 
 /** Everything one decision's row write reads, decided before it runs. */
 export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &

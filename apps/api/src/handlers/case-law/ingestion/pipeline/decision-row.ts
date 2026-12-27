@@ -103,7 +103,7 @@ import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-ho
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
-import { replacementProof } from "../reread-restore";
+import { replacementProof } from "../reread-proof";
 
 /**
  * The columns of a row inserted already settled: the pointers to its staged

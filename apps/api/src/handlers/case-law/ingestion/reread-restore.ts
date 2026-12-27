@@ -1,4 +1,4 @@
-import { and, eq, getColumns, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, getColumns, sql } from "drizzle-orm";
 
 import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
 import { CitationDocument } from "@stll/legal-ast/document-ast";
@@ -8,15 +8,11 @@ import {
   caseLawRereadItems as items,
   systemAuditRuns as audits,
 } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
 import { planDecisionAnchorMove } from "@/api/lib/case-law/decision-anchor-redirects";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
-import {
-  decisionStateSql,
-  savedRows,
-} from "@/api/lib/case-law/saved-decision-state";
+import { savedRows } from "@/api/lib/case-law/saved-decision-state";
 import {
   lockCaseLawDecisionRowsForRemoval,
   lockCaseLawSourceRows,
@@ -25,7 +21,6 @@ import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { lockCorpusAddressesTx } from "@/api/lib/legal-search/corpus-address-holds";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 
 import { settleCaseLawCorpusMirrorTx } from "./pipeline/corpus-mirror";
 import { storedScopeState } from "./pipeline/decision-plan";
@@ -36,52 +31,21 @@ import {
   allocateSourceObservationOrder,
   BULK_LOAD_OBSERVATION,
 } from "./pipeline/source-observation";
+import {
+  actor,
+  digest,
+  type Phase,
+  receipt,
+  recordRereadTx,
+  type RereadItem,
+  savedProof,
+  state,
+} from "./reread-proof";
 import type { RereadContext } from "./reread-run";
 
 type Entry = typeof items.$inferSelect;
-type Item = Pick<Entry, "runId" | "decisionId">;
-const actor = "system:case-law-reread";
 const columns = getColumns(d);
-const state = decisionStateSql(columns);
-type Phase = "written" | "restored";
-// One indexed receipt per transaction. Bind every column and satellite
-// without keeping a second copy of the decision in the audit history.
-const digest = (value: SQLWrapper) =>
-  sql<string>`encode(sha256(convert_to(${value},'UTF8')),'hex')`;
-const proofKey = "writtenDigest";
-export const replacementProof = { [proofKey]: digest(state) };
-const savedProof = sql`${items.priorSnapshot}->>${proofKey}::text`;
-
-// Settlement may only certify the exact replacement that reserved the upload.
-export const ownsPendingReread = ({ runId, decisionId }: Item) =>
-  sql`${replacementProof.writtenDigest} = (select ${savedProof} from ${items}
-    where ${items.runId}=${runId} and ${items.decisionId}=${decisionId})`;
-
-const receipt = (
-  runId: string | SQLWrapper,
-  decisionId: string,
-  phase: Phase,
-) =>
-  sql`left(${digest(sql`concat_ws('/',${actor}::text,${phase}::text,${runId}::text,${decisionId}::text)`)},32)::uuid`;
-
-export async function recordRereadTx(
-  tx: Transaction,
-  { runId, decisionId }: Item,
-  phase: Phase,
-) {
-  // audit: skip — this insert is the reread audit itself.
-  await tx.insert(audits).values({
-    actor,
-    id: receipt(runId, decisionId, phase),
-    changedIds: [decisionId],
-    counts: {
-      written: phase === "written" ? 1 : 0,
-      restored: phase === "restored" ? 1 : 0,
-    } satisfies SystemAuditCounts<typeof actor>,
-    subject: sql`(select ${runId}::text || '/' || ${digest(state)} from ${d} where ${d.id}=${decisionId})`,
-  });
-}
-type RestoreOptions = Item & {
+type RestoreOptions = RereadItem & {
   apply: boolean;
   prior: Entry["priorSnapshot"];
   reason: Entry["priorClearReason"];
