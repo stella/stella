@@ -16,12 +16,19 @@ const hasDraft = (threadId: ChatThreadId) =>
   );
 
 export const rememberBuildChat = (visit: Visit) => {
+  const prior = visits.get(visit.threadId);
   for (const id of visits.keys()) {
     if (id === visit.threadId || !hasDraft(id)) {
       visits.delete(id);
     }
   }
-  visits.set(visit.threadId, visit);
+  // A tab can close before the build read catches up with its first send.
+  const started =
+    visit.started ||
+    (prior?.started === true &&
+      prior.organizationId === visit.organizationId &&
+      prior.userId === visit.userId);
+  visits.set(visit.threadId, { ...visit, started });
 };
 
 export const previousBuildChat = (

@@ -925,7 +925,6 @@ export const createInspectorTabsSlice = (
         const updated = {
           ...existing,
           started: args.started ?? existing.started,
-          ownerRouteId: args.ownerRouteId ?? existing.ownerRouteId,
           label: args.label ?? existing.label,
           workspaceId: args.workspaceId ?? existing.workspaceId,
           contextMatterIds: args.contextMatterIds ?? existing.contextMatterIds,

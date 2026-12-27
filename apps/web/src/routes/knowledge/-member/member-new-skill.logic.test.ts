@@ -59,6 +59,14 @@ describe("the chat a visit builds in", () => {
     expect(resume().threadId).toBe(FRESH);
     useChatDraftStore.getState().appendParagraph(key, "Check the lease dates");
     expect(resume()).toEqual({ type: "unnamed", threadId });
+    expect(
+      resolveBuildThread({
+        freshThread: FRESH,
+        tabs: [chat("empty", SKILL_BUILDER_SKILL_NAME)],
+        requestedThread: undefined,
+        previous: previousBuildChat(owner, undefined),
+      }),
+    ).toEqual({ type: "unnamed", threadId });
     expect(resume(threadId)).toEqual({ type: "open", threadId });
     expect(resume("other")).toEqual({ type: "linked", threadId: "other" });
     expect(
@@ -68,6 +76,7 @@ describe("the chat a visit builds in", () => {
       previousBuildChat({ ...owner, organizationId: "two" }, undefined),
     ).toBeUndefined();
     rememberBuildChat({ ...visit, started: true });
+    rememberBuildChat(visit);
     expect(resume(threadId).type).toBe("linked");
     expect(resume()).toEqual({
       type: "unnamed",

@@ -1346,6 +1346,39 @@ describe("Inspector tab broadcast", () => {
     expect(isFileFacet("unknown")).toBe(false);
   });
 
+  test("opening a shared chat from a page leaves it available in both windows", () => {
+    installFakeBroadcastChannel();
+    const scope = { organizationId: "org-1", userId: "user-1" };
+    const peer = new FakeBroadcastChannel(
+      getInspectorTabsBroadcastChannelName(scope),
+    );
+    const snapshots: unknown[] = [];
+    peer.addEventListener("message", ({ data }) => {
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        Reflect.get(data, "type") === "inspector-tabs:sync"
+      ) {
+        snapshots.push(Reflect.get(data, "tabs"));
+      }
+    });
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast(scope);
+    const store = useInspectorTabsStore.getState();
+    const id = toChatThreadId("shared");
+    const focus = INSPECTOR_FOCUS_INTENT.claim;
+    const ownerRouteId = "/knowledge/tools_/skills/new";
+    store.openChat({ id, focus });
+    const shared = useInspectorTabsStore.getState().tabs;
+    store.openChat({ id, focus, ownerRouteId });
+    store.openChat({ id: toChatThreadId("local"), focus, ownerRouteId });
+    store.closeTabsOutsideRoutes(new Set(["__root__"]));
+    expect(useInspectorTabsStore.getState().tabs).toEqual(shared);
+    expect(snapshots.length).toBeGreaterThan(0);
+    for (const snapshot of snapshots) {
+      expect(snapshot).toEqual(shared);
+    }
+  });
+
   test("publishes tab set metadata without sharing local active state", () => {
     installFakeBroadcastChannel();
     const scope = { organizationId: "org-1", userId: "user-1" };

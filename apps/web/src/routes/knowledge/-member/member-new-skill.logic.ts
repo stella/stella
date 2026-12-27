@@ -39,8 +39,7 @@ type BuildThread =
 
 /**
  * The chat a visit to the page builds in: the one the address names, open or
- * not. Without one, a build chat nobody has sent a message in is continued, so
- * what was typed there stays and no empty chats pile up.
+ * not. Without one, continue the last draft before reusing an empty tab.
  */
 export const resolveBuildThread = ({
   freshThread,
@@ -62,7 +61,7 @@ export const resolveBuildThread = ({
   const unsent = open.findLast(
     (tab) => tab.type === "chat" && tab.started === undefined,
   );
-  if (!unsent && previous?.started) {
+  if (previous?.started) {
     return {
       type: "unnamed",
       threadId: previous.threadId,
@@ -71,7 +70,7 @@ export const resolveBuildThread = ({
   }
   return {
     type: "unnamed",
-    threadId: unsent?.id ?? previous?.threadId ?? freshThread,
+    threadId: previous?.threadId ?? unsent?.id ?? freshThread,
   };
 };
 
