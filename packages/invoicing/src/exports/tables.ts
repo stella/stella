@@ -1,5 +1,9 @@
 import { advanceDeductionTotals } from "../advance-deduction";
 import {
+  invoicePaymentAmounts,
+  paidAmountOf,
+} from "../invoice-payment-amounts";
+import {
   countryCodeOf,
   czechVatBandOf,
   effectiveVatRateBps,
@@ -62,6 +66,18 @@ const LABELS = {
     deductedNet: "Net deducted",
     deductedVat: "VAT deducted",
     deductedGross: "Total deducted",
+    settlement: "Current settlement",
+    cash: "Payments (+) / refunds (−)",
+    credited: "Credits applied",
+    outstanding: "Receivable from client",
+    excess: "Overpayment on document",
+    settlements: {
+      open: "Open",
+      paid: "Settled",
+      credited: "Credited",
+      overpaid: "Overpaid",
+      unknown: "Unverified",
+    },
     position: "Line",
     description: "Description",
     quantity: "Quantity",
@@ -108,6 +124,18 @@ const LABELS = {
     deductedNet: "Odečteno bez DPH",
     deductedVat: "Odečtená DPH",
     deductedGross: "Odečteno celkem",
+    settlement: "Aktuální vypořádání",
+    cash: "Úhrady (+) / vratky (−)",
+    credited: "Uplatněné dobropisy",
+    outstanding: "Pohledávka za klientem",
+    excess: "Přeplatek na dokladu",
+    settlements: {
+      open: "Otevřeno",
+      paid: "Vyrovnáno",
+      credited: "Dobropisováno",
+      overpaid: "Přeplaceno",
+      unknown: "Neověřeno",
+    },
     position: "Řádek",
     description: "Popis",
     quantity: "Množství",
@@ -150,12 +178,74 @@ const advanceCells = ({ advanceDeductions, currency }: InvoiceExportRecord) => {
   ];
 };
 
-/** One row per invoice, with its parties, dates and totals. */
+type InvoiceLedgerEntry = {
+  payments: Parameters<typeof paidAmountOf>[0];
+  creditedAmount: number;
+};
+
+type SettlementCellsOptions = {
+  record: InvoiceExportRecord;
+  entry: InvoiceLedgerEntry | undefined;
+  lang: InvoiceTableLanguage;
+};
+
+const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
+  const { currency, status, documentType, totals } = record;
+  const labels = LABELS[lang].settlements;
+  const totalAmount = totals.grossAmountMinor;
+  const paidAmount = paidAmountOf(entry?.payments ?? []);
+  // A legacy paid mark alone proves neither cash received nor a balance due.
+  if (
+    !entry ||
+    status === "void" ||
+    (status === "paid" &&
+      totalAmount !== 0 &&
+      paidAmount === 0 &&
+      entry.creditedAmount === 0)
+  ) {
+    return [
+      textCell(labels.unknown),
+      textCell(""),
+      textCell(""),
+      textCell(""),
+      textCell(""),
+    ];
+  }
+  const { settlement, outstandingAmount } = invoicePaymentAmounts({
+    totalAmount,
+    status,
+    paidAmount,
+    creditedAmount: entry.creditedAmount,
+  });
+  // As in the monthly report, refunds reduce receipts and credit notes
+  // never create a receivable from the client.
+  const creditNote = documentType === "credit_note";
+  return [
+    textCell(labels[settlement.kind]),
+    amountCell(creditNote ? 0 - paidAmount : paidAmount, currency),
+    amountCell(entry.creditedAmount, currency),
+    amountCell(creditNote ? 0 : outstandingAmount, currency),
+    amountCell(
+      settlement.kind === "overpaid" ? settlement.refundAmount : 0,
+      currency,
+    ),
+  ];
+};
+
+type InvoiceSummaryInput =
+  | readonly InvoiceExportRecord[]
+  | {
+      records: readonly InvoiceExportRecord[];
+      ledger: ReadonlyMap<string, InvoiceLedgerEntry>;
+    };
+
+/** Include current settlement only when exporting with the payment ledger. */
 export const buildInvoiceSummaryTable = (
-  records: readonly InvoiceExportRecord[],
+  input: InvoiceSummaryInput,
   lang: InvoiceTableLanguage,
 ): InvoiceTable => {
   const t = LABELS[lang];
+  const records = "ledger" in input ? input.records : input;
   return {
     headers: [
       t.number,
@@ -181,6 +271,9 @@ export const buildInvoiceSummaryTable = (
       t.deductedNet,
       t.deductedVat,
       t.deductedGross,
+      ...("ledger" in input
+        ? [t.settlement, t.cash, t.credited, t.outstanding, t.excess]
+        : []),
     ],
     rows: records.map((record) => [
       textCell(record.number),
@@ -211,6 +304,9 @@ export const buildInvoiceSummaryTable = (
       textCell(record.originalNumber),
       textCell(record.reference),
       ...advanceCells(record),
+      ...("ledger" in input
+        ? settlementCells({ record, entry: input.ledger.get(record.id), lang })
+        : []),
     ]),
   };
 };

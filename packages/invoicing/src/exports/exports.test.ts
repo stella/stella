@@ -300,6 +300,138 @@ describe("LEDES 1998B", () => {
   });
 });
 
+describe("invoice summary settlement", () => {
+  const amount = (amountMinor: number): InvoiceTableCell => ({
+    type: "amount",
+    currency: "CZK",
+    amountMinor,
+  });
+  const text = (value: string): InvoiceTableCell => ({ type: "text", value });
+
+  test("matches payments by document, excludes voids and keeps refunds out of receivables", () => {
+    const records = [DOMESTIC_INVOICE, CREDIT_NOTE];
+    const ledger = new Map([
+      [
+        CREDIT_NOTE.id,
+        { payments: [{ amount: 40_000, voidedAt: null }], creditedAmount: 0 },
+      ],
+      [
+        DOMESTIC_INVOICE.id,
+        {
+          payments: [
+            { amount: 10_000, voidedAt: null },
+            { amount: 30_000, voidedAt: null },
+            { amount: 60_000, voidedAt: new Date("2026-10-10") },
+          ],
+          creditedAmount: 121_000,
+        },
+      ],
+    ]);
+    const plain = buildInvoiceSummaryTable(records, "cs");
+    const table = buildInvoiceSummaryTable({ records, ledger }, "cs");
+    expect(table.headers.slice(plain.headers.length)).toEqual([
+      "Aktuální vypořádání",
+      "Úhrady (+) / vratky (−)",
+      "Uplatněné dobropisy",
+      "Pohledávka za klientem",
+      "Přeplatek na dokladu",
+    ]);
+    expect(table.rows.map((row) => row.slice(0, -5))).toEqual(plain.rows);
+    expect(table.rows.map((row) => row.slice(-5))).toEqual([
+      [
+        text("Otevřeno"),
+        amount(40_000),
+        amount(121_000),
+        amount(1_672_500),
+        amount(0),
+      ],
+      [text("Otevřeno"), amount(-40_000), amount(0), amount(0), amount(0)],
+    ]);
+  });
+
+  test("distinguishes credits from cash and missing history from zero", () => {
+    const records = [DOMESTIC_INVOICE, MIXED_RATES_INVOICE, EURO_INVOICE];
+    const ledger = new Map([
+      [DOMESTIC_INVOICE.id, { payments: [], creditedAmount: 1_833_500 }],
+      [MIXED_RATES_INVOICE.id, { payments: [], creditedAmount: 0 }],
+    ]);
+    const { headers, rows } = buildInvoiceSummaryTable(
+      { records, ledger },
+      "en",
+    );
+    expect(headers.at(-5)).toBe("Current settlement");
+    const unverified = [
+      text("Unverified"),
+      text(""),
+      text(""),
+      text(""),
+      text(""),
+    ];
+    expect(rows.map((row) => row.slice(-5))).toEqual([
+      [text("Credited"), amount(0), amount(1_833_500), amount(0), amount(0)],
+      unverified,
+      unverified,
+    ]);
+  });
+
+  test("keeps a later credit distinct from an actual refund", () => {
+    const gross = DOMESTIC_INVOICE.totals.grossAmountMinor;
+    const records = [DOMESTIC_INVOICE, CREDIT_NOTE];
+    const ledger = new Map([
+      [
+        DOMESTIC_INVOICE.id,
+        {
+          payments: [{ amount: gross, voidedAt: null }],
+          creditedAmount: 121_000,
+        },
+      ],
+      [
+        CREDIT_NOTE.id,
+        { payments: [{ amount: 121_000, voidedAt: null }], creditedAmount: 0 },
+      ],
+    ]);
+    const { rows } = buildInvoiceSummaryTable({ records, ledger }, "en");
+    expect(rows.map((row) => row.slice(-5))).toEqual([
+      [
+        text("Overpaid"),
+        amount(gross),
+        amount(121_000),
+        amount(0),
+        amount(121_000),
+      ],
+      [text("Settled"), amount(-121_000), amount(0), amount(0), amount(0)],
+    ]);
+  });
+
+  test("receivables and overpayments reconcile to the issued total", () => {
+    const gross = DOMESTIC_INVOICE.totals.grossAmountMinor;
+    assertProperty(
+      "receivables and overpayments reconcile to the issued total",
+      fc.property(
+        fc.integer({ min: 0, max: gross }),
+        fc.integer({ min: 0, max: gross * 2 }),
+        (creditedAmount, paid) => {
+          const payments = paid === 0 ? [] : [{ amount: paid, voidedAt: null }];
+          const ledger = new Map([
+            [DOMESTIC_INVOICE.id, { payments, creditedAmount }],
+          ]);
+          const { rows } = buildInvoiceSummaryTable(
+            { records: [DOMESTIC_INVOICE], ledger },
+            "en",
+          );
+          const remaining = gross - paid - creditedAmount;
+          expect(rows[0]?.slice(-4)).toEqual([
+            amount(paid),
+            amount(creditedAmount),
+            amount(Math.max(0, remaining)),
+            amount(Math.max(0, -remaining)),
+          ]);
+        },
+      ),
+    );
+  });
+});
+
 describe("spreadsheets", () => {
   test("summarises one row per invoice in the chosen language", () => {
     const table = buildInvoiceSummaryTable([DOMESTIC_INVOICE], "cs");
