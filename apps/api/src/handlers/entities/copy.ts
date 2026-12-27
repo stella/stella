@@ -1107,6 +1107,7 @@ export const createCopyToWorkspace = (
         return Result.err(
           new HandlerError({
             status: 404,
+            code: "not_found",
             message: "Target workspace not found",
           }),
         );
