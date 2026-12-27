@@ -1,11 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { createTestState } from "@stll/test-state";
 
-import { chatThreads } from "@/api/db/schema";
+import { chatMessages, chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -105,9 +107,70 @@ describe("blank text a model writes around a call", () => {
       const [, sameTurn = [], laterTurn = []] = model.promptsOf(threadId);
       expect(sameTurn.length).toBeGreaterThan(0);
       expect(laterTurn.slice(0, sameTurn.length)).toEqual([...sameTurn]);
+      for (const prompt of [...sameTurn, ...laterTurn]) {
+        expect(prompt).not.toContain(JSON.stringify(BLANK).slice(1, -1));
+      }
     } finally {
       client.dispose();
       await harness.close();
     }
   });
 });
+
+const EMAIL = "tomas.vrbicky@harbourline.example";
+
+// Rows written before blank texts were dropped may still hold one.
+test.each([
+  { namesPerson: true, sendMode: CHAT_SEND_MODE.rawOverride },
+  { namesPerson: false, sendMode: CHAT_SEND_MODE.anonymized },
+])(
+  "a stored answer of only blank text is sent like one stored without parts ($sendMode)",
+  async ({ namesPerson, sendMode }) => {
+    const nextPrompt = async (
+      data: Parameters<typeof toPersistedChatMessageContentV3>[0]["data"],
+    ) => {
+      const { client, harness, model, threadId } = await open();
+      try {
+        harness.script(threadId, [DONE]);
+        await client.sendUserMessage(Bun.randomUUIDv7(), `Write to ${EMAIL}`, {
+          sendMode,
+        });
+        await harness.expectSoundWebClient({ client, threadId });
+        const { metadata } = await harness.lastAssistant(threadId);
+        const replaced = await fixture.testDb
+          .update(chatMessages)
+          .set({ content: toPersistedChatMessageContentV3({ data, metadata }) })
+          .where(
+            and(
+              eq(chatMessages.threadId, threadId),
+              eq(chatMessages.role, "assistant"),
+            ),
+          )
+          .returning({ id: chatMessages.id });
+        expect(replaced).toHaveLength(1);
+        const page = await harness.openWebClient(threadId);
+        try {
+          harness.script(threadId, [DONE]);
+          await page.sendUserMessage(Bun.randomUUIDv7(), "Shorten the letter", {
+            sendMode,
+          });
+        } finally {
+          page.dispose();
+        }
+        // The live page holds this answer without parts and a reload holds its
+        // text, so the two are not compared here.
+        expect(model.promptsOf(threadId)).toHaveLength(2);
+        return model.promptsOf(threadId).at(-1);
+      } finally {
+        client.dispose();
+        await harness.close();
+      }
+    };
+    const withoutParts = await nextPrompt([]);
+    expect(withoutParts).toHaveLength(2);
+    expect(withoutParts?.join("").includes(EMAIL)).toBe(namesPerson);
+    expect(await nextPrompt([{ content: BLANK, type: "text" }])).toEqual(
+      withoutParts,
+    );
+  },
+);
