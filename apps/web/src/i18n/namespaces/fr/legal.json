@@ -1304,7 +1304,7 @@
         "testWithout": "Avant, {found, number} sur {total, number}.",
         "text": "Lire ou modifier le texte",
         "tryIt": "Essayer",
-        "usage": "{people, plural, one {# personne l’a utilisée} other {# personnes l’ont utilisée}} {times, plural, one {# fois} other {# fois}} au cours des {days, number} derniers jours.",
+        "usage": "{people, plural, one {# personne l’a utilisée} many {# personnes l’ont utilisée} other {# personnes l’ont utilisée}} {times, plural, one {# fois} many {# fois} other {# fois}} au cours des {days, number} derniers jours.",
         "usageNone": "Personne ne l’a utilisée au cours des {days, number} derniers jours."
       },
       "packageUnavailable": "Les propositions de modification des fichiers de compétence ne sont pas encore disponibles.",

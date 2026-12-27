@@ -39,7 +39,7 @@ export const SkillDetailPending = () => (
     <div aria-hidden="true" className="min-h-0 flex-1 overflow-hidden">
       <div className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview-pending">
         <div className={SKILL_OVERVIEW_TITLE_CLASS}>
-          <p className="flex h-9 items-center">
+          <p className="flex h-8 items-center">
             <FaceLabelPending className="w-7" />
           </p>
           <p

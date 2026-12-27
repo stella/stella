@@ -8,7 +8,7 @@ import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
 const createdSkillSchema = v.object({ id: v.string() });
-const VIEWS = ["Configure", "Monitor", "Tests", "How it runs"] as const;
+const VIEWS = ["Configure", "Monitor", "Tests", "Settings"] as const;
 const WIDTHS = [1440, 390, 360] as const;
 
 /** What keeps the row's controls from standing on one line, whole. */

@@ -1304,7 +1304,7 @@
         "testWithout": "Prima, {found, number} su {total, number}.",
         "text": "Leggi o modifica il testo",
         "tryIt": "Prova",
-        "usage": "{people, plural, one {# persona l’ha usata} other {# persone l’hanno usata}} {times, plural, one {una volta} other {# volte}} negli ultimi {days, number} giorni.",
+        "usage": "{people, plural, one {# persona l’ha usata} many {# persone l’hanno usata} other {# persone l’hanno usata}} {times, plural, one {una volta} many {# volte} other {# volte}} negli ultimi {days, number} giorni.",
         "usageNone": "Nessuno l’ha usata negli ultimi {days, number} giorni."
       },
       "packageUnavailable": "Non è ancora possibile proporre modifiche ai file della competenza.",

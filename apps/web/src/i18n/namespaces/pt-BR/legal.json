@@ -1304,7 +1304,7 @@
         "testWithout": "Antes, {found, number} de {total, number}.",
         "text": "Ler ou alterar o texto",
         "tryIt": "Testar",
-        "usage": "{people, plural, one {# pessoa a usou} other {# pessoas a usaram}} {times, plural, one {# vez} other {# vezes}} nos últimos {days, number} dias.",
+        "usage": "{people, plural, one {# pessoa a usou} many {# pessoas a usaram} other {# pessoas a usaram}} {times, plural, one {# vez} many {# vezes} other {# vezes}} nos últimos {days, number} dias.",
         "usageNone": "Ninguém a usou nos últimos {days, number} dias."
       },
       "packageUnavailable": "Ainda não é possível propor alterações nos arquivos da habilidade.",
