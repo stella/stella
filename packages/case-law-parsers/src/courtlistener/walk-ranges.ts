@@ -104,7 +104,7 @@ export class WalkRanges {
     this.through();
     this.removed = [];
     this.commit(noteId, { last });
-    this.finish();
+    this.refuseUnplaced();
   }
   private pending: Range[] = [];
   private cell = 0;
@@ -249,7 +249,16 @@ export class WalkRanges {
     this.pendingStart = 0;
     this.cell = 0;
   }
-  finish() {
+  /** A page mark may wait for the next block; anything else has lost its own. */
+  private refuseUnplaced() {
+    this.invalid ||= this.pending.some(({ kind }) => kind !== "page");
+  }
+  /** Page marks after the last block close it, as the builder places them. */
+  finish(block: string | undefined) {
+    this.refuseUnplaced();
+    if (block) {
+      this.commit(block);
+    }
     this.invalid ||= this.pending.length > 0;
     this.pending = [];
   }

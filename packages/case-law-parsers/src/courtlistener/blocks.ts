@@ -511,7 +511,7 @@ export const createUnitBuilder = ({
         counts.pageAnchors += pending.length;
         pending = [];
       }
-      ranges?.finish();
+      ranges?.finish(last?.id);
       // Only the row's own first opinion can open with its root title.
       return {
         units: buildTextUnits(units, boundaries),

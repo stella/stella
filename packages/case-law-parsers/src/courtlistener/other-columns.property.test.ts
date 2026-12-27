@@ -232,6 +232,33 @@ describe("columns of one opinion", () => {
     }
   }
 
+  for (const format of ["html", "xml_harvard"] as const) {
+    test(`${format} records page marks after the last block of a note or a text`, () => {
+      const page = (label: string) =>
+        `<page-number label="${label}">*${label}</page-number>`;
+      const note = `<div class="footnote" id="n" label="1"><p>Note.</p>${page("21")}</div>`;
+      for (const body of [
+        `${note}<p>After.</p>`,
+        `${note}<p>After.</p>${page("22")}`,
+        `<p>After.</p>${note}`,
+        `<p>After.</p>${page("22")}`,
+      ]) {
+        const source = `<opinion type="majority"><p>T<a class="footnote" id="r" href="#n">1</a></p>${body}</opinion>`;
+        const opinions = [
+          { row: opinionRow({ [format]: source }), type: "020lead" },
+        ] as const;
+        const ordinary = composeCourtListenerText(opinions);
+        expect(ordinary.status).toBe("parsed");
+        let records = 0;
+        const recorded = composeCourtListenerText(opinions, {}, () => {
+          records += 1;
+        });
+        expect(recorded).toEqual(ordinary);
+        expect(records).toBe(1);
+      }
+    });
+  }
+
   test("recording places reciprocal returns in their own note", () => {
     assertProperty(
       "recording places reciprocal returns in their own note",
