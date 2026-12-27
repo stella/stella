@@ -531,18 +531,21 @@ describe("evidence collection", () => {
                   id: 1,
                   head_sha: sha(1),
                   conclusion: "success",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
                 {
                   id: 2,
                   head_sha: sha(2),
                   conclusion: "success",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
                 {
                   id: 3,
                   head_sha: sha(3),
                   conclusion: "failure",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
               ],
@@ -642,6 +645,7 @@ describe("evidence collection", () => {
                 id,
                 head_sha: sha(id),
                 conclusion: "failure",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: createdAt(id),
               })),
             },
@@ -711,6 +715,7 @@ describe("evidence collection", () => {
           id: 1,
           head_sha: sha(1),
           conclusion: "success",
+          head_repository: { full_name: "stella/stella" },
           run_started_at: at(1),
         };
         return Result.ok(
@@ -794,6 +799,7 @@ describe("evidence collection", () => {
                 id,
                 head_sha: sha(id),
                 conclusion: "failure",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: at(1),
               })),
             },
@@ -854,6 +860,7 @@ describe("evidence collection", () => {
                 id,
                 head_sha: sha(id),
                 conclusion: "failure",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: at(1),
               })),
             },
@@ -972,6 +979,7 @@ describe("evidence collection", () => {
               : Math.ceil(combinedCount / 2) + index + 1,
             head_sha: "abc",
             conclusion: "success",
+            head_repository: { full_name: "stella/stella" },
             run_started_at: firstHalf
               ? "2026-10-10T08:00:00Z"
               : "2026-10-10T20:00:00Z",
@@ -1088,7 +1096,7 @@ describe("evidence collection", () => {
     expect(collected.isOk()).toBe(true);
   });
 
-  test("the latest published history is read from its artifact", async () => {
+  test("the latest history that a run of this repository's branches published is read", async () => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
     roots.push(workdir);
     const history = {
@@ -1098,6 +1106,7 @@ describe("evidence collection", () => {
     };
     const gh: Gh = async (args) => {
       if (args.at(0) === "run") {
+        expect(args.at(2)).toBe("7");
         const dir = args.at(args.indexOf("--dir") + 1) ?? "";
         mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, HISTORY_FILE), JSON.stringify(history));
@@ -1106,7 +1115,14 @@ describe("evidence collection", () => {
       expect(args.at(-1)).toContain(`name=${HISTORY_ARTIFACT}`);
       return Result.ok(
         JSON.stringify({
-          artifacts: [{ expired: false, workflow_run: { id: 7 } }],
+          artifacts: [
+            { id: 6, repository_id: 1, head_repository_id: 2 },
+            { id: 7, repository_id: 1, head_repository_id: 1 },
+            { id: 8, repository_id: 1, head_repository_id: 1 },
+          ].map((workflowRun) => ({
+            expired: false,
+            workflow_run: workflowRun,
+          })),
         }),
       );
     };

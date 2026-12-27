@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import {
   mkdirSync,
@@ -12,13 +12,16 @@ import os from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { DIGEST_VERSION } from "./ci-failure-digest";
 import { executeGate, hasFailedTests, selectTargets } from "./flake-gate";
 import {
+  DIGEST_EVIDENCE,
   EVIDENCE_ARTIFACTS,
   type EvidenceArtifact,
   FLAKE_REPORT_EVIDENCE,
   type FlakeReportFile,
   HISTORY_WINDOW_DAYS,
+  QUARANTINE_EVIDENCE,
 } from "./flaky-test-evidence";
 import { buildHistory, collectEvidence, type Gh } from "./flaky-test-history";
 import { testId } from "./flaky-test-quarantine";
@@ -165,49 +168,129 @@ const NOW = new Date("2026-10-16T06:00:00.000Z");
 const RUN_AT = "2026-10-15T06:00:00.000Z";
 const HEAD_SHA = "1".repeat(40);
 
-/** GitHub with one CI run, whose only artifact is this report. */
+const REPOSITORY = "stella/stella";
+
+type CiRun = {
+  /** Where its branch lives; null when GitHub names no repository. */
+  readonly headRepository: string | null;
+  /** The content of the evidence file it uploaded. */
+  readonly content: string;
+};
+
+/** GitHub with these CI runs, which all uploaded the same kind of evidence. */
 const githubWith =
-  (report: string): Gh =>
+  ({ artifact, file }: EvidenceArtifact, runs: readonly CiRun[]): Gh =>
   async (args) => {
     if (args.at(0) === "run") {
       const dir = args.at(args.indexOf("--dir") + 1) ?? "";
+      const name = file.startsWith(".") ? `outcomes${file}` : file;
       mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, FLAKE_REPORT_EVIDENCE.file), report);
+      writeFileSync(
+        path.join(dir, name),
+        runs.at(Number(args.at(2)) - 1)?.content ?? "",
+      );
       return await Promise.resolve(Result.ok(""));
     }
     const url = args.at(-1) ?? "";
-    const isRun =
-      url.includes("/workflows/ci.yml/runs") && url.includes("2026-10-15");
-    const isReport = url.includes(`name=${FLAKE_REPORT_EVIDENCE.artifact}&`);
-    const page = url.includes("/workflows/")
-      ? {
-          total_count: isRun ? 1 : 0,
-          workflow_runs: isRun
-            ? [
-                {
-                  id: 1,
-                  head_sha: HEAD_SHA,
-                  conclusion: "failure",
-                  run_started_at: RUN_AT,
-                },
-              ]
-            : [],
-        }
-      : {
-          total_count: isReport ? 1 : 0,
-          artifacts: isReport
-            ? [
-                {
-                  expired: false,
-                  created_at: RUN_AT,
-                  expires_at: "2026-10-23T06:00:00.000Z",
-                  workflow_run: { id: 1, head_sha: HEAD_SHA },
-                },
-              ]
-            : [],
-        };
+    if (url.includes("/jobs?")) {
+      return await Promise.resolve(Result.ok(JSON.stringify([{ jobs: [] }])));
+    }
+    if (url.includes("/workflows/")) {
+      const listed =
+        url.includes("/workflows/ci.yml/runs") && url.includes("2026-10-15")
+          ? runs
+          : [];
+      const page = {
+        total_count: listed.length,
+        workflow_runs: listed.map(({ headRepository }, index) => ({
+          id: index + 1,
+          head_sha: HEAD_SHA,
+          conclusion: "failure",
+          head_repository:
+            headRepository === null ? null : { full_name: headRepository },
+          run_started_at: RUN_AT,
+        })),
+      };
+      return await Promise.resolve(Result.ok(JSON.stringify([page])));
+    }
+    const uploaded = url.includes(`name=${artifact}&`) ? runs : [];
+    const page = {
+      total_count: uploaded.length,
+      artifacts: uploaded.map((_, index) => ({
+        expired: false,
+        created_at: RUN_AT,
+        expires_at: "2026-10-23T06:00:00.000Z",
+        workflow_run: { id: index + 1, head_sha: HEAD_SHA },
+      })),
+    };
     return await Promise.resolve(Result.ok(JSON.stringify([page])));
   };
+
+const collect = async (evidence: EvidenceArtifact, runs: readonly CiRun[]) => {
+  const workdir = mkdtempSync(path.join(os.tmpdir(), "flaky-test-evidence-"));
+  try {
+    return (
+      await collectEvidence({
+        gh: githubWith(evidence, runs),
+        repository: REPOSITORY,
+        now: NOW,
+        workdir,
+      })
+    ).unwrap();
+  } finally {
+    rmSync(workdir, { recursive: true, force: true });
+  }
+};
+
+const [quarantineEvidence = panic("No quarantine artifact")] =
+  QUARANTINE_EVIDENCE;
+
+describe.each([
+  {
+    kind: "digests",
+    evidence: DIGEST_EVIDENCE,
+    content: JSON.stringify({ version: DIGEST_VERSION, failures: [] }),
+  },
+  {
+    kind: "flakeReports",
+    evidence: FLAKE_REPORT_EVIDENCE,
+    content: JSON.stringify({
+      results: [{ file: "a.test.ts", runs: 2, failedTests: { a: 1 } }],
+    }),
+  },
+  {
+    kind: "quarantineReports",
+    evidence: quarantineEvidence,
+    content: `${JSON.stringify({ type: "loaded", file: "a.test.ts" })}\n`,
+  },
+] as const)("the evidence of a run: $kind", ({ kind, evidence, content }) => {
+  test("is read from the runs of this repository's branches", async () => {
+    const own = { headRepository: REPOSITORY, content };
+    const { evidence: read } = await collect(evidence, [
+      { headRepository: "octocat/stella", content },
+      own,
+      { headRepository: null, content },
+    ]);
+    expect(read[kind].map(({ url }) => url)).toEqual([
+      `https://github.com/${REPOSITORY}/actions/runs/2`,
+    ]);
+    expect(read.runs).toHaveLength(1);
+  });
+
+  test("is counted as unreadable when it is no JSON, and the others stay", async () => {
+    const read = await collect(
+      evidence,
+      [content, content.slice(0, -3), content].map((text) => ({
+        headRepository: REPOSITORY,
+        content: text,
+      })),
+    );
+    expect(read.evidence[kind].map(({ url }) => url)).toEqual(
+      [1, 3].map((id) => `https://github.com/${REPOSITORY}/actions/runs/${id}`),
+    );
+    expect(read.skipped).toBe(1);
+  });
+});
 
 test("a test that fails in some repeats of the gate reaches the history by its name", async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "flaky-test-evidence-"));
@@ -244,14 +327,12 @@ describe("outer", () => {
       reportFailureOutput: () => undefined,
     });
     expect(hasFailedTests(report)).toBe(true);
-    const collected = (
-      await collectEvidence({
-        gh: githubWith(JSON.stringify(report satisfies FlakeReportFile)),
-        repository: "stella/stella",
-        now: NOW,
-        workdir: path.join(root, "history"),
-      })
-    ).unwrap();
+    const collected = await collect(FLAKE_REPORT_EVIDENCE, [
+      {
+        headRepository: REPOSITORY,
+        content: JSON.stringify(report satisfies FlakeReportFile),
+      },
+    ]);
     expect(collected.skipped).toBe(0);
     expect(
       Object.keys(

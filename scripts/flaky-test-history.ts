@@ -769,6 +769,7 @@ const runPagesSchema = v.array(
         head_sha: v.string(),
         conclusion: v.nullable(v.string()),
         run_started_at: v.string(),
+        head_repository: v.nullish(v.object({ full_name: v.string() })),
       }),
     ),
   }),
@@ -1018,7 +1019,13 @@ const listWorkflowRuns = async ({
       if (runs.isErr()) {
         return runs;
       }
-      pushEach(workflowRuns, runs.value);
+      // Evidence comes from the runs of this repository's branches.
+      pushEach(
+        workflowRuns,
+        runs.value.filter(
+          (run) => run.head_repository?.full_name === repository,
+        ),
+      );
     }
   }
   return Result.ok(workflowRuns);
@@ -1187,14 +1194,14 @@ export const collectEvidence = async ({
     schema: v.GenericSchema<unknown, T>,
     file: string,
   ): T | undefined => {
-    const parsed = existsSync(file)
-      ? v.safeParse(schema, readJson(file))
-      : undefined;
-    if (parsed?.success !== true) {
+    const parsed = Result.try(() => readJson(file)).map((json) =>
+      v.safeParse(schema, json),
+    );
+    if (parsed.isErr() || !parsed.value.success) {
       skipped += 1;
       return undefined;
     }
-    return parsed.output;
+    return parsed.value.output;
   };
 
   const digests = await download(DIGEST_EVIDENCE);
@@ -1269,10 +1276,14 @@ export const collectEvidence = async ({
               },
             ];
       }),
-      quarantineReports: quarantineReports.map(({ dir, ...source }) => ({
-        ...source,
-        records: readQuarantineRecords(dir),
-      })),
+      quarantineReports: quarantineReports.flatMap(({ dir, ...source }) => {
+        const records = Result.try(() => readQuarantineRecords(dir));
+        if (records.isErr()) {
+          skipped += 1;
+          return [];
+        }
+        return [{ ...source, records: records.value }];
+      }),
     },
     skipped,
   });
@@ -1324,7 +1335,13 @@ const latestArtifactSchema = v.object({
   artifacts: v.array(
     v.object({
       expired: v.boolean(),
-      workflow_run: v.nullable(v.object({ id: v.number() })),
+      workflow_run: v.nullable(
+        v.object({
+          id: v.number(),
+          repository_id: v.number(),
+          head_repository_id: v.nullish(v.number()),
+        }),
+      ),
     }),
   ),
 });
@@ -1339,7 +1356,7 @@ export const fetchLatestHistory = async ({
 > => {
   const listed = await gh([
     "api",
-    `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=1`,
+    `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=${ARTIFACT_PAGE_SIZE}`,
   ]);
   if (listed.isErr()) {
     return listed;
@@ -1347,7 +1364,11 @@ export const fetchLatestHistory = async ({
   const latest = v
     .parse(latestArtifactSchema, JSON.parse(listed.value))
     .artifacts.find(
-      ({ expired, workflow_run }) => !expired && workflow_run !== null,
+      // The scan publishes from a run of this repository's branches.
+      ({ expired, workflow_run }) =>
+        !expired &&
+        workflow_run !== null &&
+        workflow_run.head_repository_id === workflow_run.repository_id,
     );
   if (latest?.workflow_run === undefined || latest.workflow_run === null) {
     return Result.ok(undefined);
