@@ -425,6 +425,18 @@ const stepLedgerSchema = toTanStackToolSchema(chatStepLedgerSchema);
 
 type ResultSchema = StandardJSONSchemaV1 & StandardSchemaV1;
 
+/** `schema`'s JSON Schema in one direction, each called by its own name. */
+const jsonSchemaIn = (
+  schema: StandardJSONSchemaV1,
+  direction: "input" | "output",
+): StandardJSONSchemaV1.Converter["input"] => {
+  const { jsonSchema } = schema["~standard"];
+  return (options) =>
+    direction === "input"
+      ? jsonSchema.input(options)
+      : jsonSchema.output(options);
+};
+
 /** `base`'s JSON Schema in one direction, naming the ledger as its field. */
 const withStepLedgerProperty =
   (
@@ -432,14 +444,16 @@ const withStepLedgerProperty =
     direction: "input" | "output",
   ): StandardJSONSchemaV1.Converter["input"] =>
   (options) => {
-    const schema = base["~standard"].jsonSchema[direction](options);
+    const schema = jsonSchemaIn(base, direction)(options);
     const properties = schema["properties"];
     return {
       ...schema,
       properties: {
         ...(isRecord(properties) ? properties : {}),
-        [CHAT_STEP_LEDGER_KEY]:
-          stepLedgerSchema["~standard"].jsonSchema[direction](options),
+        [CHAT_STEP_LEDGER_KEY]: jsonSchemaIn(
+          stepLedgerSchema,
+          direction,
+        )(options),
       },
     };
   };
