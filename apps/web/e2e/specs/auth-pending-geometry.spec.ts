@@ -13,7 +13,7 @@ test.use({ viewport, storageState: { cookies: [], origins: [] } });
 
 const signIn = {
   path: "/auth",
-  title: "h2",
+  title: "[data-auth-heading]",
   control: '[data-slot="input-face"], [data-slot="input-control"]',
   loaded: 'input[type="email"]',
 } as const;
@@ -248,7 +248,7 @@ for (const locale of ["en", "cs"]) {
           await expectAvailableProviders(page, configured, enabled);
           if (invitation !== undefined) {
             await expect(
-              page.locator("h2 + p").filter({ visible: true }),
+              page.locator("[data-auth-heading] + p").filter({ visible: true }),
             ).toHaveCount(invitation === "direct" ? 1 : 0);
           }
         }
