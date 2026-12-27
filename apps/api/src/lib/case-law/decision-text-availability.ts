@@ -1,10 +1,12 @@
 import { inArray, sql } from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
+import { isPgView } from "drizzle-orm/pg-core";
 
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 
 /**
@@ -24,6 +26,7 @@ import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
  */
 type DecisionTextAvailability =
   | { type: "shown" }
+  | { type: "retired" }
   | { type: "withdrawn"; since: Date }
   | { type: "redacted"; since: Date };
 
@@ -31,6 +34,8 @@ type DecisionTextAvailability =
 export type DecisionTextAvailabilityColumns = {
   redactedAt: Date | null;
   textWithdrawnAt: Date | null;
+  retired?: boolean;
+  retiredAt?: Date | null;
 };
 
 const SHOWN: DecisionTextAvailability = Object.freeze({ type: "shown" });
@@ -39,6 +44,8 @@ const SHOWN: DecisionTextAvailability = Object.freeze({ type: "shown" });
 const decisionTextAvailabilityOf = ({
   redactedAt,
   textWithdrawnAt,
+  retired,
+  retiredAt,
 }: DecisionTextAvailabilityColumns): DecisionTextAvailability => {
   if (redactedAt !== null) {
     return { type: "redacted", since: redactedAt };
@@ -46,7 +53,7 @@ const decisionTextAvailabilityOf = ({
   if (textWithdrawnAt !== null) {
     return { type: "withdrawn", since: textWithdrawnAt };
   }
-  return SHOWN;
+  return retired || retiredAt ? { type: "retired" } : SHOWN;
 };
 
 /** Whether a row's text may be served. */
@@ -59,23 +66,39 @@ type AvailabilityTable = {
 };
 
 /** The columns to add to a select that reads a decision's text. */
-export const decisionTextAvailabilitySelection = <T extends AvailabilityTable>(
+const storedTextSelection = <T extends AvailabilityTable>(
   table: T,
 ): Pick<T, keyof AvailabilityTable> => ({
   redactedAt: table.redactedAt,
   textWithdrawnAt: table.textWithdrawnAt,
 });
 
-/**
- * The same answer in SQL, for a query that serves text or text-derived
- * columns without returning the row to the caller first.
- */
-export const decisionTextShownSql = (table: AvailabilityTable): SQL =>
-  sql`(${table.redactedAt} IS NULL AND ${table.textWithdrawnAt} IS NULL)`;
+/** Maintenance can inspect the stored copy independently of publication. */
+export const decisionTextReadableSql = (table: AvailabilityTable) =>
+  sql<boolean>`(${table.redactedAt} IS NULL AND ${table.textWithdrawnAt} IS NULL)`;
+
+type ReaderTable = AvailabilityTable & { id: Column };
+
+// Only alias triggers move retired_at. Membership also covers rows awaiting
+// backfill, and is readable through the public role without base-table access.
+const currentCopySql = ({ id }: ReaderTable) =>
+  sql<boolean>`${canonicalDecisionIdSql(id)} = ${id}`;
+
+export const decisionTextAvailabilitySelection = <T extends ReaderTable>(
+  table: T,
+) => ({
+  ...storedTextSelection(table),
+  ...(isPgView(table)
+    ? { retired: sql<boolean>`NOT (${currentCopySql(table)})`.mapWith(Boolean) }
+    : {}),
+});
+
+export const decisionTextShownSql = (table: ReaderTable) =>
+  sql<boolean>`(${decisionTextReadableSql(table)} AND ${currentCopySql(table)})`;
 
 /** `value` while the decision's text is shown, NULL otherwise: for SQL read from the text. */
 export const whileDecisionTextShownSql = <T>(
-  table: AvailabilityTable,
+  table: ReaderTable,
   value: SQL<T>,
 ): SQL<T | null> =>
   sql<T | null>`CASE WHEN ${decisionTextShownSql(table)} THEN ${value} END`;
@@ -89,7 +112,7 @@ export const whileDecisionTextShownSql = <T>(
  * a document is written onto the row again.
  */
 export const extractedSentencesShownSql = (
-  table: AvailabilityTable & Parameters<typeof rowHoldsDocumentFor>[0],
+  table: ReaderTable & Parameters<typeof rowHoldsDocumentFor>[0],
 ): SQL =>
   sql`(${decisionTextShownSql(table)} AND ${rowHoldsDocumentFor(table)})`;
 

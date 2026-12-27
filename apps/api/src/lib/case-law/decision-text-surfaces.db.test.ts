@@ -20,7 +20,9 @@ import { createTestClock } from "@stll/test-kit";
 import { databaseRelations } from "@/api/db/database-relations";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCourtWeights,
+  caseLawDecisionAliases,
   caseLawDecisions,
   type caseLawResearchAnswers,
   caseLawSearchDocuments,
@@ -37,6 +39,7 @@ import {
   readPassageSourcePointers,
 } from "@/api/handlers/case-law/decisions/citation-passages";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
+import { readGatedDecisionWithDocument } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import {
   createLatestDecisionsShelves,
   readLatestDecisionsByCourt,
@@ -115,13 +118,17 @@ import {
 import { HIGHLIGHT_START, HIGHLIGHT_STOP } from "@/api/lib/search/highlight";
 import {
   buildCaseLawDecisionPreviewQuery,
-  buildSearchPreviewQuery,
+  readSearchPreview,
 } from "@/api/lib/search/preview";
 import { isRecord } from "@/api/lib/type-guards";
+import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { installFakeCorpusEngine } from "@/api/tests/helpers/fake-corpus-engine";
 import { heldProjection } from "@/api/tests/helpers/held-corpus-projection";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   testTransaction,
@@ -666,17 +673,27 @@ const PROBES = {
   "search-preview": async (id) => ({
     // The primary preview, read from the search copy on the scoped handle
     // the preview runs on; then the fallback read from the row.
-    primary: await db.execute(
-      buildSearchPreviewQuery({
-        query: TERM,
-        resultId: id,
-        type: "case-law",
-        // The case-law preview reads no tenant data.
-        organizationId: toSafeId<"organization">("org_surface_probe"),
-        userId: toSafeId<"user">("user_surface_probe"),
-        accessibleWorkspaceIds: [],
-      }),
-    ),
+    primary: (
+      await readSearchPreview(
+        {
+          query: "",
+          resultId: id,
+          type: "case-law",
+          // The case-law preview reads no tenant data.
+          organizationId: toSafeId<"organization">("org_surface_probe"),
+          userId: toSafeId<"user">("user_surface_probe"),
+          accessibleWorkspaceIds: [],
+        },
+        executeRowsScopedDb(transactionScopedDb(db)),
+        {
+          provider: "pg-fts",
+          readDecision: async (statement) =>
+            await readPublic(async (tx) =>
+              executedRows(await tx.execute(statement)).filter(isRecord),
+            ),
+        },
+      )
+    ).unwrap(),
     fallback: await readPublic(
       async (tx) => await tx.execute(buildCaseLawDecisionPreviewQuery(id)),
     ),
@@ -968,6 +985,41 @@ afterEach(async () => {
 });
 
 describe("decision text surfaces in every state", () => {
+  test("a linked copy serves no text before withdrawal clears it", async () => {
+    const copy = await seedDecision();
+    expect(probeKeys(await servingProbes(copy))).toEqual(ALL_PROBES);
+    const tool = mcpToolHandler(STELLA_TOOL_SET, "read_case_law_decision");
+    const answer = async () => {
+      const result = await tool({
+        args: { decision_ids: [copy], include: [] },
+        context: asTestRaw<AuthorizedMcpRequestContext>({
+          testDependencies: {
+            readsSharedPublicLawCorpus: () => false,
+            readGatedDecisionWithDocument: async (
+              options: Parameters<typeof readGatedDecisionWithDocument>[0],
+            ) => await readGatedDecisionWithDocument({ ...options, caseLawDb }),
+          },
+        }),
+      });
+      expect("status" in result && result.status).toBe("success");
+      return JSON.stringify(result);
+    };
+    expect(await answer()).toContain(PASSAGE_WORDS);
+    const canonical = await seedDecision();
+    await db.insert(caseLawDecisionAliases).values({
+      retiredDecisionId: copy,
+      canonicalDecisionId: canonical,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
+    await TAKEN_BACK["withdrawal-recorded"](canonical);
+    const serving = await servingProbes(copy);
+    expect(await answer()).not.toContain(PASSAGE_WORDS);
+    await db
+      .delete(caseLawDecisionAliases)
+      .where(eq(caseLawDecisionAliases.retiredDecisionId, copy));
+    expect(serving).toEqual([]);
+  });
+
   test.each(
     DECISION_TEXT_STATES.filter(
       (

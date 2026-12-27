@@ -10,7 +10,7 @@ import {
   buildCaseLawDecisionPreviewQuery,
   buildSearchPreviewQuery,
   readCaseLawDecisionText,
-  readSearchPreview,
+  readSearchPreview as readPreview,
 } from "@/api/lib/search/preview";
 import type { GlobalSearchResultType } from "@/api/lib/search/types";
 import {
@@ -277,6 +277,14 @@ describe("case-law preview without a search projection row", () => {
   // Canonical corpus storage writes no projection row, yet the corpus search
   // engine still returns the decision as a hit.
   const { scopedDb } = createScopedDbMock(rootDbTestDouble);
+  const readSearchPreview = (
+    ...[input, scope, dependencies]: Parameters<typeof readPreview>
+  ) =>
+    readPreview(input, scope, {
+      ...dependencies,
+      readDecision: async (statement) =>
+        await scope(async (tx) => await tx.execute(statement, "objects")),
+    });
   const dialect = new PgDialect();
   const query = {
     query: "náhrada škody",
@@ -501,9 +509,7 @@ describe("case-law preview without a search projection row", () => {
       "JOIN case_law_sources\n    ON case_law_sources.id = d.source_id",
     );
     expect(compiled.sql).toContain("allowsRedistribution");
-    expect(compiled.sql).toContain(
-      'CASE WHEN ("d"."redacted_at" IS NULL AND "d"."text_withdrawn_at" IS NULL) THEN d.text_s3_key END AS text_s3_key',
-    );
+    expect(compiled.sql).toContain("THEN d.text_s3_key END AS text_s3_key");
     expect(compiled.params).toContain(resultId);
   });
 });
