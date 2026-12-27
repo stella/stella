@@ -781,6 +781,8 @@ export const writeSkillCheckSummary = async (
       select: (lockTx) =>
         lockTx
           .select({
+            id: agentSkills.id,
+            organizationId: agentSkills.organizationId,
             review: agentSkills.citationReview,
             body: agentSkills.body,
             hash: agentSkills.contentHash,
