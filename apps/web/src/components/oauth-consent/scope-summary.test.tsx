@@ -11,7 +11,7 @@ import {
 import { oauthScopeSwitches } from "@stll/api-contract/oauth-consent-scopes";
 import type { OAuthScopeSwitchId } from "@stll/api-contract/oauth-consent-scopes";
 
-import { ConsentPermissions } from "@/components/oauth-consent/consent-permissions";
+import { ConsentPermissions } from "@/components/oauth-consent/scope-summary";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import ar from "@/i18n/langs/ar.json";
 import en from "@/i18n/langs/en.json";

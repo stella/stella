@@ -13,8 +13,8 @@ import { Input } from "@stll/ui/input";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 
 import { SIGN_IN_CREDENTIAL_INPUT_SIZE } from "@/components/auth/sign-in-panel-face.pending";
-import { usePermissionItems } from "@/components/oauth-consent/consent-permissions";
 import { PermissionRow } from "@/components/oauth-consent/permission-row";
+import { usePermissionItems } from "@/components/oauth-consent/scope-summary";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { browserApiRootUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";

@@ -26,12 +26,12 @@ import {
   ConsentLine,
   ConsentOrganizationSelect,
 } from "@/components/oauth-consent/consent-controls";
-import { ConsentPermissions } from "@/components/oauth-consent/consent-permissions";
 import {
   consentClientPending,
   consentTitlePending,
 } from "@/components/oauth-consent/consent-step.pending";
 import { useOAuthAccountSwitch } from "@/components/oauth-consent/oauth-account";
+import { ConsentPermissions } from "@/components/oauth-consent/scope-summary";
 import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import type { SettledWork } from "@/hooks/settle-open-work";
 import { changeActiveOrganization } from "@/lib/account/session-change";

@@ -23,8 +23,8 @@ import {
   ConsentDecision,
   ConsentLine,
 } from "@/components/oauth-consent/consent-controls";
-import { ConsentPermissions } from "@/components/oauth-consent/consent-permissions";
 import { ConsentStepShell } from "@/components/oauth-consent/consent-step.pending";
+import { ConsentPermissions } from "@/components/oauth-consent/scope-summary";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 
 type Request = { info: OAuthConsentInfo; scopes: readonly string[] };
