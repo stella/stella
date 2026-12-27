@@ -218,7 +218,8 @@ type ReplaceStoredStyleSetOptions = {
   replacementName: ReplacementName;
   /** The replacement package, scanned (see `scanStyleSetPackage`). */
   file: ScannedFile;
-  expectedUpdatedAt?: string | undefined;
+  /** `updatedAt` of the style set the replacement was made from. */
+  expectedUpdatedAt: string;
   /** The person replacing it, recorded as its last editor. */
   editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
@@ -260,6 +261,16 @@ export const replaceStoredStyleSet = async ({
       return Result.err(
         new HandlerError({ status: 404, message: "Style set not found" }),
       );
+    }
+
+    // Refused before the package is stored; the locked read below decides.
+    const outdated = assertUnchangedSince({
+      storedUpdatedAt: existing.updatedAt,
+      expectedUpdatedAt,
+      resource: "Style set",
+    });
+    if (outdated) {
+      return Result.err(outdated);
     }
 
     if (existing.cleanupS3Key) {
@@ -336,9 +347,6 @@ export const replaceStoredStyleSet = async ({
         if (!locked) {
           return null;
         }
-        if (locked.cleanupS3Key) {
-          return { type: "cleanup-pending" as const };
-        }
         const conflict = assertUnchangedSince({
           storedUpdatedAt: locked.updatedAt,
           expectedUpdatedAt,
@@ -346,6 +354,9 @@ export const replaceStoredStyleSet = async ({
         });
         if (conflict) {
           return { type: "version-conflict" as const, error: conflict };
+        }
+        if (locked.cleanupS3Key) {
+          return { type: "cleanup-pending" as const };
         }
 
         const replacementValues =
