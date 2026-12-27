@@ -234,9 +234,13 @@ const NotificationRow = ({
   const unread = notification.readAt === null;
   const unavailable = item.status === "unavailable";
   const href = routeForNotification(notification);
-  const news = useNotificationMessage(notification);
-  const message = unavailable ? t("cannotOpen") : news;
   const name = item.status === "available" ? item.name : null;
+  // Under a name the news is a quiet line; without one it is the row's title.
+  const news = useNotificationMessage(
+    notification,
+    name === null ? "rowTitle" : "caption",
+  );
+  const message = unavailable ? t("cannotOpen") : news;
   const detail = name === null ? null : message;
   const actor = notification.metadata["actorName"];
   const day = { day: "numeric", month: "short", year: "numeric" } as const;
@@ -277,11 +281,6 @@ const NotificationRow = ({
             }}
           >
             <ListItemContent
-              description={
-                detail === null ? undefined : (
-                  <Text variant="caption">{detail}</Text>
-                )
-              }
               title={
                 <View className="flex-row items-center gap-1.5">
                   {unread ? (
@@ -297,17 +296,15 @@ const NotificationRow = ({
                   </View>
                 </View>
               }
-              trailing={
-                <View className="items-end">
-                  <Text variant="caption">{when}</Text>
-                  {unreadEventCount > 1 ? (
-                    <Text variant="caption">
-                      {t("newCount", { count: unreadEventCount })}
-                    </Text>
-                  ) : null}
-                </View>
-              }
-            />
+              trailing={when}
+            >
+              {detail === null ? null : <Text variant="caption">{detail}</Text>}
+              {unreadEventCount > 1 ? (
+                <Text variant="caption">
+                  {t("newCount", { count: unreadEventCount })}
+                </Text>
+              ) : null}
+            </ListItemContent>
           </ListItem>
         </View>
         <NotificationMute
@@ -360,16 +357,19 @@ const NotificationMute = ({
 };
 
 /** What the news says, in the words of the web's bell; null for a kind this build does not know. */
-const useNotificationMessage = ({
-  kind,
-  metadata,
-}: NotificationSummary): ReactNode => {
+const useNotificationMessage = (
+  { kind, metadata }: NotificationSummary,
+  /** The text the news stands in, whose size a name in it keeps. */
+  variant: "caption" | "rowTitle",
+): ReactNode => {
   const t = useTranslations("notifications.kind");
   // Somebody's name, or a workflow's, in a sentence of the reader's language:
   // isolated, so its direction does not move the words around it.
   const parameter = (key: string) => isolatedText(String(metadata[key] ?? ""));
   const bdi = (chunks: ReactNode) => (
-    <Text className="font-medium">{chunks}</Text>
+    <Text className="text-foreground font-medium" variant={variant}>
+      {chunks}
+    </Text>
   );
   switch (kind) {
     case null:
