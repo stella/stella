@@ -1259,6 +1259,7 @@ export const releaseFolioCollabSeedClaims = async ({
       mode: "update",
       tx,
     });
+    // Moved or gone since the read: a held room is in a matter locked above.
     if (room.status === "missing") {
       abortTransaction(memberCleanupBusy());
     }
@@ -1268,10 +1269,6 @@ export const releaseFolioCollabSeedClaims = async ({
       ? []
       : await readClaims(candidates.map(({ id }) => id));
   requireFencedRows(tx, claims);
-  requireSweptMatters(
-    swept,
-    claims.map((claim) => claim.workspaceId),
-  );
   if (claims.length === 0) {
     return 0;
   }
