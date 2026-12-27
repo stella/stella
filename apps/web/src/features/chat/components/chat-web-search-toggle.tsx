@@ -6,12 +6,10 @@ import { Button } from "@stll/ui/button";
 import { GlobeIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
+import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { writeChatWebSearch } from "@/features/chat/chat-web-search-write";
-import {
-  invalidateChatThread,
-  matchesChatThread,
-} from "@/features/chat/queries";
+import { matchesChatThread } from "@/features/chat/queries";
 import { useChatWebSearchPreferenceStore } from "@/lib/chat-web-search-store";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -52,6 +50,7 @@ export const useSetChatWebSearch = (
   // `chatThreadOptions` and the new-chat hero's draft-meta both hang off
   // `chatKeys.threadPrefix`) that carries a `webSearchEnabled` field.
   const filters = {
+    queryKey: chatKeys.all,
     predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
   };
   const { mutate } = useResourceMutation({
@@ -94,7 +93,7 @@ export const useSetChatWebSearch = (
     // on success, or land the rolled-back truth after an error.
     onSettled: () => {
       detached(
-        invalidateChatThread({ queryClient, threadRef }),
+        queryClient.invalidateQueries(filters),
         "chat-web-search-toggle.invalidate-chat-thread",
       );
     },
