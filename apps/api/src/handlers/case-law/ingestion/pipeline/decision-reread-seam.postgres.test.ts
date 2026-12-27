@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   and,
   eq,
@@ -9,11 +9,13 @@ import {
   sql,
   TransactionRollbackError,
 } from "drizzle-orm";
+import fc from "fast-check";
 import { zstdCompressSync } from "node:zlib";
 import * as v from "valibot";
 
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -73,6 +75,7 @@ import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import { czNsAdapter } from "../adapters/cz-ns";
+import { rereadPolicy } from "../reread-columns";
 import {
   createList,
   listHistory,
@@ -83,6 +86,7 @@ import {
   runList,
   stopList,
 } from "../reread-list";
+import { replacementProof } from "../reread-proof";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
 import { hasPreparedUsableAst } from "./decision-projection";
 import type { CaseLawCorpusDependencies } from "./dependencies";
@@ -127,10 +131,12 @@ if (!databaseUrl || !runPostgresTests) {
         enabled: false,
       });
     });
-    cleanUp(async () => {
+    afterEach(async () => {
       await db
         .delete(caseLawRereadRuns)
         .where(eq(caseLawRereadRuns.sourceId, sourceId));
+    });
+    cleanUp(async () => {
       if (ids.length > 0) {
         await db
           .delete(caseLawCorpusUploadIntents)
@@ -317,10 +323,34 @@ if (!databaseUrl || !runPostgresTests) {
         decisionIds: [row.id, row.id, createSafeId<"caseLawDecision">()],
         stopAfter: 1,
       };
-      expect(await createList(ctx, { ...options, apply: false })).toEqual({
+      const lines: unknown[] = [];
+      expect(
+        await createList(ctx, {
+          ...options,
+          apply: false,
+          progress: (value) => {
+            lines.push(value);
+          },
+        }),
+      ).toEqual({
         eligible: 1,
         not_in_source: 1,
       });
+      const classes = expect.arrayContaining(["original_aligned"]);
+      expect(lines).toEqual([
+        {
+          id: row.id,
+          status: "eligible",
+          reason: "eligible",
+          diffClasses: classes,
+        },
+        {
+          id: options.decisionIds.at(-1),
+          status: "refused",
+          reason: "not_in_source",
+          diffClasses: [],
+        },
+      ]);
       expect(await listHistory(ctx)).toEqual({
         blocked: null,
         changedLast30Days: 0,
@@ -338,6 +368,12 @@ if (!databaseUrl || !runPostgresTests) {
         .where(eq(caseLawRereadRuns.sourceId, sourceId));
       expect(sealed).toMatchObject([{ listedCount: 1, status: "active" }]);
       const runId = sealed.at(0)?.id ?? panic("Missing run");
+      expect(await reportList(scopedDb, runId, true)).toMatchObject({
+        preview: { action: "process", atMost: 1 },
+        attempts: 0,
+        pending: 1,
+        groups: [{ diffClasses: { [row.id]: classes } }],
+      });
       const stop = new AbortController();
       const raw = async () => {
         stop.abort();
@@ -351,7 +387,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).toBe(75);
       expect(await reportList(scopedDb, runId, true)).toMatchObject({
         changed: 1,
-        groups: [{ ids: [row.id] }],
+        groups: [{ ids: [row.id], diffClasses: { [row.id]: classes } }],
       });
       expect(await runList(ctx, runId, controls)).toBe(0);
     });
@@ -818,6 +854,146 @@ if (!databaseUrl || !runPostgresTests) {
       const decisionIds = fixtures.map(({ row }) => row.id);
       return { ctx, corpus, decisionIds, fixtures };
     };
+    for (const change of [{ projectionEpoch: 20n }, { citationAuthority: 4 }]) {
+      test(`restore survives bookkeeping on ${Object.keys(change).join(",")}`, async () => {
+        const { ctx, row } = await storedFixture();
+        const { runId } = await seal(ctx, [row.id]);
+        expect(await runList(ctx, runId, controls)).toBe(0);
+        const decision = eq(caseLawDecisions.id, row.id);
+        await db
+          .update(caseLawDecisions)
+          .set({
+            ...change,
+            updatedAt: sql`${caseLawDecisions.updatedAt}`,
+          })
+          .where(decision);
+        expect(
+          await restoreList(ctx, runId, { ...controls, apply: true }),
+        ).toBe(0);
+        const [after] = await db
+          .select()
+          .from(caseLawDecisions)
+          .where(decision);
+        expect(after).toMatchObject(
+          "projectionEpoch" in change ? { projectionEpoch: 21n } : change,
+        );
+      });
+    }
+    test("case-law-reread-bookkeeping-sequences", async () => {
+      await assertProperty(
+        "case-law-reread-bookkeeping-sequences",
+        fc.asyncProperty(
+          fc.array(
+            fc.record({
+              citationCount: fc.nat(500),
+              citationAuthority: fc.nat(100),
+              citationExtractionVersion: fc.integer({ min: 1, max: 30 }),
+              reviewExtractionVersion: fc.integer({ min: 1, max: 30 }),
+              sourceObservedAt: fc.date({
+                min: new Date(0),
+                max: new Date("2030-01-01"),
+                noInvalidDate: true,
+              }),
+            }),
+            { minLength: 1, maxLength: 6 },
+          ),
+          async (writes) => {
+            const { ctx, row } = await storedFixture();
+            const { runId } = await seal(ctx, [row.id]);
+            expect(await runList(ctx, runId, controls)).toBe(0);
+            const d = caseLawDecisions;
+            const decision = eq(d.id, row.id);
+            for (const write of writes) {
+              // db-await-in-loop: each commit advances the projection independently.
+              await db
+                .update(d)
+                .set({ ...write, projectionEpoch: sql`${d.projectionEpoch}+1` })
+                .where(decision);
+            }
+            const [current] = await db.select().from(d).where(decision);
+            if (!current) {
+              panic("Missing replacement");
+            }
+            expect(
+              await restoreList(ctx, runId, { ...controls, apply: true }),
+            ).toBe(0);
+            const [after] = await db.select().from(d).where(decision);
+            expect(after).toMatchObject({
+              ...writes.at(-1),
+              projectionEpoch: current.projectionEpoch + 1n,
+              contentHash: row.contentHash,
+            });
+          },
+        ),
+        { numRuns: 6 },
+      );
+    });
+    test("every replacement column independently changes the receipt", async () => {
+      const { ctx, row } = await storedFixture();
+      const { runId } = await seal(ctx, [row.id]);
+      expect(await runList(ctx, runId, controls)).toBe(0);
+      const d = caseLawDecisions;
+      const [proof] = await db
+        .select(replacementProof)
+        .from(d)
+        .where(eq(d.id, row.id));
+      if (!proof) {
+        panic("Missing receipt");
+      }
+      // Project one changed column at a time without violating identity,
+      // generated-column or lifecycle constraints on the physical table.
+      const columns = Object.entries(getColumns(d)).map(([key, column]) => {
+        const name = sql.identifier(column.name);
+        return column === d.id
+          ? sql`case when k=${key} then ${createSafeId<"caseLawDecision">()}::uuid else (original.record).${name} end as ${name}`
+          : sql`case when k=${key} then jsonb_build_array((original.record).${name}) else to_jsonb((original.record).${name}) end as ${name}`;
+      });
+      const changes = await db.select({
+        key: sql<string>`k`,
+        differs: sql<boolean>`${replacementProof.writtenDigest} <> ${proof.writtenDigest}`,
+      })
+        .from(sql`(select t as record from ${d} t where t.id=${row.id}) original cross join jsonb_object_keys(${JSON.stringify(rereadPolicy)}::text::jsonb) keys(k)
+        cross join lateral (select ${sql.join(columns, sql`,`)}) case_law_decisions`);
+      expect(
+        Object.fromEntries(
+          changes.map(({ key, differs }) => [
+            key,
+            differs ? "restored" : "kept",
+          ]),
+        ),
+      ).toEqual(
+        Object.fromEntries(
+          Object.entries(rereadPolicy).map(([key, { mode }]) => [key, mode]),
+        ),
+      );
+    });
+    test("the fourth open mirror stops admission even with successes between", async () => {
+      const { ctx, corpus, decisionIds } = await storedBatch(8);
+      const { runId } = await seal({ ...ctx, corpus }, decisionIds);
+      let uploads = 0;
+      const worker = {
+        ...ctx,
+        corpus: {
+          ...corpus,
+          transfer: {
+            ...corpus.transfer,
+            writeObjects: async (input) => {
+              if (++uploads % 2 === 1) {
+                panic("Interrupted mirror");
+              }
+              return await corpus.transfer.writeObjects(input);
+            },
+          },
+        },
+      } satisfies RereadContext;
+      expect(await runList(worker, runId, controls)).toBe(1);
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        stopReason: "mirrors",
+        openMirrors: 4,
+        changed: 7,
+        pending: 1,
+      });
+    });
     test("mirror settlement cannot certify a later edit", async () => {
       const { ctx, row } = await storedFixture();
       const { runId } = await seal(ctx, [row.id]);
@@ -1080,18 +1256,6 @@ if (!databaseUrl || !runPostgresTests) {
         status: "stopped",
         stopReason: "operator",
       });
-      const open = await db
-        .select({ id: caseLawRereadRuns.id })
-        .from(caseLawRereadRuns)
-        .where(
-          and(
-            eq(caseLawRereadRuns.sourceId, sourceId),
-            inArray(caseLawRereadRuns.status, ["active", "paused"]),
-          ),
-        );
-      for (const run of open) {
-        await stopList(handles, run.id, true);
-      }
       expect((await listHistory(ctx)).blocked).toBeNull();
       // The way back outlives the run, and the source takes a new list.
       expect(
@@ -1115,6 +1279,8 @@ if (!databaseUrl || !runPostgresTests) {
         projectionEpoch: _epoch,
         contentChangedAt: _clock,
         sourceObservationOrder: _order,
+        sourceObservedAt: _observed,
+        updatedAt: _updated,
         ...columns
       } = getColumns(caseLawDecisions);
       const state = async () =>
@@ -1257,7 +1423,7 @@ if (!databaseUrl || !runPostgresTests) {
       case_law_sources: "observation_order",
       // Neither stale writers nor stale index jobs may regain ownership.
       case_law_decisions:
-        "source_observation_order content_changed_at projection_epoch",
+        "source_observation_order content_changed_at projection_epoch source_observed_at updated_at",
       corpus_index_projection_states: "desired_at desired_epoch updated_at",
       // The population trigger timestamps its recount even if totals agree.
       case_law_population_projections: "updated_at",
@@ -1426,19 +1592,8 @@ if (!databaseUrl || !runPostgresTests) {
             owed_since: null,
           });
         }
-        expect(additions("case_law_sitemap_changes")).toEqual(
-          undo
-            ? [
-                {
-                  id: expect.any(Number),
-                  xact: expect.any(String),
-                  country: "CZE",
-                  year: "2021",
-                  month: "06",
-                },
-              ]
-            : [],
-        );
+        // A forward clock uses the deduplicated touch queue in both directions.
+        expect(additions("case_law_sitemap_changes")).toEqual([]);
         expect(additions("case_law_sitemap_touches")).toEqual(
           undo ? [] : [{ id: expect.any(Number), decision_id: row.id }],
         );
@@ -1496,6 +1651,8 @@ if (!databaseUrl || !runPostgresTests) {
         projectionEpoch,
         contentChangedAt,
         sourceObservationOrder: _order,
+        sourceObservedAt: _observed,
+        updatedAt: _updated,
         ...columns
       } = getColumns(caseLawDecisions);
       const read = async () => {

@@ -7,7 +7,7 @@ import {
   expectTypeOf,
   test,
 } from "bun:test";
-import { eq, getColumns, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
@@ -36,6 +36,8 @@ import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { replacementFixture } from "@/api/tests/helpers/decision-reread";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+import { restoredColumns } from "../reread-columns";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -202,7 +204,7 @@ describe("stored replacement admission", () => {
       },
     });
     expect(gate.type).toBe("allow");
-    const allColumns = currentRowSql(getColumns(caseLawDecisions));
+    const allColumns = currentRowSql(restoredColumns);
     const [before] = await db
       .select({ original: sql<string>`${allColumns}::text` })
       .from(caseLawDecisions)

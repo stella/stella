@@ -1,4 +1,4 @@
-import { and, eq, getColumns, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -16,12 +16,13 @@ import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { Stream } from "@/api/lib/case-law/reread-original-extract";
 import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
-import { decisionStateSql } from "@/api/lib/case-law/saved-decision-state";
 import { lockPendingReplacementTx } from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 import { rawDocumentPayloadKey } from "@/api/lib/legal-search/raw-source-storage";
+
+import { state } from "../reread-proof";
 
 export const readerContextColumns = {
   sourceUrl: decisions.sourceUrl,
@@ -275,16 +276,9 @@ export const admitReplacementTx = async (
   ) {
     return null;
   }
-  // The main assignment, review extraction, mirror settlement and database
-  // triggers all update this row. Bind every assignment to its schema column
-  // and keep the whole preimage so later writes need no parallel field list.
-  const columns = getColumns(decisions) satisfies Record<
-    keyof typeof set,
-    unknown
-  >;
   const [row] = await tx
     .select({
-      decisionState: sql<string>`${decisionStateSql(columns)}`,
+      decisionState: sql<string>`${state}`,
       source: caseLawSources.adapterKey,
       sourceHash: decisions.sourceHash,
       reader: readerContextColumns,

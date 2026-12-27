@@ -119,8 +119,32 @@ export async function releaseReread(
   }
 }
 
-async function endingOf(tx: Transaction, run: Run): Promise<Ending | null> {
+export async function rereadEnding(
+  tx: Transaction,
+  run: Run,
+  parserVersion: number,
+): Promise<Ending | null> {
+  if (run.parserVersion !== parserVersion) {
+    return { to: "stopped", reason: "reader_version" };
+  }
   const { settledCount, id } = run;
+  if (settledCount > 3) {
+    const open = await tx
+      .select({ id: items.decisionId })
+      .from(items)
+      .innerJoin(decisions, eq(decisions.id, items.decisionId))
+      .where(
+        and(
+          eq(items.runId, id),
+          eq(items.state, "done"),
+          sql`${decisions.corpusMirrorStatus} <> 'settled'`,
+        ),
+      )
+      .limit(4);
+    if (open.length > 3) {
+      return { to: "stopped", reason: "mirrors" };
+    }
+  }
   if (settledCount >= 3) {
     const recent = await tx
       .select({
@@ -164,13 +188,7 @@ export async function claimNext(
     if (run.status !== "active") {
       return run.status === "stopped" ? (1 as const) : (0 as const);
     }
-    if (run.parserVersion !== parserVersion) {
-      return await finish(tx, runId, {
-        to: "stopped",
-        reason: "reader_version",
-      });
-    }
-    const ending = await endingOf(tx, run);
+    const ending = await rereadEnding(tx, run, parserVersion);
     if (ending) {
       return await finish(tx, runId, ending);
     }

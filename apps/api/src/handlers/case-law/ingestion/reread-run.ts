@@ -270,7 +270,13 @@ export async function prepareReread(
       return failure(`payload_mismatch.${cause}`);
     }
   }
-  const outputDigest = sha256Hex(JSON.stringify(gate.preconditions.newDoc));
+  // Seal the explanation with the hash. Reports must survive later edits,
+  // parser upgrades and expiry of the displaced document.
+  const diffClasses = gate.type === "allow" ? gate.diffClasses : [];
+  const outputDigest = JSON.stringify({
+    digest: sha256Hex(JSON.stringify(gate.preconditions.newDoc)),
+    diffClasses,
+  });
   return {
     sourceId,
     decisionId,
@@ -281,6 +287,7 @@ export async function prepareReread(
     gate,
     inputDigest,
     outputDigest,
+    diffClasses,
     readerContext: JSON.stringify(stored.reader),
   };
 }

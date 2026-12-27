@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { getColumns, sql, type SQLWrapper } from "drizzle-orm";
+import { sql, type SQLWrapper } from "drizzle-orm";
 
 import {
   caseLawDecisions as d,
@@ -10,6 +10,8 @@ import type { Transaction } from "@/api/db/types";
 import { decisionStateSql } from "@/api/lib/case-law/saved-decision-state";
 import { systemAuditRow } from "@/api/lib/system-audit/record";
 
+import { restoredColumns } from "./reread-columns";
+
 // Apart from the restore: the online pipeline reads these proofs and must not
 // import the bulk writers a restore uses.
 export type RereadItem = Pick<
@@ -17,9 +19,9 @@ export type RereadItem = Pick<
   "runId" | "decisionId"
 >;
 export const AUDIT_ACTOR = "system:case-law-reread";
-export const state = decisionStateSql(getColumns(d));
+export const state = decisionStateSql(restoredColumns);
 export type Phase = "written" | "restored";
-// One indexed receipt per transaction. Bind every column and satellite
+// One indexed receipt per transaction. Bind replacement columns and satellites
 // without keeping a second copy of the decision in the audit history.
 export const digest = (value: SQLWrapper) =>
   sql<string>`encode(sha256(convert_to(${value},'UTF8')),'hex')`;

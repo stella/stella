@@ -1,4 +1,4 @@
-import { and, eq, getColumns, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
 import { CitationDocument } from "@stll/legal-ast/document-ast";
@@ -13,12 +13,14 @@ import { planDecisionAnchorMove } from "@/api/lib/case-law/decision-anchor-redir
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
-import { savedRows } from "@/api/lib/case-law/saved-decision-state";
+import {
+  currentRowSql,
+  savedRows,
+} from "@/api/lib/case-law/saved-decision-state";
 import {
   lockCaseLawDecisionRowsForRemoval,
   lockCaseLawSourceRows,
 } from "@/api/lib/db/aggregate-lock";
-import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { lockCorpusAddressesTx } from "@/api/lib/legal-search/corpus-address-holds";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -32,6 +34,7 @@ import {
   allocateSourceObservationOrder,
   BULK_LOAD_OBSERVATION,
 } from "./pipeline/source-observation";
+import { restoredColumns } from "./reread-columns";
 import {
   AUDIT_ACTOR,
   digest,
@@ -45,7 +48,18 @@ import {
 import type { RereadContext } from "./reread-run";
 
 type Entry = typeof items.$inferSelect;
-const columns = getColumns(d);
+// The bulk restorer also writes graph versions and sync watermarks. Supply
+// their locked values in PostgreSQL so timestamps retain microseconds.
+const liveColumns = Object.fromEntries(
+  Object.entries(PRIOR_ROW_COLUMNS).filter(
+    ([key]) => !Object.hasOwn(restoredColumns, key),
+  ),
+);
+const extraColumns = Object.fromEntries(
+  Object.entries(restoredColumns).filter(
+    ([key]) => !Object.hasOwn(PRIOR_ROW_COLUMNS, key),
+  ),
+);
 type RestoreOptions = RereadItem & {
   apply: boolean;
   prior: Entry["priorSnapshot"];
@@ -69,7 +83,11 @@ export async function restoreDecision(
     payload &&
     hasPreparedUsableAst(payload.ast)
       ? {
-          token: stored.row.updateToken,
+          // Anchor planning depends on this AST alone. A clock bump while
+          // reading objects must not invalidate an unchanged document.
+          moved: stored.row.astS3Key
+            ? sql`${d.astS3Key} is distinct from ${stored.row.astS3Key}`
+            : sql`(${d.astS3Key} is not null or ${d.documentAst} is distinct from ${JSON.stringify(stored.row.documentAst)}::text::jsonb)`,
           anchors: planDecisionAnchorMove({
             decisionId,
             replaced: replacedBlockAnchorsOf(new CitationDocument(stored.ast)),
@@ -103,6 +121,8 @@ export async function restoreDecision(
         sql`(select subject from ${audits} where id=${receipt(runId, decisionId, phase)} and actor=${AUDIT_ACTOR})`;
       const [row] = await tx
         .select({
+          restoreState: sql<string>`jsonb_set((${items.priorSnapshot}->>'decisionState')::jsonb, '{row}',
+            ((${items.priorSnapshot}->>'decisionState')::jsonb->'row') || ${currentRowSql(liveColumns)})::text`,
           mirror: d.corpusMirrorStatus,
           persistedSourceHash: d.sourceHash,
           observationOrder: d.sourceObservationOrder,
@@ -124,7 +144,8 @@ export async function restoreDecision(
      when exists(select from later where subject is null) then 'later_reread'
      when exists(select from successor where subject <> run_id::text || '/' || ${digest(state)}) then 'newer_write'
      when coalesce(${proof("written")}, ${runId}::text || '/' || (${savedProof})) is distinct from ${runId}::text || '/' || ${digest(sql`coalesce((select before from successor),${state})`)} then 'newer_write'
-     when ${move ? sql`not (${timestampMatchesCasToken(d.updatedAt, move.token)})` : false} then 'newer_write'
+     when ${d.corpusMirrorStatus}='pending' and ${d.sourceObservationOrder} is distinct from ${prior.newObservationOrder}::bigint then 'newer_write'
+     when ${move?.moved ?? false} then 'newer_write'
    end)`,
         })
         .from(d)
@@ -173,7 +194,7 @@ export async function restoreDecision(
       ) {
         return tx.rollback();
       }
-      const save = { decisionId, state: prior.decisionState };
+      const save = { decisionId, state: row.restoreState };
       const result = await restoreSettledDecisions({
         tx,
         sourceId,
@@ -190,18 +211,12 @@ export async function restoreDecision(
       if (result.type !== "restored") {
         return tx.rollback();
       }
-      // The settled writer owns its columns and satellites. Return the remaining
-      // schema columns too, except the index fence and trigger-owned clock.
-      const {
-        projectionEpoch: _epoch,
-        contentChangedAt: _clock,
-        ...rest
-      } = columns;
-      const saved = savedRows([save], rest);
+      const saved = savedRows([save], extraColumns);
       const values = Object.fromEntries(
-        Object.keys(rest)
-          .filter((k) => !(k in PRIOR_ROW_COLUMNS))
-          .map((k) => [k, sql`prior.${sql.identifier(k)}`]),
+        Object.keys(extraColumns).map((k) => [
+          k,
+          sql`prior.${sql.identifier(k)}`,
+        ]),
       );
       await writeDecisionResolution(
         tx,

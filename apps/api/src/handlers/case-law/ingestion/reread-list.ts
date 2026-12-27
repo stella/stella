@@ -15,6 +15,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   claimNext,
   releaseReread,
+  rereadEnding,
   stopReread,
 } from "@/api/lib/case-law/reread-ledger";
 import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
@@ -62,10 +63,11 @@ type ListOptions = {
   stopAfter: number;
   apply: boolean;
   signal?: AbortSignal;
+  progress?: (item: unknown) => void;
 };
 export async function createList(
   ctx: RereadContext,
-  { decisionIds, stopAfter, apply, signal }: ListOptions,
+  { decisionIds, stopAfter, apply, signal, progress }: ListOptions,
 ) {
   const { sourceId, scopedDb } = ctx;
   const counts = new Map<string, number>();
@@ -88,6 +90,15 @@ export async function createList(
         decisionId: id,
         inputDigest: plan.inputDigest,
         outputDigest: plan.outputDigest,
+      });
+    }
+    if (!apply) {
+      progress?.({
+        id,
+        status:
+          reason === "eligible" || reason === "unchanged" ? reason : "refused",
+        reason,
+        diffClasses: typeof plan === "string" ? [] : plan.diffClasses,
       });
     }
     counts.set(reason, (counts.get(reason) ?? 0) + 1);
@@ -259,6 +270,11 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
         mirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select 1 from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled'))::int`,
         ...(ids
           ? {
+              diffClasses:
+                sql`jsonb_object_agg(${items.decisionId}, ${items.outputDigest}::text::jsonb->'diffClasses')`.mapWith(
+                  (value: unknown) =>
+                    v.parse(v.record(v.string(), v.array(v.string())), value),
+                ),
               ids: sql<
                 string[]
               >`array_agg(${items.decisionId} order by ${items.seq})`,
@@ -268,11 +284,27 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
       .from(items)
       .where(eq(items.runId, runId))
       .groupBy(items.state, items.refusalReason);
-    return { run, rows };
+    const preview = async () => {
+      if (run.status !== "active") {
+        return { action: "none", status: run.status };
+      }
+      const ending = await rereadEnding(tx, run, version);
+      if (ending) {
+        return { action: "finish", ...ending };
+      }
+      return {
+        action: "process",
+        atMost:
+          Math.min(run.stopAfter ?? run.listedCount, run.listedCount) -
+          run.settledCount,
+      };
+    };
+    return { run, rows, preview: ids ? await preview() : undefined };
   });
   const { run, rows } = report;
   const counts = new Map(rows.map((row) => [row.state, row.n]));
   return {
+    ...(report.preview ? { preview: report.preview } : {}),
     status: run.status,
     cap: run.stopAfter,
     stopReason: run.stopReason,
