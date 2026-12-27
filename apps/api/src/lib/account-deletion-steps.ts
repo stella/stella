@@ -1055,7 +1055,7 @@ type DeletedRows<
 };
 
 /** Whether every row of the table is a chat or belongs to one. */
-type IsOfChat<TTable extends PgTable> = true extends {
+export type IsOfChat<TTable extends PgTable> = true extends {
   [K in keyof TTable["_"]["columns"]]: [
     TTable["_"]["columns"][K]["_"]["data"],
   ] extends [SafeId<"chatThread">]

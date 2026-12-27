@@ -23,6 +23,7 @@ import {
 import * as agentAuthSchema from "@/api/db/agent-auth-schema";
 import * as authSchema from "@/api/db/auth-schema";
 import * as schema from "@/api/db/schema";
+import type { IsOfChat } from "@/api/lib/account-deletion-steps";
 import * as holdRules from "@/api/lib/workspaces/legal-holds/holds";
 import { readLegalHoldReads } from "@/api/tests/pglite-schema";
 
@@ -107,7 +108,7 @@ const PROTECTED_TABLES: ReadonlySet<string> = new Set([
 ]);
 
 const columnKey = (column: PgColumn): string =>
-  `${getTableName(getColumnTable(column))}.${column.name}`;
+  JSON.stringify([getTableName(getColumnTable(column)), column.name]);
 
 /**
  * The tables whose every row is a chat or belongs to one, as `IsOfChat` says
@@ -147,6 +148,51 @@ const chatOwnedTables = (): string[] => {
   );
 };
 const CHAT_OWNED_TABLES: ReadonlySet<string> = new Set(chatOwnedTables());
+
+type SchemaTables = {
+  [
+    Name in keyof typeof schema as (typeof schema)[Name] extends PgTable
+      ? Name
+      : never
+  ]: (typeof schema)[Name];
+};
+type TableOfChat = {
+  [Name in keyof SchemaTables]: SchemaTables[Name] extends PgTable
+    ? IsOfChat<SchemaTables[Name]> extends true
+      ? Name
+      : never
+    : never;
+}[keyof SchemaTables];
+/** What `IsOfChat` answers: the compiler refuses a table too many or too few. */
+const CHAT_OWNED_BY_TYPE = {
+  chatCommandReceipts: true,
+  chatLimitReminders: true,
+  chatMessageRevisions: true,
+  chatMessageRewrites: true,
+  chatMessageSearchDocuments: true,
+  chatMessages: true,
+  chatQueueHolds: true,
+  chatQueuedMessages: true,
+  chatSecrets: true,
+  chatSubagentRuns: true,
+  chatThreadCompactions: true,
+  chatThreadNames: true,
+  chatThreadReaderStates: true,
+  chatThreadSearchDocuments: true,
+  chatThreadSearchPreviewPassages: true,
+  chatThreadShares: true,
+  chatThreads: true,
+  chatTurns: true,
+  fileChatThreads: true,
+  outboundActions: true,
+  templateChatThreads: true,
+  userFiles: true,
+} as const satisfies Record<TableOfChat, true>;
+/** Tables whose key leads to a chat although the column has no id type. */
+const CHAT_OWNED_BY_KEY_ALONE = [
+  "chatLocalRunStepContents",
+  "desktopRunnerFolderRestores",
+];
 
 /** The tables whose columns a rule reads from the statement it stands in. */
 const columnTables = (chunk: unknown): string[] => {
@@ -1411,6 +1457,15 @@ describe("legal hold deletion path census", () => {
         body,
       ).toEqual(held ? [] : [`${path}#remove`]);
     }
+  });
+
+  test("the schema keys and the types name the same tables of a chat", () => {
+    expect([...CHAT_OWNED_TABLES].toSorted()).toEqual(
+      [
+        ...Object.keys(CHAT_OWNED_BY_TYPE),
+        ...CHAT_OWNED_BY_KEY_ALONE,
+      ].toSorted(),
+    );
   });
 
   test("a delete of what belongs to a chat holds the chat's row too", () => {

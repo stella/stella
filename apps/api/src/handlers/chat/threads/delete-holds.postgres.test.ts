@@ -416,28 +416,37 @@ const queueMessageWithFile = async (
   return { messageId, fileId };
 };
 
+/** A run that ended `expiredForMs` before the sweep first deletes it. */
+const endedRun = (
+  data: Fixture,
+  threadId: Fixture["chatId"],
+  expiredForMs: number,
+) => ({
+  documentScope: "all" as const,
+  effort: "standard" as const,
+  id: createSafeId<"chatSubagentRun">(),
+  leaseToken: createSafeId<"chatSubagentRunLease">(),
+  organizationId: data.organizationId,
+  readAttribution: "attributed" as const,
+  readWorkspaceIds: [],
+  status: "completed" as const,
+  threadId,
+  transcript: [],
+  updatedAt: new Date(
+    clock.now() - CHAT_SUBAGENT_RUN_RETENTION_MS - expiredForMs,
+  ),
+  userId: data.ownerId,
+});
+
 /** A run of a chat that ended long enough ago for the sweep to delete it. */
 const expiredRun = async (
   db: GatedTestDb,
   data: Fixture,
   threadId: Fixture["chatId"],
 ) => {
-  const id = createSafeId<"chatSubagentRun">();
-  await db.insert(chatSubagentRuns).values({
-    documentScope: "all",
-    effort: "standard",
-    id,
-    leaseToken: createSafeId<"chatSubagentRunLease">(),
-    organizationId: data.organizationId,
-    readAttribution: "attributed",
-    readWorkspaceIds: [],
-    status: "completed",
-    threadId,
-    transcript: [],
-    updatedAt: new Date(clock.now() - CHAT_SUBAGENT_RUN_RETENTION_MS - 60_000),
-    userId: data.ownerId,
-  });
-  return id;
+  const run = endedRun(data, threadId, 60_000);
+  await db.insert(chatSubagentRuns).values(run);
+  return run.id;
 };
 
 const sweepRuns = async (db: GatedTestDb) => {
@@ -711,6 +720,36 @@ describe.skipIf(!runPostgresTests)(
           await work.done;
           await sweepRuns(openDb());
           expect(await left()).toBe(0);
+        } finally {
+          await work.finish();
+        }
+      });
+    });
+
+    test("the run sweep passes a chat in use and clears every batch behind it", async () => {
+      await withFixture(async ({ data, db, openDb }) => {
+        const oldest = endedRun(data, data.chatId, 120_000);
+        // Two batches and more, all of one instant: their ids order them.
+        const behind = Array.from({ length: 450 }, () =>
+          endedRun(data, data.otherChatId, 60_000),
+        );
+        await db.insert(chatSubagentRuns).values([oldest, ...behind]);
+        const work = await openTurn(openDb(), data);
+        try {
+          await work.worked;
+          await sweepRuns(openDb());
+          expect(
+            await db.$count(
+              chatSubagentRuns,
+              eq(chatSubagentRuns.threadId, data.otherChatId),
+            ),
+          ).toBe(0);
+          expect(
+            await db.$count(
+              chatSubagentRuns,
+              eq(chatSubagentRuns.id, oldest.id),
+            ),
+          ).toBe(1);
         } finally {
           await work.finish();
         }
