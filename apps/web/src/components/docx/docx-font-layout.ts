@@ -95,7 +95,8 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
   const height = root.scrollHeight;
   let before: ReturnType<typeof markPosition>;
   let destination: number | undefined;
-  const capture = (event?: Event) => {
+  let finished = false;
+  const capture = () => {
     const current = markPosition(root);
     // A scroll moves the viewport but preserves the line's content offset.
     // Once layout has moved the line, even a late scrollend must keep the original.
@@ -104,26 +105,32 @@ export const keepDocxPassage = (container: HTMLElement, reveal: () => void) => {
       (!before || Math.abs(current.contentTop - before.contentTop) < 1)
     ) {
       before = current;
-      if (event && current.top >= 0 && current.bottom <= root.clientHeight) {
+      if (finished && current.top >= 0 && current.bottom <= root.clientHeight) {
         destination = current.top;
       }
     }
   };
   // Folio schedules the first scroll on a frame. A nearby jump may be smooth.
-  const frame = requestAnimationFrame(() => capture());
-  root.addEventListener("scrollend", capture);
+  const frame = requestAnimationFrame(capture);
+  const arrived = () => {
+    finished = true;
+    capture();
+  };
+  root.addEventListener("scrollend", arrived);
   // A lazy highlight can first appear after the jump's scrollend. Read it
   // before Folio's loadingdone listener repaginates and clamps the viewport.
   const fonts = root.ownerDocument.fonts;
-  const snapshot = (event: Event) => {
+  const snapshot = () => {
     if (!before) {
-      capture(event);
+      capture();
     }
+    // Repagination itself can fire scrollend while the old mark is still painted.
+    cleanup();
   };
   fonts.addEventListener("loadingdone", snapshot, true);
   const cleanup = () => {
     cancelAnimationFrame(frame);
-    root.removeEventListener("scrollend", capture);
+    root.removeEventListener("scrollend", arrived);
     fonts.removeEventListener("loadingdone", snapshot, true);
   };
   return afterDocxFontLayout(

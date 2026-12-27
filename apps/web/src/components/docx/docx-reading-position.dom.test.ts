@@ -404,41 +404,47 @@ test.each([true, false])(
   },
 );
 
-test("the painted pages can settle before the passage overlay moves", async () => {
-  const fonts = pendingFonts();
-  try {
-    const { container, root, show } = reader();
-    show([800, 600, 900]);
-    let height = 2300;
-    Object.defineProperty(root, "scrollHeight", { get: () => height });
-    const place = createDocxReadingPlace(container);
-    const release = place.attach("file", undefined);
-    root.scrollTop = 750;
-    place.navigated(() => {
-      throw new Error("The overlay will move");
-    });
-    await nextPaint();
-    root.dispatchEvent(new Event("scrollend"));
-    const line = (y: number) => {
-      const span = document.createElement("span");
-      span.className = "folio-passage-highlight";
-      span.getBoundingClientRect = () =>
-        new DOMRect(0, y - root.scrollTop, 100, 10);
-      return span;
-    };
-    const overlay = document.createElement("div");
-    root.append(overlay);
-    overlay.append(line(1070));
-    fonts.finish();
-    height = 1900;
-    root.scrollTop = 700;
-    await nextPaint();
-    expect(root.scrollTop).toBe(700);
-    overlay.replaceChildren(line(860));
-    await nextPaint();
-    expect(root.scrollTop).toBe(540);
-    release();
-  } finally {
-    fonts.reset();
-  }
-});
+test.each([true, false])(
+  "pages settle before the highlight with jump finished %s",
+  async (finished) => {
+    const fonts = pendingFonts();
+    try {
+      const { container, root, show } = reader();
+      show([800, 600, 900]);
+      let height = 2300;
+      Object.defineProperty(root, "scrollHeight", { get: () => height });
+      const place = createDocxReadingPlace(container);
+      const release = place.attach("file", undefined);
+      root.scrollTop = 750;
+      place.navigated(() => {
+        throw new Error("The overlay will move");
+      });
+      await nextPaint();
+      if (finished) {
+        root.dispatchEvent(new Event("scrollend"));
+      }
+      const line = (y: number) => {
+        const span = document.createElement("span");
+        span.className = "folio-passage-highlight";
+        span.getBoundingClientRect = () =>
+          new DOMRect(0, y - root.scrollTop, 100, 10);
+        return span;
+      };
+      const overlay = document.createElement("div");
+      root.append(overlay);
+      overlay.append(line(1070));
+      fonts.finish();
+      height = 1900;
+      root.scrollTop = 700;
+      await nextPaint();
+      expect(root.scrollTop).toBe(700);
+      root.dispatchEvent(new Event("scrollend"));
+      overlay.replaceChildren(line(860));
+      await nextPaint();
+      expect(root.scrollTop).toBe(finished ? 540 : 510);
+      release();
+    } finally {
+      fonts.reset();
+    }
+  },
+);
