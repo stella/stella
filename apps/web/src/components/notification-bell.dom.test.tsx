@@ -384,12 +384,12 @@ describe("news of an Inbox item", () => {
   const readHref = () =>
     screen.getByText("Radek Hovorka").closest("a")?.getAttribute("href");
 
-  test("opens the Inbox, inside or outside a matter, and only where the Inbox is on", async () => {
+  test("opens the Inbox where the Inbox is on, and can be marked as read either way", async () => {
     try {
       for (const inboxPreview of [true, false]) {
         useDevStore.setState({ inboxPreview });
         for (const workspaceId of [TEST_MATTER_ID, null]) {
-          await showMention({
+          const { onRead } = await showMention({
             entityId: DOCUMENT_ID,
             entityType: NOTIFICATION_ENTITY_TYPE.SIGNAL,
             item: { status: "available", name: null },
@@ -398,6 +398,8 @@ describe("news of an Inbox item", () => {
           });
           await screen.findByText("Radek Hovorka");
           expect(readHref()).toBe(inboxPreview ? "/inbox" : undefined);
+          fireEvent.click(screen.getByText("Radek Hovorka"));
+          expect(onRead).toHaveBeenCalledTimes(1);
           cleanup();
         }
       }
