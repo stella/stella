@@ -144,24 +144,6 @@ test(
     await expect(citation).toBeVisible(ready);
     expect(new URL(page.url()).pathname.split("/").at(-1)).toBe(threadId);
 
-    const note = "Please check the notice clause.";
-    await transcript
-      .getByRole("button", { name: "Comment", exact: true })
-      .click(ready);
-    const discussion = transcript.locator("[data-chat-message-comments]");
-    await discussion
-      .getByRole("textbox", { name: "Add a comment" })
-      .click(ready);
-    await page.keyboard.insertText(note);
-    await discussion
-      .getByRole("button", { name: "Comment", exact: true })
-      .click(ready);
-    const savedNote = discussion.getByText(note, { exact: true });
-    await expect(savedNote).toBeVisible(ready);
-    await page.reload({ waitUntil: "commit" });
-    await expect(citation).toBeVisible(ready);
-    await expect(savedNote).toBeVisible(ready);
-
     const expectedHref = `#stella-entity=${matter.id}:${entityId}`;
     await expect
       .poll(
@@ -202,5 +184,28 @@ test(
         documentLinks: 1,
         refusedLinks: 1,
       });
+
+    const note = "Please check the notice clause.";
+    await transcript
+      .getByRole("button", { name: "Comment", exact: true })
+      .click(ready);
+    const discussion = transcript.locator("[data-chat-message-comments]");
+    await discussion
+      .getByRole("textbox", { name: "Add a comment" })
+      .click(ready);
+    await page.keyboard.insertText(note);
+    await discussion
+      .getByRole("button", { name: "Comment", exact: true })
+      .click(ready);
+    const savedNote = discussion.getByText(note, { exact: true });
+    await expect(savedNote).toBeVisible(ready);
+    await page.reload({ waitUntil: "commit" });
+    await expect(citation).toBeVisible(ready);
+    await expect(savedNote).toBeVisible(ready);
+
+    const comments = await apiGet<
+      ApiOk<"v1/chat/threads/:threadId/comments", "get">
+    >(request, `/chat/threads/${threadId}/comments`);
+    expect(comments.items.map(({ body }) => body)).toEqual([note]);
   },
 );
