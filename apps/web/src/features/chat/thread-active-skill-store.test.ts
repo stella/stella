@@ -95,29 +95,54 @@ describe("thread active skill store", () => {
     expect(cached).toBeUndefined();
     expect(
       resolveThreadActiveSkill(
-        { threadExists: true, activeSkill: SKILL },
+        {
+          threadExists: true,
+          lastActivityAt: "2026-07-08T10:00:00.000Z",
+          activeSkill: SKILL,
+        },
         cached,
       ),
     ).toEqual(SKILL);
   });
 
+  test("saving settings alone preserves the draft skill unless the server supplies one", () => {
+    const draft = {
+      threadExists: true,
+      lastActivityAt: null,
+      activeSkill: null,
+    };
+    expect(resolveThreadActiveSkill(draft, SKILL)).toEqual(SKILL);
+    const saved = { skillName: "review" };
+    expect(
+      resolveThreadActiveSkill({ ...draft, activeSkill: saved }, SKILL),
+    ).toEqual(saved);
+  });
+
   test("durable thread state overrides stale cache entries, including ordinary chats", () => {
     expect(
       resolveThreadActiveSkill(
-        { threadExists: true, activeSkill: null },
+        {
+          threadExists: true,
+          lastActivityAt: "2026-07-08T10:00:00.000Z",
+          activeSkill: null,
+        },
         SKILL,
       ),
     ).toBeUndefined();
     const saved = { skillName: "review" };
     expect(
       resolveThreadActiveSkill(
-        { threadExists: true, activeSkill: saved },
+        {
+          threadExists: true,
+          lastActivityAt: "2026-07-08T10:00:00.000Z",
+          activeSkill: saved,
+        },
         SKILL,
       ),
     ).toEqual(saved);
     expect(
       resolveThreadActiveSkill(
-        { threadExists: false, activeSkill: null },
+        { threadExists: false, lastActivityAt: null, activeSkill: null },
         SKILL,
       ),
     ).toEqual(SKILL);

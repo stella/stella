@@ -227,7 +227,7 @@ export const commandShortcutRowsFromSkillPages = (
     ? skillPages.flatMap((page) => page.installed)
     : [];
 
-  for (const row of installedRows) {
+  for (const row of installedRows.toSorted(compareSkillMenuPosition)) {
     if (
       !row.enabled ||
       !isOfferedInChat(row.id, unavailableSkillIds) ||

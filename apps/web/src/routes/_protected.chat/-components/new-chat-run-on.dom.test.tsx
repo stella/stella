@@ -1131,25 +1131,47 @@ const READY_WITH_EFFORTS: ChatLocalRunReadiness = {
   maxApprovals: "full_auto",
 };
 
-test("a skill link opens a fresh draft and waits for a manual send", async () => {
-  const server = serve();
-  const { ui, appRouter } = await openNewChatUrl(
-    createClient(),
-    `/chat/new?skill=${"a".repeat(64)}`,
-  );
-  expect(appRouter.state.location.searchStr).toBe("");
-  expect(server.sends).toHaveLength(0);
-  expect(await sendFirstTurn(server, ui)).toMatchObject({
-    forwardedProps: {
-      activeSkill: {
-        skillId: "00000000-0000-7000-8000-00000000eeee",
-        skillName: "lease-review",
+test.each([
+  { name: "no settings", search: false, changeModel: false },
+  { name: "web search", search: true, changeModel: false },
+  { name: "model choice", search: false, changeModel: true },
+])(
+  "a skill link keeps the selection until manual send with $name",
+  async ({ search, changeModel }) => {
+    useChatWebSearchPreferenceStore.setState({ enabledPreference: search });
+    const server = serve({ webSearchAvailable: search });
+    const { ui, appRouter } = await openNewChatUrl(
+      createClient(),
+      `/chat/new?skill=${"a".repeat(64)}`,
+    );
+    expect(appRouter.state.location.searchStr).toBe("");
+    if (changeModel) {
+      const trigger = await ui.findByRole("button", { name: CLOUD_LABEL });
+      await testing.act(async () => {
+        testing.fireEvent.click(trigger);
+      });
+      const target = await ui.findByText("Codex");
+      await testing.act(async () => {
+        testing.fireEvent.click(target);
+      });
+      expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
+    }
+    if (changeModel || search) {
+      await testing.waitFor(() => expect(server.exists).toBe(true));
+    }
+    expect(server.sends).toHaveLength(0);
+    expect(await sendFirstTurn(server, ui)).toMatchObject({
+      forwardedProps: {
+        activeSkill: {
+          skillId: "00000000-0000-7000-8000-00000000eeee",
+          skillName: "lease-review",
+        },
       },
-    },
-  });
-  expect(server.sends).toHaveLength(1);
-  expect(server.unexpected).toEqual([]);
-});
+    });
+    expect(server.sends).toHaveLength(1);
+    expect(server.unexpected).toEqual([]);
+  },
+);
 
 // Guards the path every New chat control on a thread takes: `/chat/new`
 // lands on the thread page at a fresh id, which once ignored the member's

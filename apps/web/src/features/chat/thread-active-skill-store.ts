@@ -135,9 +135,16 @@ export const useThreadActiveSkill = (
   );
 };
 
-/** A persisted thread always wins over a cached draft selection. */
+/** Saving model or search settings creates a row before the first message. */
 export const resolveThreadActiveSkill = (
-  thread: { threadExists: boolean; activeSkill: ActiveSkillChatContext | null },
+  thread: {
+    threadExists: boolean;
+    lastActivityAt: string | null;
+    activeSkill: ActiveSkillChatContext | null;
+  },
   cachedSkill: ActiveSkillChatContext | undefined,
 ): ActiveSkillChatContext | undefined =>
-  thread.threadExists ? (thread.activeSkill ?? undefined) : cachedSkill;
+  thread.activeSkill ??
+  (thread.threadExists && thread.lastActivityAt !== null
+    ? undefined
+    : cachedSkill);
