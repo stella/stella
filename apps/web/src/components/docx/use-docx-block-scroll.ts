@@ -1,3 +1,5 @@
+import { useContext } from "react";
+
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -12,6 +14,8 @@ import {
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { FOLIO_SCROLL_EVENT } from "@/lib/folio-scroll-event";
+
+import { DocxReadingPlaceContext } from "./docx-reading-position";
 
 type ScrollEditor = Pick<
   DocxEditorRef,
@@ -49,17 +53,10 @@ const isCurrent = ({ seq, type }: Target): boolean => {
   return asked?.seq === seq;
 };
 
-const showBlock = (
-  editor: ScrollEditor,
-  { blockId, seq, text }: BlockTarget,
-) => {
-  const found = text
+const showBlock = (editor: ScrollEditor, { blockId, text }: BlockTarget) =>
+  text
     ? editor.highlightPassage({ blockId, text }) !== "none"
     : editor.scrollToBlock(blockId);
-  if (found && seq !== undefined) {
-    useInspectorCommandStore.getState().clearPendingBlockScroll(seq);
-  }
-};
 
 /**
  * Opens the comments and shows the text the comment stands at. False when the
@@ -83,7 +80,10 @@ const showComment = (editor: ScrollEditor, commentKey: string): boolean => {
   return true;
 };
 
-const createBlockScroll = (onCommentGone: () => void) => {
+const createBlockScroll = (
+  onCommentGone: () => void,
+  navigated: (() => void) | undefined,
+) => {
   let editor: ScrollEditor | null = null;
   let pending: Target | null = null;
   let stopListening: (() => void) | undefined;
@@ -127,13 +127,22 @@ const createBlockScroll = (onCommentGone: () => void) => {
     unsubscribe();
     switch (target.type) {
       case "block":
-        showBlock(editor, target);
+        if (showBlock(editor, target)) {
+          navigated?.();
+        }
+        if (target.seq !== undefined) {
+          useInspectorCommandStore
+            .getState()
+            .clearPendingBlockScroll(target.seq);
+        }
         return;
       case "comment":
-        useInspectorCommandStore.getState().clearPendingDocxComment(target.seq);
-        if (!showComment(editor, target.commentKey)) {
+        if (showComment(editor, target.commentKey)) {
+          navigated?.();
+        } else {
           onCommentGone();
         }
+        useInspectorCommandStore.getState().clearPendingDocxComment(target.seq);
         return;
       default:
         target satisfies never;
@@ -156,12 +165,13 @@ const createBlockScroll = (onCommentGone: () => void) => {
 };
 
 export const useDocxBlockScroll = (fieldId: string) => {
+  const place = useContext(DocxReadingPlaceContext);
   const t = useTranslations();
   const onCommentGone = useLatestCallback(() =>
     notifyUserProblem("expected", t("folio.comments.gone")),
   );
   const [scroll] = useKeyedState(fieldId, () =>
-    createBlockScroll(onCommentGone),
+    createBlockScroll(onCommentGone, place?.navigated),
   );
   const pending = useInspectorCommandStore((s) => s.pendingBlockScroll);
   const comment = useInspectorCommandStore((s) => s.pendingDocxComment);

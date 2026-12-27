@@ -34,7 +34,11 @@ import {
   isDocxEditorHostClaimed,
 } from "./docx-editor-host.logic";
 import type { DocxEditorSlotName } from "./docx-editor-host.logic";
-import { readDocxPosition, restoreDocxPosition } from "./docx-reading-position";
+import {
+  createDocxReadingPlace,
+  DocxReadingPlaceContext,
+  readDocxPosition,
+} from "./docx-reading-position";
 
 /** The docked pane draws its own error surface; the full view keeps the
  *  editor's. Total over the slot vocabulary. */
@@ -74,9 +78,11 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
   const setAttachedSlot = useDocxEditorHostStore((s) => s.setAttachedSlot);
   const [container] = useState(createHostContainer);
 
+  const [place] = useState(() => createDocxReadingPlace(container));
   const remember = useLatestCallback((top: number) => {
     const position = readDocxPosition(container);
     if (position !== undefined) {
+      place.remember(position);
       claim?.bindings.onScrollTopChange?.(position);
     } else if (
       container.isConnected &&
@@ -105,15 +111,15 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
     if (!current) {
       return undefined;
     }
-    return restoreDocxPosition(
-      container,
+    return place.attach(
       current.document.fileFieldId,
       live ??
         (current.slot === DOCX_EDITOR_SLOT.inspector
           ? current.initialPosition
           : undefined),
+      (current.scaleOffset ?? 0) === 0,
     );
-  }, [container, hostKey, setAttachedSlot, slot, target]);
+  }, [container, hostKey, place, setAttachedSlot, slot, target]);
 
   if (claim === null || !hostActionsRef) {
     return null;
@@ -123,36 +129,38 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
 
   return createPortal(
     <ChatSurfacePresenceContext value={presence}>
-      <DocxBrowserEditor
-        actionBarControls={
-          claim.slot === DOCX_EDITOR_SLOT.main ? (
-            <DocxEditorActionBarOutlet hostKey={hostKey} />
-          ) : undefined
-        }
-        hostActionsRef={hostActionsRef}
-        actionsKey={bindings.actionsKey}
-        actionsMapRef={bindings.actionsMapRef}
-        actionsRef={bindings.actionsRef}
-        canUnlock={claim.canUnlock}
-        entityId={file.entityId}
-        errorFallback={ERROR_FALLBACK_BY_SLOT[claim.slot]}
-        fieldId={file.fileFieldId}
-        isEditing={claim.isEditing}
-        onBlockedUnlock={bindings.onBlockedUnlock}
-        onClose={bindings.onClose}
-        onCompatibilityChange={bindings.onCompatibilityChange}
-        onError={bindings.onError}
-        onSaved={bindings.onSaved}
-        onScrollTopChange={
-          bindings.onScrollTopChange === undefined ? undefined : remember
-        }
-        onUnlockedChange={bindings.onUnlockedChange}
-        propertyId={file.propertyId}
-        scaleOffset={claim.scaleOffset}
-        showActionBar={claim.slot === DOCX_EDITOR_SLOT.main}
-        surface={claim.surface}
-        workspaceId={file.workspaceId}
-      />
+      <DocxReadingPlaceContext value={place}>
+        <DocxBrowserEditor
+          actionBarControls={
+            claim.slot === DOCX_EDITOR_SLOT.main ? (
+              <DocxEditorActionBarOutlet hostKey={hostKey} />
+            ) : undefined
+          }
+          hostActionsRef={hostActionsRef}
+          actionsKey={bindings.actionsKey}
+          actionsMapRef={bindings.actionsMapRef}
+          actionsRef={bindings.actionsRef}
+          canUnlock={claim.canUnlock}
+          entityId={file.entityId}
+          errorFallback={ERROR_FALLBACK_BY_SLOT[claim.slot]}
+          fieldId={file.fileFieldId}
+          isEditing={claim.isEditing}
+          onBlockedUnlock={bindings.onBlockedUnlock}
+          onClose={bindings.onClose}
+          onCompatibilityChange={bindings.onCompatibilityChange}
+          onError={bindings.onError}
+          onSaved={bindings.onSaved}
+          onScrollTopChange={
+            bindings.onScrollTopChange === undefined ? undefined : remember
+          }
+          onUnlockedChange={bindings.onUnlockedChange}
+          propertyId={file.propertyId}
+          scaleOffset={claim.scaleOffset}
+          showActionBar={claim.slot === DOCX_EDITOR_SLOT.main}
+          surface={claim.surface}
+          workspaceId={file.workspaceId}
+        />
+      </DocxReadingPlaceContext>
     </ChatSurfacePresenceContext>,
     container,
   );

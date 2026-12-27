@@ -1,3 +1,7 @@
+import { createContext } from "react";
+
+import { fitWidthZoom } from "@stll/folio-core/paged-layout/fitWidthZoom";
+
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 
 export type DocxReadingPosition = { page: number; fraction: number } | number;
@@ -64,17 +68,48 @@ const requested = (fieldId: string) => {
   );
 };
 
+// A reused editor can already be visible at its previous width. Folio fits
+// that editor on resize and anchors the center. Keep the top anchored across
+// that one scale change, without replaying it on unrelated layout mutations.
+const pendingFitWidth = (root: HTMLElement, first: HTMLElement) => {
+  const pageWidth = Number.parseFloat(first.style.width);
+  if (!(pageWidth > 0)) {
+    return undefined;
+  }
+  const { zoom } = fitWidthZoom({
+    offsetWidth: root.offsetWidth,
+    clientWidth: root.clientWidth,
+    pageWidth,
+    reservedEdge: 0,
+  });
+  const width = first.getBoundingClientRect().width;
+  return zoom !== null && Math.abs(width / pageWidth - zoom) > 0.005
+    ? width
+    : undefined;
+};
+
 /** Folio hides the provisional pages until it has applied the first fit.
  * Wait for that paint, and give any navigation request precedence. */
 export const restoreDocxPosition = (
   container: HTMLElement,
   fieldId: string,
   position: DocxReadingPosition | undefined,
+  fitToWidth = true,
 ) => {
-  if (position === undefined || requested(fieldId)) {
+  if (position === undefined) {
     return undefined;
   }
+  const existing = visibleRoot(container);
+  const first = existing?.querySelector<HTMLElement>(pageSelector);
+  const beforeFit =
+    fitToWidth && existing && first
+      ? pendingFitWidth(existing, first)
+      : undefined;
+  let applied = false;
   const restore = () => {
+    if (requested(fieldId)) {
+      return false;
+    }
     const root = visibleRoot(container);
     if (!root) {
       return false;
@@ -83,13 +118,18 @@ export const restoreDocxPosition = (
     if (!pages || pages.length === 0) {
       return false;
     }
+    if (applied && pages.item(0)?.getBoundingClientRect().width === beforeFit) {
+      return false;
+    }
     let top: number;
     if (typeof position === "number") {
       top = position;
     } else {
       const page = pages.item(position.page);
       if (!page?.matches(pageSelector)) {
-        return false;
+        // A visible layout has all page shells, even when virtualized.
+        root.scrollTop = 0;
+        return true;
       }
       const rect = page.getBoundingClientRect();
       if (rect.height <= 0) {
@@ -103,28 +143,31 @@ export const restoreDocxPosition = (
         position.fraction * rect.height;
     }
     root.scrollTop = Math.max(0, top);
+    if (!applied && beforeFit !== undefined) {
+      applied = true;
+      return false;
+    }
     return true;
   };
   if (restore()) {
     return undefined;
   }
-  const observer = new MutationObserver(() => {
-    if (requested(fieldId) || restore()) {
+  const retry = () => {
+    if (restore()) {
       stop();
     }
-  });
-  const unsubscribe = useInspectorCommandStore.subscribe(() => {
-    if (requested(fieldId)) {
-      stop();
-    }
-  });
+  };
+  const observer = new MutationObserver(retry);
+  const unsubscribe = useInspectorCommandStore.subscribe(retry);
   const stop = () => {
     observer.disconnect();
     unsubscribe();
+    container.removeEventListener("pointerdown", stop, true);
     container.removeEventListener("wheel", stop, true);
     container.removeEventListener("touchstart", stop, true);
     container.removeEventListener("keydown", stop, true);
   };
+  container.addEventListener("pointerdown", stop, true);
   container.addEventListener("wheel", stop, true);
   container.addEventListener("touchstart", stop, true);
   container.addEventListener("keydown", stop, true);
@@ -136,3 +179,48 @@ export const restoreDocxPosition = (
   });
   return stop;
 };
+
+// A host survives both slot moves and replacements of the keyed editor inside
+// the same slot. A successful passage jump ends this opening before the store
+// clears its command. A miss releases the waiting return instead.
+export const createDocxReadingPlace = (container: HTMLElement) => {
+  let field: string | undefined;
+  let fitToWidth = true;
+  let last: DocxReadingPosition | undefined;
+  let stop: (() => void) | undefined;
+  const cancel = () => {
+    stop?.();
+    stop = undefined;
+  };
+  const mounted = () => {
+    cancel();
+    if (field !== undefined) {
+      stop = restoreDocxPosition(container, field, last, fitToWidth);
+    }
+  };
+  return {
+    attach: (
+      fieldId: string,
+      position: DocxReadingPosition | undefined,
+      fit = true,
+    ) => {
+      fitToWidth = fit;
+      field = fieldId;
+      last = position;
+      mounted();
+      return () => {
+        cancel();
+        field = undefined;
+      };
+    },
+    remember: (position: DocxReadingPosition) => {
+      last = position;
+    },
+    mounted,
+    navigated: cancel,
+  };
+};
+
+export const DocxReadingPlaceContext = createContext<ReturnType<
+  typeof createDocxReadingPlace
+> | null>(null);

@@ -7,7 +7,7 @@ import {
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
 
-const { readDocxPosition, restoreDocxPosition } =
+const { createDocxReadingPlace, readDocxPosition, restoreDocxPosition } =
   await import("./docx-reading-position");
 const { useInspectorCommandStore } =
   await import("../inspector/inspector-command-store");
@@ -20,7 +20,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const nextPaint = () =>
+const nextPaint = async () =>
   new Promise<void>((resolve) => {
     requestAnimationFrame(() => resolve());
   });
@@ -75,19 +75,21 @@ test("a return follows the same part of a page through fitting", async () => {
 
 test("a citation supersedes a pending return even if consumed before paint", async () => {
   const { container, root, show } = reader();
-  const stop = restoreDocxPosition(container, "file", {
+  const place = createDocxReadingPlace(container);
+  const stop = place.attach("file", {
     page: 1,
     fraction: 0.25,
   });
   const commands = useInspectorCommandStore.getState();
   commands.requestBlockScroll({ tabId: "file", blockId: "passage" });
+  place.navigated();
   commands.clearPendingBlockScroll(
     useInspectorCommandStore.getState().blockScrollSeq,
   );
   show([400, 300, 450]);
   await nextPaint();
   expect(root.scrollTop).toBe(0);
-  stop?.();
+  stop();
 });
 
 test("another document's request leaves the remembered place available", () => {
@@ -98,4 +100,102 @@ test("another document's request leaves the remembered place available", () => {
     .requestBlockScroll({ tabId: "other", blockId: "passage" });
   restoreDocxPosition(container, "file", { page: 1, fraction: 0.25 });
   expect(root.scrollTop).toBe(495);
+});
+
+test("a shorter document does not jump when it grows again", async () => {
+  const { container, root, show } = reader();
+  show([400]);
+  const stop = restoreDocxPosition(container, "file", {
+    page: 1,
+    fraction: 0.25,
+  });
+  root.scrollTop = 70;
+  show([400, 300, 450]);
+  await nextPaint();
+  expect(root.scrollTop).toBe(70);
+  stop?.();
+});
+
+test("a missing citation falls back to the remembered page", () => {
+  const { container, root, show } = reader();
+  show([400, 300, 450]);
+  const commands = useInspectorCommandStore.getState();
+  commands.requestBlockScroll({ tabId: "file", blockId: "gone" });
+  const stop = restoreDocxPosition(container, "file", {
+    page: 1,
+    fraction: 0.25,
+  });
+  expect(root.scrollTop).toBe(0);
+  commands.clearPendingBlockScroll(
+    useInspectorCommandStore.getState().blockScrollSeq,
+  );
+  expect(root.scrollTop).toBe(495);
+  stop?.();
+});
+
+test("replacing the editor in the same slot keeps the latest page", async () => {
+  const { container, root, show } = reader();
+  const place = createDocxReadingPlace(container);
+  const release = place.attach("file", undefined);
+  show([800, 600, 900]);
+  root.scrollTop = 970;
+  const latest = readDocxPosition(container);
+  if (latest !== undefined) {
+    place.remember(latest);
+  }
+  root.replaceChildren();
+  root.scrollTop = 0;
+  place.mounted();
+  show([400, 300, 450]);
+  await nextPaint();
+  expect(root.scrollTop).toBe(495);
+  release();
+});
+
+test("direct input cancels a return before layout", async () => {
+  const { container, root, show } = reader();
+  const stop = restoreDocxPosition(container, "file", {
+    page: 1,
+    fraction: 0.25,
+  });
+  root.dispatchEvent(new Event("wheel", { bubbles: true }));
+  show([400, 300, 450]);
+  await nextPaint();
+  expect(root.scrollTop).toBe(0);
+  stop?.();
+});
+
+test("a reused editor keeps its place through a narrower fit", async () => {
+  const { container, root, show } = reader();
+  Object.defineProperties(root, {
+    offsetWidth: { value: 216 },
+    clientWidth: { value: 216 },
+  });
+  show([800, 600, 900]);
+  const first = root.querySelector<HTMLElement>(".layout-page");
+  if (!first) {
+    throw new Error("Missing page");
+  }
+  first.style.width = "400px";
+  const stop = restoreDocxPosition(container, "file", {
+    page: 1,
+    fraction: 0.25,
+  });
+  expect(root.scrollTop).toBe(970);
+  // Folio applies a centered zoom anchor in the layout effect of the new fit.
+  show([400, 300, 450]);
+  const fitted = root.querySelector<HTMLElement>(".layout-page");
+  if (!fitted) {
+    throw new Error("Missing fitted page");
+  }
+  fitted.getBoundingClientRect = () =>
+    new DOMRect(0, 110 - root.scrollTop, 200, 400);
+  root.scrollTop = 370;
+  await nextPaint();
+  expect(root.scrollTop).toBe(495);
+  root.scrollTop = 60;
+  show([800, 600, 900]);
+  await nextPaint();
+  expect(root.scrollTop).toBe(60);
+  stop?.();
 });
