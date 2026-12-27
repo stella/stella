@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 
@@ -124,11 +125,11 @@ if (!databaseUrl || !runPostgres) {
               .values(peers.map((id) => ({ ...phase, userId: id })));
             const summary = {
               type: "activity",
-              scope: "visible_matters",
               moreMatters: false,
             } as const;
             const personal = {
               ...summary,
+              scope: "visible_matters" as const,
               audience: "self" as const,
               uses: 3,
               purposes: [{ purpose: "chat" as const, uses: 3 }],
@@ -136,6 +137,7 @@ if (!databaseUrl || !runPostgres) {
             };
             const aggregate = {
               ...summary,
+              scope: "shared_matters",
               audience: "organization",
               contributors: 5,
             } as const;
@@ -151,10 +153,7 @@ if (!databaseUrl || !runPostgres) {
               matters: [{ name: "Appeal", uses: 7 }],
             });
             expect(await readMonthlyActivity(tx, visible)).toEqual({
-              ...aggregate,
-              uses: 8,
-              purposes: [{ purpose: "chat", uses: 8 }],
-              matters: [],
+              type: "withheld",
             });
             expect(
               await readMonthlyActivity(tx, {
@@ -198,7 +197,7 @@ if (!databaseUrl || !runPostgres) {
                 ...visible,
                 today: Temporal.PlainDate.from("2026-03-15"),
               }),
-            ).toEqual({ ...closed, matters: [] });
+            ).toEqual({ type: "withheld" });
             expect(
               await readMonthlyActivity(tx, {
                 ...visible,
@@ -301,6 +300,150 @@ if (!databaseUrl || !runPostgres) {
                 },
               ],
             });
+            expect(await readMonthlyModels(tx, firm)).toEqual({
+              type: "withheld",
+            });
+            const may = {
+              ...firm,
+              month: Temporal.PlainYearMonth.from("2026-05"),
+              today: Temporal.PlainDate.from("2026-06-01"),
+            };
+            const mayCalls = [userId, ...peers].map((id) => ({
+              ...measured,
+              userId: id,
+              createdAt: new Date("2026-05-04T00:00:00Z"),
+            }));
+            expect(await readMonthlyModels(tx, may)).toEqual({
+              type: "withheld",
+            });
+            const restricted = createSafeId<"workspace">();
+            await tx.insert(workspaces).values({
+              id: restricted,
+              organizationId,
+              name: "Archive",
+              reference: "R1",
+              visibility: "admins_and_assigned",
+            });
+            const shared = extra.map(({ id }) => id);
+            const first = shared.at(0);
+            if (!first) {
+              panic("Missing shared matter fixture");
+            }
+            await tx.insert(usageEvents).values([
+              ...mayCalls,
+              ...mayCalls.map((call) => ({ ...call, isByok: true })),
+              ...mayCalls.map((call) => ({
+                ...call,
+                workspaceId: restricted,
+                modelId: "other",
+              })),
+              {
+                ...measured,
+                workspaceId: first,
+                createdAt: new Date("2026-05-04T00:00:00Z"),
+              },
+            ]);
+            const allowed = {
+              type: "recorded",
+              partial: false,
+              rows: [
+                {
+                  ...model,
+                  tokens: { type: "reported", total: "750" },
+                  cost: { type: "included" },
+                },
+                {
+                  ...model,
+                  tokens: { type: "reported", total: "750" },
+                  cost: { type: "estimated", usd: "0.62500" },
+                },
+              ],
+            } as const;
+            // Each pair of month and matter selections must give the same
+            // safe projection, even for an administrator with extra grants.
+            for (const today of ["2026-05-15", "2026-05-30", "2026-06-01"]) {
+              for (const additional of [[], [first]]) {
+                const reader = {
+                  ...may,
+                  today: Temporal.PlainDate.from(today),
+                  activeWorkspaceIds: [base, ...additional],
+                };
+                const extraAccess = {
+                  ...reader,
+                  activeWorkspaceIds: [
+                    ...reader.activeWorkspaceIds,
+                    restricted,
+                  ],
+                };
+                const models = await readMonthlyModels(tx, reader);
+                const activity = await readMonthlyActivity(tx, reader);
+                expect(await readMonthlyModels(tx, extraAccess)).toEqual(
+                  models,
+                );
+                expect(await readMonthlyActivity(tx, extraAccess)).toEqual(
+                  activity,
+                );
+                if (today === "2026-06-01" && additional.length === 0) {
+                  expect(models).toMatchObject(allowed);
+                  expect(activity).toMatchObject({
+                    type: "activity",
+                    uses: 10,
+                    contributors: 5,
+                  });
+                } else {
+                  expect(models).toEqual({ type: "withheld" });
+                  expect(activity).toEqual({ type: "withheld" });
+                }
+              }
+            }
+            await tx.insert(usageEvents).values([
+              ...mayCalls.map((call) => ({
+                ...call,
+                actionType: "case_law" as const,
+              })),
+              ...mayCalls.map((call) => ({ ...call, workspaceId: first })),
+              {
+                ...measured,
+                workspaceId: first,
+                actionType: "case_law",
+                createdAt: new Date("2026-05-04T00:00:00Z"),
+              },
+            ]);
+            expect(await readMonthlyActivity(tx, may)).toMatchObject({
+              purposes: [
+                { purpose: "case_law", uses: 5 },
+                { purpose: "chat", uses: 10 },
+              ],
+            });
+            expect(
+              await readMonthlyActivity(tx, {
+                ...may,
+                activeWorkspaceIds: [base, first],
+              }),
+            ).toMatchObject({ type: "activity", uses: 22, purposes: [] });
+            const across = mayCalls.map((call) => ({
+              ...call,
+              actionKind: "chat" as const,
+              logicalPhaseId: "across",
+            }));
+            await tx
+              .insert(usageEvents)
+              .values([
+                ...across,
+                ...across.map((call) => ({ ...call, workspaceId: first })),
+              ]);
+            expect(
+              await readMonthlyActivity(tx, {
+                ...may,
+                activeWorkspaceIds: [base, first],
+              }),
+            ).toEqual({ type: "withheld" });
+            await tx.insert(usageEvents).values(
+              Array.from({ length: 101 }, (_, i) => ({
+                ...measured,
+                modelId: `model-${i}`,
+              })),
+            );
             expect(await readMonthlyModels(tx, firm)).toEqual({
               type: "withheld",
             });

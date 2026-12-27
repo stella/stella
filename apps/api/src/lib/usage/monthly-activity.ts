@@ -1,12 +1,11 @@
 import { count, countDistinct, sql } from "drizzle-orm";
 
-import { Temporal } from "@stll/time";
-
 import { USAGE_ACTION_TYPES, usageEvents, workspaces } from "@/api/db/schema";
 import type { UsageActionType } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { LIMITS } from "@/api/lib/limits";
 import {
+  isOpenFirmMonth,
   MIN_CONTRIBUTORS,
   visibleActivity,
 } from "@/api/lib/usage/visible-activity";
@@ -52,15 +51,22 @@ export const monthlyActivityQuery = (
       name: actions.name,
       purpose: actions.purpose,
       uses: count(),
+      singleMatterUses: count(actions.matter),
       contributors: countDistinct(actions.contributor),
+      // Include matter/purpose intersections in the minimum before limiting
+      // the result. Those rows are never part of the public breakdown.
+      smallest:
+        sql<number>`min(count(distinct ${actions.contributor})) over ()`.mapWith(
+          Number,
+        ),
     })
     .from(actions)
     .groupBy(
-      sql`grouping sets ((${actions.purpose}), (), (${actions.matter}, ${actions.name}))`,
+      sql`grouping sets ((${actions.purpose}), (), (${actions.matter}, ${actions.name}), (${actions.matter}, ${actions.purpose}))`,
     )
     .orderBy(
       byMatter,
-      actions.purpose,
+      sql`${actions.purpose} asc nulls first`,
       audience.type === "organization"
         ? sql`${countDistinct(actions.contributor)} >= ${MIN_CONTRIBUTORS}`
         : sql`false::boolean`,
@@ -75,55 +81,55 @@ export const readMonthlyActivity = async (
   reader: ActivityReader,
 ) => {
   const { audience } = reader;
+  if (isOpenFirmMonth(reader)) {
+    return { type: "withheld" } as const;
+  }
   const rows = await monthlyActivityQuery(tx, reader);
   const total = rows.find((row) => !row.byMatter && row.purpose === null);
   if (
     !total ||
-    (audience.type === "organization" && total.contributors < MIN_CONTRIBUTORS)
+    (audience.type === "organization" &&
+      (total.contributors < MIN_CONTRIBUTORS ||
+        total.singleMatterUses !== total.uses))
   ) {
     return { type: "withheld" } as const;
   }
-  const purposes = rows.flatMap(({ purpose, uses, contributors }) =>
-    purpose === null ? [] : [{ purpose, uses, contributors }],
+  const purposes = rows.flatMap(({ byMatter, purpose, uses }) =>
+    byMatter || purpose === null ? [] : [{ purpose, uses }],
   );
   // A single omitted category could be reconstructed by subtracting the rest.
   const combine =
-    audience.type === "organization" &&
-    purposes.some((row) => row.contributors < MIN_CONTRIBUTORS);
-  const matters = rows.filter((row) => row.byMatter);
-  // Inspect the smallest cohort first, including mixed phases, before
+    audience.type === "organization" && total.smallest < MIN_CONTRIBUTORS;
+  const matters = rows.filter((row) => row.byMatter && row.purpose === null);
+  // Inspect the smallest cohort first before
   // releasing any count that could be subtracted from the monthly total.
-  const showMatters =
-    audience.type === "self" ||
-    (Temporal.PlainYearMonth.compare(
-      reader.month,
-      reader.today.toPlainYearMonth(),
-    ) < 0 &&
-      matters.every((row) => row.contributors >= MIN_CONTRIBUTORS));
-  const named = showMatters
-    ? matters.flatMap(({ name, uses }) =>
-        name === null ? [] : [{ name, uses }],
-      )
-    : [];
+  if (
+    audience.type === "organization" &&
+    matters.some((row) => row.contributors < MIN_CONTRIBUTORS)
+  ) {
+    return { type: "withheld" } as const;
+  }
+  const named = matters.flatMap(({ name, uses }) =>
+    name === null ? [] : [{ name, uses }],
+  );
   const page = named.slice(0, LIMITS.matterActivityPageSizeMax);
   const summary = {
     type: "activity",
-    scope: "visible_matters",
     moreMatters: named.length > page.length,
     uses: total.uses,
-    purposes: combine
-      ? []
-      : purposes.map(({ purpose, uses }) => ({ purpose, uses })),
+    purposes: combine ? [] : purposes,
   } as const;
   if (audience.type === "self") {
     return {
       ...summary,
+      scope: "visible_matters",
       audience: "self",
       matters: page.map(({ name }) => ({ name })),
     } as const;
   }
   return {
     ...summary,
+    scope: "shared_matters",
     audience: "organization",
     contributors: total.contributors,
     matters: page,

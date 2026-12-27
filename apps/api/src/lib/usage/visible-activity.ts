@@ -18,6 +18,13 @@ export type ActivityReader = {
 
 export const MIN_CONTRIBUTORS = 5;
 
+export const isOpenFirmMonth = (reader: ActivityReader) =>
+  reader.audience.type === "organization" &&
+  Temporal.PlainYearMonth.compare(
+    reader.month,
+    reader.today.toPlainYearMonth(),
+  ) >= 0;
+
 /** Apply the matter boundary before counting, including in the headline total. */
 export const visibleActivity = ({
   organizationId,
@@ -37,6 +44,10 @@ export const visibleActivity = ({
       eq(workspaces.organizationId, organizationId),
       eq(workspaces.id, events.workspaceId),
       ne(workspaces.status, WORKSPACE_STATUS.deleting),
+      // Use the common firm scope even for administrators with extra grants.
+      audience.type === "organization"
+        ? eq(workspaces.visibility, "all_members")
+        : undefined,
     ),
 
     where: and(
