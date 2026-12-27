@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import {
   mkdirSync,
@@ -13,7 +13,11 @@ import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { restrictApiTestFiles } from "../apps/api/scripts/test-file-shards";
+import {
+  restrictApiTestFiles,
+  selectApiTestFiles,
+} from "../apps/api/scripts/test-file-shards";
+import { loadTestDurationWeights } from "../apps/api/scripts/test-timings";
 import {
   allApiTests,
   buildImportGraph,
@@ -31,6 +35,10 @@ import {
 import { PLAN_SELECTION_LIMITS } from "./plan-output-codec";
 import { workflowJobSteps } from "./workflow-steps";
 
+afterEach(() => {
+  mock.restore();
+});
+
 const selected = () => ({
   mode: "selected" as const,
   files: ["src/a.test.ts", "src/b.test.ts"],
@@ -45,7 +53,10 @@ const matrixShards = (plan: ReturnType<typeof planCiApiTests>) => {
   return plan.matrix.shard;
 };
 
-test("a selection without its generated sources or durations runs every API test", () => {
+const MISSING_DURATIONS =
+  "::warning::API test durations are missing; sizing shards by the number of files.";
+
+test("a plan without generated sources runs every API test, one without durations keeps its selection", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "api-plan-inputs-"));
   try {
     const file = (name: string, contents: string) => {
@@ -90,26 +101,96 @@ test("a selection without its generated sources or durations runs every API test
       files: ["src/a.test.ts"],
       shards: 1,
     });
-    for (const [durationPath, ready] of [
-      [recorded, false],
-      [undefined, true],
-      ["", true],
-      [path.join(directory, "absent.json"), true],
-      [file("broken.json", "{"), true],
-      [file("empty.json", "{}"), true],
-    ] as const) {
-      const { impact, ...rest } = plan(durationPath, ready);
-      expect(impact, String(durationPath)).toEqual({
-        mode: "all",
-        files: [],
-        shards: 12,
-      });
-      expect(rest.type).toBe("run");
+    const { impact, ...rest } = plan(recorded, false);
+    expect(impact).toEqual({ mode: "all", files: [], shards: 12 });
+    expect(rest.type).toBe("run");
+    const log = spyOn(console, "log").mockImplementation(() => undefined);
+    const warnings = () =>
+      log.mock.calls.flat().filter((line) => line === MISSING_DURATIONS);
+    expect(plan(recorded, true).impact.mode).toBe("selected");
+    expect(warnings()).toEqual([]);
+    for (const durationPath of [
+      undefined,
+      "",
+      path.join(directory, "absent.json"),
+      file("broken.json", "{"),
+      file("invalid.json", '{"src/a.test.ts":{"seconds":"2"}}'),
+      file("empty.json", "{}"),
+    ]) {
+      log.mockClear();
+      expect(plan(durationPath, true), String(durationPath)).toEqual(
+        plan(recorded, true),
+      );
+      expect(warnings(), String(durationPath)).toEqual([MISSING_DURATIONS]);
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+const HANDLER = "apps/api/src/handler.ts";
+
+test.each([
+  { selection: "known", durations: "missing", mode: "selected" },
+  { selection: "unknown", durations: "recorded", mode: "all" },
+  { selection: "unknown", durations: "missing", mode: "all" },
+] as const)(
+  "a selection that is $selection with durations $durations runs $mode",
+  ({ selection, durations, mode }) => {
+    const unknown = [
+      { reason: "unreadable diff", changed: [HANDLER], scopeUnknown: true },
+      { reason: "deleted file", changed: ["apps/api/src/deleted.ts"] },
+      {
+        reason: "unparsable file",
+        changed: [HANDLER],
+        text: "export const = ;",
+      },
+      {
+        reason: "missing import",
+        changed: [HANDLER],
+        text: 'import "./none";',
+      },
+      {
+        reason: "missing import in an unchanged file",
+        changed: [HANDLER],
+        file: "apps/api/src/unchanged.test.ts",
+        text: 'import "./none";',
+      },
+    ];
+    const cases =
+      selection === "unknown"
+        ? unknown
+        : [{ reason: "readable diff", changed: [HANDLER] }];
+    for (const { reason, changed, ...given } of cases) {
+      withRepository((root, write) => {
+        write(
+          "recorded.json",
+          '{"src/handler.test.ts":{"seconds":2,"source":"measured"}}',
+        );
+        if ("text" in given) {
+          write("file" in given ? given.file : HANDLER, given.text);
+        }
+        const { impact } = planCiApiTests({
+          event: "pull_request",
+          scopeUnknown: "scopeUnknown" in given,
+          testJobs: FULL_TEST_JOB_SHARDS,
+          select: () =>
+            selectCiApiTests({
+              changed,
+              durationPath: path.join(root, `${durations}.json`),
+              root,
+              runtimeSourcesReady: true,
+            }),
+        });
+        expect(impact, reason).toEqual(
+          mode === "all"
+            ? allApiTests()
+            : { mode, files: ["src/handler.test.ts"], shards: 1 },
+        );
+      });
+    }
+  },
+);
 
 // A planner that starts before its inputs exist still answers: without the
 // durations every file weighs the same, without the generated sources every
@@ -178,7 +259,7 @@ const RECORDED_SECONDS = {
   "src/stored-parts-send-mode.test.ts": 132,
 };
 
-test("recorded seconds size the shards, and a selection without any is spread widest", () => {
+test("recorded seconds size the shards, and without any the number of files does", () => {
   withRepository((root, write) => {
     for (const file of Object.keys(RECORDED_SECONDS)) {
       write(`apps/api/${file}`, 'import "./handler";');
@@ -194,16 +275,71 @@ test("recorded seconds size the shards, and a selection without any is spread wi
         ),
       ),
     );
-    const shards = (durations: string) =>
+    const select = (durations: string) =>
       selectApiTestImpact({
         root,
         changed: ["apps/api/src/handler.ts"],
         durationPath: durations && path.join(root, durations),
-      }).shards;
+      });
+    const recorded = select("durations.json");
     // 2719 seconds.
-    expect(shards("durations.json")).toBe(3);
-    for (const unmeasured of ["", "missing.json"]) {
-      expect(shards(unmeasured)).toBe(12);
+    expect(recorded.shards).toBe(3);
+    write("empty.json", "{}");
+    write("broken.json", "{");
+    let written = recorded.files.length;
+    for (const [files, shards] of [
+      [21, 3],
+      [30, 3],
+      [31, 4],
+      [150, 12],
+    ] as const) {
+      for (; written < files; written++) {
+        write(`apps/api/src/more-${written}.test.ts`, 'import "./handler";');
+      }
+      const { files: measured } = select("durations.json");
+      expect(measured).toHaveLength(files);
+      for (const unmeasured of [
+        "",
+        "missing.json",
+        "empty.json",
+        "broken.json",
+      ]) {
+        const name = `${files} files, ${unmeasured}`;
+        const impact = select(unmeasured);
+        expect(impact, name).toEqual({
+          mode: "selected",
+          files: measured,
+          shards,
+        });
+        // What the planned jobs run, chosen the way the runner chooses it.
+        const suite = restrictApiTestFiles(
+          [...measured, "src/unrelated.test.ts"],
+          serializeApiTestFilesOutput(impact.files),
+        );
+        const durations = loadTestDurationWeights({
+          files: suite,
+          path: unmeasured && path.join(root, unmeasured),
+          notice: () => undefined,
+        });
+        const run = matrixShards(
+          planCiApiTests({
+            event: "pull_request",
+            scopeUnknown: false,
+            testJobs: FULL_TEST_JOB_SHARDS,
+            select: () => impact,
+          }),
+        )
+          .filter((shard) => shard.startsWith("api-"))
+          .flatMap(
+            (shard) =>
+              selectApiTestFiles({
+                files: suite,
+                durations,
+                shardValue: `${shard.slice("api-".length)}/${impact.shards}`,
+              }).testPaths,
+          );
+        expect(run.toSorted(), name).toEqual(measured.toSorted());
+      }
     }
   });
 });

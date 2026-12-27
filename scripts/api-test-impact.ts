@@ -34,6 +34,12 @@ const MAX_SHARDS = API_TEST_SHARD_IDS.length;
  * shard spends minutes on its setup, so smaller shards mostly add setup.
  */
 export const API_SHARD_SECONDS = 1200;
+/**
+ * Files one selected shard may carry when none has a recorded duration. The
+ * ten slowest files together record about 1700 seconds, so no choice of files
+ * makes a shard much longer than a full run's.
+ */
+const UNMEASURED_FILES_PER_SHARD = 10;
 const MODULE_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 
 // Test runner entrypoints whose transitive import closure must widen the full
@@ -1052,10 +1058,10 @@ const selectedShardCount = (
     0,
   );
   // Without one measurement the weights only compare files: their sum says
-  // nothing about time, so the work is spread as far as it goes.
+  // nothing about time, so the number of files sizes the shards.
   const wanted =
     Object.keys(measured).length === 0
-      ? MAX_SHARDS
+      ? Math.ceil(files.length / UNMEASURED_FILES_PER_SHARD)
       : Math.max(1, Math.ceil(seconds / API_SHARD_SECONDS));
   const shards = Math.min(MAX_SHARDS, files.length, wanted);
   partitionTestFiles({ files, durations, count: shards }); // Validate measurements before publishing a plan.
