@@ -12,7 +12,15 @@ import {
   NOTIFICATION_MUTE_STATE,
 } from "@stll/api-contract/notifications";
 import { Button } from "@stll/ui/button";
-import { Separator } from "@stll/ui/separator";
+import {
+  LIST_ITEM_MEDIA_SIZE,
+  ListItem,
+  ListItemContent,
+  ListItemMedia,
+  listPlace,
+  ListSurface,
+} from "@stll/ui/list";
+import type { ListPlace } from "@stll/ui/list";
 import { Text } from "@stll/ui/text";
 
 import { EmptyCard } from "@/components/empty-state-screen";
@@ -179,7 +187,7 @@ export const LoadedNotifications = ({
           tintColor={colors.muted}
         />
       }
-      renderItem={({ item }) => (
+      renderItem={({ index, item }) => (
         <NotificationRow
           loadedAt={loadedAt}
           notification={item}
@@ -189,6 +197,7 @@ export const LoadedNotifications = ({
               markNotificationRead({ fetch, notificationId: item.id, source }),
             );
           }}
+          place={listPlace(index, timeline.items.length)}
           source={source}
         />
       )}
@@ -205,11 +214,13 @@ const NotificationRow = ({
   loadedAt,
   notification,
   onRead,
+  place,
   source,
 }: {
   loadedAt: number;
   notification: NotificationSummary;
   onRead: () => void;
+  place: ListPlace;
   source: AccessTokenSource;
 }) => {
   const t = useTranslations("notifications");
@@ -238,55 +249,67 @@ const NotificationRow = ({
   );
 
   return (
-    <View>
+    <ListSurface place={place}>
       <View className="flex-row items-center">
-        <Button
-          className="flex-1"
-          accessibilityValue={unread ? { text: chat("unread") } : undefined}
-          disabled={href === null && !unread}
-          onPress={() => {
-            if (unread) {
-              onRead();
+        <View className="flex-1">
+          <ListItem
+            accessibilityValue={unread ? { text: chat("unread") } : undefined}
+            disabled={href === null && !unread}
+            media={
+              typeof actor === "string" ? (
+                <UserAvatar
+                  size={LIST_ITEM_MEDIA_SIZE}
+                  user={{ email: null, image: null, name: actor }}
+                />
+              ) : (
+                <ListItemMedia>
+                  <BellIcon color={ui.mutedForeground} size={16} />
+                </ListItemMedia>
+              )
             }
-            if (href !== null) {
-              router.push(href);
-            }
-          }}
-          size="row"
-          variant="ghost"
-        >
-          <View className="flex-1 flex-row items-start gap-3">
-            {typeof actor === "string" ? (
-              <UserAvatar user={{ email: null, image: null, name: actor }} />
-            ) : (
-              <View className="bg-muted size-7 items-center justify-center rounded-full">
-                <BellIcon color={ui.mutedForeground} size={15} />
-              </View>
-            )}
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text
-                className={unread ? "font-medium" : ""}
-                numberOfLines={name === null ? 3 : 2}
-              >
-                {name ?? message ?? t("title")}
-              </Text>
-              {detail === null ? null : <Text variant="caption">{detail}</Text>}
-            </View>
-            <View className="items-end gap-0.5">
-              <View className="flex-row items-center gap-1.5">
-                <Text variant="caption">{when}</Text>
-                {unread ? (
-                  <View className="bg-info size-2 rounded-full" />
-                ) : null}
-              </View>
-              {unreadEventCount > 1 ? (
-                <Text variant="caption">
-                  {t("newCount", { count: unreadEventCount })}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-        </Button>
+            onPress={() => {
+              if (unread) {
+                onRead();
+              }
+              if (href !== null) {
+                router.push(href);
+              }
+            }}
+          >
+            <ListItemContent
+              description={
+                detail === null ? undefined : (
+                  <Text variant="caption">{detail}</Text>
+                )
+              }
+              title={
+                <View className="flex-row items-center gap-1.5">
+                  {unread ? (
+                    <View className="bg-info size-2 rounded-full" />
+                  ) : null}
+                  <View className="flex-1">
+                    <Text
+                      numberOfLines={name === null ? 3 : 2}
+                      variant="rowTitle"
+                    >
+                      {name ?? message ?? t("title")}
+                    </Text>
+                  </View>
+                </View>
+              }
+              trailing={
+                <View className="items-end">
+                  <Text variant="caption">{when}</Text>
+                  {unreadEventCount > 1 ? (
+                    <Text variant="caption">
+                      {t("newCount", { count: unreadEventCount })}
+                    </Text>
+                  ) : null}
+                </View>
+              }
+            />
+          </ListItem>
+        </View>
         <NotificationMute
           notification={notification}
           onMute={setMuteState}
@@ -294,8 +317,7 @@ const NotificationRow = ({
         />
       </View>
       <WriteFailureNotice failure={failure} message={mute("failed")} />
-      <Separator />
-    </View>
+    </ListSurface>
   );
 };
 
