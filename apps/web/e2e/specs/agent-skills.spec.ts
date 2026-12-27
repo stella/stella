@@ -8,7 +8,7 @@ import {
 
 import { GUIDE_ANCHORS } from "../../src/features/guides/guide-anchors";
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiDelete, apiGet, apiStatus } from "../helpers/api";
+import { apiDelete, apiGet, apiPost, apiStatus } from "../helpers/api";
 import { readOrganizationSession, test } from "../helpers/member-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSkillText } from "../helpers/skill-page";
@@ -564,3 +564,88 @@ test(
     }
   },
 );
+
+test("reviewing a file preserves the chosen recipient until the author shares", async ({
+  page,
+  request,
+  member: { api: memberApi },
+}) => {
+  const { user: colleague } = await readOrganizationSession(memberApi);
+  const { id } = await apiPost<{ id: string }>(request, "/skills", {
+    name: `Lease terms ${randomUUID().slice(0, 8)}`,
+    description: "Check the end date.",
+    body: "Apply references/terms.md to the lease.",
+    scope: "private",
+  });
+  const skill = `/skills/${id}`;
+  const file = "references/terms.md";
+  try {
+    const draft = async () =>
+      await apiGet<SkillPayload>(request, `${skill}?state=draft`);
+    await apiPost(request, `${skill}/resources`, {
+      path: file,
+      content: "Read the dates. <!-- sample note -->",
+      expectedCopyVersion: (await draft()).copyVersion,
+    });
+    await apiPost(request, `${skill}/publish`, {
+      expectedCopyVersion: (await draft()).copyVersion,
+    });
+    await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
+    const share = { name: "Share", exact: true };
+    const dialog = page.getByRole("dialog");
+    const openShare = async () => {
+      await openSkillSettings(page);
+      await page.getByRole("button", share).click();
+      await expect(dialog).toContainText(file);
+    };
+    await openShare();
+    const people = dialog.getByRole("combobox", {
+      name: "Add people or groups",
+    });
+    await people.fill(colleague.email);
+    await expect(
+      page.getByRole("option", {
+        name: new RegExp(escapeRegExp(colleague.email), "u"),
+      }),
+    ).toBeVisible();
+    await people.press("ArrowDown");
+    await people.press("Enter");
+    const level = dialog.getByRole("button", {
+      name: colleague.name,
+      exact: true,
+    });
+    await expect(level).toContainText("Can see");
+    await level.click();
+    await page.getByRole("menuitemradio", { name: /Can edit/u }).click();
+    await expect(level).toContainText("Can edit");
+    await expect(dialog.getByRole("button", share)).toBeDisabled();
+    const review = dialog.getByRole("button", { name: "Review", exact: true });
+    await review.click();
+    await dialog.getByRole("button", { name: "Edit the skill first" }).click();
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("file"))
+      .toBe(file);
+    expect(await apiStatus(memberApi, skill)).toBe(404);
+    await openShare();
+    await expect(level).toContainText("Can edit");
+    await review.click();
+    await dialog
+      .getByRole("button", { name: "Share as it is", exact: true })
+      .click();
+    await dialog.getByRole("button", share).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await apiGet<SkillPayload>(memberApi, skill)).toMatchObject({
+      id,
+      scope: "team",
+      editAccess: "content",
+      resources: expect.arrayContaining([
+        expect.objectContaining({
+          path: file,
+          content: "Read the dates. <!-- sample note -->",
+        }),
+      ]),
+    });
+  } finally {
+    await apiDelete(request, skill);
+  }
+});

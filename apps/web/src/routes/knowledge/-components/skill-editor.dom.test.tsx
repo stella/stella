@@ -1164,6 +1164,28 @@ test("an unbound private skill is used in all matters by its author alone", asyn
   ).toBeTruthy();
 });
 
+test("only managers see Share on their published private skill", async () => {
+  const { client } = mount();
+  await openSettings();
+  const share = { name: messages.chat.share.action, exact: true };
+  expect(screen.queryByRole("button", share)).toBeNull();
+  act(() => {
+    client.setQueryData(roleOptions.queryKey, "owner");
+  });
+  expect(await screen.findByRole("button", share)).toBeDefined();
+});
+test("an unpublished skill offers no Share action even to its manager", async () => {
+  const { client } = mount({ publication: "unpublished" });
+  client.setQueryData(roleOptions.queryKey, "owner");
+  await openSettings();
+  expect(
+    screen.queryByRole("button", {
+      name: messages.chat.share.action,
+      exact: true,
+    }),
+  ).toBeNull();
+});
+
 test("a skill bound to a matter names that matter", async () => {
   mount({
     binding: { boundClientId: null, boundWorkspaceId: BOUND_MATTER_ID },
@@ -1181,6 +1203,9 @@ test("a shared skill of one matter says who can use it, not the whole firm", asy
   expect(await screen.findByText(overview.audienceMatter)).toBeTruthy();
   await openSettings();
   expect(screen.getByText(settingsPage.whoMatter)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: messages.common.whoHasAccess }),
+  ).toBeDefined();
   expect(screen.queryByText(settingsPage.whoTeam)).toBeNull();
 });
 

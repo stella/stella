@@ -34,7 +34,12 @@ type SkillSettingsPanelProps = {
   /** The field for the skill's name. */
   name: ReactNode;
   /** What its icon is suggested from. */
-  skill: { description: string; name: string };
+  skill: {
+    description: string;
+    name: string;
+    publication: "published" | "unpublished";
+    draft: unknown;
+  };
   onChangeCommand: (value: string) => void;
   onChangeIcon: (next: SkillIconName) => void;
   onChangeInvocation: (next: SkillInvocation) => void;
@@ -171,7 +176,8 @@ export const SkillSettingsPanel = ({
             />
           </SettingsRow>
         </SettingsSection>
-        {state === "published" &&
+        {skill.publication === "published" &&
+          (state === "published" || skill.draft === null) &&
           (scope === "team" || canEditContent) &&
           sharing}
         <SettingsSection>
