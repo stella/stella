@@ -39,7 +39,11 @@ import {
 } from "@/api/lib/load/request-time-limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { type DocumentPrompt, documentPrompt } from "@/api/lib/prompt-safety";
+import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+} from "@/api/lib/prompt-safety";
 import {
   headObject,
   readTenantS3ArrayBuffer,
@@ -106,7 +110,7 @@ Field notes:
 - contactType: "person" for an individual outorgante, "organization" for a company outorgante.`;
 
 const buildPrompt = (documentText: string): DocumentPrompt =>
-  documentPrompt`Document (procuração):\n${documentText}`;
+  documentPrompt`Document (procuração, JSON string):\n${documentJson(documentText)}`;
 
 const config = {
   effect: "write",

@@ -156,10 +156,7 @@ export const buildBilingualDocumentRequest = (
   context: BilingualAIDocumentContext,
   task: ModelTask,
   request: DocumentPrompt,
-): {
-  caching: ReturnType<typeof resolveCaching>;
-  messages: DocumentMessages;
-} => {
+) => {
   const caching = resolveCaching({
     promptCachingEnabled: context.promptCachingEnabled,
     task,
@@ -179,7 +176,7 @@ export const buildBilingualDocumentRequest = (
           { type: "text", content: request },
         ],
       },
-    ],
+    ] satisfies DocumentMessages,
   };
 };
 

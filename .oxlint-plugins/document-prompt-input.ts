@@ -50,7 +50,8 @@ export default {
               !node.properties.some(
                 (entry) =>
                   entry.type === "Property" &&
-                  getPropertyName(entry.key) === "system",
+                  (getPropertyName(entry.key) === "system" ||
+                    getPropertyName(entry.key) === "systemSafe"),
               )
             ) {
               return;

@@ -2909,6 +2909,7 @@ const config = {
         "apps/api/src/handlers/clauses/rewrite.ts",
         "apps/api/src/handlers/contacts/extract-procuracao.ts",
         "apps/api/src/handlers/entities/placements/suggest.ts",
+        "apps/api/src/handlers/legal-reader/answers/stream.ts",
         "apps/api/src/handlers/templates/prefill.ts",
         "apps/api/src/lib/ai-change-summary.ts",
         "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",

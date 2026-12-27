@@ -45,7 +45,11 @@ import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
-import { type DocumentPrompt, documentPrompt } from "@/api/lib/prompt-safety";
+import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+} from "@/api/lib/prompt-safety";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { parsePickedEntityIdsJson } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -98,16 +102,12 @@ const SYSTEM_PROMPT =
 const buildPrompt = (
   targets: readonly PrefillTarget[],
   sources: readonly PrefillSource[],
-): DocumentPrompt => {
-  const sourceBlocks = sources
-    .map((source) => `--- Source: ${source.label} ---\n${source.text}`)
-    .join("\n\n");
-  return documentPrompt`Fields to prefill (answer by id):
+): DocumentPrompt =>
+  documentPrompt`Fields to prefill (answer by id):
 ${renderPrefillTargets(targets)}
 
-Sources:
-${sourceBlocks}`;
-};
+Sources (JSON array, copy decoded values):
+${documentJson(sources.map(({ label, text }) => ({ label, text })))}`;
 
 type PrefillSource = { label: string; text: string };
 

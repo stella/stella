@@ -260,11 +260,9 @@ export const answerBlind = async (
             {
               id: Bun.randomUUIDv7(),
               role: "user",
-              parts: [
-                { type: "text", content: packet satisfies DocumentPrompt },
-              ],
+              parts: [{ type: "text", content: packet }],
             },
-          ],
+          ] satisfies DocumentMessages,
           tenantWorkspaceIds: [deps.actor.workspaceId],
           tools:
             skill === null

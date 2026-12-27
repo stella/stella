@@ -48,7 +48,7 @@ export const LIST_POINTS_PROMPT = [
 ].join("\n");
 
 export const outcomeText = (outcome: string): DocumentPrompt =>
-  documentPrompt`Outcome:\n${outcome}`;
+  documentPrompt`Outcome (JSON string, quote decoded text):\n${documentJson(outcome)}`;
 
 export const MATCHING_PROMPT = [
   "Compare legal answers with the document the matter ended in.",
@@ -77,7 +77,7 @@ export const matchingText = ({
   outcome: string;
   points: readonly SkillBlindTestPoint[];
 }): DocumentPrompt =>
-  documentPrompt`Outcome:\n${outcome}
+  documentPrompt`Outcome (JSON string, quote decoded text):\n${documentJson(outcome)}
 Points:\n${pointLines(points)}
 Answers:\n${documentJson(answers.map(({ label, text }) => ({ label, text })))}`;
 

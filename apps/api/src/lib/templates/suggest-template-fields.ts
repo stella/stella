@@ -36,6 +36,7 @@ import type { FieldSuggestion } from "@/api/lib/docx/apply-field-suggestions";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
+  documentJson,
   type DocumentPrompt,
   documentPrompt,
   promptDirective,
@@ -106,7 +107,7 @@ const buildPrompt = (
   const extra = instructions
     ? `Additional instructions from the user, follow them:\n${instructions}\n\n`
     : "";
-  return documentPrompt`${promptDirective(FIELD_SUGGESTION_SPEC)}\n\n${promptDirective(extra)}Document:\n${documentText}`;
+  return documentPrompt`${promptDirective(FIELD_SUGGESTION_SPEC)}\n\n${promptDirective(extra)}Document (JSON string, copy decoded values):\n${documentJson(documentText)}`;
 };
 
 /** A model field suggestion plus the proposed fill hint (FieldMeta.hint).

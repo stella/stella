@@ -378,17 +378,27 @@ export const documentJson = (value: unknown): string =>
 const documentPromptSchema = v.pipe(v.string(), v.brand("DocumentPrompt"));
 export type DocumentPrompt = v.InferOutput<typeof documentPromptSchema>;
 
-export type DocumentMessages = [
-  {
-    role: "user";
-    content:
-      | DocumentPrompt
-      | [
+export type DocumentMessages =
+  | [
+      { role: "user"; content: DocumentPrompt },
+      ...{ role: "user" | "assistant"; content: string }[],
+    ]
+  | [
+      {
+        role: "user";
+        id: string;
+        parts: [TextPart & { content: DocumentPrompt }];
+      },
+    ]
+  | [
+      {
+        role: "user";
+        content: [
           DocumentPart | (TextPart & { content: DocumentPrompt }),
           TextPart & { content: DocumentPrompt },
         ];
-  },
-];
+      },
+    ];
 
 /** Only for task instructions supplied by the caller, outside the document. */
 const directiveSchema = v.pipe(
@@ -397,6 +407,15 @@ const directiveSchema = v.pipe(
 );
 export const promptDirective = (text: string) =>
   v.parse(directiveSchema, { directive: neutralizePromptText(text) });
+
+/** Preserve source spelling when removing control characters would change the text. */
+const documentBlock = (value: string) => {
+  const block = sanitizeForPrompt(untrustedText(value));
+  if (block === `${DEFAULT_OPEN}\n${value}\n${DEFAULT_CLOSE}`) {
+    return block;
+  }
+  return `JSON string (use the decoded text):\n${sanitizeForPrompt(untrustedText(documentJson(value)))}`;
+};
 
 /** Every string substitution is a separate document data block by default. */
 export const documentPrompt = (
@@ -409,9 +428,7 @@ export const documentPrompt = (
   ];
   for (const [index, value] of values.entries()) {
     blocks.push(
-      typeof value === "string"
-        ? sanitizeForPrompt(untrustedText(value))
-        : value.directive,
+      typeof value === "string" ? documentBlock(value) : value.directive,
       parts[index + 1],
     );
   }

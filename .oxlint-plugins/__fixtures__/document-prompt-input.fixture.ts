@@ -2,6 +2,7 @@ import { documentPrompt, type DocumentPrompt } from "../../apps/api/src/lib/prom
 
 export const checked = (text: string) => ({
   system: "Describe the document.",
+  // expect-clean: document-prompt-input/document-prompt-input
   prompt: documentPrompt`${text}` satisfies DocumentPrompt,
 });
 

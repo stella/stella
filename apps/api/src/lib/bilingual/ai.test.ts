@@ -145,10 +145,11 @@ describe("formatted bilingual AI boundary", () => {
   });
 
   test("marks the complete stable input before request-specific text", () => {
+    const rows = "1 through 8: نرم\u200cافزار";
     const request = buildBilingualDocumentRequest(
       { ...context, promptCachingEnabled: true },
       "chat",
-      documentPrompt`Translate rows ${"1 through 8"}`,
+      documentPrompt`Translate rows ${rows}`,
     );
     const message = request.messages.at(0);
     if (!message || !Array.isArray(message.content)) {
@@ -166,9 +167,9 @@ describe("formatted bilingual AI boundary", () => {
     expect(source.metadata).toEqual({
       cache_control: { type: "ephemeral", ttl: "5m" },
     });
-    expect(unwrapUntrustedContentFence(variable.content)?.trim()).toBe(
-      "1 through 8",
-    );
+    expect(
+      JSON.parse(unwrapUntrustedContentFence(variable.content) ?? ""),
+    ).toBe(rows);
     expect(request.caching).toEqual({
       enabled: true,
       ttl: "5m",

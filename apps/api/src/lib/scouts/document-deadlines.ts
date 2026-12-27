@@ -38,7 +38,11 @@ import {
   isCurrentDeadlineSource,
   loadCurrentDeadlineSourceReader,
 } from "@/api/lib/document-content-provenance";
-import { type DocumentPrompt, documentPrompt } from "@/api/lib/prompt-safety";
+import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+} from "@/api/lib/prompt-safety";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
@@ -716,7 +720,7 @@ export const runDocumentDeadlineScout = async ({
                 }),
               managedAIResidency,
               orgAIConfig,
-              prompt: documentPrompt`Document name:\n${source.entityName}\nDocument:\n\n${text}`,
+              prompt: documentPrompt`Document name:\n${source.entityName}\nDocument (JSON string, quote decoded text):\n${documentJson(text)}`,
               run,
               scopedDb: actor.writeDb,
               userId: actorUserId,
