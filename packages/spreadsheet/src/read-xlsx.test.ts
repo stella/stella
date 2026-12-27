@@ -58,7 +58,26 @@ test("accepts runs, implicit cells and a distant blank without shifting columns"
   ]);
 });
 
+test("preserves styled blanks without looking up a shared string", async () => {
+  const data = await workbook(
+    '<row><c r="A1"><v>1</v></c><c r="B1" t="s" s="1"/><c r="C1"><v>3</v></c><c r="IW1" t="s" s="1"/></row>',
+  );
+  const result = await readXlsxRows(data, limits);
+  expect(result.unwrap()).toEqual([
+    {
+      rowNumber: 1,
+      cells: [
+        { type: "n", value: "1" },
+        { type: "s", value: "" },
+        { type: "n", value: "3" },
+      ],
+    },
+  ]);
+});
+
 test.each([
+  ['<row><c t="s"><v/></c></row>', "invalid"],
+  ['<row><c t="s"><v>0</v></c></row>', "invalid"],
   ['<row><c r="XFD1"/><c/></row>', "invalid"],
   [
     '<row><c t="inlineStr"><is><t>A</t><r><t>B</t></r></is></c></row>',

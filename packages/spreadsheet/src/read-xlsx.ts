@@ -178,6 +178,9 @@ const readCell = (
   const token = values.at(0);
   const value = token ? textContent(token) : "";
   if (type === "s") {
+    if (!token) {
+      return { type, value: "" };
+    }
     const index = parseIntegerToken(value, { sign: "unsigned" }).unwrapOr(-1);
     const text = strings[index];
     return text === undefined ? invalid() : { type, value: text };
