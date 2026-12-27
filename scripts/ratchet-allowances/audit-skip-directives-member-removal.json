@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 8,
+  "reason": "An administrator's removal writes its record and settles the person's open requests and invitations, and an account deletion clears that record. The member removal and the account deletion request, written in the same transaction, record the act."
+}

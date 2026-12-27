@@ -533,15 +533,22 @@ const PENDING_REASON = {
   { label: TranslationKey; tone: "neutral" | "warning" }
 >;
 
-/** Why the person waits: who removed them before, or what holds them up. */
+/**
+ * Why the person waits: who removed them before, or what holds them up.
+ *
+ * Boundary: during a rollout, or after the API alone is rolled back, this page
+ * can read from an API that sends no `removal`. Make it required once every
+ * running API sends it: one release after the one that ships it.
+ */
 const PendingMemberReason = ({
   pending: { reason, removal },
 }: {
-  pending: OrganizationSsoPendingMemberSummary;
+  pending: Pick<OrganizationSsoPendingMemberSummary, "reason"> &
+    Partial<Pick<OrganizationSsoPendingMemberSummary, "removal">>;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  if (removal === null) {
+  if (removal === null || removal === undefined) {
     const { label, tone } = PENDING_REASON[reason];
     return <ListItemStatus tone={tone}>{t(label)}</ListItemStatus>;
   }

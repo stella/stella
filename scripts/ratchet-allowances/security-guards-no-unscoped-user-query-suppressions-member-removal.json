@@ -1,0 +1,5 @@
+{
+  "metric": "security-guards-no-unscoped-user-query-suppressions",
+  "delta": 1,
+  "reason": "The list of join requests names the administrator who removed the person before. They may have left the organization since, so the read follows the organization's own removal record; waiver SW-0037 covers it."
+}

@@ -29,6 +29,16 @@
       "count": 1,
       "reason": "the one person asking to be admitted, whose membership is decided after this read; every caller names them from a completed sign-in, their stored request or the directory's own entry",
       "evidence": "apps/api/src/lib/db/member-admission/member-admission.db.test.ts"
+    },
+    {
+      "id": "SW-0037",
+      "kind": "permanent",
+      "rule": "security-guards/no-unscoped-user-query",
+      "file": "apps/api/src/lib/db/sso-provisioning.ts",
+      "symbol": "removedBy",
+      "count": 1,
+      "reason": "only the name of the administrator whom a removal record of the organization being read points to; they may have left it since, so a membership cannot scope the read",
+      "evidence": "apps/api/src/lib/db/member-admission/member-admission.db.test.ts"
     }
   ]
 }

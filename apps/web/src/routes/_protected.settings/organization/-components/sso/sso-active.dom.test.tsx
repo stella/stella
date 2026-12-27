@@ -356,6 +356,24 @@ test("a request from someone who was removed says when, and by whom while that i
   expect(screen.getAllByText(/^Removed/u)).toHaveLength(2);
 });
 
+test("a request from a server that does not tell about removals shows its reason", async () => {
+  const request = {
+    id: "request",
+    userId: "user",
+    email: "person@example.test",
+    name: "Jana Malá",
+    reason: "admin_approval",
+    status: "pending",
+    createdAt: "2026-12-02T10:00:00.000Z",
+    removal: null,
+  } as const;
+  Reflect.deleteProperty(request, "removal");
+  await mount({ ...SETTINGS, pendingMembers: [request] });
+
+  expect(await screen.findByText(copy.pendingReasonApproval)).toBeDefined();
+  expect(screen.getByText("Jana Malá")).toBeDefined();
+});
+
 test("the seat count sits under the seat limit it qualifies", async () => {
   await mount();
 
