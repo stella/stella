@@ -8,7 +8,7 @@ import {
 } from "@/api/lib/api-handlers";
 
 const config = {
-  effect: "unverified",
+  effect: "read",
   contract: "patch",
   access: "read",
   description:

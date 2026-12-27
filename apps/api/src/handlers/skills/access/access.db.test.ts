@@ -934,13 +934,14 @@ test("a manager shares one published skill with the named group, retaining admin
     organizationId,
     userId: owner.userId,
   });
-  const { reviewId } = await review(id);
+  const { reviewId, copyVersion } = await review(id);
   const choice = {
     reviewId,
     acknowledged: [],
     changes: [{ ...committee, tier: "view", previous: null }],
   };
   expect(handlerFailure(await share(owner, id, choice))).toBeNull();
+  expect((await review(id)).copyVersion).not.toBe(copyVersion);
   const after = await list(owner, { skillId: id });
   expect(after).toMatchObject({
     grants: expect.arrayContaining([

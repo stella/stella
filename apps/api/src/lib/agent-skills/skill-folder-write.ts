@@ -989,7 +989,12 @@ export const sharePublishedSkill = async (
 ) => {
   await tx
     .update(agentSkills)
-    .set({ scope: "team", updatedBy: skill.userId })
+    // A window that still shows Only me must refresh before it can save.
+    .set({
+      scope: "team",
+      updatedBy: skill.userId,
+      copyWrites: sql`${agentSkills.copyWrites} + 1`,
+    })
     .where(
       and(
         eq(agentSkills.organizationId, skill.organizationId),

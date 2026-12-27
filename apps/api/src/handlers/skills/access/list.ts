@@ -11,7 +11,7 @@ import {
 
 const listAccess = createSafeRootHandler(
   {
-    effect: "unverified",
+    effect: "read",
     contract: "patch",
     access: "read",
     permissions: { chat: ["create"] },

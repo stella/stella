@@ -5,6 +5,8 @@ import { agentSkillGrants, agentSkills } from "@/api/db/schema";
 import listAccess from "@/api/handlers/skills/access/list";
 import removeAccess from "@/api/handlers/skills/access/remove";
 import updateAccess from "@/api/handlers/skills/access/update";
+import previewShare from "@/api/handlers/skills/preview-share";
+import shareSkill from "@/api/handlers/skills/share";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
@@ -56,6 +58,19 @@ export const seedSkillAccessScaling = async (
 
 type Fixture = Awaited<ReturnType<typeof seedSkillAccessScaling>>;
 
+const review = async ({ context, skillId }: Fixture) => {
+  const response = await previewShare.handler(
+    createTestHandlerContext<Parameters<typeof previewShare.handler>[0]>({
+      ...context,
+      params: { skillId },
+    }),
+  );
+  if (isHttpStatusResponse(response)) {
+    return panic("Scaling requires a successful file review");
+  }
+  return response;
+};
+
 export const skillAccessScalingScenarios = [
   {
     name: "list direct and inherited skill access",
@@ -80,6 +95,50 @@ export const skillAccessScalingScenarios = [
           rows: response.grants.length,
         };
       }),
+  },
+  {
+    name: "review published files before sharing a skill",
+    definition: previewShare,
+    measure: async (fixture: Fixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await review(fixture);
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          rows: 1,
+        };
+      }),
+  },
+  {
+    name: "share one skill with a selected group",
+    definition: shareSkill,
+    measure: async (fixture: Fixture) => {
+      const { reviewId } = await review(fixture);
+      const { context, skillId, add } = fixture;
+      return await measureWrite(
+        async () =>
+          await shareSkill.handler(
+            createTestHandlerContext<Parameters<typeof shareSkill.handler>[0]>({
+              ...context,
+              params: { skillId },
+              body: v.parse(shareSkill.config.body, {
+                reviewId,
+                acknowledged: [],
+                changes: [
+                  {
+                    granteeType: "group",
+                    granteeGroupId: add.groupId,
+                    granteeUserId: null,
+                    tier: "view",
+                    previous: null,
+                  },
+                ],
+              }),
+            }),
+          ),
+      );
+    },
   },
   {
     name: "set skill access for a group",
