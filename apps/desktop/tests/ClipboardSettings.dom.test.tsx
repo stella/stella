@@ -35,6 +35,38 @@ const STORED: ClipboardSettingsSnapshot = {
   sourceAppExclusions: [],
 };
 
+test.each([true, false])(
+  "retention uses the reported encrypted store status (%s)",
+  async (encryptedHistory) => {
+    mockIPC(
+      (command) =>
+        command === "clipboard_get_settings"
+          ? { ...STORED, encryptedHistory }
+          : null,
+      { shouldMockEvents: true },
+    );
+    const view = render(
+      <DesktopIntlProvider language="en" messages={defaultMessages}>
+        <ClipboardSettingsSections />
+      </DesktopIntlProvider>,
+    );
+    const period = await view.findByRole("combobox", {
+      name: clipboard.retention,
+    });
+    const line = view.queryByText(clipboard.encryptedHistory);
+    expect(line !== null).toBe(encryptedHistory);
+    expect(period.getAttribute("aria-describedby")).toBe(line?.id ?? null);
+    expect(view.queryByText(clipboardSettings.retentionDescription)).toBeNull();
+    const details = view.getByRole("button", { name: clipboard.retention });
+    await act(async () => {
+      fireEvent.click(details);
+    });
+    expect(
+      await view.findByText(clipboardSettings.retentionDescription),
+    ).toBeTruthy();
+  },
+);
+
 test.each([
   {
     name: "is refused",

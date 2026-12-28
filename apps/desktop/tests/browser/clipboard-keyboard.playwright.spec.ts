@@ -271,7 +271,6 @@ const installNativeBoundary = async (
         get_desktop_appearance: () => "system",
         get_desktop_language: () => nativeLanguage,
         registry_get_state: () => ({ status: "disconnected" }),
-        is_autostart_enabled: () => false,
       };
     },
   });

@@ -344,7 +344,6 @@ const installNativeBoundary = async (
           }
           return undefined;
         },
-        is_autostart_enabled: () => false,
         desktop_report_timing: () => undefined,
         desktop_report_error: () => undefined,
         clipboard_hide: () => undefined,
