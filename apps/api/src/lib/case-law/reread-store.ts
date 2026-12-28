@@ -39,7 +39,6 @@ import {
 import { CORPUS_PACK_PREFIX } from "@/api/lib/legal-search/corpus-pack";
 import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
 
-const INSERT_CHUNK_SIZE = 500;
 const REREAD_CLEAR_BATCH_LIMIT = 1000;
 const REREAD_CLEAR_MAX_ROUNDS = 10;
 
@@ -179,8 +178,7 @@ export const createSealedRereadRunTx = async (
     sealedAt: null,
   });
 
-  for (let offset = 0; offset < entries.length; offset += INSERT_CHUNK_SIZE) {
-    const chunk = entries.slice(offset, offset + INSERT_CHUNK_SIZE);
+  if (entries.length > 0) {
     const owned = await tx
       .select({ id: d.id })
       .from(d)
@@ -189,17 +187,17 @@ export const createSealedRereadRunTx = async (
           eq(d.sourceId, sourceId),
           inArray(
             d.id,
-            chunk.map((e) => e.decisionId),
+            entries.map((e) => e.decisionId),
           ),
         ),
       );
-    if (owned.length !== chunk.length) {
+    if (owned.length !== entries.length) {
       return tx.rollback();
     }
     await tx.insert(caseLawRereadItems).values(
-      chunk.map((entry, index) => ({
+      entries.map((entry, index) => ({
         runId,
-        seq: offset + index + 1,
+        seq: index + 1,
         ...entry,
       })),
     );

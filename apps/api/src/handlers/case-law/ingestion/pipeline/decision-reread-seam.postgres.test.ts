@@ -110,6 +110,7 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
 
 import { czNsAdapter } from "../adapters/cz-ns";
 import { rereadPolicy } from "../reread-columns";
@@ -153,6 +154,7 @@ if (!databaseUrl || !runPostgresTests) {
     const database = openGatedTestDatabase(databaseUrl);
     const { db, cleanUp } = database;
     const scopedDb = transactionScopedDb(db);
+    const ingestionDb = createIngestionRoleScopedDb(db);
     const controls = {
       maintenance: scopedDb,
       signal: new AbortController().signal,
@@ -207,7 +209,7 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     const seed = async () => {
-      const fixture = replacementFixture(sourceId, scopedDb);
+      const fixture = replacementFixture(sourceId, ingestionDb);
       ids.push(fixture.row.id);
       await insertProjectedFixtureDecisions(db, [fixture.row]);
       const options = await fixture.protect();
@@ -249,7 +251,7 @@ if (!databaseUrl || !runPostgresTests) {
           outputDigest: plan.outputDigest,
         });
       }
-      return await scopedDb(
+      return await ingestionDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
@@ -270,7 +272,7 @@ if (!databaseUrl || !runPostgresTests) {
       }));
       await insertProjectedFixtureDecisions(db, rows);
       const listed = rows.map((r) => r.id);
-      const { runId } = await scopedDb(
+      const { runId } = await ingestionDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
@@ -296,7 +298,7 @@ if (!databaseUrl || !runPostgresTests) {
     const storedFixture = async (extra = "", reference = "") => {
       const { row, base, gateInput } = replacementFixture(
         sourceId,
-        scopedDb,
+        ingestionDb,
         `Soud žalobu zamít.${reference}`,
         extra,
       );
@@ -594,12 +596,14 @@ if (!databaseUrl || !runPostgresTests) {
             }
           };
           // Once the worker dies even its cleanup transactions cannot commit.
-          const interrupted: ScopedDb = async (work) => {
-            stop.signal.throwIfAborted();
-            const result = await scopedDb(work);
-            boundary();
-            return result;
-          };
+          const interrupted =
+            (handle: ScopedDb): ScopedDb =>
+            async (work) => {
+              stop.signal.throwIfAborted();
+              const result = await handle(work);
+              boundary();
+              return result;
+            };
           const raw = async () => {
             const result = await ctx.raw();
             boundary();
@@ -620,9 +624,13 @@ if (!databaseUrl || !runPostgresTests) {
           const result = await Result.tryPromise(
             async () =>
               await runList(
-                { ...ctx, corpus, raw, scopedDb: interrupted },
+                { ...ctx, corpus, raw, scopedDb: interrupted(ingestionDb) },
                 runId,
-                { ...controls, maintenance: interrupted, signal: stop.signal },
+                {
+                  ...controls,
+                  maintenance: interrupted(scopedDb),
+                  signal: stop.signal,
+                },
               ),
           );
           if (cut === 0) {
@@ -682,7 +690,7 @@ if (!databaseUrl || !runPostgresTests) {
         if (typeof plan === "string") {
           panic(plan);
         }
-        const { runId } = await scopedDb(
+        const { runId } = await ingestionDb(
           async (tx) =>
             await createSealedRereadRunTx(tx, {
               sourceId,
@@ -748,11 +756,11 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await item()).toMatchObject({ state: "done" });
     });
     test("technical attempts survive separate workers and stop after the third", async () => {
-      const { row, base } = replacementFixture(sourceId, scopedDb);
+      const { row, base } = replacementFixture(sourceId, ingestionDb);
       ids.push(row.id);
       await insertProjectedFixtureDecisions(db, [row]);
       const other = await storedFixture();
-      const { runId } = await scopedDb(
+      const { runId } = await ingestionDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
@@ -834,7 +842,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("sealing snapshots entries before awaiting the source lock", async () => {
       const { row } = await storedFixture();
       const entries = rereadFixtureEntries([row.id]);
-      const { runId } = await scopedDb(async (tx) => {
+      const { runId } = await ingestionDb(async (tx) => {
         const pending = createSealedRereadRunTx(tx, {
           sourceId,
           parserVersion,
@@ -856,7 +864,7 @@ if (!databaseUrl || !runPostgresTests) {
       "two workers restart an abandoned lease and stop at exactly the sealed cap",
       async () => {
         const runId = await makeList(40, 20);
-        const { base: ctx } = replacementFixture(sourceId, scopedDb);
+        const { base: ctx } = replacementFixture(sourceId, ingestionDb);
         let time = 0;
         const held = {
           ...controls,
@@ -908,9 +916,9 @@ if (!databaseUrl || !runPostgresTests) {
       "the eleventh refusal stops the full window across restarts",
       async () => {
         const runId = await makeList(102, 102);
-        const { base } = replacementFixture(sourceId, scopedDb);
+        const { base } = replacementFixture(sourceId, ingestionDb);
         const refuse = async (seq: number) =>
-          await scopedDb(
+          await ingestionDb(
             async (tx) =>
               await settleRereadItemTx(tx, {
                 runId,
@@ -925,7 +933,7 @@ if (!databaseUrl || !runPostgresTests) {
           if (seq > 90) {
             await refuse(seq);
           } else {
-            await scopedDb(
+            await ingestionDb(
               async (tx) =>
                 await settleRereadItemTx(tx, {
                   runId,
@@ -1072,11 +1080,11 @@ if (!databaseUrl || !runPostgresTests) {
         .insert(caseLawSources)
         .values({ id: other, adapterKey: `other-${other}`, name: "Sbírka" });
       const { row } = await storedFixture();
-      const foreign = replacementFixture(other, scopedDb).row;
+      const foreign = replacementFixture(other, ingestionDb).row;
       try {
         await insertProjectedFixtureDecisions(db, [foreign]);
         const create = async (...members: DecisionId[]) =>
-          await scopedDb(
+          await ingestionDb(
             async (tx) =>
               await createSealedRereadRunTx(tx, {
                 sourceId,
@@ -1113,7 +1121,7 @@ if (!databaseUrl || !runPostgresTests) {
           diffClasses: ["original_aligned", "unrecognized", null],
         }),
       ];
-      const { runId } = await scopedDb(
+      const { runId } = await ingestionDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
@@ -1449,7 +1457,7 @@ if (!databaseUrl || !runPostgresTests) {
           const { ctx } = await storedFixture();
           const rows = Array.from(
             { length: size },
-            () => replacementFixture(sourceId, scopedDb).row,
+            () => replacementFixture(sourceId, ingestionDb).row,
           );
           const decisionIds = rows.map(({ id }) => id);
           ids.push(...decisionIds);
@@ -1457,7 +1465,7 @@ if (!databaseUrl || !runPostgresTests) {
           const create =
             boundary === "command"
               ? createList(ctx, { decisionIds, stopAfter, apply: false })
-              : scopedDb(
+              : ingestionDb(
                   async (tx) =>
                     await createSealedRereadRunTx(tx, {
                       sourceId,
@@ -1481,14 +1489,14 @@ if (!databaseUrl || !runPostgresTests) {
       input: Parameters<typeof processDecision>[0]["input"],
     ) => {
       const observationOrder = await allocateSourceObservationOrder({
-        scopedDb,
+        scopedDb: ingestionDb,
         sourceId,
         leaseToken: BULK_LOAD_OBSERVATION,
       });
       const result = (
         await processDecision(
           {
-            scopedDb,
+            scopedDb: ingestionDb,
             sourceId,
             corpus: ctx.corpus,
             input,
@@ -1513,7 +1521,7 @@ if (!databaseUrl || !runPostgresTests) {
         const current = await decisionRow(id);
         const third = replacementFixture(
           sourceId,
-          scopedDb,
+          ingestionDb,
           "Soud žalobě vyhověl.",
         ).row;
         const change = {
@@ -1615,7 +1623,7 @@ if (!databaseUrl || !runPostgresTests) {
         await trimColumnRow({
           row,
           dryRun: false,
-          ingestionDb: scopedDb,
+          ingestionDb,
           counts,
         });
         expect(counts.trimmed).toBe(1);
@@ -1676,7 +1684,7 @@ if (!databaseUrl || !runPostgresTests) {
       const derived = (
         await planStoredDerivations({
           decisionId: id,
-          scopedDb,
+          scopedDb: ingestionDb,
           country: current.country,
           identity: plan.input,
           stored: {
@@ -1693,7 +1701,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       expect(await readOutgoing(id)).toHaveLength(1);
       await runExclusiveCitationGraphTransaction(
-        scopedDb,
+        ingestionDb,
         async (tx) =>
           await writeStoredDerivationsTx(tx, derived, {
             observedAt: new Date("2026-12-28T12:00:00Z"),
@@ -1742,12 +1750,14 @@ if (!databaseUrl || !runPostgresTests) {
     };
     const writeCanary = async ({ id }: Replacement) => {
       const lease =
-        (await acquireCaseLawSourceIngestionLease({ sourceId, scopedDb })) ??
-        panic("Missing lease");
+        (await acquireCaseLawSourceIngestionLease({
+          sourceId,
+          scopedDb: ingestionDb,
+        })) ?? panic("Missing lease");
       try {
         const presence = { notice: "absent", formex: "absent" } as const;
         const stamped = await stampHistoricalPartPresence({
-          scopedDb,
+          scopedDb: ingestionDb,
           sourceId,
           leaseToken: lease.leaseToken,
           evidence: [{ candidate: await decisionRow(id), presence }],
@@ -2140,7 +2150,7 @@ if (!databaseUrl || !runPostgresTests) {
         const pending =
           (await readOutgoing(id)).at(0) ?? panic("Missing pending citation");
         expect(pending.resolutionStatus).toBe("pending");
-        await resolveCitationBatch(scopedDb, { after: null, limit: 500 });
+        await resolveCitationBatch(ingestionDb, { after: null, limit: 500 });
         const [settled] = await readOutgoing(id);
         expect(settled).toEqual({
           ...pending,
@@ -2299,9 +2309,9 @@ if (!databaseUrl || !runPostgresTests) {
           restoredLinksRebuilt: 1,
           ...removed,
         });
-        expect(await Array.fromAsync(restoreCheck(ctx, runId))).toMatchObject([
-          expected,
-        ]);
+        expect(
+          await Array.fromAsync(restoreCheck({ ...ctx, scopedDb }, runId)),
+        ).toMatchObject([expected]);
       });
     }
 
@@ -2375,7 +2385,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("restore accounts for each distinct selection including absent and unchanged IDs", async () => {
       const { ctx, row: moved } = await storedFixture();
       const absent = createSafeId<"caseLawDecision">();
-      const { runId } = await scopedDb(
+      const { runId } = await ingestionDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
@@ -2684,7 +2694,7 @@ if (!databaseUrl || !runPostgresTests) {
         () => sourceHash,
       );
       const order = await allocateSourceObservationOrder({
-        scopedDb,
+        scopedDb: ingestionDb,
         sourceId,
         leaseToken: BULK_LOAD_OBSERVATION,
       });
@@ -3128,7 +3138,7 @@ if (!databaseUrl || !runPostgresTests) {
             }),
           ).toEqual({ unchanged: 1 });
           expect(await jobs()).toEqual(changed);
-          for await (const entry of restoreCheck(ctx, runId)) {
+          for await (const entry of restoreCheck({ ...ctx, scopedDb }, runId)) {
             expect(entry.readable).toBe(true);
           }
         },
@@ -3164,7 +3174,7 @@ if (!databaseUrl || !runPostgresTests) {
           let uploaded = false;
           let interrupted = false;
           const mirrorDb: ScopedDb = async (write) =>
-            await scopedDb(async (tx) => {
+            await ingestionDb(async (tx) => {
               const value = await write(tx);
               // Lose the settlement transaction after the PUTs have landed.
               if (settlement === "rollback" && uploaded && !interrupted) {

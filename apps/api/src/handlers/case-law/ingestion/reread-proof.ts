@@ -31,7 +31,7 @@ export const AUDIT_ACTOR = "system:case-law-reread";
 export type Phase = "written" | "restored";
 // One indexed receipt per transaction. Bind replacement columns and satellites
 // without keeping a second copy of the decision in the audit history.
-export const digest = (value: SQLWrapper) =>
+const digest = (value: SQLWrapper) =>
   sql<string>`encode(sha256(convert_to(${value},'UTF8')),'hex')`;
 export const liveMetadataKeys = sql`array[${READ_OUTCOME_METADATA_KEY}]::text[]`;
 const proofKey = "writtenDigest";

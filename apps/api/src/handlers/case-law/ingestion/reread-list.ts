@@ -383,6 +383,7 @@ export async function* restoreCheck(
       };
       continue;
     }
+    // db-await-in-loop: Each decision needs its own restore transaction and independent outcome.
     const result = await restoreDecision(ctx, {
       ...row,
       decisionId: id,
