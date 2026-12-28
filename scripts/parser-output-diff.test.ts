@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { PUBLISHER_FIELD_COVERAGE_EVENT } from "@stll/case-law-ingestion-core/publisher-field-coverage";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
@@ -14,6 +15,7 @@ import {
   runIsolated,
   runWithConcurrency,
 } from "./parser-output-diff";
+import { comparableRecord } from "./parser-output-record-fixtures";
 
 const git = async (cwd: string, args: string[]) => {
   const child = Bun.spawn(["git", ...args], {
@@ -595,4 +597,42 @@ test("different lockfiles expose dependency-only changes in parser output", asyn
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test.each(Object.values(PUBLISHER_FIELD_COVERAGE_EVENT))(
+  "%s compares its counts and not the names it spells out",
+  (message) => {
+    const record = (attributes: Record<string, string | number>) =>
+      comparableRecord({ severityText: "ERROR", message, attributes });
+    const base = record({ adapterKey: "cz-ns", unmappedFieldCount: 1 });
+    expect(
+      firstDifference({
+        base,
+        head: record({
+          adapterKey: "cz-ns",
+          unmappedFieldCount: 1,
+          sourceDocumentId: "fixture",
+          unmappedFields: "field",
+        }),
+      }),
+    ).toBeUndefined();
+    expect(
+      firstDifference({
+        base,
+        head: record({ adapterKey: "cz-ns", unmappedFieldCount: 2 }),
+      })?.field,
+    ).toBe("$.attributes.unmappedFieldCount");
+  },
+);
+
+test("another warning is compared with the record it names", () => {
+  const record = (sourceDocumentId: string) =>
+    comparableRecord({
+      severityText: "WARN",
+      message: "case_law.fixture",
+      attributes: { sourceDocumentId },
+    });
+  expect(
+    firstDifference({ base: record("one"), head: record("two") })?.field,
+  ).toBe("$.attributes.sourceDocumentId");
 });
