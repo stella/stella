@@ -1,11 +1,9 @@
 import { lazy, Suspense, useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { documentFormat } from "@stll/api-contract/document-format";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -15,11 +13,7 @@ import { contentDir } from "@stll/ui/use-content-dir";
 
 import { DocumentIcon } from "@/components/document-icon";
 import { SearchHitIcon } from "@/components/search-dialog-results";
-import {
-  getEntityLocation,
-  getRecentFilePreviewDateVisibility,
-  getRecentFilePreviewHit,
-} from "@/components/search-dialog.logic";
+import { getEntityLocation } from "@/components/search-dialog.logic";
 import {
   EMPTY_SEARCH_PREVIEW_LOCATOR_CANDIDATES,
   KIND_TRANSLATION_KEYS,
@@ -30,11 +24,7 @@ import { SearchMatterPreview } from "@/components/search-matter-preview";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import { detached } from "@/lib/detached";
-import {
-  recentFilePreviewFieldOptions,
-  searchPreviewOptions,
-} from "@/lib/search";
-import type { RecentFileWithIdentity } from "@/lib/search-recents";
+import { searchPreviewOptions } from "@/lib/search";
 import { searchTextQueryKey } from "@/lib/search-text";
 import {
   getEmailSearchPreviewTarget,
@@ -79,97 +69,6 @@ type SearchPreviewPanelProps = {
   query: string;
   userId: string;
   onOpen: (hit: GlobalSearchHit) => void;
-};
-
-type RecentFilePreviewPanelProps = {
-  file: RecentFileWithIdentity;
-  locationModifierHeld?: boolean | undefined;
-  onOpen: () => void;
-  organizationId: string;
-  userId: string;
-};
-
-type RecentFilePreviewUnavailableProps = {
-  reason: "missing" | "request-error";
-};
-
-const RecentFilePreviewUnavailable = ({
-  reason,
-}: RecentFilePreviewUnavailableProps) => {
-  const t = useTranslations();
-  let message: string;
-  switch (reason) {
-    case "missing":
-      message = t("search.previewUnavailable");
-      break;
-    case "request-error":
-      message = t("common.somethingWentWrong");
-      break;
-    default: {
-      reason satisfies never;
-      return panic(`Unhandled reason: ${String(reason)}`);
-    }
-  }
-  return (
-    <aside className={SEARCH_PREVIEW_COLUMN_CLASS_NAME}>
-      <div className="text-muted-foreground flex flex-1 items-center justify-center px-5 text-center text-sm">
-        {message}
-      </div>
-    </aside>
-  );
-};
-
-export const RecentFilePreviewPanel = ({
-  file,
-  locationModifierHeld = false,
-  onOpen,
-  organizationId,
-  userId,
-}: RecentFilePreviewPanelProps) => {
-  const isNativeDocument =
-    file.mimeType === PDF_MIME_TYPE || file.mimeType === DOCX_MIME_TYPE;
-  const fieldQuery = useQuery({
-    ...recentFilePreviewFieldOptions({
-      entityId: file.entityId,
-      fileFieldId: file.fileFieldId,
-      filePropertyId: file.filePropertyId,
-      mimeType: file.mimeType ?? null,
-      organizationId,
-      userId,
-      workspaceId: file.workspaceId,
-    }),
-    enabled: isNativeDocument,
-  });
-  if (isNativeDocument && fieldQuery.isPending) {
-    return (
-      <aside className={SEARCH_PREVIEW_COLUMN_CLASS_NAME}>
-        <SearchPagePending />
-      </aside>
-    );
-  }
-  if (isNativeDocument && fieldQuery.isError) {
-    return <RecentFilePreviewUnavailable reason="request-error" />;
-  }
-  if (isNativeDocument && fieldQuery.data === null) {
-    return <RecentFilePreviewUnavailable reason="missing" />;
-  }
-
-  const resolvedFieldId = isNativeDocument
-    ? (fieldQuery.data ?? null)
-    : (file.fileFieldId ?? null);
-  const hit = getRecentFilePreviewHit(file, resolvedFieldId);
-
-  return (
-    <SearchPreviewPanel
-      dateVisibility={getRecentFilePreviewDateVisibility(file)}
-      hit={hit}
-      locationModifierHeld={locationModifierHeld}
-      onOpen={onOpen}
-      organizationId={organizationId}
-      query=""
-      userId={userId}
-    />
-  );
 };
 
 export const SearchPreviewPanel = ({

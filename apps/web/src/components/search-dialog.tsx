@@ -864,7 +864,7 @@ const searchWindowClass = (
 ) =>
   cn(
     recents && fileCount === 0 && searchCount === 0
-      ? "sm:h-[min(23rem,calc(100dvh-80px))]"
+      ? "sm:h-auto sm:max-h-[calc(100dvh-80px)]"
       : "sm:h-[min(820px,calc(100dvh-80px))]",
     showPreview
       ? "sm:w-[min(1120px,calc(100vw-32px))] xl:w-[min(1280px,calc(100vw-48px))]"
