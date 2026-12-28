@@ -400,7 +400,7 @@ const runTurn = async ({
     async () =>
       await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId)),
   );
-  return await Promise.reject(turn.error.cause);
+  return await Promise.reject(turn.error);
 };
 
 const ANSWERS = [
