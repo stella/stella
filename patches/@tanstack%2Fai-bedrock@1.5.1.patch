@@ -1,6 +1,7 @@
 1. Converse's RUN_ERROR carries rawEvent (toRunErrorRawEvent), as the other
-   adapters' do since TanStack/ai#985; it had none, so the provider status
-   was lost. Upstream PR to be opened; remove when released.
+   adapters' do since TanStack/ai#985. Upstream reports the status, type and
+   request id since 1.5.1, but not the provider's body. Upstream PR to be
+   opened; remove when released.
 2. The terminal event, the context-window RUN_ERROR included, carries
    messageStop's stopReason (null when it has none) as
    metadata.providerStopReason, so the service decides every stop reason from
@@ -10,16 +11,15 @@
 A stream that ends without messageStop ends upstream in a RUN_ERROR (code
 incomplete-stream) since 1.5.0 (TanStack/ai#2321).
 
-
 diff --git a/dist/esm/adapters/converse-text.js b/dist/esm/adapters/converse-text.js
-index cea0e58..0f3bb1a 100644
+index 6d32b46f3ba25b26d5af6506aa798ceec78fcb94..618eb0de7ab60090cf6e3478ada1265176c02aca 100644
 --- a/dist/esm/adapters/converse-text.js
 +++ b/dist/esm/adapters/converse-text.js
 @@ -1,6 +1,6 @@
  import { CONTEXT_OVERFLOW_CODE, EventType, convertSchemaToJsonSchema } from "@tanstack/ai";
  import { BaseTextAdapter } from "@tanstack/ai/adapters";
--import { toRunErrorPayload } from "@tanstack/ai/adapter-internals";
-+import { toRunErrorPayload, toRunErrorRawEvent } from "@tanstack/ai/adapter-internals";
+-import { toRunErrorDetails, toRunErrorPayload } from "@tanstack/ai/adapter-internals";
++import { toRunErrorDetails, toRunErrorPayload, toRunErrorRawEvent } from "@tanstack/ai/adapter-internals";
  import { importOptionalPeer, resolveBedrockAuth } from "../utils/auth.js";
  import { toConverseMessages, toolBlocksToText } from "../converse/message-converter.js";
  import { toToolConfig } from "../converse/tool-converter.js";
@@ -41,11 +41,11 @@ index cea0e58..0f3bb1a 100644
  				message: errorPayload.message,
  				...errorPayload.code !== void 0 && { code: errorPayload.code },
 +				...rawEvent !== void 0 && { rawEvent },
+ 				...converseRunErrorDetails(error),
  				error: {
  					message: errorPayload.message,
- 					...errorPayload.code !== void 0 && { code: errorPayload.code }
 diff --git a/dist/esm/converse/stream-processor.js b/dist/esm/converse/stream-processor.js
-index 17d92b9..f2604e3 100644
+index 17d92b96069414e372dfb7c4ab758db3bbcb1ba4..f2604e30f0aaca56c2dc540cbaf017873ea591df 100644
 --- a/dist/esm/converse/stream-processor.js
 +++ b/dist/esm/converse/stream-processor.js
 @@ -33,6 +33,7 @@ async function* processConverseStream(stream, newMessageId, lifecycle) {

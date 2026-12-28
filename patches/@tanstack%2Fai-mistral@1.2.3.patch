@@ -1,31 +1,17 @@
-Preserve HTTP status/body and malformed JSON failures in provider streams.
-Streams missing a terminal reason fail explicitly; terminal events, and the
-run errors upstream raises for the error and model_length finishes, retain
-providerStopReason. Re-export the adapter SDK finish-reason declaration for
-exhaustive service policy. Upstream now owns request cancellation and latest
-usage propagation; those obsolete hunks are removed. Runtime regression:
+A chunk that is not JSON fails the stream, since it lost part of the answer.
+Terminal events, and the run errors upstream raises for the error and
+model_length finishes, retain providerStopReason. Re-export the adapter SDK
+finish-reason declaration for exhaustive service policy.
+Upstream owns the HTTP status and body of a refused request and the
+incomplete-stream error of a stream without a finish reason since 1.2.3
+(TanStack/ai#2496, #2497). Runtime regression:
 apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
 
 diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
-index da8dca6..e9e7eba 100644
+index 448984aed0332c064c20d4dbac59a4190489cc98..89496b294f522ceb2c5d516d63f7625cefc6a9b3 100644
 --- a/dist/esm/adapters/text.js
 +++ b/dist/esm/adapters/text.js
-@@ -1,5 +1,6 @@
- import { CONTEXT_OVERFLOW_CODE, isFileSource, normalizeSystemPrompts, unsupportedFileSourceError } from "@tanstack/ai";
- import { BaseTextAdapter } from "@tanstack/ai/adapters";
-+import { toRunErrorRawEvent } from "@tanstack/ai/adapter-internals";
- import { undoNullWidening } from "@tanstack/ai-utils";
- import { convertToolsToProviderFormat } from "../tools/tool-converter.js";
- import { createMistralClient } from "../client/index.js";
-@@ -153,6 +154,7 @@ var MistralTextAdapter = class extends BaseTextAdapter {
- 			} : chunk;
- 		} catch (error) {
- 			const err = error;
-+			const rawEvent = toRunErrorRawEvent(err);
- 			if (!aguiState.hasEmittedRunStarted) {
- 				aguiState.hasEmittedRunStarted = true;
- 				yield asChunk({
-@@ -170,16 +172,20 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -171,11 +171,14 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  			}
  			yield asChunk({
  				type: "RUN_ERROR",
@@ -45,13 +31,7 @@ index da8dca6..e9e7eba 100644
  				runId: aguiState.runId,
  				model: options.model,
  				timestamp,
- 				message: err.message || "Unknown error",
- 				code: err.code,
-+				...rawEvent !== void 0 && { rawEvent },
- 				error: {
- 					message: err.message || "Unknown error",
- 					code: err.code
-@@ -396,9 +402,9 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -407,9 +410,9 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  					});
  				}
  				const finishReason = choice.finish_reason;
@@ -63,7 +43,7 @@ index da8dca6..e9e7eba 100644
  					if (finishReason === "tool_calls" || toolCallsInProgress.size > 0) for (const [, toolCall] of toolCallsInProgress) {
  						if (!toolCall.started || !toolCall.id || !toolCall.name || toolCall.ended) continue;
  						let parsedInput;
-@@ -449,7 +455,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -460,7 +463,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  					hasEmittedRunFinished = true;
  					finished = {
  						model: chunkModel,
@@ -73,7 +53,7 @@ index da8dca6..e9e7eba 100644
  					};
  				}
  			}
-@@ -461,7 +468,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -472,7 +476,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  				model: finished.model,
  				timestamp,
  				...aguiState.usage && { usage: aguiState.usage },
@@ -81,43 +61,9 @@ index da8dca6..e9e7eba 100644
 +				finishReason: finished.finishReason,
 +				metadata: { providerStopReason: finished.providerStopReason }
  			});
- 			if (!hasEmittedRunFinished) {
- 				if (reasoningMessageId !== null && !hasClosedReasoning) {
-@@ -504,14 +512,14 @@ var MistralTextAdapter = class extends BaseTextAdapter {
- 				}
- 				hasEmittedRunFinished = true;
- 				yield asChunk({
--					type: "RUN_FINISHED",
--					...responseId && { responseId },
-+					type: "RUN_ERROR",
- 					runId: aguiState.runId,
--					threadId: aguiState.threadId,
- 					model: lastChunkModel,
- 					timestamp,
- 					...aguiState.usage && { usage: aguiState.usage },
--					finishReason: hasEmittedToolCall ? "tool_calls" : "stop"
-+					message: "The provider stream ended before a finish reason.",
-+					code: "incomplete-stream",
-+					error: { message: "The provider stream ended before a finish reason.", code: "incomplete-stream" }
- 				});
- 			}
+ 			if (!hasEmittedRunFinished && !options.request?.signal?.aborted) throw Object.assign(/* @__PURE__ */ new Error("Mistral stream ended before a finish reason"), { code: "incomplete-stream" });
  		} catch (error) {
-@@ -581,7 +589,13 @@ var MistralTextAdapter = class extends BaseTextAdapter {
- 		});
- 		if (!response.ok) {
- 			const errorText = await response.text();
--			throw new Error(`Mistral API error ${response.status}: ${errorText}`);
-+			const apiError = new Error(`Mistral API error ${response.status}: ${errorText}`);
-+			apiError.status = response.status;
-+			try {
-+				const body = JSON.parse(errorText);
-+				if (body && typeof body === "object" && !Array.isArray(body)) apiError.error = body;
-+			} catch {}
-+			throw apiError;
- 		}
- 		if (!response.body) throw new Error("Mistral API returned a response with no body. This may indicate a proxy or runtime that does not support streaming.");
- 		const reader = response.body.getReader();
-@@ -603,10 +617,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -573,10 +578,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  					try {
  						parsed = JSON.parse(data);
  					} catch (e) {
@@ -131,7 +77,7 @@ index da8dca6..e9e7eba 100644
  					}
  					if (parsed && typeof parsed === "object" && "error" in parsed && !("choices" in parsed)) {
 diff --git a/dist/esm/index.d.ts b/dist/esm/index.d.ts
-index a674408..a69e6b1 100644
+index a6744083dd3e8c238b8f580b8e9894b7fe0913a9..a69e6b136415ae4812312560042268375d4af97d 100644
 --- a/dist/esm/index.d.ts
 +++ b/dist/esm/index.d.ts
 @@ -4,6 +4,7 @@
@@ -143,7 +89,7 @@ index a674408..a69e6b1 100644
  export { MistralEmbeddingAdapter, createMistralEmbedding, mistralEmbedding, type MistralEmbeddingConfig, } from './adapters/embedding.js';
  export type { MistralEmbeddingProviderOptions, MistralEmbedProviderOptions, CodestralEmbedProviderOptions, } from './embedding/embedding-provider-options.js';
 diff --git a/src/index.ts b/src/index.ts
-index 1b993a1..d9a2672 100644
+index 1b993a1ab3c2e4f91a192a1f952c1783e3980f93..d9a2672b71b2f848f6fed92e188100b30bbf4fbd 100644
 --- a/src/index.ts
 +++ b/src/index.ts
 @@ -5,6 +5,8 @@
