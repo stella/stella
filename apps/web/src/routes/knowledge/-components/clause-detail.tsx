@@ -29,7 +29,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
@@ -1427,12 +1427,17 @@ const VariantsTab = ({
   const savedMove = moveVariant.data;
   const moved =
     savedMove && variants.find((item) => item.id === savedMove.itemId);
-  const confirmedMove =
-    savedMove &&
-    moved?.updatedAt === savedMove.updatedAt &&
-    variants[savedMove.place]?.id === savedMove.itemId
-      ? savedMove
-      : null;
+  // Sample the position once per saved revision. A different row being
+  // removed or inserted later cannot announce this same move a second time.
+  const [confirmedMove] = useKeyedState(
+    savedMove ? [moved?.updatedAt, savedMove] : null,
+    () =>
+      savedMove &&
+      moved?.updatedAt === savedMove.updatedAt &&
+      variants[savedMove.place]?.id === savedMove.itemId
+        ? savedMove
+        : null,
+  );
   const awaitingRefresh =
     savedMove && moved?.updatedAt === savedMove.previous && !confirmedMove;
   const moveDisabled =
