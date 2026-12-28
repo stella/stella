@@ -7,6 +7,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { systemClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import { INVOICE_SELLER_NUMBER_UNIQUE_INDEXES } from "@/api/db/online-unique-indexes";
 import {
   featureEnrolments,
   INVOICE_STATUS,
@@ -203,6 +204,8 @@ if (!databaseUrl || !runPostgres) {
       documentType?: "invoice" | "advance" | "credit_note";
       /** When it was issued; a draft that never was without it. */
       issuedAt?: Date;
+      /** Marked by the repair as a later invoice of a repeated number. */
+      numberDuplicate?: boolean;
     };
     const invoiceRow = (
       firm: Firm,
@@ -212,6 +215,7 @@ if (!databaseUrl || !runPostgres) {
         seller = firm.seller,
         documentType = "invoice",
         issuedAt,
+        numberDuplicate = false,
       }: SeedInvoiceOptions,
     ) => ({
       id: createSafeId<"invoice">(),
@@ -220,6 +224,7 @@ if (!databaseUrl || !runPostgres) {
       sellerProfileId: seller,
       documentType,
       invoiceNumber: number,
+      numberDuplicate,
       invoiceDate: "2026-10-02",
       currency: "EUR",
       ...(issuedAt === undefined
@@ -349,6 +354,19 @@ if (!databaseUrl || !runPostgres) {
         async ({ connection }) =>
           await INVOICE_NUMBER_DUPLICATE_REPAIR.readCompletion(connection),
       );
+
+    const [numberIndex] = INVOICE_SELLER_NUMBER_UNIQUE_INDEXES;
+    const dropNumberIndex = async () =>
+      await withRepairSession(async ({ connection }) => {
+        await connection.execute(
+          `DROP INDEX IF EXISTS public.${numberIndex.name}`,
+        );
+      });
+    /** Restores the index; the build fails if a repeat is left unmarked. */
+    const buildNumberIndex = async () =>
+      await withRepairSession(async ({ connection }) => {
+        await connection.execute(numberIndex.createSql);
+      });
 
     type CorrectedPair = {
       originalId: SafeId<"invoice">;
@@ -617,6 +635,7 @@ if (!databaseUrl || !runPostgres) {
         number: "same -1",
         matter: firm.hiddenMatter,
         issuedAt,
+        numberDuplicate: true,
       });
       const alone = await seedInvoice(firm, { number: "ALONE-1", issuedAt });
       const ask = async (
@@ -649,6 +668,7 @@ if (!databaseUrl || !runPostgres) {
     });
 
     test("the repair never holds an invoice while it waits for its credit note", async () => {
+      await dropNumberIndex();
       const firm = await seedFirm();
       const day = (date: number) => new Date(Date.UTC(2026, 8, date));
       const earlierOriginal = await seedInvoice(firm, {
@@ -683,6 +703,7 @@ if (!databaseUrl || !runPostgres) {
       expect(
         await Promise.all([original.id, creditNote.id].map(stored)),
       ).toMatchObject([{ numberDuplicate: true }, { numberDuplicate: true }]);
+      await buildNumberIndex();
     });
 
     /** Links the numbers O2 and C2 while the credit note C2 is held. */
@@ -762,6 +783,7 @@ if (!databaseUrl || !runPostgres) {
     });
 
     test("an invoice that becomes the only one of its number while the repair waits stays unmarked, and the next is still marked", async () => {
+      await dropNumberIndex();
       const firm = await seedFirm();
       const day = (date: number) => new Date(Date.UTC(2026, 8, date));
       const seedPair = async (number: string) => ({
@@ -821,6 +843,7 @@ if (!databaseUrl || !runPostgres) {
           (row) => row?.numberDuplicate,
         ),
       ).toEqual([true, false, true]);
+      await buildNumberIndex();
     });
 
     test("one number typed in two matters is issued once, however close the two issues are", async () => {
@@ -1085,6 +1108,7 @@ if (!databaseUrl || !runPostgres) {
     });
 
     test("the repair marks all but the earliest of a repeated number and changes nothing else", async () => {
+      await dropNumberIndex();
       const firm = await seedFirm();
       const day = (date: number) => new Date(Date.UTC(2026, 8, date));
       const [third, first, second] = [
@@ -1139,6 +1163,7 @@ if (!databaseUrl || !runPostgres) {
       // A marked invoice still holds its number once the earliest is gone.
       await db.delete(invoices).where(eq(invoices.id, first));
       expect((await runRepair()).type).toBe("complete");
+      await buildNumberIndex();
       const next = await seedInvoice(firm, {
         number: "R1",
         matter: firm.secondMatter,

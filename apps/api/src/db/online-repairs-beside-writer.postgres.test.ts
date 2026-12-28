@@ -37,7 +37,10 @@ import {
   templateVersions,
   workObligations,
 } from "@/api/db/schema";
+import { invoiceNumberConflict } from "@/api/lib/billing/invoice-number";
+import { INVOICE_NUMBER_DUPLICATE_REPAIR } from "@/api/lib/billing/invoice-number-duplicates";
 import { toSafeId } from "@/api/lib/branded-types";
+import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
 
 import { contendSession } from "../../../../scripts/migration-rehearsal-contender";
@@ -68,12 +71,16 @@ import type {
   OnlineRepair,
 } from "./online-migration-connection";
 import {
+  ensureOnlineIndexValid,
   ONLINE_CONSTRAINT_VALIDATIONS,
   ONLINE_MIGRATION_REPAIRS,
   runOnlineMigrations,
 } from "./online-migrations";
 import unseeded from "./online-repairs-unseeded.json";
-import { ONLINE_UNIQUE_INDEX_NAMES } from "./online-unique-indexes";
+import {
+  INVOICE_SELLER_NUMBER_UNIQUE_INDEXES,
+  ONLINE_UNIQUE_INDEX_NAMES,
+} from "./online-unique-indexes";
 import { INGESTION_ROLE_NAME } from "./role-names";
 import { terminateReserved } from "./sql-close";
 
@@ -1960,6 +1967,8 @@ const SEEDS = {
           `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency) VALUES ('${ID_3}', 'org', 'Example Law Office', 'EUR')`,
         );
       });
+      // Unmarked repeats are only stored before the unique index is built.
+      await client.unsafe("DROP INDEX public.invoices_seller_number_uidx");
       await client.unsafe(
         `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z')`,
       );
@@ -3429,6 +3438,48 @@ const HEALTHY_INDEX_GATE: OnlineIndexGateOptions = {
   log: () => undefined,
 };
 
+type PlainMigrateOptions = {
+  session: ReservedSQL;
+  observer: ReservedSQL;
+  /** Repairs of the test's own; without them the registered ones apply. */
+  online: Pick<
+    NonNullable<Parameters<typeof runOnlineMigrations>[1]>,
+    "repairs" | "requiredRepairs"
+  >;
+  sleep?: ((milliseconds: number) => Promise<void>) | undefined;
+};
+
+/** Runs migrate as a deploy does and returns how it settled. */
+const runPlainMigrate = async ({
+  session,
+  observer,
+  online,
+  sleep,
+}: PlainMigrateOptions): Promise<string> => {
+  const reserveObserver = async () => ({
+    ...adapter(observer),
+    release: () => undefined,
+  });
+  const { status } = await runMigrationsUntilSettled({
+    connection: session,
+    databaseUrl: databaseUrl ?? panic("DATABASE_URL required"),
+    migrationsFolder: path.resolve(import.meta.dir, "../../drizzle"),
+    ebs: { type: "disabled" },
+    reserveSchemaObserver: reserveObserver,
+    timing: { clock: systemClock.now, emit: () => undefined },
+    runOnline: async (pool, options) =>
+      await runOnlineMigrations(pool, {
+        ...options,
+        indexGate: HEALTHY_INDEX_GATE,
+        reserveObserver,
+        ...online,
+        log: () => undefined,
+      }),
+    sleep: sleep ?? (() => panic("This migrate never defers")),
+  });
+  return status;
+};
+
 const RECORD_INDEX =
   ONLINE_UNIQUE_INDEX_NAMES.CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX;
 /** Built after `RECORD_INDEX`, and dropped with it to show what a stop skips. */
@@ -3473,10 +3524,6 @@ const withRepeatedRecord = async (
     );
     const session = await openClient().sql.reserve();
     const observer = await openClient().sql.reserve();
-    const reserveObserver = async () => ({
-      ...adapter(observer),
-      release: () => undefined,
-    });
     try {
       await work({
         owner,
@@ -3494,25 +3541,15 @@ const withRepeatedRecord = async (
                 : { type: "incomplete", reason: "a record has two rows" },
             repair,
           };
-          const { status } = await runMigrationsUntilSettled({
-            connection: session,
-            databaseUrl: databaseUrl ?? panic("DATABASE_URL required"),
-            migrationsFolder: path.resolve(import.meta.dir, "../../drizzle"),
-            ebs: { type: "disabled" },
-            reserveSchemaObserver: reserveObserver,
-            timing: { clock: systemClock.now, emit: () => undefined },
-            runOnline: async (pool, options) =>
-              await runOnlineMigrations(pool, {
-                ...options,
-                indexGate: HEALTHY_INDEX_GATE,
-                reserveObserver,
-                repairs: [...ONLINE_MIGRATION_REPAIRS, required],
-                requiredRepairs: new Map([[RECORD_INDEX, required]]),
-                log: () => undefined,
-              }),
-            sleep: sleep ?? (() => panic("This migrate never defers")),
+          return await runPlainMigrate({
+            session,
+            observer,
+            online: {
+              repairs: [...ONLINE_MIGRATION_REPAIRS, required],
+              requiredRepairs: new Map([[RECORD_INDEX, required]]),
+            },
+            sleep,
           });
-          return status;
         },
         indexes: async () =>
           (
@@ -3531,6 +3568,50 @@ const withRepeatedRecord = async (
 describe.skipIf(!enabled)("an index that waits for a repair", () => {
   const built = { record: RECORD_INDEX, later: LATER_INDEX };
   const missing = { record: null, later: null };
+
+  test("one plain migrate marks a repeated invoice number and builds its index; a second one changes nothing", async () => {
+    await withScratch("invoice_number_migrate", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await SEEDS["invoice-number-duplicates"].seed(owner);
+      const session = await openClient().sql.reserve();
+      const observer = await openClient().sql.reserve();
+      try {
+        const readInvoices = async () =>
+          await owner.unsafe<{ id: string; stored: string }[]>(
+            "SELECT id, (to_jsonb(invoices) - 'number_duplicate')::text AS stored FROM invoices ORDER BY id",
+          );
+        const readState = async () => ({
+          marked: await owner.unsafe<{ id: string }[]>(
+            "SELECT id FROM invoices WHERE number_duplicate",
+          ),
+          index: await owner.unsafe<{ file: number; valid: boolean }[]>(
+            "SELECT c.relfilenode::int AS file, i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'invoices_seller_number_uidx'",
+          ),
+        });
+        const invoicesBefore = await readInvoices();
+        expect(await readState()).toMatchObject({ marked: [], index: [] });
+
+        expect(await runPlainMigrate({ session, observer, online: {} })).toBe(
+          "applied",
+        );
+        const settled = await readState();
+        expect(settled).toMatchObject({
+          marked: [{ id: ID }],
+          index: [{ valid: true }],
+        });
+        expect(await readInvoices()).toEqual(invoicesBefore);
+
+        expect(await runPlainMigrate({ session, observer, online: {} })).toBe(
+          "applied",
+        );
+        expect(await readState()).toEqual(settled);
+        expect(await readInvoices()).toEqual(invoicesBefore);
+      } finally {
+        await session.release();
+        await observer.release();
+      }
+    });
+  });
 
   test("one plain migrate repairs the rows and builds the index; a second one changes nothing", async () => {
     await withRepeatedRecord(
@@ -3628,6 +3709,75 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
     test(`${repair.name} keeps its writer moving`, async () =>
       await exercise(repair));
   }
+
+  test("the invoice number index stops at a number two issued invoices share, changes neither, and builds once the repair has marked one", async () => {
+    const [index] = INVOICE_SELLER_NUMBER_UNIQUE_INDEXES;
+    await withScratch("invoice_number_index", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await SEEDS["invoice-number-duplicates"].seed(owner);
+      const builder = await openClient().sql.reserve();
+      const observer = await openClient().sql.reserve();
+      try {
+        const connection = adapter(builder);
+        const build = async () =>
+          await ensureOnlineIndexValid({
+            connection,
+            index,
+            reserveObserver: async () => ({
+              ...adapter(observer),
+              release: () => undefined,
+            }),
+            gate: HEALTHY_INDEX_GATE,
+          });
+        const readIndex = async () =>
+          (
+            await owner<
+              { ready: boolean; valid: boolean }[]
+            >`SELECT indisready AS ready, indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass(${`public.${index.name}`})`
+          ).at(0);
+        const readInvoices = async () =>
+          await owner.unsafe<{ id: string; stored: string }[]>(
+            "SELECT id, (to_jsonb(invoices) - 'number_duplicate')::text AS stored FROM invoices ORDER BY id",
+          );
+        const readMarked = async () =>
+          (
+            await owner<
+              { id: string }[]
+            >`SELECT id FROM invoices WHERE number_duplicate`
+          ).map(({ id }) => id);
+
+        const invoicesBefore = await readInvoices();
+        expect(getPgErrorCode(await rejectionOf(build()))).toBe(
+          PG_ERROR.UNIQUE_VIOLATION,
+        );
+        // Not ready: PostgreSQL does not apply it to later changes of the two.
+        expect(await readIndex()).toEqual({ ready: false, valid: false });
+        expect(await readInvoices()).toEqual(invoicesBefore);
+        expect(await readMarked()).toEqual([]);
+
+        expect(
+          await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection),
+        ).toEqual({ type: "complete" });
+        expect(await build()).toEqual({ type: "complete" });
+        expect(await readIndex()).toEqual({ ready: true, valid: true });
+        expect(await readInvoices()).toEqual(invoicesBefore);
+        expect(await readMarked()).toEqual([ID]);
+
+        const issuedAgain = await rejectionOf(
+          owner.unsafe(
+            `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${CONTACT_ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'Inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T12:00:00Z')`,
+          ),
+        );
+        expect(invoiceNumberConflict(issuedAgain)).toMatchObject({
+          status: 409,
+          code: "invoice_number_taken",
+        });
+      } finally {
+        await builder.release();
+        await observer.release();
+      }
+    });
+  });
 
   test("the library usage key installation locks in a count writer's order and never deadlocks with it", async () => {
     const [repair] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;

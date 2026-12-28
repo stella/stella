@@ -1335,6 +1335,18 @@ export const invoices = p.pgTable(
       .where(
         sql`${table.invoiceNumber} IS NOT NULL AND ${table.sellerProfileId} IS NOT NULL AND (${table.status} <> 'draft' OR ${table.finalizedAt} IS NOT NULL)`,
       ),
+    // One issued invoice per number of a seller. Marked duplicates stay out.
+    p
+      .uniqueIndex("invoices_seller_number_uidx")
+      .on(
+        table.organizationId,
+        table.sellerProfileId,
+        table.documentType,
+        sql`stella_invoice_number_key(${table.invoiceNumber}) COLLATE "C"`,
+      )
+      .where(
+        sql`${table.invoiceNumber} IS NOT NULL AND ${table.sellerProfileId} IS NOT NULL AND NOT ${table.numberDuplicate} AND (${table.status} <> 'draft' OR ${table.finalizedAt} IS NOT NULL)`,
+      ),
     ...invoicePolicies(table),
     ...reviewResetOwnerPolicies("invoices"),
   ],

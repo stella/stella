@@ -45,6 +45,7 @@ const INVOICES_CORRECTS_INVOICE_IDX = "invoices_corrects_invoice_idx";
 const INVOICES_ID_ORG_UNIQUE = "invoices_id_org_unique";
 const INVOICES_ID_WORKSPACE_UNIQUE = "invoices_id_workspace_unique";
 const INVOICES_ORG_EXTERNAL_UIDX = "invoices_org_external_uidx";
+const INVOICES_SELLER_NUMBER_UIDX = "invoices_seller_number_uidx";
 const LEGAL_LISTS_SAMPLE_WORKSPACE_UIDX = "legal_lists_sample_workspace_uidx";
 const LEGAL_READER_ANSWER_MESSAGES_ANSWER_SEQUENCE_IDX =
   "legal_reader_answer_messages_answer_sequence_idx";
@@ -122,6 +123,7 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   INVOICES_ID_ORG_UNIQUE,
   INVOICES_ID_WORKSPACE_UNIQUE,
   INVOICES_ORG_EXTERNAL_UIDX,
+  INVOICES_SELLER_NUMBER_UIDX,
   LEGAL_LISTS_SAMPLE_WORKSPACE_UIDX,
   LEGAL_READER_ANSWER_MESSAGES_ANSWER_SEQUENCE_IDX,
   LEGISLATION_DOCUMENTS_LEGACY_CURRENT_LANG_IDX,
@@ -477,6 +479,25 @@ export type OnlineUniqueIndexName =
 export type ExecutableOnlineUniqueIndex = OnlineIndexDeclaration &
   IntroducedMigrationIndex;
 
+/**
+ * A seller uses an invoice number once for each document type. Invoices marked
+ * as repeating a number from before that rule stay outside.
+ */
+export const INVOICE_SELLER_NUMBER_UNIQUE_INDEXES = [
+  {
+    introducedBy: "20261228060000_invoice_number_unique",
+    createSql:
+      'CREATE UNIQUE INDEX CONCURRENTLY "invoices_seller_number_uidx" ON public."invoices" USING btree ("organization_id", "seller_profile_id", "document_type", (stella_invoice_number_key("invoice_number") COLLATE "C")) WHERE "invoice_number" IS NOT NULL AND "seller_profile_id" IS NOT NULL AND NOT "number_duplicate" AND ("status" <> \'draft\' OR "finalized_at" IS NOT NULL)',
+    definitionBody:
+      "ON public.invoices USING btree (organization_id, seller_profile_id, document_type, stella_invoice_number_key((invoice_number)::text) COLLATE \"C\") WHERE ((invoice_number IS NOT NULL) AND (seller_profile_id IS NOT NULL) AND (NOT number_duplicate) AND ((status <> 'draft'::text) OR (finalized_at IS NOT NULL)))",
+    isUnique: true,
+    name: "invoices_seller_number_uidx",
+    tableName: "invoices",
+  },
+] as const satisfies readonly (OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+})[];
+
 export const EXECUTABLE_ONLINE_UNIQUE_INDEXES = [
   {
     createSql:
@@ -666,6 +687,7 @@ export const ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS: readonly (Omit<
   ...INVOICE_CREDITED_LINE_UNIQUE_INDEXES,
   ...SKILL_LAW_PROPOSAL_UNIQUE_INDEXES,
   ...INVOICE_CORRECTION_UNIQUE_INDEXES,
+  ...INVOICE_SELLER_NUMBER_UNIQUE_INDEXES,
   ...FIRM_BILLING_CODE_UNIQUE_INDEXES,
   ...LEGISLATION_UNIQUE_INDEXES,
   ...FALLBACK_DECISION_UNIQUE_INDEXES,
