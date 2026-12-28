@@ -719,6 +719,8 @@
       "yourFirm": "Votre cabinet"
     },
     "organization": {
+      "accessSummary": "Votre accès",
+      "activityLog": "Journal d’activité",
       "aiClientsAllMembers": "Tous les membres",
       "aiClientsAllMembersHint": "Les membres que vous autorisez dans la colonne Assistants IA du tableau ci-dessus gardent leurs connexions lorsque vous limitez l’accès.",
       "aiClientsAllMembersMenuHint": "Choisissez « Peut connecter des assistants IA » dans le menu … du membre ci-dessus. Les membres sélectionnés conservent leurs connexions si vous limitez l’accès.",
@@ -758,6 +760,7 @@
         "termAddedToast": "« {value} » sera désormais toujours anonymisé pour toute l’équipe.",
         "title": "Anonymisation"
       },
+      "archiveSummary": "Le journal sera aussi supprimé. Téléchargez d’abord l’export dans l’heure.",
       "auditLogs": "Journal d'activité",
       "auditLogsActionCreate": "Créer",
       "auditLogsActionDelete": "Supprimer",
@@ -1034,8 +1037,9 @@
         "description": "Les messages envoyés depuis ces boîtes sont classés comme sortants, ceux qui leur sont adressés comme entrants. Les modifications s’appliquent aussi aux messages déjà classés.",
         "invalid": "Un identifiant de boîte de données compte sept lettres ou chiffres.",
         "remove": "Retirer la boîte de données {address}",
-        "title": "Boîtes de données de l’organisation"
+        "title": "Boîtes de données"
       },
+      "deleteSummary": "Supprime définitivement toutes les données du cabinet.",
       "desktopAIActions": {
         "adminOnly": "Seul un administrateur de l’organisation peut modifier ce paramètre.",
         "description": "Les actions d'IA s'exécutent sur l'ordinateur connecté d'un membre lorsqu'il peut les prendre en charge, via l'abonnement Codex ou Claude Code qui y est connecté, et sinon dans le cloud de stella. Cela inclut les conversations qu'un membre exécute sur son ordinateur. Sur l'ordinateur, ce dont l'action a besoin est envoyé à ce fournisseur selon les conditions de l'abonnement du membre, et non celles de stella. Désactivez cette option pour qu'aucune action d'IA, conversations comprises, ne s'exécute sur les ordinateurs des membres.",
@@ -1097,6 +1101,7 @@
         "reorder": "Réorganiser le type de document",
         "title": "Types de documents"
       },
+      "handleAndId": "Nom court et ID",
       "knowhowGroupNameTaken": "Un groupe porte déjà ce nom.",
       "knowhowGroups": "Groupes de partage des connaissances",
       "knowhowGroupsEmpty": "Aucun groupe pour le moment.",
@@ -1108,6 +1113,9 @@
         "unavailable": "Ajoutez la clé d’IA propre à votre organisation ou autorisez les actions d’IA sur les ordinateurs des membres.",
         "usedUpToday": "Les {limit} suggestions du jour sont épuisées. Les prochaines arriveront demain."
       },
+      "leaveOnly": "Quitter l’organisation",
+      "leaveOrDelete": "Quitter ou supprimer l’organisation",
+      "leaveSummary": "Vous perdrez l’accès aux données du cabinet et vos tâches en cours ne seront plus attribuées.",
       "legalPractice": "Pratique juridique",
       "localRuns": {
         "description": "Ce que la conversation peut faire au maximum sans demander : un agent de code qui l’exécute sur l’ordinateur d’un membre, et les actions dans le navigateur d’un membre. Une limite plus basse s’applique dès le prochain message de chaque membre ; une exécution déjà en cours conserve ses autorisations.",
@@ -1124,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "Les e-mails de notification et les notifications push disent seulement ce qui s’est passé, pas quelle tâche, quel dossier ou quelle personne est concerné.",
-        "title": "Aucun détail dans les e-mails"
+        "title": "Masquer les détails dans les alertes"
       },
+      "organizationData": "Données du cabinet",
       "organizationIdHint": "Ne change jamais. Sert à l’assistance et aux intégrations.",
       "pastInvitations": "Invitations passées",
       "pendingInvitations": "Invitations en attente",
       "practiceJurisdictions": "Juridictions",
       "practiceJurisdictionsDescription": "Le principal figure en premier.",
+      "privacyAndDetails": "Confidentialité et informations",
       "promptCaching": {
         "description": "Le terme technique est la mise en cache des prompts. Lorsqu'activé, stella ajoute des marqueurs de cache afin que les requêtes IA répétées sur le même document ou fil de discussion coûtent ~10× moins et s'achèvent plus vite. Les prompts mis en cache restent chez le fournisseur d'IA jusqu'à 5 minutes, limités à votre organisation. La désactivation empêche stella d'envoyer des marqueurs de cache, mais les fournisseurs peuvent toujours mettre en cache de manière opportuniste ; seul un contrat Zero Data Retention avec le fournisseur désactive entièrement la mise en cache côté serveur.",
         "summary": "Les questions répétées sur un même document coûtent moins et aboutissent plus vite. Votre fournisseur d’IA conserve le contexte jusqu’à 5 minutes.",

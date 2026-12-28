@@ -39,6 +39,7 @@ export const SettingsFold = ({
     <SettingsPanel inset="flush">
       <Collapsible defaultOpen={initiallyOpen}>
         <CollapsibleTrigger
+          data-settings-label={label}
           render={
             <Button
               className="group/fold block w-full"

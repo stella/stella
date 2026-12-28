@@ -155,18 +155,44 @@ export const SETTINGS_MENU = [
             words: ["common.country"],
           },
           { labelKey: "settings.organization.timeZone.title" },
-          { labelKey: "settings.organization.notificationDetails.title" },
+          {
+            labelKey: "settings.organization.notificationDetails.title",
+            words: [
+              "settings.organization.privacyAndDetails",
+              "notifications.title",
+            ],
+          },
           {
             labelKey: "settings.organization.dataBoxes.title",
             gate: "dataBoxes",
           },
           {
             labelKey: "settings.organization.slug.title",
-            words: ["settings.words.webAddress"],
+            words: [
+              "settings.words.webAddress",
+              "settings.organization.handleAndId",
+            ],
           },
           { labelKey: "admin.organizationId" },
-          { labelKey: "admin.leaveOrganization" },
-          { labelKey: "admin.deleteOrganization", gate: "deleteOrganization" },
+          {
+            labelKey: "admin.leaveOrganization",
+            shownAs: "settings.organization.accessSummary",
+            landOnRow: true,
+            words: ["settings.organization.leaveOnly"],
+          },
+          {
+            labelKey: "admin.auditArchiveRequest",
+            shownAs: "settings.organization.activityLog",
+            gate: "deleteOrganization",
+          },
+          {
+            labelKey: "admin.deleteOrganization",
+            gate: "deleteOrganization",
+            words: [
+              "settings.organization.organizationData",
+              "settings.organization.leaveOrDelete",
+            ],
+          },
         ],
       },
       {
@@ -465,6 +491,9 @@ export type SettingsFind = SettingsWords & {
   gate?: SettingsGate;
   /** Another name the page may show it by, found as well. */
   shownAs?: SettingsShownAsKey;
+  /** A closed fold can have the same name as the action inside it.
+   * In that case land on the row title alone, so the fold opens. */
+  landOnRow?: boolean;
 };
 
 /** What people look for in the settings that has no setting here: `line` is
@@ -618,10 +647,13 @@ export const settingTitles = ({
   pathname: string;
   setting: SettingsLabelKey;
 }): readonly (SettingsLabelKey | SettingsShownAsKey)[] => {
-  const shownAs = SETTINGS_FINDS.get(pathname)?.find(
+  const match = SETTINGS_FINDS.get(pathname)?.find(
     ({ labelKey }) => labelKey === setting,
-  )?.shownAs;
-  return shownAs === undefined ? [setting] : [setting, shownAs];
+  );
+  if (match === undefined || match.shownAs === undefined) {
+    return [setting];
+  }
+  return match.landOnRow ? [match.shownAs] : [setting, match.shownAs];
 };
 
 /** A grouped page's name and sections. */

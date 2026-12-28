@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
-import { SettingsPanel } from "@stll/ui/settings";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
 
@@ -24,20 +24,20 @@ export const OrganizationAuditArchiveFrame = ({
   /** The archive's state: its progress, or what became of it. */
   children?: ReactNode;
 }) => (
-  <SettingsPanel>
-    <div className="flex flex-wrap items-center justify-end gap-3">
-      <div className="flex min-w-48 flex-1 flex-col gap-2">
-        <p className="text-muted-foreground text-sm text-pretty">
-          <PendingText
-            barClassName="w-80 max-w-full"
-            id="admin.auditArchiveDescription"
-          />
-        </p>
-        {children}
-      </div>
-      {action}
-    </div>
-  </SettingsPanel>
+  <SettingsRow
+    title={
+      <PendingText barClassName="w-32" id="settings.organization.activityLog" />
+    }
+    description={
+      <PendingText
+        barClassName="w-80 max-w-full"
+        id="settings.organization.archiveSummary"
+      />
+    }
+    footer={children}
+  >
+    {action}
+  </SettingsRow>
 );
 
 /** The archive while its state is read. */

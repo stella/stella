@@ -719,6 +719,8 @@
       "yourFirm": "Teie büroo"
     },
     "organization": {
+      "accessSummary": "Teie juurdepääs",
+      "activityLog": "Tegevuslogi",
       "aiClientsAllMembers": "Kõik liikmed",
       "aiClientsAllMembersHint": "Liikmed, kellele lubate ülaltoodud tabeli veerus AI-assistendid, säilitavad ühendused ka siis, kui juurdepääsu piirate.",
       "aiClientsAllMembersMenuHint": "Vali ülal liikme menüüst … „Võib ühendada AI-assistente“. Juurdepääsu piiramisel säilivad valitud liikmete ühendused.",
@@ -758,6 +760,7 @@
         "termAddedToast": "„{value}“ anonüümitakse nüüd alati kogu meeskonna jaoks.",
         "title": "Anonüümimine"
       },
+      "archiveSummary": "Kustutamisel kaob ka logi. Laadige eksporditud fail enne kustutamist tunni jooksul alla.",
       "auditLogs": "Tegevuslogi",
       "auditLogsActionCreate": "Loo",
       "auditLogsActionDelete": "Kustuta",
@@ -1034,8 +1037,9 @@
         "description": "Nendest postkastidest saadetud sõnumid registreeritakse väljaminevatena, neile saadetud sõnumid sissetulevatena. Muudatused kehtivad ka juba registreeritud sõnumitele.",
         "invalid": "Andmepostkasti ID koosneb seitsmest tähest või numbrist.",
         "remove": "Eemalda andmepostkast {address}",
-        "title": "Organisatsiooni andmepostkastid"
+        "title": "Andmepostkastid"
       },
+      "deleteSummary": "Kustutab jäädavalt kõik büroo andmed.",
       "desktopAIActions": {
         "adminOnly": "Seda seadet saab muuta ainult organisatsiooni administraator.",
         "description": "AI-toimingud käivituvad liikme ühendatud arvutis, kui see saab need üle võtta, sinna sisse logitud Codexi või Claude Code'i tellimuse kaudu, muul juhul stella pilves. Siia kuuluvad ka vestlused, mida liige oma arvutis käitab. Arvutis saadetakse toiminguks vajalik sellele teenusepakkujale liikme tellimuse tingimustel, mitte stella tingimustel. Lülitage see välja, et ükski AI-toiming, ka vestlus, ei käivituks liikmete arvutites.",
@@ -1097,6 +1101,7 @@
         "reorder": "Muuda dokumendiliigi järjestust",
         "title": "Dokumendiliigid"
       },
+      "handleAndId": "Lühinimi ja ID",
       "knowhowGroupNameTaken": "Selle nimega rühm on juba olemas.",
       "knowhowGroups": "Teadmiste jagamise rühmad",
       "knowhowGroupsEmpty": "Rühmi veel pole.",
@@ -1108,6 +1113,9 @@
         "unavailable": "Lisage oma organisatsiooni enda AI-võti või lubage AI-toimingud liikmete arvutites.",
         "usedUpToday": "Tänased {limit} soovitust on kasutatud. Järgmised tulevad homme."
       },
+      "leaveOnly": "Lahku organisatsioonist",
+      "leaveOrDelete": "Organisatsioonist lahkumine või selle kustutamine",
+      "leaveSummary": "Kaotate juurdepääsu büroo andmetele ja Teie avatud ülesanded jäävad vastutajata.",
       "legalPractice": "Õiguspraktika",
       "localRuns": {
         "description": "Kõige rohkem, mida vestlus tohib küsimata teha: programmeerimisagent, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
@@ -1124,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "Teavitusmeilid ja push-teavitused ütlevad ainult, mis juhtus, mitte seda, millise ülesande, toimiku või inimesega on tegu.",
-        "title": "Meilides üksikasju pole"
+        "title": "Peitke teavituste üksikasjad"
       },
+      "organizationData": "Büroo andmed",
       "organizationIdHint": "Ei muutu kunagi. Vajalik toe ja liidestuste jaoks.",
       "pastInvitations": "Varasemad kutsed",
       "pendingInvitations": "Ootel kutsed",
       "practiceJurisdictions": "Jurisdiktsioonid",
       "practiceJurisdictionsDescription": "Peamine on esimene.",
+      "privacyAndDetails": "Privaatsus ja andmed",
       "promptCaching": {
         "description": "Tehniline nimetus on promptide vahemällu salvestamine. Sisselülitamisel lisab stella vahemälu markerid, et korduvad AI-päringud sama dokumendi või lõime kohta maksaksid ~10× vähem ja lõpeksid kiiremini. Vahemällu salvestatud promptid jäävad AI teenusepakkuja juurde kuni 5 minutiks ning on piiratud teie organisatsiooniga. Väljalülitamisel ei saada stella enam vahemälu markereid, kuid teenusepakkujad võivad endiselt oportunistlikult vahemällu salvestada; ainult Zero Data Retention leping teenusepakkujaga lülitab serveripoolse vahemälu täielikult välja.",
         "summary": "Korduvad küsimused ühe dokumendi kohta maksavad vähem ja lõpevad kiiremini. AI teenusepakkuja säilitab konteksti kuni 5 minutit.",

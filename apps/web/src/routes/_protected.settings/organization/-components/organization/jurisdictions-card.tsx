@@ -4,7 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { ChevronsUpDownIcon } from "@stll/ui/icons";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { ChevronRightIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 
 import { JurisdictionPicker } from "@/features/organization/components/jurisdiction-picker";
@@ -89,6 +91,9 @@ export const OrganizationJurisdictionsCard = () => {
   }
 
   const title = t("settings.organization.practiceJurisdictions");
+  const description = t(
+    "settings.organization.practiceJurisdictionsDescription",
+  );
   // The primary country leads, as the row's line says.
   const chosen = format.list(
     [
@@ -99,16 +104,25 @@ export const OrganizationJurisdictionsCard = () => {
   return (
     <>
       <SettingsFeedbackRow view={settingsView} />
-      <OrganizationJurisdictionsRow>
+      <OrganizationJurisdictionsRow
+        title={
+          <DottedDetail title={title} detail={description}>
+            {title}
+          </DottedDetail>
+        }
+      >
         <Popover>
           <PopoverTrigger
-            appearance="field"
+            appearance="row"
             aria-label={`${title}: ${chosen === "" ? t("common.none") : chosen}`}
           >
             <span className="min-w-0 flex-1 wrap-break-word whitespace-normal">
               {chosen === "" ? t("common.none") : chosen}
             </span>
-            <ChevronsUpDownIcon className="-me-1" />
+            <DirectionalIcon
+              icon={ChevronRightIcon}
+              className="size-4 shrink-0"
+            />
           </PopoverTrigger>
           <PopoverPopup align="end" className="w-80">
             <JurisdictionPicker
