@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partition";
+import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
@@ -907,6 +908,7 @@ const DEFAULT_FAST_PREFLIGHT_IO: FastPreflightIO = {
 };
 
 type FastPreflightRun = {
+  repo?: string;
   steps: readonly FastPreflightStep[];
   /** Affected generated families; the last line names them, pass or fail. */
   unchecked: readonly string[];
@@ -918,6 +920,7 @@ type FastPreflightRun = {
 };
 
 export const runFastPreflightSteps = async ({
+  repo = path.resolve(import.meta.dir, ".."),
   steps,
   unchecked,
   gaps = [],
@@ -925,6 +928,16 @@ export const runFastPreflightSteps = async ({
   concurrency,
   io = DEFAULT_FAST_PREFLIGHT_IO,
 }: FastPreflightRun): Promise<number> => {
+  if (
+    steps.some((step) => step.id === "projection-totality") &&
+    CI_GENERATED_OUTPUTS.capabilityRuntime.some(
+      (file) => !existsSync(path.join(repo, file)),
+    )
+  ) {
+    io.log(
+      "verify --fast: generated files are missing, so projection totality sees fewer imports here; run bun run generate",
+    );
+  }
   const logUnchecked = () => {
     for (const line of [
       ...unseenLines(steps, gaps),

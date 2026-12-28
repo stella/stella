@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 
+import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { GENERATORS } from "./generated-files";
 import {
@@ -607,6 +608,51 @@ test.each(guardCases)(
     expect(commands(["apps/web/src/routes/help.tsx"])).toEqual([]);
   },
 );
+
+test("projection totality reports missing generated inputs once and still runs", async () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "verify-projection-"));
+  const steps = planFastPreflightSteps(
+    ["apps/api/src/server.ts"],
+    "origin/main",
+  ).filter((step) => step.id === "projection-totality");
+  const hint =
+    "verify --fast: generated files are missing, so projection totality sees fewer imports here; run bun run generate";
+  const check = async () => {
+    const logs: string[] = [];
+    const ran: string[] = [];
+    const status = await runFastPreflightSteps({
+      repo,
+      steps,
+      unchecked: [],
+      concurrency: 1,
+      run: async (step) => {
+        ran.push(step.id);
+        return { step, exitCode: 0, elapsedMs: 1, stdout: "", stderr: "" };
+      },
+      io: {
+        log: (line) => {
+          logs.push(line);
+        },
+        error: panic,
+        writeStdout: panic,
+        writeStderr: panic,
+      },
+    });
+    expect(status).toBe(0);
+    expect(ran).toEqual(["projection-totality"]);
+    return logs.filter((line) => line.includes("bun run generate"));
+  };
+  try {
+    expect(await check()).toEqual([hint]);
+    for (const file of CI_GENERATED_OUTPUTS.capabilityRuntime) {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+      writeFileSync(path.join(repo, file), "");
+    }
+    expect(await check()).toEqual([]);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
 
 test("workflow evidence compares product and test changes with the selected base", () => {
   for (const file of [
