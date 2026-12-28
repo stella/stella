@@ -37,12 +37,12 @@ const id = "019c0c90-0000-7000-8000-000000000103";
 const ajv = new Ajv({ allowUnionTypes: true, strict: false });
 addFormats(ajv);
 
-const accepts = (schema: JsonSchema, value: unknown): boolean => {
+const compile = (schema: JsonSchema) => {
   const plain: unknown = structuredClone(schema);
   if (!isRecord(plain)) {
     return panic("Expected an object schema");
   }
-  return compileWireSchema(ajv, plain)(value);
+  return compileWireSchema(ajv, plain);
 };
 
 describe("conditional view schema projection", () => {
@@ -75,11 +75,13 @@ describe("conditional view schema projection", () => {
       }
       // The route itself still admits both; only the advertisement narrows.
       expect(v.is(config.body, featured)).toBe(true);
-      expect(accepts(full.body, featured)).toBe(true);
-      expect(accepts(projected.body, featured)).toBe(false);
-      expect(accepts(projected.body, ordinary)).toBe(true);
+      const accepts = compile(projected.body);
+      expect(compile(full.body)(featured)).toBe(true);
+      expect(accepts(featured)).toBe(false);
+      expect(accepts(ordinary)).toBe(true);
       if (name === "update") {
-        expect(accepts(projected.body, { name: "View" })).toBe(true);
+        expect(accepts({ name: "View" })).toBe(true);
+        expect(accepts({ removeUnknownFilters: true })).toBe(true);
       }
     });
   }

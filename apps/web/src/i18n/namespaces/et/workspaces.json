@@ -1743,7 +1743,9 @@
         "week": "Nädal"
       },
       "unknownFilter": "Tundmatu filter",
-      "unknownFilterDetail": "Filtrit ei rakendatud. See salvestati stella uuemas versioonis.",
+      "unknownFilterDetail": "Filtrit ei rakendatud. stella ei tunne seda filtrit.",
+      "unknownFilterNotApplied": "Tundmatut filtrit ei rakendatud.",
+      "unknownFiltersNotApplied": "Tundmatuid filtreid ei rakendatud.",
       "useTemplate": "Kasuta eelseadet…",
       "view": "Vaade",
       "viewSettings": "Vaate seaded",

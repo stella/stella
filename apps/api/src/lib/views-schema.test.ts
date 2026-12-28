@@ -42,6 +42,15 @@ test("workspace views can be created unnamed and cleared by an update", () => {
   expect(v.parse(tCreateViewInputSchema, { ...view, name: "" }).name).toBe("");
   expect(v.is(tCreateViewInputSchema, view)).toBe(false);
   expect(v.parse(tUpdateViewBodySchema, { name: "" })).toEqual({ name: "" });
+  expect(v.is(tUpdateViewBodySchema, { removeUnknownFilters: true })).toBe(
+    true,
+  );
+  expect(
+    v.is(tUpdateViewBodySchema, {
+      removeUnknownFilters: true,
+      layout: { type: "table", filters: [] },
+    }),
+  ).toBe(false);
   expect(v.parse(tUpdateViewBodySchema, {})).toEqual({});
 });
 
@@ -441,7 +450,7 @@ const declaredLayoutKeys = new Set([
 
 test("any edit or conversion preserves unknown filters and their enclosing groups verbatim", () => {
   assertProperty(
-    "unknown filters stay in storage only",
+    "any edit or conversion preserves unknown filters and their enclosing groups verbatim",
     fc.property(
       arbFilter,
       arbPredicateNode,

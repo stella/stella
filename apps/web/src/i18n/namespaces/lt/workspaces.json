@@ -1743,7 +1743,9 @@
         "week": "Savaitė"
       },
       "unknownFilter": "Nežinomas filtras",
-      "unknownFilterDetail": "Nepritaikytas. Jį išsaugojo naujesnė „stella“ versija.",
+      "unknownFilterDetail": "Nepritaikytas. „stella“ neatpažįsta šio filtro.",
+      "unknownFilterNotApplied": "Nežinomas filtras nepritaikytas.",
+      "unknownFiltersNotApplied": "Nežinomi filtrai nepritaikyti.",
       "useTemplate": "Naudoti išankstinį nustatymą…",
       "view": "Rodinys",
       "viewSettings": "Rodinio nustatymai",

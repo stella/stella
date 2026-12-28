@@ -1743,7 +1743,9 @@
         "week": "Hét"
       },
       "unknownFilter": "Ismeretlen szűrő",
-      "unknownFilterDetail": "Nem alkalmazható. A stella újabb verziója mentette.",
+      "unknownFilterDetail": "Nincs alkalmazva. A stella nem ismeri ezt a szűrőt.",
+      "unknownFilterNotApplied": "Az ismeretlen szűrő nincs alkalmazva.",
+      "unknownFiltersNotApplied": "Az ismeretlen szűrők nincsenek alkalmazva.",
       "useTemplate": "Előbeállítás használata…",
       "view": "Nézet",
       "viewSettings": "Nézetbeállítások",

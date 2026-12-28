@@ -1743,7 +1743,9 @@
         "week": "Settimana"
       },
       "unknownFilter": "Filtro sconosciuto",
-      "unknownFilterDetail": "Non applicato. È stato salvato con una versione più recente di stella.",
+      "unknownFilterDetail": "Non applicato. stella non riconosce questo filtro.",
+      "unknownFilterNotApplied": "Filtro sconosciuto non applicato.",
+      "unknownFiltersNotApplied": "Filtri sconosciuti non applicati.",
       "useTemplate": "Usa preimpostazione…",
       "view": "Vista",
       "viewSettings": "Impostazioni della vista",

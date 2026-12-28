@@ -274,10 +274,14 @@ test("two simultaneous edits and a conversion retain an unfamiliar group only in
       edit({ type: "filesystem", sorts }),
     ]),
   ).toEqual([{}, {}]);
+  const predicate = {
+    ...leaf,
+    operand: { type: "builtin" as const, field: "priority" as const },
+  };
   expect(
     await edit({
       type: "filesystem",
-      filters: Array.from({ length: VIEW_FILTERS_MAX }, () => leaf),
+      filters: Array.from({ length: VIEW_FILTERS_MAX }, () => predicate),
     }),
   ).toMatchObject({ code: 400, response: { code: "validation_error" } });
   const converted = await convertView.handler(
@@ -303,6 +307,32 @@ test("two simultaneous edits and a conversion retain an unfamiliar group only in
   expect(
     Array.isArray(views) && views.find((view) => view.id === viewId),
   ).toMatchObject({ unknownFilterCount: 1, layout: { filters: [leaf] } });
+  expect(await edit({ type: "table", filters: [] })).toEqual({});
+  const afterClear = await testDb.query.workspaceViews.findFirst({
+    where: { id: { eq: viewId } },
+  });
+  expect(afterClear?.layout.filters).toEqual([group]);
+  expect(await edit({ type: "table", filters: [leaf] })).toEqual({});
+  expect(
+    await updateView.handler(
+      createTestHandlerContext<Context>({
+        ...context(),
+        params,
+        body: { removeUnknownFilters: true },
+      }),
+    ),
+  ).toEqual({});
+  const removed = await testDb.query.workspaceViews.findFirst({
+    where: { id: { eq: viewId } },
+  });
+  expect(removed?.layout).toEqual({ ...stored?.layout, filters: [leaf] });
+
+  expect(
+    await edit({
+      type: "table",
+      filters: Array.from({ length: VIEW_FILTERS_MAX }, () => predicate),
+    }),
+  ).toEqual({});
 });
 
 describe("AVT views follow the current access grant", () => {
@@ -689,6 +719,8 @@ test.each(["unavailable", "colleague"] as const)(
 );
 
 test("granted AVT targets support rename, conversion and dedicated controls", async () => {
+  // Deleting the last view is forbidden, even when this test runs first.
+  await seed("filesystem");
   const viewId = await seed("avt");
   await withAccess("available", async () => {
     const renamed = await updateView.handler(

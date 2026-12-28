@@ -1743,7 +1743,9 @@
         "week": "Nedēļa"
       },
       "unknownFilter": "Nezināms filtrs",
-      "unknownFilterDetail": "Nav lietots. Tas saglabāts jaunākā stella versijā.",
+      "unknownFilterDetail": "Nav lietots. stella neatpazīst šo filtru.",
+      "unknownFilterNotApplied": "Nezināmais filtrs nav lietots.",
+      "unknownFiltersNotApplied": "Nezināmie filtri nav lietoti.",
       "useTemplate": "Lietot iepriekšiestatījumu…",
       "view": "Skats",
       "viewSettings": "Skata iestatījumi",

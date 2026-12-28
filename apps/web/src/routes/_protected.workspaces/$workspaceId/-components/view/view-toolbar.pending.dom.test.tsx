@@ -643,6 +643,74 @@ test("one detail explains all unapplied filters even when no known chips remain"
   );
 });
 
+test("the unknown chip removes only unapplied filters and both export starts explain them", async () => {
+  const bodies: unknown[] = [];
+  const networkFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (...args: Parameters<typeof fetch>) => {
+      if (requestUrl(args[0]).endsWith("/view/view-table")) {
+        bodies.push(await new Request(...args).json());
+        return Response.json({});
+      }
+      return Response.json(null);
+    },
+    { preconnect: networkFetch.preconnect },
+  );
+  const client = clientWithCourtAndFiled();
+  try {
+    await renderInApp(
+      <ViewToolbar
+        paneRef={{ current: null }}
+        view={{ ...tableView, unknownFilterCount: 2 }}
+        workspaceId={WORKSPACE_ID}
+      />,
+      true,
+      client,
+    );
+    const { fireEvent, screen, waitFor } = testing;
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.actions }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: messages.workspaces.views.exportTable,
+      }),
+    );
+    await screen.findByText(
+      messages.workspaces.views.unknownFiltersNotApplied,
+      {
+        exact: false,
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: messages.workspaces.views.exportDocxTemplate,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      messages.workspaces.views.unknownFiltersNotApplied,
+    );
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: `${messages.common.remove} ${messages.workspaces.views.unknownFilter}`,
+      }),
+    );
+    await waitFor(() =>
+      expect(bodies).toEqual([{ removeUnknownFilters: true }]),
+    );
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+  } finally {
+    testing.cleanup();
+    globalThis.fetch = networkFetch;
+    client.clear();
+  }
+});
+
 test("a table with nothing active shows no chips, and one button adds a column", async () => {
   const container = await renderInApp(
     <ViewToolbar

@@ -189,6 +189,13 @@ export const unknownFilterCount = (layout: unknown) =>
     ? layout.filters.filter(unknownFilter).length
     : 0;
 
+/** An explicit removal edits the raw list only. Everything else, even a
+ * layout field this version cannot read, stays exactly as stored. */
+export const withoutUnknownFilters = (locked: ViewLayout): ViewLayout => ({
+  ...locked,
+  filters: locked.filters.filter((node) => !unknownFilter(node)),
+});
+
 /** Only at the database write boundary, after validation and cleanup.
  * Read the originals from the locked row, never from a client or cache. */
 export const preserveUnknownFilters = (
@@ -577,10 +584,20 @@ export const tCreateViewInputSchema = v.strictObject({
   ),
 });
 
-export const tUpdateViewBodySchema = v.strictObject({
-  name: v.optional(workspaceViewNameSchema),
-  layout: v.optional(tViewLayoutPatchSchema),
-  templateProperties: v.optional(
-    v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),
+export const tUpdateViewBodySchema = v.pipe(
+  v.strictObject({
+    removeUnknownFilters: v.exactOptional(v.literal(true)),
+    name: v.optional(workspaceViewNameSchema),
+    layout: v.optional(tViewLayoutPatchSchema),
+    templateProperties: v.optional(
+      v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),
+    ),
+  }),
+  v.check(
+    (body) =>
+      body.removeUnknownFilters !== true ||
+      (body.layout === undefined &&
+        body.name === undefined &&
+        body.templateProperties === undefined),
   ),
-});
+);

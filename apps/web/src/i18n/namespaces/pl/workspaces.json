@@ -1743,7 +1743,9 @@
         "week": "Tydzień"
       },
       "unknownFilter": "Nieznany filtr",
-      "unknownFilterDetail": "Nie zastosowano. Filtr zapisano w nowszej wersji stella.",
+      "unknownFilterDetail": "Nie zastosowano. stella nie rozpoznaje tego filtra.",
+      "unknownFilterNotApplied": "Nie zastosowano nieznanego filtra.",
+      "unknownFiltersNotApplied": "Nie zastosowano nieznanych filtrów.",
       "useTemplate": "Użyj ustawienia wstępnego…",
       "view": "Widok",
       "viewSettings": "Ustawienia widoku",

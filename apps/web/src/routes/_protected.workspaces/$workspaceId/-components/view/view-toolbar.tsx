@@ -146,7 +146,13 @@ type ViewToolbarProps = {
   workspaceId: string;
 };
 
-const UnknownFilterChip = ({ count }: { count: number }) => {
+const UnknownFilterChip = ({
+  count,
+  onRemove,
+}: {
+  count: number;
+  onRemove: () => void;
+}) => {
   const t = useTranslations();
   const format = useFormatter();
   const label = t("workspaces.views.unknownFilter");
@@ -161,6 +167,14 @@ const UnknownFilterChip = ({ count }: { count: number }) => {
           {count > 1 && <> {format.number(count)}</>}
         </DottedDetail>
       </span>
+      <Button
+        aria-label={`${t("common.remove")} ${label}`}
+        onClick={onRemove}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <XIcon />
+      </Button>
     </ViewToolbarChip>
   );
 };
@@ -252,7 +266,15 @@ export const ViewToolbar = ({
       {hasChips && (
         <ViewToolbarChips>
           {unknownFilterCount > 0 && (
-            <UnknownFilterChip count={unknownFilterCount} />
+            <UnknownFilterChip
+              count={unknownFilterCount}
+              onRemove={() =>
+                updateView.mutate({
+                  viewId: view.id,
+                  removeUnknownFilters: true,
+                })
+              }
+            />
           )}
           {filterChips}
           <SortChips
@@ -577,7 +599,7 @@ type TableExportMenuProps = {
     ComponentProps<typeof TranslateAnswersControl>,
     "entityIds" | "language" | "onLanguageChange" | "propertyIds"
   >;
-  view: Pick<WorkspaceView, "id" | "name">;
+  view: Pick<WorkspaceView, "id" | "name" | "unknownFilterCount">;
   workspaceId: string;
 };
 
@@ -681,6 +703,17 @@ const TableExportMenu = ({
               </span>
             </MenuSubTrigger>
             <MenuSubPopup className="min-w-56">
+              {(view.unknownFilterCount ?? 0) > 0 && (
+                <MenuGroup>
+                  <MenuGroupLabel className="max-w-64 whitespace-normal">
+                    {t(
+                      view.unknownFilterCount === 1
+                        ? "workspaces.views.unknownFilterNotApplied"
+                        : "workspaces.views.unknownFiltersNotApplied",
+                    )}
+                  </MenuGroupLabel>
+                </MenuGroup>
+              )}
               {TABLE_EXPORT_FORMATS.map((option) => (
                 <Fragment key={option.format}>
                   {option.separatorBefore ? <MenuSeparator /> : null}

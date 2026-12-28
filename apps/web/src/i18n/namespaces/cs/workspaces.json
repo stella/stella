@@ -1743,7 +1743,9 @@
         "week": "Týden"
       },
       "unknownFilter": "Neznámý filtr",
-      "unknownFilterDetail": "Filtr se nepoužil. Uložila ho novější verze stella.",
+      "unknownFilterDetail": "Filtr se nepoužil. stella tento filtr nezná.",
+      "unknownFilterNotApplied": "Neznámý filtr se nepoužil.",
+      "unknownFiltersNotApplied": "Neznámé filtry se nepoužily.",
       "useTemplate": "Použít předvolbu…",
       "view": "Zobrazení",
       "viewSettings": "Nastavení zobrazení",

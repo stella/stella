@@ -1743,7 +1743,9 @@
         "week": "الأسبوع"
       },
       "unknownFilter": "عامل تصفية غير معروف",
-      "unknownFilterDetail": "لم يُطبَّق. حفظه إصدار أحدث من stella.",
+      "unknownFilterDetail": "لم يُطبَّق. لا يتعرّف stella على عامل التصفية هذا.",
+      "unknownFilterNotApplied": "لم يُطبَّق عامل التصفية غير المعروف.",
+      "unknownFiltersNotApplied": "لم تُطبَّق عوامل التصفية غير المعروفة.",
       "useTemplate": "استخدام الإعداد المسبق…",
       "view": "العرض",
       "viewSettings": "إعدادات العرض",

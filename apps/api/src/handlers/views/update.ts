@@ -34,6 +34,7 @@ import {
   preserveUnknownFilters,
   tUpdateViewBodySchema,
   unknownFilterCount,
+  withoutUnknownFilters,
 } from "@/api/lib/views-schema";
 import { resolveTemplateProperties } from "@/api/lib/views/template-properties";
 import {
@@ -46,6 +47,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
+    "Send removeUnknownFilters alone to discard only filters this version cannot apply. " +
     "Rename one view of a matter or change parts of its layout. Send the " +
     "layout's current type and the parts to change, each whole; a part left " +
     "out keeps its value and null clears an optional one. The layout type " +
@@ -136,6 +138,12 @@ const updateView = createSafeHandler(
                 new HandlerError({
                   status: 400,
                   code: "validation_error",
+                  issues: [
+                    {
+                      path: "layout.filters",
+                      message: `At most ${String(VIEW_FILTERS_MAX)} filters, including unapplied filters. Reduce the number of filters and try again.`,
+                    },
+                  ],
                   message: "Too many view filters",
                 }),
               );
@@ -158,9 +166,16 @@ const updateView = createSafeHandler(
             }
           }
 
+          const removeCount =
+            body.removeUnknownFilters === true
+              ? unknownFilterCount(existing.layout)
+              : 0;
           const updates: Partial<{ name: string; layout: ViewLayout }> = {};
           if (body.name !== undefined) {
             updates.name = body.name;
+          }
+          if (removeCount > 0) {
+            updates.layout = withoutUnknownFilters(existing.layout);
           }
           if (parsedLayout !== undefined) {
             updates.layout = parsedLayout;
@@ -210,7 +225,7 @@ const updateView = createSafeHandler(
           await tx
             .update(workspaceViews)
             .set(
-              updates.layout === undefined
+              updates.layout === undefined || removeCount > 0
                 ? updates
                 : {
                     ...updates,
@@ -231,7 +246,9 @@ const updateView = createSafeHandler(
           if (updates.name !== undefined) {
             changes["name"] = { old: existing.name, new: updates.name };
           }
-          if (updates.layout !== undefined) {
+          if (removeCount > 0) {
+            changes["unknownFilterCount"] = { old: removeCount, new: 0 };
+          } else if (updates.layout !== undefined) {
             changes["layout"] = {
               old: parseStoredViewLayout(existing.layout),
               new: updates.layout,

@@ -456,6 +456,9 @@ export const ViewToolbarChipsFace = ({ view }: { view: WorkspaceView }) => {
               id="workspaces.views.unknownFilter"
             />
           </span>
+          <ButtonFace size="icon-xs" variant="ghost">
+            <XIcon />
+          </ButtonFace>
         </ViewToolbarChip>
       )}
       <FilterChipsFace addFilter="elsewhere" filters={filters} />
