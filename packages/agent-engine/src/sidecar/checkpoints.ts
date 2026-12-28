@@ -25,7 +25,7 @@ import {
   DESKTOP_RUNNER_CHECKPOINTS_KEPT,
   type DesktopRunnerCheckpointEvent,
 } from "@stll/api-contract/desktop-runner";
-import { createDetached } from "@stll/errors";
+import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
 import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -1031,13 +1031,17 @@ const takeLock = async ({
   }
 };
 
+type KeepLock = {
+  store: string;
+  mine: Lock;
+  limits: CheckpointLimits;
+  log: (line: string) => void;
+  /** Ends the refreshing; it settles after a refresh already started. */
+  signal: AbortSignal;
+};
+
 /** Refresh the lock's time while it is ours, so it never looks stale. */
-const keepLock = (
-  store: string,
-  mine: Lock,
-  limits: CheckpointLimits,
-  log: (line: string) => void,
-) => {
+const keepLock = async ({ store, mine, limits, log, signal }: KeepLock) => {
   const lock = path.join(store, LOCK_FILE);
   const beat = async () => {
     const holder = await lockAt(lock);
@@ -1052,23 +1056,22 @@ const keepLock = (
       await utimes(lock, now, now);
     }
   };
-  // A missed beat is logged and retried on the next one.
-  const detached = createDetached((_error, context) => {
-    log(`checkpoint store work failed: ${context}`);
-  });
-  let refreshing: Promise<unknown> = Promise.resolve();
-  const timer = setInterval(() => {
-    const refresh = beat();
-    refreshing = Promise.allSettled([refreshing, refresh]).then(
-      () => undefined,
-    );
-    detached(refresh, "checkpoints.heartbeat");
-  }, limits.lockHeartbeatMs);
-  // Settles after the last refresh, so none runs once the lock is given up.
-  return async () => {
-    clearInterval(timer);
-    await refreshing;
-  };
+  for (;;) {
+    // await-in-loop: one wait between refreshes.
+    await sleepUntilAborted(limits.lockHeartbeatMs, signal);
+    if (signal.aborted) {
+      return;
+    }
+    // await-in-loop: a refresh ends before the next one starts.
+    const refreshed = await Result.tryPromise({
+      try: beat,
+      catch: (cause) => cause,
+    });
+    if (Result.isError(refreshed)) {
+      // A missed beat is logged and retried on the next one.
+      log("checkpoint store work failed: checkpoints.heartbeat");
+    }
+  }
 };
 
 /** Give the lock up, unless it is no longer ours. */
@@ -1160,7 +1163,14 @@ const withStore = async <T>(
     return await Result.gen(async function* () {
       yield* Result.await(openStore(store));
       const mine = yield* Result.await(takeLock(access));
-      const stopBeating = keepLock(store, mine, limits, log);
+      const held = new AbortController();
+      const refreshing = keepLock({
+        store,
+        mine,
+        limits,
+        log,
+        signal: held.signal,
+      });
       const swept = await Result.tryPromise({
         try: async () => {
           await sweepLockLeftovers(store, limits);
@@ -1174,7 +1184,9 @@ const withStore = async <T>(
         try: work,
         catch: refused("failed", "The checkpoint store failed."),
       }).then((result) => (Result.isOk(result) ? result.value : result));
-      await stopBeating();
+      // No refresh may touch the lock once it is given up.
+      held.abort();
+      await refreshing;
       const released = await releaseLock(store, mine);
       return Result.isError(released) && Result.isOk(outcome)
         ? released

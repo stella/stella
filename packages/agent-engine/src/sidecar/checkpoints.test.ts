@@ -1119,6 +1119,28 @@ describe("a run folder's checkpoint", () => {
     const lockFile = (workspaceDir: string) =>
       path.join(checkpointStoreOf(workspaceDir), ".lock");
 
+    test("a capture ends only once its last lock refresh has", async () => {
+      const workspaces = Array.from({ length: 32 }, () => place().workspaceDir);
+      const reports = await Promise.all(
+        workspaces.map(async (workspaceDir) => {
+          write(workspaceDir, "a.txt", "saved");
+          const taken: unknown[] = [];
+          for (let turn = 0; turn < 25; turn += 1) {
+            // await-in-loop: a folder's captures follow one another.
+            const { report } = await capture(workspaceDir, {
+              limits: { lockHeartbeatMs: 1, maxManifests: 2 },
+            });
+            taken.push(report);
+          }
+          return taken;
+        }),
+      );
+      expect(reports.flat()).toEqual(
+        Array.from({ length: 32 * 25 }, () => ({ status: "taken" })),
+      );
+      expect(logged).toEqual([]);
+    });
+
     test("captures of one folder at once leave every kept checkpoint whole", async () => {
       const { workspaceDir } = place();
       for (const index of [1, 2, 3, 4, 5, 6]) {
@@ -1170,21 +1192,6 @@ describe("a run folder's checkpoint", () => {
 
     const holder = (pid: number) =>
       JSON.stringify({ pid, token: crypto.randomUUID() });
-
-    test("no refresh of the lock outlives the work that held it", async () => {
-      const { workspaceDir } = place();
-      write(workspaceDir, "a.txt", "old");
-      for (let turn = 0; turn < 15; turn += 1) {
-        write(workspaceDir, "a.txt", `turn ${String(turn)}`);
-        // await-in-loop: each capture gives the lock up before the next.
-        const { report } = await capture(workspaceDir, {
-          limits: { lockHeartbeatMs: 1 },
-        });
-        expect(report).toEqual({ status: "taken" });
-      }
-      // A refresh that failed after its lock was given up would be here.
-      expect(logged).toEqual([]);
-    });
 
     test("a store another live process holds is not used; one whose holder is gone is taken over", async () => {
       const { workspaceDir } = place();
