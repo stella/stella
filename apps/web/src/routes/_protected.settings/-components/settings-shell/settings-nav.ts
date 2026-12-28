@@ -1,3 +1,5 @@
+import { memberHasPermissions } from "@stll/permissions";
+
 import { rankBySearchQuery } from "@/i18n/search-rank.logic";
 import type { Role } from "@/lib/auth-client";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
@@ -90,6 +92,14 @@ const openGate = ({
   });
   const open: Record<SettingsGate, boolean> = {
     ...known,
+    personalUsage:
+      known.usage &&
+      role !== undefined &&
+      memberHasPermissions({
+        role,
+        billingAccess: false,
+        permissions: { chat: ["create"] },
+      }),
     billing,
     // Boxes saved outside these countries stay on the General page; only the
     // search does not name them, as reading them for it would cost a request.
@@ -111,7 +121,7 @@ const entryPages = (
   const pages: readonly (SettingsNavPage & Gated)[] =
     entry.type === "group"
       ? entry.sections.flatMap(({ pages: rows }) => [...rows])
-      : [entry];
+      : [entry, ...("detail" in entry ? [entry.detail] : [])];
   return pages.filter(isOpen).map(({ finds, labelKey, names, to, words }) => ({
     to,
     labelKey,
@@ -230,7 +240,9 @@ const settingsFindable = (groups: readonly SettingsNavGroup[]): Findable[] => {
   // A group's own page is found by its name, before the pages behind it.
   const places = entries.flatMap(
     (entry): (SettingsWords & Pick<SettingsNavEntry, "labelKey" | "to">)[] =>
-      entry.pages.length > 1 ? [entry, ...entry.pages] : [...entry.pages],
+      entry.pages.some((page) => page.to === entry.to)
+        ? [...entry.pages]
+        : [entry, ...entry.pages],
   );
   return [
     ...places.map(({ labelKey, names, to, words }): Findable => ({

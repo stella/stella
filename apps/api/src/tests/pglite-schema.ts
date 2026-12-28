@@ -2595,23 +2595,18 @@ export const installPgliteMigration = async ({
   }
 };
 
-export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
-  await installPgliteMigration({
-    db,
-    migrationPath: nodePath.join(
-      DRIZZLE_DIR,
-      "20261220140900_editor_write_revisions",
-      "migration.sql",
-    ),
-  });
-  // Schema push already created properties.updated_at. Install the same
-  // function, permissions and triggers as a migrated database.
+// Schema push supplies the columns. Use the migration for trigger behaviour
+// and permissions, even if its timestamp changes before merge.
+const installColumnTriggers = async (
+  db: PgliteSchemaDb,
+  suffix: "_editor_write_versions" | "_activity_matter_cohort",
+) => {
   const directories = readdirSync(DRIZZLE_DIR).filter((name) =>
-    name.endsWith("_editor_write_versions"),
+    name.endsWith(suffix),
   );
   const directory =
     (directories.length === 1 ? directories.at(0) : undefined) ??
-    panic("Expected one editor write versions migration");
+    panic(`Expected one ${suffix} migration`);
   const migration = nodePath.join(DRIZZLE_DIR, directory, "migration.sql");
   for (const statement of readMigrationStatements(migration)) {
     if (
@@ -2623,6 +2618,21 @@ export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
     }
   }
 };
+
+export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
+  await installPgliteMigration({
+    db,
+    migrationPath: nodePath.join(
+      DRIZZLE_DIR,
+      "20261220140900_editor_write_revisions",
+      "migration.sql",
+    ),
+  });
+  await installColumnTriggers(db, "_editor_write_versions");
+};
+
+export const installPgliteMatterActivity = async (db: PgliteSchemaDb) =>
+  await installColumnTriggers(db, "_activity_matter_cohort");
 
 export const installPgliteDocumentProcessingPreference = async (
   db: PgliteSchemaDb,

@@ -33,6 +33,7 @@ export type SettingsGate =
   | "providerSettings"
   | "sharepoint"
   | "ssoProvider"
+  | "personalUsage"
   | "usage";
 
 export const SETTINGS_MENU = [
@@ -43,6 +44,12 @@ export const SETTINGS_MENU = [
       {
         type: "page",
         to: "/settings/account/profile",
+        detail: {
+          to: "/settings/account/activity",
+          labelKey: "settings.organization.activity.own",
+          gate: "personalUsage",
+          finds: [],
+        },
         labelKey: "common.profile",
         finds: [
           { labelKey: "common.displayName" },
@@ -445,6 +452,12 @@ export const SETTINGS_MENU = [
       {
         type: "page",
         to: "/settings/organization/usage",
+        detail: {
+          to: "/settings/organization/activity",
+          labelKey: "settings.organization.activity.firm",
+          gate: "usage",
+          finds: [{ labelKey: "settings.organization.activity.protect" }],
+        },
         labelKey: "admin.planAndUsage",
         words: [
           "settings.words.subscription",
@@ -473,15 +486,21 @@ export type SettingsDetail<
   { to: Group }
 >["sections"][number]["pages"][number];
 
-export type SettingsPagePath = SettingsPageEntry["to"] | SettingsDetail["to"];
+type LinkedPage = Extract<SettingsPageEntry, { detail: unknown }>["detail"];
+export type SettingsPagePath =
+  LinkedPage["to"] | SettingsPageEntry["to"] | SettingsDetail["to"];
 /** Every address the settings area has a page at. */
-export type SettingsPath = SettingsMenuEntry["to"] | SettingsDetail["to"];
+export type SettingsPath =
+  LinkedPage["to"] | SettingsMenuEntry["to"] | SettingsDetail["to"];
 /** The name of a page. */
 export type SettingsPageLabelKey =
-  SettingsMenuEntry["labelKey"] | SettingsDetail["labelKey"];
+  | LinkedPage["labelKey"]
+  | SettingsMenuEntry["labelKey"]
+  | SettingsDetail["labelKey"];
 /** The name of a page, or of a setting on one. */
 export type SettingsLabelKey =
   | SettingsPageLabelKey
+  | LinkedPage["finds"][number]["labelKey"]
   | SettingsPageEntry["finds"][number]["labelKey"]
   | SettingsDetail["finds"][number]["labelKey"];
 
@@ -592,6 +611,10 @@ const SETTINGS_POSITIONS: ReadonlyMap<string, SettingsPosition> = new Map(
         }
       }
     }
+    if ("detail" in entry) {
+      const { to, labelKey } = entry.detail;
+      positions.push([to, { page: { to, labelKey }, parent: page }]);
+    }
     return positions;
   }),
 );
@@ -622,7 +645,7 @@ const SETTINGS_FINDS: ReadonlyMap<string, readonly SettingsFind[]> = new Map(
     .flatMap((entry): { finds: readonly SettingsFind[]; to: string }[] =>
       entry.type === "group"
         ? entry.sections.flatMap(({ pages }) => [...pages])
-        : [entry],
+        : [entry, ...("detail" in entry ? [entry.detail] : [])],
     )
     .map(({ finds, to }) => [to, finds]),
 );

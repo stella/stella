@@ -126,6 +126,17 @@ test(
       "a colleague sees the new name",
     ).toBe(DISPLAY_NAME);
 
+    // This deployment has no plans. A saved report link returns to Profile.
+    for (const address of [
+      "/settings/account/activity",
+      "/settings/organization/activity",
+    ]) {
+      await page.goto(address, { waitUntil: "commit" });
+      await expect(page).toHaveURL(/\/settings\/account\/profile$/u, ready);
+      await expect(field("Display name")).toHaveValue(DISPLAY_NAME, ready);
+      await expect(page.getByRole("link", { name: /^AI use/u })).toHaveCount(0);
+    }
+
     // 2. An older link to the desktop settings opens the connections.
     await page.goto("/settings/account/desktop", { waitUntil: "commit" });
     await expect(page).toHaveURL(/\/settings\/account\/connections$/u, ready);

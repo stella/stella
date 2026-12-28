@@ -37,7 +37,6 @@ const NOT_A_SETTING = {
     "settings.organization.pendingInvitations",
     "settings.organization.twoFactor.notSetUpTitle",
     "settings.organization.twoFactor.notSetUpTooMany",
-    "settings.organization.usageEmptyTitle",
   ],
   "what its page is for, found by the page's name": [
     "settings.organization.sso.active.connectionsTitle",
@@ -168,6 +167,9 @@ const namesInTheMap = (): ReadonlySet<string> => {
   for (const entry of SETTINGS_MENU.flatMap(({ entries }) => [...entries])) {
     if (entry.type === "page") {
       addPage(entry);
+      if ("detail" in entry) {
+        addPage(entry.detail);
+      }
       continue;
     }
     names.add(entry.labelKey);
