@@ -87,7 +87,9 @@ describe("publisher field retention", () => {
                       unmappedFields: Object.keys(extra)
                         .filter((key) => key !== "known")
                         .map((key) =>
-                          key.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ""),
+                          /\s/u.test(key)
+                            ? `<label:${key.length}>`
+                            : key.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ""),
                         )
                         .toSorted(),
                       retainedRaw: true,
@@ -225,7 +227,7 @@ describe("publisher field retention", () => {
       observedFields: [
         ...names.toReversed(),
         "00",
-        `!\n\u0085\u202e${"𐐀".repeat(80)}`,
+        `!\u0007\u0085\u202e${"𐐀".repeat(80)}`,
       ],
       report,
     });

@@ -1,5 +1,5 @@
 // parser-output-unchanged: field diagnostics do not change the retained envelope or decision.
-import { panic, Result } from "better-result";
+import { isTaggedError, panic, Result } from "better-result";
 
 import {
   ADAPTER_KEYS,
@@ -70,7 +70,14 @@ const READER_FAILURES: ReadonlySet<string> = new Set([
   "Panic",
 ]);
 
+// A heading or table cell can contain record text. Only its length is public.
+const pageLabel = (field: string) => `<label:${field.length}>`;
+
+// A key with a space is prose, whatever the format it was read from.
 const identifier = (field: string) => {
+  if (/\s/u.test(field)) {
+    return pageLabel(field);
+  }
   let name = "";
   let length = 0;
   for (const character of field.replace(LOG_CONTROLS, "")) {
@@ -83,8 +90,6 @@ const identifier = (field: string) => {
   return name;
 };
 
-// A heading or table cell can contain record text. Only its length is public.
-const pageLabel = (field: string) => `<label:${field.length}>`;
 const scopedLabel = (prefix: string) => (field: string) =>
   field.startsWith(prefix)
     ? prefix + pageLabel(field.slice(prefix.length))
@@ -223,7 +228,10 @@ export const inspectPublisherFieldCoverage = async ({
       ...recordIdentity(result.sourceDocumentId),
       recordCount: 1,
       retainedRaw: true,
-      readerFailure: READER_FAILURES.has(tag) ? tag : "UnknownError",
+      readerFailure:
+        isTaggedError(observed.error) || READER_FAILURES.has(tag)
+          ? tag
+          : "UnknownError",
     });
     return;
   }
