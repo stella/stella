@@ -1031,7 +1031,10 @@ const takeLock = async ({
   }
 };
 
-/** Refresh the lock's time while it is ours, so it never looks stale. */
+/**
+ * Refresh the lock's time while it is ours, so it never looks stale. The
+ * returned stop settles once every refresh already started has.
+ */
 const keepLock = (
   store: string,
   mine: Lock,
@@ -1056,11 +1059,17 @@ const keepLock = (
   const detached = createDetached((_error, context) => {
     log(`checkpoint store work failed: ${context}`);
   });
+  const beating = new Set<Promise<void>>();
   const timer = setInterval(() => {
-    detached(beat(), "checkpoints.heartbeat");
+    const started = beat().finally(() => {
+      beating.delete(started);
+    });
+    beating.add(started);
+    detached(started, "checkpoints.heartbeat");
   }, limits.lockHeartbeatMs);
-  return () => {
+  return async () => {
     clearInterval(timer);
+    await Promise.allSettled(beating);
   };
 };
 
@@ -1167,7 +1176,7 @@ const withStore = async <T>(
         try: work,
         catch: refused("failed", "The checkpoint store failed."),
       }).then((result) => (Result.isOk(result) ? result.value : result));
-      stopBeating();
+      await stopBeating();
       const released = await releaseLock(store, mine);
       return Result.isError(released) && Result.isOk(outcome)
         ? released
