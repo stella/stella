@@ -1204,7 +1204,6 @@
       "spawn_subagents": "Delegeerimine alamagentidele",
       "suggestChangesApplied": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}}",
       "suggestChangesAppliedWithSkipped": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}} (vahele jäetud {skipped, plural, one {# muudatus} other {# muudatust}})",
-      "suggestChangesAuthorNameDialogDescription": "Automaatsed dokumendimuudatused omistatakse teile jälitatud muudatuste autorina. Jätkamiseks määrake eelistatud nimi.",
       "suggestChangesAuthorNameDialogTitle": "Määrake jälitatud muudatuste jaoks oma nimi",
       "suggestChangesRepresentationDirect": "Kirjuta ümber",
       "suggestChangesRepresentationTrackedChanges": "Jälita muudatusi",

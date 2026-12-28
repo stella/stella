@@ -1204,7 +1204,6 @@
       "spawn_subagents": "Delegování na dílčí agenty",
       "suggestChangesApplied": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}} ({skipped, plural, one {přeskočena # úprava} few {přeskočeny # úpravy} other {přeskočeno # úprav} many {přeskočeno # úpravy}})",
-      "suggestChangesAuthorNameDialogDescription": "Automatické úpravy dokumentu se připisují vám jako autorovi sledovaných změn. Chcete-li pokračovat, nastavte si preferované jméno.",
       "suggestChangesAuthorNameDialogTitle": "Nastavte své jméno pro sledované změny",
       "suggestChangesRepresentationDirect": "Přepsat",
       "suggestChangesRepresentationTrackedChanges": "Sledovat změny",

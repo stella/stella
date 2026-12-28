@@ -2699,7 +2699,6 @@
   "chat.tool.spawn_subagents": "Delegating to subagents",
   "chat.tool.suggestChangesApplied": "Applied {applied, plural, one {# edit} other {# edits}}",
   "chat.tool.suggestChangesAppliedWithSkipped": "Applied {applied, plural, one {# edit} other {# edits}} ({skipped, plural, one {# skipped} other {# skipped}})",
-  "chat.tool.suggestChangesAuthorNameDialogDescription": "Automatic document edits are attributed to you as the tracked-changes author. Set a preferred name to continue.",
   "chat.tool.suggestChangesAuthorNameDialogTitle": "Set your name for tracked changes",
   "chat.tool.suggestChangesRepresentationDirect": "Rewrite",
   "chat.tool.suggestChangesRepresentationTrackedChanges": "Track changes",

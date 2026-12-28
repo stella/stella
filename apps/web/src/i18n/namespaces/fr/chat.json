@@ -1204,7 +1204,6 @@
       "spawn_subagents": "Délégation à des sous-agents",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
-      "suggestChangesAuthorNameDialogDescription": "Les modifications automatiques du document vous sont attribuées en tant qu’auteur des modifications suivies. Définissez un nom préféré pour continuer.",
       "suggestChangesAuthorNameDialogTitle": "Définir votre nom pour le suivi des modifications",
       "suggestChangesRepresentationDirect": "Réécrire",
       "suggestChangesRepresentationTrackedChanges": "Suivre les modifications",

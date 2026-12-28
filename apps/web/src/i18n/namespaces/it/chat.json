@@ -1204,7 +1204,6 @@
       "spawn_subagents": "Delega ai sottoagenti",
       "suggestChangesApplied": "{applied, plural, one {# modifica applicata} many {# modifiche applicate} other {# modifiche applicate}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modifica applicata} many {# modifiche applicate} other {# modifiche applicate}} ({skipped, plural, one {# ignorata} many {# ignorate} other {# ignorate}})",
-      "suggestChangesAuthorNameDialogDescription": "Le modifiche automatiche al documento sono attribuite a te come autore delle revisioni. Indica un nome per continuare.",
       "suggestChangesAuthorNameDialogTitle": "Indica il tuo nome per le revisioni",
       "suggestChangesRepresentationDirect": "Riscrittura",
       "suggestChangesRepresentationTrackedChanges": "Revisioni",
