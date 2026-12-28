@@ -60,6 +60,7 @@ import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-reader-controls.pending";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
+import { ReaderTextMenu } from "@/components/legal-reader/reader-text-menu";
 import { ReaderParagraphsPending } from "@/components/legal-reader/reader-text.pending";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { isPageEscape } from "@/components/page-escape";
@@ -99,7 +100,6 @@ import {
   type FloatingSelectionState,
   useLibrarySelection,
 } from "@/features/library/use-library-selection";
-import { ReaderTextMenu } from "@/routes/law/-components/reader-text-menu";
 import "@stll/decision-reader/reader.css";
 import { useFormatter } from "@/i18n/formatting-context";
 import { deviceStorage } from "@/lib/account/browser-storage";
