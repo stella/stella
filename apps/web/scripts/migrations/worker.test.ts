@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -136,6 +136,31 @@ test("a fresh worker recovers receipts and partial records only after explicit r
       }),
     ).toBe(id);
     expect(queue.next("org")).toBeNull();
+  } finally {
+    queue.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a completed job leaves none of its archive in the queue file", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "migration-"));
+  const database = path.join(dir, "queue.sqlite");
+  const queue = openQueue(database);
+  try {
+    const content = "Draft lease notice ".repeat(4000);
+    const id = queue.submit({
+      owner: "org",
+      archive: new TextEncoder().encode(content),
+      total: 1,
+      clients: [null],
+    });
+    const stored = () => readFileSync(database).includes("Draft lease notice");
+    expect(stored()).toBe(true);
+    queue.next("org");
+    queue.begin(id, 0);
+    queue.finishMatter(id, 0, "workspace");
+    expect(queue.status(id)?.state).toBe("complete");
+    expect(stored()).toBe(false);
   } finally {
     queue.close();
     rmSync(dir, { recursive: true, force: true });

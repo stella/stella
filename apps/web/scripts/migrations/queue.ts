@@ -71,6 +71,8 @@ const archiveOperations = (db: Database) => ({
 export const openQueue = (path: string) => {
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA busy_timeout=5000");
+  // Overwrite a completed job's archive instead of leaving it in free pages.
+  db.run("PRAGMA secure_delete=ON");
   db.run(`CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, state TEXT NOT NULL,
     total INTEGER NOT NULL, completed INTEGER DEFAULT 0,
