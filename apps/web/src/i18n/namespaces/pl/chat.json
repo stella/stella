@@ -24,6 +24,10 @@
     "title": "Korzystaj z aplikacji stella w swoim asystencie AI"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} zgłasza problem z płatnością. Sprawdź u dostawcy saldo i dane płatności, a potem spróbuj ponownie.",
+      "key": "{provider} nie przyjmuje klucza API. Zmień go w ustawieniach AI."
+    },
     "chooseRewriteInstruction": "Opcje przeredagowania",
     "editWithAI": "Edytuj z AI",
     "enterRewriteInstruction": "Wprowadź instrukcje dotyczące przeredagowania.",

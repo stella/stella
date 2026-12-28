@@ -24,6 +24,10 @@
     "title": "Usa stella en tu asistente de IA"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} informa de un problema de facturación. Revisa el saldo y los datos de pago en la cuenta del proveedor y vuelve a intentarlo.",
+      "key": "{provider} no acepta la clave de API. Cámbiala en los ajustes de IA."
+    },
     "chooseRewriteInstruction": "Opciones de reescritura",
     "editWithAI": "Editar con IA",
     "enterRewriteInstruction": "Introduzca las instrucciones para reformular el texto.",

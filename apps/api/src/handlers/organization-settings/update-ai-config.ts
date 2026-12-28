@@ -13,6 +13,7 @@ import type {
   OrganizationAIProvider,
 } from "@stll/ai-catalog";
 import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
+import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { organizationSettings } from "@/api/db/schema";
@@ -434,6 +435,12 @@ const ensureSettingsRow = async ({
     }
   });
 
+/** An unreachable provider is answered before any refusal is listed. */
+const providerSetupCode = (
+  code: Extract<ValidationResult, { valid: false }>["code"],
+): ProviderDiagnostic["code"] =>
+  code === undefined || code === PROVIDER_PROBE_UNAVAILABLE.code ? null : code;
+
 type ProviderKeyRefusalOptions = {
   providers: readonly OrgAIProviderConfig[];
   /** One result per provider, in the same order. */
@@ -460,23 +467,29 @@ const providerKeyRefusal = ({
     }
     const providerConfig =
       providers[index] ?? panic("validation result index out of range");
-    return [`${providerConfig.provider}: ${result.error}`];
+    return [
+      {
+        provider: providerConfig.provider,
+        code: providerSetupCode(result.code),
+        message: result.error,
+      },
+    ];
   });
   if (failures.length === 0) {
     return null;
   }
 
-  const failedResults = results.filter((result) => !result.valid);
-  const firstErrorCode = failedResults.at(0)?.code;
-  const setupErrorCode = failedResults.every(
-    (result) => result.code === firstErrorCode,
-  )
+  const firstErrorCode = failures.at(0)?.code;
+  const setupErrorCode = failures.every(({ code }) => code === firstErrorCode)
     ? firstErrorCode
     : undefined;
   return new HandlerError({
     code: setupErrorCode ?? AI_CONFIG_ERROR_CODE.providerValidationFailed,
     status: 400,
-    message: failures.join("; "),
+    message: failures
+      .map(({ message, provider }) => `${provider}: ${message}`)
+      .join("; "),
+    providerRefusals: failures,
   });
 };
 

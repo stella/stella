@@ -76,14 +76,19 @@ const PROVIDER_SETUP_GUIDANCE = {
   },
 } as const satisfies Record<ProviderSetupErrorCode, ProviderSetupGuidance>;
 
+/** The setup problem a code names, or null for any other code. */
+export const providerSetupErrorCode = (
+  code: string | undefined,
+): ProviderSetupErrorCode | null =>
+  Object.values(PROVIDER_SETUP_ERROR_CODE).find((known) => known === code) ??
+  null;
+
 export const providerSetupGuidance = (code: string | undefined) => {
-  for (const knownCode of Object.values(PROVIDER_SETUP_ERROR_CODE)) {
-    if (code === knownCode) {
-      return {
-        ...PROVIDER_SETUP_GUIDANCE[knownCode],
-        ...PROVIDER_SETUP_ERROR_CATALOGUE[knownCode],
+  const known = providerSetupErrorCode(code);
+  return known === null
+    ? null
+    : {
+        ...PROVIDER_SETUP_GUIDANCE[known],
+        ...PROVIDER_SETUP_ERROR_CATALOGUE[known],
       };
-    }
-  }
-  return null;
 };

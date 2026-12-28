@@ -8,6 +8,7 @@ import type {
   BrowserOperations,
   WireAnswer,
 } from "@stll/api-contract/operations";
+import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
@@ -121,6 +122,7 @@ type AddedUnsavedText = { entityId: string; documentName: string } & (
 // The optional refusal fields added since the release. A tab still on the
 // release ignores them and shows the refusal's message.
 type AddedRefusalFields = {
+  providerRefusals?: ProviderDiagnostic[];
   taskLinks?: { count: number };
   unsavedText?: AddedUnsavedText;
 };
