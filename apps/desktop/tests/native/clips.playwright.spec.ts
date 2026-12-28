@@ -74,6 +74,21 @@ test("text copied in another program is found again and copied back, also after 
     await expect(
       window.getByRole("button", { name: "Start copying" }),
     ).toBeHidden();
+    computer.pressClipsShortcut();
+    await expect.poll(shown).not.toContain(CLIPS_TITLE);
+  });
+
+  // Check each kind of write independently. A later clipboard capture or
+  // group change would save both history and groups again.
+  await test.step("Settings saves group moves by drag, arrow and menu", async () => {
+    await exerciseGroupOrder(await app.settings());
+    await app.kill();
+    await app.start();
+    window = await app.clips();
+    await expect.poll(shown).toContain(CLIPS_TITLE);
+    await expect(
+      window.locator("[data-clipboard-groups-scroller] [data-group-chip]"),
+    ).toHaveText(FINAL_ORDER);
   });
 
   await test.step("both copies made elsewhere appear, newest first", async () => {
@@ -97,13 +112,6 @@ test("text copied in another program is found again and copied back, also after 
     await expect.poll(() => computer.clipboard()).toBe(CLAUSE);
   });
 
-  // Make the last move the final write. A subsequent copy would save all
-  // groups again and could mask an order that only changed in memory.
-  await test.step("Settings saves group moves by drag, arrow and menu", async () => {
-    const settings = await app.settings();
-    await exerciseGroupOrder(settings);
-  });
-
   await test.step("history survives a crash, and its files do not give the texts away", async () => {
     await app.kill();
     const files = await app.storedFiles();
@@ -116,9 +124,6 @@ test("text copied in another program is found again and copied back, also after 
     window = await app.clips();
     // Started by hand, the app shows Clips by itself.
     await expect.poll(shown).toContain(CLIPS_TITLE);
-    await expect(
-      window.locator("[data-clipboard-groups-scroller] [data-group-chip]"),
-    ).toHaveText(FINAL_ORDER);
     await expect(clips(window)).toHaveCount(2);
     await expect(clips(window).filter({ hasText: CLAUSE })).toHaveCount(1);
     await expect(
