@@ -30,6 +30,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          # Both main archives match the frozen inputs of this revision.
+          ref: 8779434589f8f16c104c9f3242423fb8c173a1ad
           persist-credentials: false
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
@@ -157,7 +159,10 @@ jobs:
               parent = folder.parent
               if parent.name.startswith("@"):
                   parent = parent.parent
-              if parent.name == "node_modules" and not folder.name.startswith((".", "@")):
+              # A package can ship test fixtures with their own node_modules.
+              # Count their files, but only read manifests at actual Bun install roots.
+              package_root = parent == root or (parent.name == "node_modules" and parent.parent.parent == root / ".bun")
+              if package_root and not folder.name.startswith((".", "@")):
                   manifest = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
                   packages.append((manifest["name"], manifest["version"]))
               with os.scandir(folder) as entries:
