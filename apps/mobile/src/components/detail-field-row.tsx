@@ -12,6 +12,8 @@ export const DetailFieldRow = ({
   expanded,
   add,
   hint,
+  media,
+  empty = false,
   label,
   loading = false,
   onPress,
@@ -22,6 +24,8 @@ export const DetailFieldRow = ({
   expanded?: boolean;
   add?: boolean;
   hint?: string;
+  media?: React.ReactNode;
+  empty?: boolean;
   label: string;
   loading?: boolean;
   onPress: () => void;
@@ -35,7 +39,8 @@ export const DetailFieldRow = ({
     overdue: "text-destructive-foreground",
     today: "text-warning-foreground",
   };
-  const color = tone ? colors[tone] : "";
+  const baseColor = empty ? "text-muted-foreground" : "";
+  const color = tone ? colors[tone] : baseColor;
   const icon =
     add && !expanded ? (
       <PlusIcon color={ui.mutedForeground} size={19} />
@@ -68,12 +73,22 @@ export const DetailFieldRow = ({
           <Text variant="caption" className={stacked ? "" : "w-22"}>
             {label}
           </Text>
-          <Text
-            variant="rowTitle"
-            className={stacked ? color : `flex-1 ${color}`}
+          <View
+            className={
+              stacked
+                ? "flex-row items-center gap-2"
+                : "flex-1 flex-row items-center gap-2"
+            }
           >
-            {value}
-          </Text>
+            {media}
+            <Text
+              variant="rowTitle"
+              style={{ textAlign: "start" }}
+              className={`flex-1 ${color}`}
+            >
+              {value}
+            </Text>
+          </View>
         </View>
         {disabled || loading ? null : icon}
       </View>

@@ -13,7 +13,10 @@ type NameProps = {
   /** The name the screen was opened with, shown until the matter is read. */
   readonly fallback: string;
   readonly matterId: string;
-  readonly children: (name: string) => React.JSX.Element | string;
+  readonly children: (
+    name: string,
+    matter?: MatterDetail,
+  ) => React.JSX.Element | string;
 };
 
 /**
@@ -56,12 +59,17 @@ const ReadNameOf = ({
   fallback,
   load,
 }: {
-  readonly children: (name: string) => React.JSX.Element | string;
+  readonly children: (
+    name: string,
+    matter?: MatterDetail,
+  ) => React.JSX.Element | string;
   readonly fallback: string;
   readonly load: Promise<Result<MatterDetail, ApiError>>;
 }) => {
   const read = use(load);
   // A matter that could not be read keeps the name it was opened with; its
   // list says why.
-  return children(Result.isOk(read) ? read.value.name : fallback);
+  return Result.isOk(read)
+    ? children(read.value.name, read.value)
+    : children(fallback);
 };

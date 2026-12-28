@@ -22,6 +22,7 @@ import {
   useLinkedScreen,
 } from "@/components/linked-screen-header";
 import { MatterPicker } from "@/components/matter-picker";
+import { MatterTile } from "@/components/matter-tile";
 import { PeopleChecklist } from "@/components/task-assignees";
 import { useDictationField } from "@/components/use-dictation-field";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -178,6 +179,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
               unstyled
               className="min-h-12 text-2xl"
               accessibilityLabel={t("name")}
+              style={{ textAlign: "start" }}
               autoFocus
               {...field.inputProps}
               onSubmitEditing={add}
@@ -200,6 +202,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
             disabled={adding}
             expanded={when}
             onPress={() => setWhen((open) => !open)}
+            empty={due === "none"}
             value={due === "none" ? t("addDate") : dueLabel}
           />
           {when ? (
@@ -333,12 +336,14 @@ const MatterChoice = ({
       </View>
     );
   }
-  const name = result.value.find((m) => m.id === selected)?.name;
+  const chosen = result.value.find((m) => m.id === selected);
   return (
     <>
       <DetailFieldRow
         label={t("matterTitle")}
-        value={name ?? t("chooseMatter")}
+        empty={!chosen}
+        media={chosen ? <MatterTile matter={chosen} size={22} /> : null}
+        value={chosen?.name ?? t("chooseMatter")}
         expanded={expanded}
         onPress={onPress}
         disabled={disabled}

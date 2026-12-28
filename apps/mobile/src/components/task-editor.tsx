@@ -41,6 +41,7 @@ import { BackIcon } from "@/components/direction-icons";
 import { DueDatePicker } from "@/components/due-date-picker";
 import { MatterName } from "@/components/matter-name";
 import { SectionTitle } from "@/components/matter-team";
+import { MatterTile } from "@/components/matter-tile";
 import { PickerRow } from "@/components/picker-row";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { TaskAssignees } from "@/components/task-assignees";
@@ -376,6 +377,7 @@ const TaskFields = ({
         <TaskChoiceRow
           disabled={!editable || saving}
           icon={FlagIcon}
+          empty={values.priority === "none"}
           label={t("priorityTitle")}
           value={values.priority === "none" ? t("priorityTitle") : priorityName}
           choices={ENTITY_PRIORITIES.map((priority) => ({
@@ -402,8 +404,9 @@ const TaskFields = ({
         />
         <Separator />
         <MatterName matterId={matterId} fallback={t("openMatter")}>
-          {(name) => (
+          {(name, details) => (
             <DetailFieldRow
+              media={details ? <MatterTile matter={details} size={22} /> : null}
               label={t("matterTitle")}
               value={name}
               disabled={saving}
@@ -564,6 +567,7 @@ const TaskChoiceRow = ({
   choices,
   disabled,
   icon: Icon,
+  empty = false,
   tone,
   label,
   value,
@@ -576,6 +580,7 @@ const TaskChoiceRow = ({
   }[];
   disabled: boolean;
   icon?: LucideIcon;
+  empty?: boolean;
   tone?: "overdue" | "today" | undefined;
   label: string;
   value: string;
@@ -619,7 +624,10 @@ const TaskChoiceRow = ({
           onPress={open}
         >
           <Icon size={16} color={ui.mutedForeground} />
-          <Text className="shrink" variant="label">
+          <Text
+            className={empty ? "text-muted-foreground shrink" : "shrink"}
+            variant="label"
+          >
             {value}
           </Text>
           {disabled ? null : (
@@ -628,6 +636,7 @@ const TaskChoiceRow = ({
         </Button>
       ) : (
         <DetailFieldRow
+          empty={empty}
           tone={tone}
           disabled={disabled}
           {...(Platform.OS === "ios" ? {} : { expanded })}
@@ -711,7 +720,13 @@ const TaskDue = ({
   if (tone === "overdue") {
     value = `${date} · ${t("due.overdue")}`;
   }
-  const row = { tone, label: t("dueTitle"), value, disabled };
+  const row = {
+    tone,
+    empty: dueDate === null,
+    label: t("dueTitle"),
+    value,
+    disabled,
+  };
   if (control.type === "menu") {
     return (
       <TaskChoiceRow

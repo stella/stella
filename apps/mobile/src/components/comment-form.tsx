@@ -122,6 +122,7 @@ export const CommentForm = <TPerson extends CommentPerson>({
   return (
     <View className="gap-2">
       <Textarea
+        style={{ textAlign: "start" }}
         accessibilityLabel={label}
         autoFocus={onCancel !== undefined}
         editable={!saving}

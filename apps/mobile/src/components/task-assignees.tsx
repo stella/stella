@@ -109,6 +109,7 @@ export const TaskAssignees = ({
           }
           setPeople(listTaskPeople({ fetch, matterId, source }));
         }}
+        empty={names.length === 0}
         value={names.length === 0 ? t("nobody") : names.join(", ")}
       />
       {people === null || disabled ? null : (
