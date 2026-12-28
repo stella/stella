@@ -143,7 +143,7 @@
     "deletionOnly": "L'activité enregistrée ne peut pas être ouverte, car la clé qui la déverrouille n'est plus sur cet ordinateur. Vous pouvez effacer l'activité enregistrée et les brouillons inachevés pour recommencer.",
     "detailsManaged": "Votre organisation a désactivé les titres de fenêtres et les documents sur cet ordinateur. Les noms des applications sont toujours enregistrés.",
     "detailsUnavailable": "Les détails ne sont pas disponibles sur cet appareil. Les noms des applications restent enregistrés.",
-    "detectCalls": "Enregistrer les appels",
+    "detectCalls": "Mesurer le temps passé en appel",
     "detectCallsDescription": "Le temps pendant lequel une app d’appel prise en charge ou un navigateur utilise votre micro compte comme un appel. Aucun son n’est enregistré.",
     "disclosure": {
       "aiDraftInputs": {
@@ -187,6 +187,16 @@
     "draftMarkerFailed": "Les brouillons ont été créés, mais cet ordinateur n'a pas pu en garder la trace. Réessayez pour terminer ; aucun brouillon n'est créé deux fois.",
     "draftedEntry": "Brouillon créé",
     "draftedRange": "{range} · en brouillon",
+    "durationField": {
+      "hint": "Par exemple 1:30, 1,5 ou 90 min",
+      "hours": "Heures",
+      "minutes": "min",
+      "notWhole": "Cela ne donne pas un nombre entier de minutes.",
+      "pick": "Choisir les heures et les minutes",
+      "tooLong": "Une saisie peut compter 24 heures au maximum.",
+      "unclear": "Saisissez une durée comme 1:30, 1,5 ou 90 min.",
+      "zero": "Saisissez une durée supérieure à zéro."
+    },
     "durationHoursMinutes": "{hours} h {minutes} min",
     "durationMinutes": "{minutes} min",
     "durationUnderMinute": "Moins d'1 min",
@@ -207,7 +217,7 @@
     "entryTimeRecorded": "enregistré : {worked}, à facturer : {billed}",
     "entryTimeSelected": "sélectionné : {worked}, à facturer : {billed}",
     "entryTimeSet": "travaillé : {worked}, à facturer : {billed}",
-    "entryWorked": "Minutes travaillées",
+    "entryWorked": "Temps travaillé",
     "errorCopy": "Impossible de copier le résumé. Réessayez.",
     "errorMatterSearch": "Les dossiers n’ont pas pu être chargés. Essayez une autre recherche.",
     "errorRead": "Impossible de charger l'activité. Fermez cette fenêtre et ouvrez-la à nouveau.",
@@ -1714,6 +1724,7 @@
       "cloud": "stella AI",
       "cloudDescription": "Le son est envoyé à stella et au fournisseur du modèle choisi dans les paramètres de Dictée pour être transcrit. stella ne le conserve pas.",
       "cloudDescriptionModel": "Le son est envoyé à stella et au fournisseur de {model} pour être transcrit. stella ne le conserve pas.",
+      "cloudDescriptionProvider": "Avec stella AI, stella envoie votre audio à un service de transcription qui utilise {model} de {provider}. stella ne conserve pas votre audio.",
       "loadingModel": "Vérification du modèle de transcription de stella AI…",
       "localDescription": "L’enregistrement reste sur cet ordinateur.",
       "localMissing": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, pour transcrire sur cet ordinateur.",

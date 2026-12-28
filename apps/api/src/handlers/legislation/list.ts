@@ -64,6 +64,7 @@ import {
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   applicableKind,
+  claimExpiredOn,
   eligibleExpression,
   hasInconsistentWindow,
   inForceOn,
@@ -433,7 +434,7 @@ END)`;
  */
 export const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
   sql<LegislationListValidity>`(CASE
-    WHEN ${asOf} IS NULL THEN 'unknown'
+    WHEN ${asOf} IS NULL OR ${claimExpiredOn(listedRef, asOf)} THEN 'unknown'
     WHEN ${inForceOn(listedRef, asOf)} THEN 'in-force'
     WHEN ${windowAppliesOn(listedRef, asOf)} THEN 'unknown'
     WHEN ${eligibleExpression(listedRef)} THEN CASE
@@ -842,6 +843,7 @@ export const buildListStatutesQuery = (
       status: legislationDocumentStatusToday,
       effectiveDate: legislationDocuments.effectiveDate,
       versionValidFrom: legislationDocuments.versionValidFrom,
+      claimCutoff: legislationDocuments.claimCutoff,
       versionValidTo: legislationDocuments.versionValidTo,
       sourceUrl: legislationDocuments.sourceUrl,
       documentUrl: legislationDocuments.documentUrl,

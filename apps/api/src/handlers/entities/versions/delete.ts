@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNull, ne, or } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   desktopEditSessions,
@@ -391,7 +392,7 @@ export const deleteEntityVersionHandler = async function* ({
           and(
             eq(desktopEditSessions.baseVersionId, params.versionId),
             eq(desktopEditSessions.workspaceId, workspaceId),
-            eq(desktopEditSessions.status, "open"),
+            lifecycleIs(desktopEditSessions.status, "open"),
           ),
         )
         .returning({ id: desktopEditSessions.id });

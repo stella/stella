@@ -3823,6 +3823,7 @@ type BuildActiveStatutePromptProps = {
   title: string;
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  claimCutoff: string | null;
   expressionKind: LegislationExpressionKind;
   windowDisposition: LegislationWindowDisposition;
   windowDispositionBasis: LegislationWindowDispositionBasis | null;
@@ -3857,7 +3858,7 @@ const UNDATED_WINDOW_ENDS = {
   open: "no end",
   "not-stated": "an end on a day it does not state",
 } as const satisfies Record<
-  Exclude<LegislationWindowEnd["type"], "ended">,
+  Exclude<LegislationWindowEnd["type"], "ended" | "stated-until">,
   string
 >;
 
@@ -3871,6 +3872,7 @@ const describeStatuteWindow = ({
   expressionKind,
   versionValidFrom,
   versionValidTo,
+  claimCutoff,
   windowDisposition,
   windowDispositionBasis,
 }: Pick<
@@ -3878,11 +3880,26 @@ const describeStatuteWindow = ({
   | "expressionKind"
   | "versionValidFrom"
   | "versionValidTo"
+  | "claimCutoff"
   | "windowDisposition"
   | "windowDispositionBasis"
 >): string[] => {
-  const end = legislationWindowEnd({ versionValidTo, windowDispositionBasis });
-  return isEligibleLegislationExpression({ expressionKind, windowDisposition })
+  const end = legislationWindowEnd({
+    versionValidTo,
+    claimCutoff,
+    windowDispositionBasis,
+  });
+  const eligible = isEligibleLegislationExpression({
+    expressionKind,
+    windowDisposition,
+  });
+  if (end.type === "stated-until") {
+    return [
+      ...(eligible ? [] : [INELIGIBLE_WINDOW_LINES[windowDisposition]]),
+      `From ${versionValidFrom ?? "unknown"}, stated until ${end.on}. Force unknown from then on.`,
+    ];
+  }
+  return eligible
     ? [
         // The version the reader has open, not today's law: an answer about a
         // repealed or future wording is wrong unless it says which one it is.
@@ -3964,6 +3981,7 @@ export const buildActiveStatutePrompt = ({
   title,
   versionValidFrom,
   versionValidTo,
+  claimCutoff,
   expressionKind,
   windowDisposition,
   windowDispositionBasis,
@@ -3991,6 +4009,7 @@ export const buildActiveStatutePrompt = ({
         expressionKind,
         versionValidFrom,
         versionValidTo,
+        claimCutoff,
         windowDisposition,
         windowDispositionBasis,
       }),
@@ -4363,6 +4382,7 @@ export const buildActiveStatuteSection = async ({
                   title: legislationDocuments.title,
                   versionValidFrom: legislationDocuments.versionValidFrom,
                   versionValidTo: legislationDocuments.versionValidTo,
+                  claimCutoff: legislationDocuments.claimCutoff,
                   expressionKind: legislationDocuments.expressionKind,
                   windowDisposition: legislationDocuments.windowDisposition,
                   windowDispositionBasis:
@@ -4508,6 +4528,7 @@ export const buildActiveStatuteSection = async ({
               title: version.title,
               versionValidFrom: version.versionValidFrom,
               versionValidTo: version.versionValidTo,
+              claimCutoff: version.claimCutoff,
               expressionKind: version.expressionKind,
               windowDisposition: version.windowDisposition,
               windowDispositionBasis: version.windowDispositionBasis,

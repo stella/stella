@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -17,6 +17,7 @@ import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { focusDateDraft } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
 import {
   ArrowLeftIcon,
@@ -50,6 +51,7 @@ import {
   MEDIUM_DATE,
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
+import { useInvoiceNote } from "@/components/billing/invoice-ai-note";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { onSingleClick } from "@/components/billing/single-click";
 import { useListDate } from "@/components/billing/use-list-date";
@@ -59,6 +61,7 @@ import { EmptyScreenShell } from "@/components/empty-screen";
 import { InvoicesPreview } from "@/components/empty-screen-scenes";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { InvoiceTransitionButton } from "@/features/billing/invoice-transition";
+import { useTimekeeperName } from "@/features/time-review/use-timekeeper-name";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
@@ -73,7 +76,10 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
+import type {
+  BillingReadGrant,
+  InvoicePrefillGrant,
+} from "@/lib/organization/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -289,6 +295,7 @@ const RowText = ({
 type ClientComposerMatter = ClientInvoicePrefill["matters"][number];
 
 type ClientComposer = {
+  periodFields?: RefObject<HTMLDivElement | null>;
   clientId: string;
   matters: readonly ClientComposerMatter[];
 };
@@ -300,6 +307,7 @@ export type SavedInvoice = {
 };
 
 type InvoiceComposerProps = {
+  activityGrant?: InvoicePrefillGrant;
   grant: BillingReadGrant;
   client?: ClientComposer;
   workspaceId: string;
@@ -428,6 +436,7 @@ export const PrefillReadProblem = ({ query }: PrefillReadProblemProps) => {
  * totals the invoice gets, computed by the same calculation the API runs.
  */
 export const InvoiceComposer = ({
+  activityGrant,
   grant,
   workspaceId,
   prefill,
@@ -453,6 +462,15 @@ export const InvoiceComposer = ({
     : prefill.expenses.filter((expense) => expense.currency === currency);
 
   const [step, setStep] = useState<ComposerStep>("items");
+  const invoiceDateField = useRef<HTMLDivElement>(null);
+  const hasDraft = () =>
+    focusDateDraft(client?.periodFields?.current) ||
+    focusDateDraft(invoiceDateField.current);
+  const goTo = (next: ComposerStep) => {
+    if (!hasDraft()) {
+      setStep(next);
+    }
+  };
   const [choices, setChoices] = useState<EntryChoices>(() =>
     openingEntryChoices(entries),
   );
@@ -485,6 +503,23 @@ export const InvoiceComposer = ({
 
   const includedEntryIdSet = new Set(includedEntryIds);
   const includedExpenseIdSet = new Set(includedExpenses);
+  const t = useTranslations("billing.invoiceComposer.aiNote");
+  const dates = [
+    ...entries
+      .filter((entry) => includedEntryIdSet.has(entry.id))
+      .map((entry) => entry.dateWorked),
+    ...expenses
+      .filter((expense) => includedExpenseIdSet.has(expense.id))
+      .map((expense) => expense.dateIncurred),
+  ];
+  const note = useInvoiceNote({
+    workspaceId,
+    language,
+    invoiceDate,
+    grant: client === undefined ? activityGrant : undefined,
+    dates,
+    flatFee,
+  });
   const invoiceWorkspaceId =
     client?.matters.find(
       (matter) =>
@@ -535,6 +570,9 @@ export const InvoiceComposer = ({
   }
 
   const send = (issue: boolean) => {
+    if (hasDraft()) {
+      return;
+    }
     onSaveProgress?.("saving");
     submit.mutate({
       workspaceId,
@@ -548,6 +586,7 @@ export const InvoiceComposer = ({
           : { expectedTotalAmount: totals.grossAmountMinor }),
         currency,
         language,
+        ...(note.text ? { notes: note.text } : {}),
         // The seller the person reviewed, even if the default changes meanwhile.
         ...(prefill.seller === null
           ? {}
@@ -568,23 +607,27 @@ export const InvoiceComposer = ({
     <ComposerFrame
       lead={<TotalSoFar currency={currency} totals={totals} />}
       navigation={
-        <StepNav
-          hasItems={hasItems}
-          onStep={setStep}
-          step={step}
-          pending={submit.isPending}
-        />
+        note.editing ? null : (
+          <StepNav
+            hasItems={hasItems}
+            onStep={goTo}
+            step={step}
+            pending={submit.isPending}
+          />
+        )
       }
       footer={
-        <ComposerFooter
-          canSave={hasItems && vat.reason !== "no_vat_rate"}
-          issueBlocker={prefill.issueBlockers.at(0)}
-          hasItems={hasItems}
-          onSave={send}
-          onStep={setStep}
-          pending={submit.isPending}
-          step={step}
-        />
+        note.editing ? null : (
+          <ComposerFooter
+            canSave={hasItems && vat.reason !== "no_vat_rate"}
+            issueBlocker={prefill.issueBlockers.at(0)}
+            hasItems={hasItems}
+            onSave={send}
+            onStep={goTo}
+            pending={submit.isPending}
+            step={step}
+          />
+        )
       }
     >
       {step === "items" && (
@@ -632,6 +675,15 @@ export const InvoiceComposer = ({
           prefill={{ ...prefill, vat }}
         />
       )}
+      {step === "items" && note.editor && totals && (
+        <div className="flex items-center justify-between gap-4 px-1 py-1 text-sm font-medium">
+          <span>{t("subtotal")}</span>
+          <bdi className="text-lg tabular-nums">
+            {formatCurrencyAmount(totals.netAmountMinor, currency)}
+          </bdi>
+        </div>
+      )}
+      {step === "items" && note.editor}
       {step === "details" && (
         <DetailsStep
           vat={vat}
@@ -641,6 +693,7 @@ export const InvoiceComposer = ({
           invoiceDate={invoiceDate}
           language={language}
           onDueDays={setDueDays}
+          invoiceDateField={invoiceDateField}
           onInvoiceDate={setInvoiceDate}
           onLanguage={setLanguage}
           prefill={prefill}
@@ -651,12 +704,15 @@ export const InvoiceComposer = ({
         <IssueStep
           blockers={prefill.issueBlockers}
           clientId={prefill.clientId}
-          onDetails={() => setStep("details")}
+          onDetails={
+            note.editing || submit.isPending ? undefined : () => goTo("details")
+          }
           buyerName={prefill.buyer.buyerName}
           dueDate={dueDate}
           lineCount={includedEntryIds.length + includedExpenses.length}
         />
       )}
+      {step === "issue" && !submit.isPending && note.editor}
     </ComposerFrame>
   );
 };
@@ -1198,6 +1254,7 @@ const TimeEntriesTable = ({
   onChoice,
 }: TimeEntriesTableProps) => {
   const t = useTranslations();
+  const nameTimekeeper = useTimekeeperName();
   const listDate = useListDate();
   const isPhone = useIsMobile();
   // Held above both layouts: a window crossing their width while someone types
@@ -1207,6 +1264,10 @@ const TimeEntriesTable = ({
     const choice = entryChoice(choices, entry);
     const excluded = !choice.included;
     return {
+      timekeeper: nameTimekeeper({
+        userId: entry.userId,
+        name: entry.timekeeperName,
+      }),
       include: (
         <Checkbox
           aria-label={t("billing.invoiceComposer.include")}
@@ -1303,7 +1364,7 @@ const TimeEntriesTable = ({
                   </span>
                 </>
               }
-              detail={[parts.date, entry.timekeeperName]
+              detail={[parts.date, parts.timekeeper]
                 .filter((fact) => fact !== null)
                 .join(" · ")}
               include={parts.include}
@@ -1329,9 +1390,9 @@ const TimeEntriesTable = ({
             </TableCell>
             <TableCell className="min-w-56 whitespace-normal">
               {parts.narrative}
-              {entry.timekeeperName !== null && (
+              {parts.timekeeper !== null && (
                 <span className="text-muted-foreground block text-xs">
-                  {entry.timekeeperName}
+                  {parts.timekeeper}
                 </span>
               )}
             </TableCell>
@@ -1443,6 +1504,7 @@ const ExpensesTable = ({
 };
 
 type DetailsStepProps = {
+  invoiceDateField: RefObject<HTMLDivElement | null>;
   prefill: InvoicePrefill;
   vat: ComposerVatDecision<InvoicePrefill["vat"]["reason"]>;
   currency: string;
@@ -1457,6 +1519,7 @@ type DetailsStepProps = {
 };
 
 const DetailsStep = ({
+  invoiceDateField,
   prefill,
   vat,
   currency,
@@ -1543,16 +1606,22 @@ const DetailsStep = ({
       <BillingCard title={t("billing.invoiceComposer.datesAndPayment")}>
         <BillingCardBody>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
+            <div ref={invoiceDateField} className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">
                 {t("billing.invoices.invoiceDate")}
               </span>
               <DatePickerPopover
+                dateInputLabel={t("billing.invoices.invoiceDate")}
                 day="organization"
-                onChange={(value) =>
-                  onInvoiceDate(value ?? prefill.invoiceDate)
-                }
+                hideClear
+                onChange={(value) => {
+                  if (value !== null) {
+                    onInvoiceDate(value);
+                  }
+                }}
                 value={invoiceDate}
+                yearlessDate="latest"
+                variant="field"
               />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -1756,7 +1825,7 @@ type IssueStepProps = {
   /** Why issuing would be refused; empty when it can succeed. */
   blockers: readonly InvoiceIssueBlocker[];
   clientId: string | null;
-  onDetails: () => void;
+  onDetails: (() => void) | undefined;
   buyerName: string | null;
   dueDate: string | null;
   lineCount: number;
@@ -1787,7 +1856,7 @@ const IssueStep = ({
           <IssueBlockerNotes
             blockers={blockers}
             clientId={clientId}
-            onDetails={onDetails}
+            {...(onDetails === undefined ? {} : { onDetails })}
           />
         </>
       }

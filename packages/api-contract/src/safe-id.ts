@@ -274,6 +274,7 @@ export type SafeIdType =
   | "timeEntrySuggestion"
   | "timeTimer"
   | "user"
+  | "unsavedDocumentCopy"
   | "userFile"
   | "workspace"
   | "workspaceContact"

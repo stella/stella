@@ -16,6 +16,7 @@ import type { Block } from "@stll/legal-ast/document-ast";
 import type { ColumnWork } from "./column-work";
 import type { UnitPosition } from "./opinion-class";
 import type { CourtListenerTextUsability } from "./usability";
+import type { WalkRanges } from "./walk-ranges";
 
 /**
  * Named bounds on one cluster's text. Past any, the cluster is held whole;
@@ -119,6 +120,8 @@ export const NO_NOTE_CALLS: NoteCallCounts = {
 };
 
 export type ParsedOpinionText = {
+  readonly printed?: string;
+  readonly ranges?: WalkRanges | undefined;
   readonly units: readonly TextUnit[];
   readonly counts: TextCounts;
   /**
@@ -130,7 +133,11 @@ export type ParsedOpinionText = {
 
 export type FormatParse =
   | { readonly status: "parsed"; readonly text: ParsedOpinionText }
-  | { readonly status: "unusable"; readonly reason: TextCandidateUnusable }
+  | {
+      readonly status: "unusable";
+      readonly stopSelection?: boolean;
+      readonly reason: TextCandidateUnusable;
+    }
   | {
       readonly status: "requires-assets";
       /** Graphic constructs found, by element name. */
@@ -143,6 +150,7 @@ export type FormatParse =
  * try, and blocks of the candidates already accepted.
  */
 export type TextBudget = {
+  recordRanges?: true;
   domNodes: number;
   blocks: number;
   /**

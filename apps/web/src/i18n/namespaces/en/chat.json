@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Access it will get",
-    "accessReadSearch": "Read and search access",
     "approve": "Approve",
     "codeLabel": "Enter the code shown by your agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Read and search",
     "connectedDescription": "Return to your agent to continue.",
     "connectedTitle": "Your agent is connected",
-    "description": "An AI agent is requesting access to your stella workspace on your behalf. Approve only if you started this.",
+    "description": "stella does not know the name of this app. Approve only a code you started yourself.",
     "error": "Something went wrong. Please try again.",
     "errorExpired": "This request has expired. Start the connection again from your agent.",
     "errorInvalid": "That code doesn't look right. Check it and try again.",
@@ -84,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zoë Hartley</person1> can claim the unpaid rent from <person2>Renée Okafor</person2>, with interest from the due date.",
       "off": "Anonymized AI mode is off: the AI sees your text as written, personal data included.",
-      "on": "Anonymized AI mode is on: personal data is replaced with placeholders before the AI sees it and restored in the answer.",
+      "on": "Anonymized AI mode is on: personal data is replaced with placeholders before the AI sees it and restored in the answer. Accuracy is not 100%.",
       "prompt": "Draft a reply to <person1>Zoë Hartley</person1> (NI number <nationalId>QQ 12 34 56 C</nationalId>, <address>14 Elm Row, Leeds</address>) about the rent <person2>Renée Okafor</person2> owes her.",
       "steps": {
         "answered": "The AI answers",
@@ -282,7 +280,7 @@
       "cannotOpenYet": "{names} can’t open this chat yet.",
       "earlierVersion": "Comments on an earlier version of the answer",
       "notSharedYet": "Not shared yet",
-      "onlyPeople": "Only people see this.",
+      "onlyPeople": "Anyone with access to this chat can read your comment. It isn’t sent to AI.",
       "shareAndComment": "Share to view and comment",
       "shareExplained": "Sharing shows all of it, later messages too. The AI then stops using your personal memory and connectors here."
     },
@@ -1097,6 +1095,8 @@
     "threadFiles": {
       "title": "Files in this chat"
     },
+    "threadGreeting": "What would you like to ask?",
+    "threadPlaceholder": "Type your question",
     "tool": {
       "add_comment": "Adding comment",
       "add_matter_member": "Add matter member",

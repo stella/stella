@@ -26,10 +26,6 @@ import type { SanctionsSource } from "@stll/sanctions";
 
 import type { schedulerJobRuns, schedulerJobs } from "@/api/db/schema";
 import type { SanctionsSourceFreshness } from "@/api/lib/lists/sanctions/freshness";
-import type { DECLARED_SCHEDULER_JOBS } from "@/api/lib/scheduler/jobs";
-
-export type DeclaredSchedulerJobId =
-  (typeof DECLARED_SCHEDULER_JOBS)[number]["id"];
 
 /**
  * What a successful run must have left in place for the journey to hold: the
@@ -41,7 +37,7 @@ type JourneyPrerequisiteCheck = {
 };
 
 export type JourneyPrerequisite = {
-  jobId: DeclaredSchedulerJobId;
+  jobId: string;
   check: JourneyPrerequisiteCheck;
 };
 
@@ -61,6 +57,9 @@ export const JOURNEY_PREREQUISITES = {
   JourneyPrerequisiteId,
   readonly [JourneyPrerequisite, ...JourneyPrerequisite[]]
 >;
+
+export type JourneyJobId =
+  (typeof JOURNEY_PREREQUISITES)[JourneyPrerequisiteId][number]["jobId"];
 
 export const parseJourneyPrerequisiteId = (
   value: string | null,
@@ -195,7 +194,7 @@ export const unavailableSanctionsSources = (
 
 type SanctionsPrerequisiteOptions = {
   euXmlUrlOverride: string | undefined;
-  jobId: DeclaredSchedulerJobId;
+  jobId: JourneyPrerequisiteReport["jobId"];
   check: JourneyPrerequisiteCheck;
   run: PrerequisiteRun;
   freshness: readonly SanctionsSourceFreshness[];

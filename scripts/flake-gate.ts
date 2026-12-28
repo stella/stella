@@ -59,6 +59,10 @@ import {
   type RustTarget,
   selectRustTargets,
 } from "./flake-gate-rust";
+import {
+  FLAKE_REPORT_EVIDENCE,
+  type FlakeReportFile,
+} from "./flaky-test-evidence";
 import { guardEnforcesFile } from "./guard-rollouts";
 import {
   encodePlanFileList,
@@ -459,6 +463,9 @@ export type Report = {
   firstSeed?: number;
   hasLoad?: boolean;
 };
+export const hasFailedTests = ({ results }: Report): boolean =>
+  results.some(({ failedTests }) => Object.keys(failedTests).length > 0);
+
 const NEVER_REPEATED_IN_PROCESS = "never run twice in one process";
 /** A changed Bun file the gate did not run missed the in-process check too. */
 const skippedCoverage = ({ file, reason }: Skipped) =>
@@ -1967,7 +1974,16 @@ if (import.meta.main && process.argv.includes("--limits-under-load")) {
     report.errors.push(outcome.error.message);
   }
   const finalReport = outcome.isOk() ? outcome.value : report;
-  writeFileSync("flake-gate-report.json", JSON.stringify(finalReport, null, 2));
+  writeFileSync(
+    FLAKE_REPORT_EVIDENCE.file,
+    JSON.stringify(finalReport satisfies FlakeReportFile, null, 2),
+  );
+  // The history reads one artifact per run, so a run without a failed test
+  // hands over none.
+  const outputPath = process.env["GITHUB_OUTPUT"];
+  if (outputPath && hasFailedTests(finalReport)) {
+    appendFileSync(outputPath, "failed-tests=true\n");
+  }
   const summary = renderReport(finalReport);
   console.log(summary);
   if (process.env["GITHUB_STEP_SUMMARY"]) {

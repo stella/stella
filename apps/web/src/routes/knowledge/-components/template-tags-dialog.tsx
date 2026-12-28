@@ -29,7 +29,7 @@ import { filterTemplateTagSuggestions } from "@/routes/knowledge/-components/tem
 type TemplateTagsDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  template: Pick<KnowledgeTemplate, "id" | "tags">;
+  template: Pick<KnowledgeTemplate, "id" | "tags" | "updatedAt">;
   suggestions: string[];
 };
 
@@ -58,6 +58,7 @@ const TemplateTagsDialogBody = ({
 }: Omit<TemplateTagsDialogProps, "open">) => {
   const t = useTranslations();
   const updateTemplate = useUpdateTemplate();
+  const [version] = useState(() => ({ current: template.updatedAt }));
   // What the dialog opened with: a refresh meanwhile is not the person's edit.
   const [opened] = useState(() => optionalArray(template.tags));
   const [tags, setTags] = useState<string[]>(opened);
@@ -93,6 +94,7 @@ const TemplateTagsDialogBody = ({
       async () =>
         await updateTemplate({
           templateId: template.id,
+          version,
           patch: { tags: next },
         }),
     );

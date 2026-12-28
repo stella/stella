@@ -114,6 +114,7 @@ const FORMAT_SCOPE_EXCLUSION =
 const TABLE_CLASSIFICATIONS = {
   accountAuditLogs: FORMAT_SCOPE_EXCLUSION,
   accountDeletionEffectChunks: FORMAT_SCOPE_EXCLUSION,
+  accountDeletionRemainders: FORMAT_SCOPE_EXCLUSION,
   accountDeletionRequests: FORMAT_SCOPE_EXCLUSION,
   accountExports: FORMAT_SCOPE_EXCLUSION,
   actionCostCalls: FORMAT_SCOPE_EXCLUSION,
@@ -553,6 +554,8 @@ const TABLE_CLASSIFICATIONS = {
   timeTimerConfirmations: FORMAT_SCOPE_EXCLUSION,
   timeTimers: FORMAT_SCOPE_EXCLUSION,
   timerActivityDevices: FORMAT_SCOPE_EXCLUSION,
+  unsavedDocumentCopies:
+    "Private recovery drafts are visible only to their author, outside the organization archive.",
   usageAllocations: FORMAT_SCOPE_EXCLUSION,
   usageEntitlements: FORMAT_SCOPE_EXCLUSION,
   usageEvents: FORMAT_SCOPE_EXCLUSION,

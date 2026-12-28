@@ -347,6 +347,15 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       --target bun \
       --outdir /app/bundles/runtime/workers \
       --public-path /app/runtime/workers/ \
+      --entry-naming chat-script-worker.js \
+      apps/api/src/handlers/chat/tools/execute/sandbox/script-worker.ts && \
+    bun build \
+      --define __STELLA_RELEASE__=true \
+      --minify \
+      --keep-names \
+      --target bun \
+      --outdir /app/bundles/runtime/workers \
+      --public-path /app/runtime/workers/ \
       --entry-naming sanctions-matcher-worker.js \
       apps/api/src/lib/lists/sanctions/sanctions-matcher-worker.ts && \
     bun build \

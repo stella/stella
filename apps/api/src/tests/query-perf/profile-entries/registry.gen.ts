@@ -19,7 +19,7 @@ import entry17 from "./scheduled.chat.sweepSubagentRuns";
 import entry18 from "./scheduled.contacts.sweepExtractionUploads";
 import entry19 from "./scheduled.dataExports.maintain";
 import entry20 from "./scheduled.dictation.deleteKeptTranscripts";
-import entry21 from "./scheduled.flows.reconcileSchedules";
+import entry21 from "./scheduled.legalHolds.finishAccountDeletions";
 import entry22 from "./scheduled.legalHolds.finishMatterDeletions";
 import entry23 from "./scheduled.legislation.backfillExpressionIds";
 import entry24 from "./scheduled.library.recountUsage";
@@ -43,6 +43,8 @@ import entry41 from "./statement.caseLaw.servableCandidateRevisions";
 import entry42 from "./statement.documents.searchHits";
 import entry43 from "./statement.legislation.candidateRows";
 import entry44 from "./statement.legislation.sitemapSnapshot";
+import entry45 from "./statement.timeEntries.approvalQueueCount";
+import entry46 from "./statement.timeEntries.approvalQueuePage";
 
 export default {
   "request.caseLaw.browseCalendar": entry0,
@@ -66,7 +68,7 @@ export default {
   "scheduled.contacts.sweepExtractionUploads": entry18,
   "scheduled.dataExports.maintain": entry19,
   "scheduled.dictation.deleteKeptTranscripts": entry20,
-  "scheduled.flows.reconcileSchedules": entry21,
+  "scheduled.legalHolds.finishAccountDeletions": entry21,
   "scheduled.legalHolds.finishMatterDeletions": entry22,
   "scheduled.legislation.backfillExpressionIds": entry23,
   "scheduled.library.recountUsage": entry24,
@@ -90,4 +92,6 @@ export default {
   "statement.documents.searchHits": entry42,
   "statement.legislation.candidateRows": entry43,
   "statement.legislation.sitemapSnapshot": entry44,
+  "statement.timeEntries.approvalQueueCount": entry45,
+  "statement.timeEntries.approvalQueuePage": entry46,
 } as const;

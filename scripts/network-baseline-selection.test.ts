@@ -46,7 +46,7 @@ type ReplayOptions = {
   selectorSource?: string;
 };
 
-const replay = ({
+const replay = async ({
   walk = fixture.walk,
   overrides = {},
   landed = [],
@@ -124,18 +124,19 @@ if [[ "$endpoint" == "\${REPLAY_MALFORMED:-}" ]]; then
   exit 0
 fi
 if [[ "$key" == record-runs ]]; then
-  jq -c --argjson page "$page" --argjson size ${RUNS_PER_PAGE} --slurpfile landed "$REPLAY_DIR/landed.json" '
+  slice='
     .["record-runs"]
     | if (.workflow_runs | type) == "array" then
         .workflow_runs |= ((if $page > 1 then $landed[0] else [] end) + .)[($page - 1) * $size:$page * $size]
-      else . end' "$REPLAY_DIR/responses.json" | jq -c "$projection"
+      else . end'
+  jq -c --argjson page "$page" --argjson size ${RUNS_PER_PAGE} --slurpfile landed "$REPLAY_DIR/landed.json" "$slice | ($projection)" "$REPLAY_DIR/responses.json"
   exit
 fi
 jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)' "$REPLAY_DIR/responses.json"
 `,
   );
   try {
-    const result = Bun.spawnSync(
+    const child = Bun.spawn(
       [
         "bash",
         "-c",
@@ -143,6 +144,8 @@ jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)
       ],
       {
         cwd: directory,
+        stdout: "pipe",
+        stderr: "pipe",
         env: {
           ...process.env,
           PATH: `${bin}:${runnerPath}`,
@@ -159,14 +162,19 @@ jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)
         },
       },
     );
+    const [code, stdout, stderr] = await Promise.all([
+      child.exited,
+      child.stdout.text(),
+      child.stderr.text(),
+    ]);
     const requests = readFileSync(path.join(directory, "requests"), "utf-8")
       .split("\n")
       .filter(Boolean);
     return {
       pages: requests.filter((request) => request.startsWith("record-runs-")),
-      code: result.exitCode,
-      stdout: result.stdout.toString(),
-      stderr: result.stderr.toString(),
+      code,
+      stdout,
+      stderr,
       summary: readFileSync(path.join(directory, "summary"), "utf-8"),
     };
   } finally {
@@ -174,9 +182,9 @@ jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)
   }
 };
 
-test("recorded main history selects the newest delivered ancestor and explains every visited commit", () => {
+test("recorded main history selects the newest delivered ancestor and explains every visited commit", async () => {
   expect(fixture.walk.at(-1)?.startsWith("6502b4e")).toBe(true);
-  const result = replay();
+  const result = await replay();
   expect(result.code).toBe(0);
   expect(result.stdout).toContain(`selected=${fixture.expected} recorded=true`);
   for (const sha of fixture.walk.slice(
@@ -194,8 +202,8 @@ for (const endpoint of [
   "record-runs-1",
   "run-1112",
 ]) {
-  test(`API errors terminate selection with the reason: ${endpoint}`, () => {
-    const result = replay({
+  test(`API errors terminate selection with the reason: ${endpoint}`, async () => {
+    const result = await replay({
       failure: { endpoint, reason: "GitHub API unavailable (503)" },
     });
     expect(result.code).not.toBe(0);
@@ -203,8 +211,8 @@ for (const endpoint of [
     expect(result.summary).toContain("GitHub API unavailable (503)");
     expect(result.summary).not.toContain("committed bootstrap");
   });
-  test(`malformed API responses terminate selection visibly: ${endpoint}`, () => {
-    const result = replay({ malformed: endpoint });
+  test(`malformed API responses terminate selection visibly: ${endpoint}`, async () => {
+    const result = await replay({ malformed: endpoint });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toMatch(/ERROR|invalid|unparsable/iu);
     expect(result.summary).toMatch(/ERROR|invalid|unparsable/iu);
@@ -256,8 +264,8 @@ for (const change of [
   { head_branch: "feature" },
   { head_repository: { full_name: "other/repository" } },
 ]) {
-  test(`untrusted artifact is skipped with a verdict: ${JSON.stringify(change)}`, () => {
-    const result = replay({
+  test(`untrusted artifact is skipped with a verdict: ${JSON.stringify(change)}`, async () => {
+    const result = await replay({
       walk: fixture.walk.slice(0, fixture.walk.indexOf(fixture.expected) + 1),
       overrides: { "run-1112": { ...deliveredRun, ...change } },
     });
@@ -269,8 +277,8 @@ for (const change of [
   });
 }
 
-test("an empty recording list retains the committed bootstrap with an explicit message", () => {
-  const result = replay({
+test("an empty recording list retains the committed bootstrap with an explicit message", async () => {
+  const result = await replay({
     walk: fixture.walk.slice(0, 3),
     overrides: { "record-runs": { total_count: 0, workflow_runs: [] } },
   });
@@ -307,8 +315,8 @@ for (const [endpoint, response] of [
   ],
   ["run-1112", { ...deliveredRun, head_repository: null }],
 ] as const) {
-  test(`well-formed JSON with an invalid API shape fails: ${endpoint} ${JSON.stringify(response).slice(0, 80)}`, () => {
-    const result = replay({ overrides: { [endpoint]: response } });
+  test(`well-formed JSON with an invalid API shape fails: ${endpoint} ${JSON.stringify(response).slice(0, 80)}`, async () => {
+    const result = await replay({ overrides: { [endpoint]: response } });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain("unparsable");
     expect(result.summary).not.toContain("committed bootstrap");
@@ -316,8 +324,8 @@ for (const [endpoint, response] of [
 }
 
 for (const event of ["schedule", "workflow_dispatch"]) {
-  test(`a successful main ${event} run can publish directly through reusable delivery`, () => {
-    const result = replay({
+  test(`a successful main ${event} run can publish directly through reusable delivery`, async () => {
+    const result = await replay({
       overrides: {
         "run-1112": {
           ...deliveredRun,
@@ -334,13 +342,13 @@ for (const event of ["schedule", "workflow_dispatch"]) {
   });
 }
 
-test("only a successful recording run makes its commit a candidate", () => {
+test("only a successful recording run makes its commit a candidate", async () => {
   const runs = { total_count: 1, workflow_runs: [] as unknown[] };
   for (const conclusion of ["failure", "cancelled", null]) {
     runs.workflow_runs = [
       recordingRun({ head_sha: fixture.expected, conclusion }),
     ];
-    const result = replay({ overrides: { "record-runs": runs } });
+    const result = await replay({ overrides: { "record-runs": runs } });
     expect(result.code, String(conclusion)).toBe(0);
     expect(result.stdout, String(conclusion)).toContain("recorded=false");
     expect(result.summary, String(conclusion)).toContain(
@@ -349,11 +357,11 @@ test("only a successful recording run makes its commit a candidate", () => {
   }
 });
 
-test("a successful recording behind a full page of unsuccessful runs is found", () => {
+test("a successful recording behind a full page of unsuccessful runs is found", async () => {
   const failed = Array.from({ length: RUNS_PER_PAGE }, () =>
     recordingRun({ head_sha: fixture.base, conclusion: "failure" }),
   );
-  const result = replay({
+  const result = await replay({
     overrides: listing([
       ...failed,
       recordingRun({ head_sha: fixture.expected, event: "push" }),
@@ -364,8 +372,8 @@ test("a successful recording behind a full page of unsuccessful runs is found", 
   expect(result.pages).toEqual(["record-runs-1", "record-runs-2"]);
 });
 
-test("a recording artifact cannot claim a different main commit", () => {
-  const result = replay({
+test("a recording artifact cannot claim a different main commit", async () => {
+  const result = await replay({
     walk: fixture.walk.slice(0, fixture.walk.indexOf(fixture.expected) + 1),
     overrides: {
       "run-1112": {
@@ -381,8 +389,8 @@ test("a recording artifact cannot claim a different main commit", () => {
   expect(result.stderr).toContain("verdict=skipped");
 });
 
-test("a retained delivery from an earlier push recorder remains eligible", () => {
-  const result = replay({
+test("a retained delivery from an earlier push recorder remains eligible", async () => {
+  const result = await replay({
     overrides: {
       "record-runs": {
         total_count: 1,
@@ -396,11 +404,11 @@ test("a retained delivery from an earlier push recorder remains eligible", () =>
   expect(result.stdout).toContain(`selected=${fixture.expected} recorded=true`);
 });
 
-test("removing recorder source identity admits the mismatched recording", () => {
+test("removing recorder source identity admits the mismatched recording", async () => {
   const original = readFileSync(selector, "utf-8");
   const mutant = original.replace(" and .head_sha == $source", "");
   expect(mutant).not.toBe(original);
-  const result = replay({
+  const result = await replay({
     selectorSource: mutant,
     overrides: {
       "run-1112": {
@@ -424,7 +432,7 @@ const selectorMutant = (from: string, to: string): string => {
 };
 
 // timeout: 30 selections, each a shell with a few dozen jq processes.
-test("every recorded merge base selects what a complete read of the listing selects", () => {
+test("every recorded merge base selects what a complete read of the listing selects", async () => {
   const artifacts = new Map(Object.entries(fixture.responses));
   const hasRecording = (sha: string): boolean =>
     JSON.stringify(artifacts.get(`artifacts-${sha}`) ?? "").includes(
@@ -451,7 +459,7 @@ test("every recorded merge base selects what a complete read of the listing sele
       ? base
       : ancestors.find((sha) => successful.has(sha) && hasRecording(sha));
     for (const runs of [recordedRuns, spread]) {
-      const result = replay({
+      const result = await replay({
         walk,
         overrides: {
           [`artifacts-${base}`]:
@@ -469,33 +477,36 @@ test("every recorded merge base selects what a complete read of the listing sele
   expect(Math.max(...pages)).toBeGreaterThan(4);
 }, 120_000);
 
-test("page requests do not grow with the recorded history", () => {
+test("page requests do not grow with the recorded history", async () => {
   const oldest = recordedRuns.at(-1) ?? expect.unreachable("recorded runs");
-  const pagesRead = (olderPages: number, selectorSource?: string) => {
-    const older = Array.from(
-      { length: olderPages * RUNS_PER_PAGE },
-      () => oldest,
+  // Each replay owns its directory. Run the three history sizes together
+  // while keeping the selector and its read-everything control separate.
+  const pagesRead = async (selectorSource?: string) =>
+    Promise.all(
+      [0, 1, 12].map(async (olderPages) => {
+        const older = Array.from(
+          { length: olderPages * RUNS_PER_PAGE },
+          () => oldest,
+        );
+        const result = await replay({
+          overrides: listing([...recordedRuns, ...older]),
+          ...(selectorSource === undefined ? {} : { selectorSource }),
+        });
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.stdout).toContain(
+          `selected=${fixture.expected} recorded=true`,
+        );
+        return result.pages.length;
+      }),
     );
-    const result = replay({
-      overrides: listing([...recordedRuns, ...older]),
-      ...(selectorSource === undefined ? {} : { selectorSource }),
-    });
-    expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toContain(
-      `selected=${fixture.expected} recorded=true`,
-    );
-    return result.pages.length;
-  };
-  expect([0, 1, 12].map((pages) => pagesRead(pages))).toEqual([1, 1, 1]);
+  expect(await pagesRead()).toEqual([1, 1, 1]);
   // Reading every page selects the same recording and only costs requests.
   const readEverything = selectorMutant(
     `[[ "$candidates" != *$'\\n'"$source"$'\\n'* && "$all_runs_read" == false ]] &&
       [[ -z "$oldest_run_read" || $((committed - RUN_CLOCK_SLACK_SECONDS)) -le "$oldest_run_read" ]]`,
     '[[ "$all_runs_read" == false ]]',
   );
-  expect([0, 1, 12].map((pages) => pagesRead(pages, readEverything))).toEqual([
-    2, 3, 14,
-  ]);
+  expect(await pagesRead(readEverything)).toEqual([2, 3, 14]);
 });
 
 // Three consecutive main commits; the base has no recording of its own.
@@ -520,7 +531,7 @@ const stopAfterFirstPage = () =>
     "",
   );
 
-test("a merge base far behind main reads past the pages of newer commits", () => {
+test("a merge base far behind main reads past the pages of newer commits", async () => {
   const options = {
     walk: farWalk,
     overrides: {
@@ -537,15 +548,18 @@ test("a merge base far behind main reads past the pages of newer commits", () =>
       ]),
     },
   };
-  const result = replay(options);
+  const result = await replay(options);
   expect(result.code, result.stderr).toBe(0);
   expect(result.stdout).toContain(`selected=${nearest} recorded=true`);
   expect(result.pages).toHaveLength(3);
-  const mutation = replay({ ...options, selectorSource: stopAfterFirstPage() });
+  const mutation = await replay({
+    ...options,
+    selectorSource: stopAfterFirstPage(),
+  });
   expect(mutation.stdout).toContain("recorded=false");
 });
 
-test("a farther recording on an earlier page cannot displace a nearer one on the next", () => {
+test("a farther recording on an earlier page cannot displace a nearer one on the next", async () => {
   // The farther commit was recorded again, and the nearer commit's run reads
   // as created the whole clock slack before the commit itself.
   const boundary = commitTime(nearest) - RUN_CLOCK_SLACK_SECONDS;
@@ -561,7 +575,7 @@ test("a farther recording on an earlier page cannot displace a nearer one on the
       ]),
     },
   };
-  const result = replay(options);
+  const result = await replay(options);
   expect(result.code, result.stderr).toBe(0);
   expect(result.stdout).toContain(`selected=${nearest} recorded=true`);
   expect(result.pages).toEqual(["record-runs-1", "record-runs-2"]);
@@ -576,19 +590,19 @@ test("a farther recording on an earlier page cannot displace a nearer one on the
       'SECONDS)) -lt "$oldest_run_read"',
     ),
   ]) {
-    expect(replay({ ...options, selectorSource }).stdout).toContain(
+    expect((await replay({ ...options, selectorSource })).stdout).toContain(
       `selected=${farther} recorded=true`,
     );
   }
 });
 
-test("runs landing between page reads repeat runs and skip none", () => {
+test("runs landing between page reads repeat runs and skip none", async () => {
   const runs = listing([
     ...newerRuns(RUNS_PER_PAGE),
     recordingRun({ head_sha: nearest }),
   ]);
   for (const landed of [1, RUNS_PER_PAGE - 1, RUNS_PER_PAGE + 1]) {
-    const result = replay({
+    const result = await replay({
       walk: farWalk,
       overrides: { ...bothRecorded, ...runs },
       landed: newerRuns(landed, commitTime(fixture.base) + 60),
@@ -600,7 +614,7 @@ test("runs landing between page reads repeat runs and skip none", () => {
   }
 });
 
-test("a failed or malformed later page ends selection with the reason", () => {
+test("a failed or malformed later page ends selection with the reason", async () => {
   const options = {
     walk: farWalk,
     overrides: {
@@ -611,12 +625,12 @@ test("a failed or malformed later page ends selection with the reason", () => {
       ]),
     },
   };
-  const failed = replay({
+  const failed = await replay({
     ...options,
     failure: { endpoint: "record-runs-2", reason: "unavailable (502)" },
   });
   expect(failed.summary).toContain("unavailable (502)");
-  const malformed = replay({ ...options, malformed: "record-runs-2" });
+  const malformed = await replay({ ...options, malformed: "record-runs-2" });
   expect(malformed.summary).toContain("unparsable");
   for (const result of [failed, malformed]) {
     expect(result.code).not.toBe(0);
@@ -626,8 +640,8 @@ test("a failed or malformed later page ends selection with the reason", () => {
   }
 });
 
-test("a page that is not newest first ends selection instead of bounding it", () => {
-  const result = replay({
+test("a page that is not newest first ends selection instead of bounding it", async () => {
+  const result = await replay({
     overrides: listing(recordedRuns.toReversed()),
   });
   expect(result.code).not.toBe(0);

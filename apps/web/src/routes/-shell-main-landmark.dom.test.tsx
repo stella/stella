@@ -68,7 +68,6 @@ const { PublicLawShell } =
   await import("@/routes/law/-components/public-law-shell");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { APP_FRAME_SCOPE } = await import("@/routes/-app-frame-scope");
-const { AgentClaimShell } = await import("@/routes/-agent-claim.pending");
 const { AuthFrameShell } = await import("@/routes/-auth-frame.pending");
 const { InvoiceLinkShell } = await import("@/routes/-invoice-link.pending");
 const { framePendingView } = await import("@/routes/-pending-view.logic");
@@ -79,7 +78,6 @@ const { LeafPendingView } = await import("@/routes/-route-pending-view");
 const { DevShell } = await import("@/routes/dev/-dev.pending");
 const { OutcomeScreenPlayground } =
   await import("@/routes/dev/-components/outcome-screen-playground");
-const { ConsentPending } = await import("@/routes/-consent.pending");
 const { JoinedPending } = await import("@/routes/auth/-joined.pending");
 const { DefaultErrorComponent, DefaultNotFoundComponent, PageNotFound } =
   await import("@/components/route-components");
@@ -197,11 +195,6 @@ const frames: [string, Frame, RouteComponent][] = [
     Plain,
   ],
   [
-    "agent claim",
-    (page) => <AgentClaimShell form={page} organization={null} />,
-    Plain,
-  ],
-  [
     "playground",
     (page) => <DevShell visual="outcome-screen">{page}</DevShell>,
     OutcomeScreenPlayground,
@@ -249,7 +242,6 @@ test.each(frames)(
 );
 
 test.each<[string, () => ReactElement]>([
-  ["consent", () => <ConsentPending />],
   ["joined", () => <JoinedPending />],
   ["member", () => <ProtectedPendingSkeleton />],
 ])(
@@ -382,7 +374,7 @@ const openRoute = async (
   const Page = bringsItsMain(pageScope, () => marked(Plain));
   const loading = framePendingView(bringsItsMain(pageScope, Loading));
   const rootRoute = createRootRoute({
-    beforeLoad: root === "pending" ? never : () => undefined,
+    beforeLoad: root === "pending" ? never : settled,
     component: () => (
       <AppFrameHost>
         <Outlet />

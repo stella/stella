@@ -8,6 +8,7 @@ import { citationCheckIncomplete } from "@/api/handlers/case-law/citations/check
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { createSystemOneClient } from "@/api/lib/workflow/decisions/system-one";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /** The request a check of one decision sends to the model. */
@@ -17,6 +18,7 @@ const requestFor = async (decisionTypeKind: DecisionTypeKind | null) => {
     state: unknown;
   }[] = [];
   await checkCitationDecision({
+    usageMetering: testUsageMetering(),
     orgAIConfig: null,
     claim: "The operator controls the data (C-131/12).",
     claimLanguage: "en",
@@ -103,6 +105,7 @@ test.each([
   "a provider answering $status fails the check as $reason",
   async ({ status, reason }) => {
     const { result } = await checkCitationDecision({
+      usageMetering: testUsageMetering(),
       orgAIConfig: null,
       claim: "The operator controls the data (C-131/12).",
       claimLanguage: "en",

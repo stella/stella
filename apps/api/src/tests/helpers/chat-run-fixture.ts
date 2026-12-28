@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+import { eq } from "drizzle-orm";
+
 import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
@@ -139,10 +142,19 @@ export const approveRunCall = async (
   // APIs as the owner connection the runner runs on.
   const db = asTestRaw<DesktopRunnerDb>(testDb);
   const requestId = Bun.randomUUIDv7();
+  const run =
+    (
+      await db
+        .select({ organizationId: desktopRunnerRuns.organizationId })
+        .from(desktopRunnerRuns)
+        .where(eq(desktopRunnerRuns.runId, runId))
+    ).at(0) ?? panic("The run to approve a call of is not stored");
   await recordAskedCall(db, {
+    organizationId: run.organizationId,
     runId,
     requestId,
     call: { toolName, shownArguments },
+    askedHash: null,
   });
   await approveToolGrant(db, { runId, requestId });
   return requestId;

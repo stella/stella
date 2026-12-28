@@ -3,7 +3,7 @@ import { panic } from "better-result";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { apiGet, apiPost, apiPut, apiUploadDocx } from "../helpers/api";
+import { apiGet, apiPut, apiUploadDocx, apiWrite } from "../helpers/api";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
 import { e2eEnv } from "../helpers/env";
 import { signInToFeatureOrganization } from "../helpers/feature-organization";
@@ -164,10 +164,22 @@ test(
         const factId =
           (await readItems()).items.at(0)?.id ?? panic("The fact is not saved");
         // A colleague fills in the matter's own column.
-        await apiPost(api, `/fields/${matter.id}`, {
-          entityId: factId,
-          propertyId,
-          content: { version: 1, type: "text", value: RAISED_BY },
+        const fact = await apiGet<
+          ApiOk<"v1/entities/:workspaceId/entity/:entityId", "get">
+        >(api, `/entities/${matter.id}/entity/${factId}`);
+        const cell = fact.fields.find(
+          (field) => field.propertyId === propertyId,
+        );
+        await apiWrite(api, {
+          method: "post",
+          path: "v1/fields/:workspaceId",
+          params: { workspaceId: matter.id },
+          body: {
+            entityId: factId,
+            propertyId,
+            expectedFieldId: cell?.id ?? "empty",
+            content: { version: 1, type: "text", value: RAISED_BY },
+          },
         });
 
         await row

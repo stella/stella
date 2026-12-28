@@ -21,6 +21,8 @@ export type JunitTestCase = {
   readonly fullName: string;
   /** The test's own name, without its describe path. */
   readonly name: string;
+  /** The describe names around the test, outermost first. */
+  readonly scopes: readonly string[];
   /** The line that registered the test. */
   readonly line: number | undefined;
   /** How long it ran, in milliseconds. */
@@ -123,10 +125,12 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
       }
       const name = attribute(rest, "name") ?? "";
       const seconds = numberAttribute(rest, "time");
+      const scopes = suites.slice(1);
       const testCase = {
         file: toPosixPath(attribute(rest, "file") ?? suites.at(0) ?? ""),
-        fullName: [...suites.slice(1), name].join(" "),
+        fullName: [...scopes, name].join(" "),
         name,
+        scopes,
         line: numberAttribute(rest, "line"),
         ms: seconds === undefined ? undefined : seconds * 1000,
         skipped: false,

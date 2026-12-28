@@ -16,7 +16,7 @@ import {
   type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 
-import { member, user as authUser } from "@/api/db/auth-schema";
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import {
   CHAT_MESSAGE_REWRITE_FATE,
   CHAT_MESSAGE_REWRITE_KEPT_FOR,
@@ -140,7 +140,7 @@ export const sharedRewriteWaitsForOnTx = async ({
     .where(
       and(
         eq(chatTurns.threadId, threadId),
-        inArray(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
+        lifecycleIn(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
         ne(chatTurns.userId, userId),
       ),
     )
@@ -317,48 +317,6 @@ export const keepChatMessageRewriteOnTx = async ({
       },
     });
   }
-};
-
-/**
- * Members of the organization by id, with their display identity; anyone
- * who left it is a `former_member` named by id alone. One statement.
- */
-export const readChatThreadPeopleOnTx = async ({
-  organizationId,
-  tx,
-  userIds,
-}: {
-  organizationId: SafeId<"organization">;
-  tx: Pick<Transaction, "select">;
-  userIds: readonly string[];
-}): Promise<(id: SafeId<"user">) => ChatThreadPerson> => {
-  const wanted = [...new Set(userIds)];
-  const found =
-    wanted.length === 0
-      ? []
-      : await tx
-          .select({
-            id: authUser.id,
-            name: authUser.name,
-            image: authUser.image,
-          })
-          .from(authUser)
-          .innerJoin(
-            member,
-            and(
-              eq(member.userId, authUser.id),
-              eq(member.organizationId, organizationId),
-            ),
-          )
-          .where(inArray(authUser.id, wanted))
-          .limit(wanted.length);
-  const identities = new Map(found.map((row) => [row.id, row]));
-  return (id) => {
-    const identity = identities.get(id);
-    return identity === undefined
-      ? { type: "former_member", id }
-      : { type: "member", id, name: identity.name, image: identity.image };
-  };
 };
 
 /** The latest rewrite of each message, of `kinds`, as one JSON column per page row. */

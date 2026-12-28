@@ -1,6 +1,10 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import {
+  MCP_DEFAULT_RESOURCE_SCOPES,
+  MCP_OAUTH_PROTOCOL_SCOPES,
+} from "@stll/api-contract";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/node";
 
 import { getStorageKey } from "../../src/consts";
@@ -20,6 +24,8 @@ const RENDERED_HEADING_BINDING = "__oauthConsentRenderedHeading";
 const ORGANIZATION_LOGO =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQ8UkDAAFuANd18Rx7AAAAAElFTkSuQmCC";
 
+// The app isolates names supplied by an unverified publisher in both headings.
+const claimedName = (id: string) => `\u2068Consent browser test ${id}\u2069`;
 const token = () => randomUUID().replaceAll("-", "");
 const loopbackRedirectUriFor = (id: string) =>
   `http://127.0.0.1:${CALLBACK_PORT}/oauth-consent/${id}`;
@@ -112,6 +118,7 @@ const setEnglishLocale = async (page: Page) => {
 };
 
 type OpenConsentOptions = {
+  scopes?: string;
   page: Page;
   clientId: string;
   id: string;
@@ -123,13 +130,14 @@ const openConsent = async ({
   clientId,
   id,
   redirectUri,
+  scopes = CONSENT_SCOPES,
 }: OpenConsentOptions) => {
-  await page.goto(authorizeUrlFor({ clientId, id, redirectUri }), {
+  await page.goto(authorizeUrlFor({ clientId, id, redirectUri, scopes }), {
     waitUntil: "commit",
   });
   await expect(
     page.getByRole("heading", {
-      name: `Connect Consent browser test ${id} to stella`,
+      name: `Connect ${claimedName(id)} to stella`,
     }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
 };
@@ -141,18 +149,30 @@ test("OAuth consent keeps its decision in view on a laptop and a phone", async (
   await setEnglishLocale(page);
   const csp = await installContentSecurityPolicyCollector(page);
   for (const viewport of [
+    { width: 1440, height: 900 },
     { width: 1280, height: 720 },
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
+    const desktop = viewport.width >= 1280;
+    const scopes = desktop
+      ? [...MCP_DEFAULT_RESOURCE_SCOPES, ...MCP_OAUTH_PROTOCOL_SCOPES].join(" ")
+      : CONSENT_SCOPES;
     const id = token();
     const redirectUri = hostedRedirectUriFor(id);
     const clientId = await registerClient({
       request: context.request,
       id,
       redirectUri,
+      scopes,
     });
-    await openConsent({ page, clientId, id, redirectUri });
+    await openConsent({ page, clientId, id, redirectUri, scopes });
+    if (desktop) {
+      await expect(page.getByRole("switch")).toHaveCount(2);
+    }
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
     for (const name of ["Allow", "Decline"]) {
       await expect(page.getByRole("button", { name })).toBeInViewport({
         ratio: 1,
@@ -240,7 +260,7 @@ test("OAuth consent skips loopback completion and keeps hosted completion", asyn
     if (decision === "allow" && destination === "hosted") {
       await expect(
         page.getByRole("heading", {
-          name: `Connected to Consent browser test ${id}`,
+          name: `Connected to ${claimedName(id)}`,
         }),
       ).toBeVisible();
     }
@@ -263,7 +283,7 @@ test("OAuth consent skips loopback completion and keeps hosted completion", asyn
         // Only the verified stella CLI is told the organization's name.
         expect(callbackParams.has("organization_name")).toBe(false);
         expect(renderedHeadings).not.toContain(
-          `Connected to Consent browser test ${id}`,
+          `Connected to ${claimedName(id)}`,
         );
       }
       expect(callbackParams.get("code")).not.toBeNull();
@@ -327,7 +347,7 @@ test("account switching preserves the signed OAuth query through auth routing", 
   });
   await expect(
     page.getByRole("heading", {
-      name: `Connect Consent browser test ${id} to stella`,
+      name: `Connect ${claimedName(id)} to stella`,
     }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
   await expect(page).toHaveURL((url) => url.pathname === "/consent");
@@ -432,7 +452,9 @@ test("organization picker names the signed-in account and switches it without lo
   });
   await expect(
     page.getByText(`Second organization ${id}`, { exact: true }),
-  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  ).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
   const logo = page
     .getByRole("button", { name: `Second organization ${id}` })
     .locator("img");
@@ -443,12 +465,11 @@ test("organization picker names the signed-in account and switches it without lo
     page.getByText("Select an organization", { exact: true }),
   ).toBeVisible();
 
-  const account = page.getByRole("definition").filter({ hasText: email ?? "" });
+  await expect(page.getByText(/^Signed in as /u)).toBeVisible();
   await expect(
-    page.getByRole("term").filter({ hasText: "Account" }),
+    page.getByRole("main").getByText(email ?? "", { exact: true }),
   ).toBeVisible();
-  await expect(account).toBeVisible();
-  await account.getByRole("button", { name: "Use another account" }).click();
+  await page.getByRole("button", { name: "Use another account" }).click();
 
   await expect(page).toHaveURL(
     (url) =>
@@ -539,15 +560,17 @@ test("a client asking for account selection gets the organization step with the 
   // the prompt; with it, the step stays on screen.
   await page.goto(
     authorizeUrlFor({ clientId, id, prompt: "select_account", redirectUri }),
-    { waitUntil: "commit" },
+    {
+      waitUntil: "commit",
+    },
   );
   await expect(
     page.getByText("Select an organization", { exact: true }),
-  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  ).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
   await expect(page).toHaveURL((url) => url.pathname === "/auth/organization");
-  await expect(
-    page.getByRole("term").filter({ hasText: "Account" }),
-  ).toBeVisible();
+  await expect(page.getByText(/^Signed in as /u)).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Use another account" }),
   ).toBeVisible();
@@ -555,7 +578,7 @@ test("a client asking for account selection gets the organization step with the 
   await page.getByRole("button", { name: organizationName ?? "" }).click();
   await expect(
     page.getByRole("heading", {
-      name: `Connect Consent browser test ${id} to stella`,
+      name: `Connect ${claimedName(id)} to stella`,
     }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
 });
@@ -598,7 +621,7 @@ test("consent discloses permissions on demand and brands only verified locations
     );
     await expect(
       page.getByRole("heading", {
-        name: `Connect ${scenario.name ?? `Consent browser test ${id}`} to stella`,
+        name: `Connect ${scenario.name ?? claimedName(id)} to stella`,
       }),
     ).toBeVisible();
     if (scenario.publisher) {
@@ -614,16 +637,23 @@ test("consent discloses permissions on demand and brands only verified locations
       await expect(
         page.locator('[data-slot="verified-client-mark"]'),
       ).toHaveCount(0);
-      await expect(
-        page.locator('[data-slot="unverified-client-mark"]'),
-      ).toHaveCount(1);
     }
-    await expect(
-      page.locator('[data-slot="consent-summary-line"]'),
-    ).toHaveCount(4);
-    await expect(
-      page.locator('[data-slot="consent-sensitive-access"]'),
-    ).toHaveCount(1);
+    await expect(page.locator('[data-slot="permission-row"]')).toHaveCount(3);
+    // Changing and using start on for an app stella vouches for only.
+    const change = page.getByRole("switch", { name: "Can change" });
+    const use = page.getByRole("switch", { name: "Can use" });
+    const whyOff = page.getByText("Switches start off because");
+    if (scenario.publisher) {
+      await expect(change).toBeChecked();
+      await expect(use).toBeChecked();
+      await expect(whyOff).toHaveCount(0);
+    } else {
+      await expect(change).not.toBeChecked();
+      await expect(use).not.toBeChecked();
+      await expect(whyOff).toBeVisible();
+      await change.click();
+      await expect(change).toBeChecked();
+    }
     const permission = page.getByText(
       "Create, edit, and delete your documents",
       { exact: true },
@@ -636,15 +666,10 @@ test("consent discloses permissions on demand and brands only verified locations
     await expect(permission).toBeVisible();
     await disclosure.click();
     await expect(permission).toBeHidden();
-    const host = page.getByText(new URL(scenario.redirectUri).host, {
-      exact: true,
-    });
-    await expect(host).toBeHidden();
-    const info = page.getByRole("button", { name: "Redirect details" });
-    await info.click();
-    await expect(host).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(host).toBeHidden();
-    await expect(info).toBeFocused();
+    await expect(
+      page.getByText(`Returns you to ${new URL(scenario.redirectUri).host}`, {
+        exact: true,
+      }),
+    ).toBeVisible();
   }
 });

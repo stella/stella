@@ -6,6 +6,7 @@ import {
   UnrecoverableError,
 } from "bullmq";
 import type { BackendFactory, RedisQueueBackend, WorkerListener } from "bullmq";
+import { RedisClient } from "bun";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -16,6 +17,7 @@ import { rootDb } from "@/api/db/root";
 import {
   BULLMQ_QUEUE_HOSTS,
   BullMqWorker,
+  clearRetiredBullMqQueues,
   createBullMqWorkerHost,
 } from "@/api/lib/bullmq-queue";
 import { createBullMqConnection } from "@/api/lib/redis-client";
@@ -26,8 +28,58 @@ class QueueProbeError extends TaggedError("QueueProbeError")<{
   cause: unknown;
 }> {}
 
+const redisUrl = process.env["REDIS_URL"];
 const enabled = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const SETTLE_TIMEOUT_MS = 5000;
+
+describe.skipIf(!enabled)("retired queues", () => {
+  test("a start clears every job they hold and leaves other queues alone", async () => {
+    const suffix = Bun.randomUUIDv7();
+    const retired = `retired-${suffix}`;
+    const other = `other-${suffix}`;
+    const connection = createBullMqConnection({
+      storeClass: "durable-coordination",
+    });
+    const retiredQueue = new Queue(retired, { connection });
+    const otherQueue = new Queue(other, { connection });
+    // Never runs: it only takes a job, as a worker stopped in the middle does.
+    const interrupted = new BullMqWorker(retired, async () => {}, {
+      autorun: false,
+      connection,
+      errorLog: { event: "test.worker_error" },
+    });
+    const store = new RedisClient(redisUrl);
+    const keysOf = async (name: string) => await store.keys(`bull:${name}:*`);
+    try {
+      await retiredQueue.add("step", { stepIndex: 0 });
+      expect(
+        await interrupted.getNextJob("interrupted", { block: false }),
+      ).toBeDefined();
+      await retiredQueue.add("step", { stepIndex: 1 });
+      await retiredQueue.add("step", { stepIndex: 2 }, { delay: 3_600_000 });
+      await otherQueue.add("step", { stepIndex: 3 });
+      expect(
+        await retiredQueue.getJobCounts("active", "wait", "delayed"),
+      ).toEqual({ active: 1, wait: 1, delayed: 1 });
+
+      await clearRetiredBullMqQueues([retired]);
+
+      expect(await keysOf(retired)).toEqual([]);
+      expect(await otherQueue.getJobCounts("wait")).toEqual({ wait: 1 });
+
+      // The next start finds nothing and leaves nothing.
+      await clearRetiredBullMqQueues([retired]);
+      expect(await keysOf(retired)).toEqual([]);
+    } finally {
+      await interrupted.close(true);
+      await otherQueue.obliterate({ force: true });
+      await otherQueue.close();
+      await retiredQueue.close();
+      connection.disconnect();
+      store.close();
+    }
+  });
+});
 // Three refused fetches in a row open a 4 s window; a handed-over job must
 // start well inside it.
 const REFUSED_FETCHES = 3;
@@ -271,7 +323,7 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
     const workerConnection = createBullMqConnection({
       storeClass: "durable-coordination",
     });
-    const queue = new Queue("flow-run", {
+    const queue = new Queue("report-exports", {
       connection: queueConnection,
       prefix,
     });
@@ -330,7 +382,7 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
     const workerConnection = createBullMqConnection({
       storeClass: "durable-coordination",
     });
-    const queue = new Queue("flow-run", {
+    const queue = new Queue("report-exports", {
       connection: queueConnection,
       prefix,
     });

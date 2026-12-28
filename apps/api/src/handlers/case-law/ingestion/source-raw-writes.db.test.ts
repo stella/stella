@@ -308,18 +308,20 @@ test("archives a partial observation's fetched document while retaining the enri
     input.sourceRawObjects?.["document-file"]?.bytes,
   );
   const after = await decisionForSource(sourceId);
-  expect(after).toMatchObject({
-    sourceRawS3Key: before.sourceRawS3Key,
-    sourceRawContentType: before.sourceRawContentType,
-    sourceHash: before.sourceHash,
-    fulltext: before.fulltext,
-    documentAst: before.documentAst,
-    metadata: before.metadata,
-    contentHash: before.contentHash,
-    updatedAt: before.updatedAt,
-    sourceObservationOrder: 2n,
-    sourceObservationHash: input.rawHash,
-  });
+  expect(after).toEqual(
+    expect.objectContaining({
+      sourceRawS3Key: before.sourceRawS3Key,
+      sourceRawContentType: before.sourceRawContentType,
+      sourceHash: before.sourceHash,
+      fulltext: before.fulltext,
+      documentAst: before.documentAst,
+      metadata: before.metadata,
+      contentHash: before.contentHash,
+      updatedAt: before.updatedAt,
+      sourceObservationOrder: 2n,
+      sourceObservationHash: input.rawHash,
+    }),
+  );
 });
 
 test.each(["document", "envelope"] as const)(

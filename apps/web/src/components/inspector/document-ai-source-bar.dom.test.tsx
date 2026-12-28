@@ -26,6 +26,8 @@ const { loadPDF } = await import("@/lib/pdf/pdf-loader");
 const { getPageId } = await import("@/lib/pdf/utils");
 const { answerMarksKeys, answerMarksOptions } =
   await import("@/lib/workspaces/queries/answer-marks");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 const { useWorkspaceStore } = await import("@/lib/workspaces/store");
 
 const WORKSPACE_ID = "0199a3c4-5b6d-7e8f-9a0b-000000002001";
@@ -44,6 +46,7 @@ const MARKS = {
 afterEach(async () => {
   await act(async () => cleanup());
   useWorkspaceStore.getState().clearJustifications();
+  useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   mock.restore();
 });
 afterAll(async () => {
@@ -92,7 +95,10 @@ const openPdf = async () => {
 };
 
 /** The server: it stores an answer's marks once `finishMarks` lets it. */
-const startServer = ({ fails }: { fails?: "refused" | "malformed" } = {}) => {
+const startServer = ({
+  fails,
+  marks = MARKS,
+}: { fails?: "refused" | "malformed"; marks?: typeof MARKS } = {}) => {
   const finished = Promise.withResolvers<undefined>();
   let stored = false;
   let answersRead = 0;
@@ -111,7 +117,7 @@ const startServer = ({ fails }: { fails?: "refused" | "malformed" } = {}) => {
             return Response.json({ message: "Unavailable" }, { status: 502 });
           }
           stored = true;
-          return Response.json({ boxes: MARKS.boxes });
+          return Response.json({ boxes: marks.boxes });
         }
         if (url.endsWith("/justifications/query")) {
           answersRead += 1;
@@ -137,7 +143,7 @@ const startServer = ({ fails }: { fails?: "refused" | "malformed" } = {}) => {
                   },
                 ],
               },
-              boundingBoxes: stored ? MARKS : null,
+              boundingBoxes: stored ? marks : null,
               fileFieldIds: [FILE_FIELD_ID],
             },
           ]);
@@ -175,6 +181,28 @@ const createClient = () =>
 const openAnswer = async (client: InstanceType<typeof QueryClient>) => {
   const pdf = await openPdf();
   const store = createRef<Store>();
+  const file = {
+    id: FILE_FIELD_ID,
+    entityId: ENTITY_ID,
+    label: "Contract.pdf",
+    fileName: "Contract.pdf",
+    mimeType: "application/pdf",
+    pdfFileId: null,
+    justificationFieldId: ANSWER_FIELD_ID,
+    propertyId: "property-file",
+    workspaceId: WORKSPACE_ID,
+  };
+  const open = () => {
+    useInspectorTabsStore.getState().openFile(file);
+    const tab = useInspectorTabsStore
+      .getState()
+      .tabs.find((candidate) => candidate.id === FILE_FIELD_ID);
+    if (tab?.type !== "pdf") {
+      throw new Error("Expected an open file");
+    }
+    return tab;
+  };
+  let activeTab = open();
   const tree = (isActiveTab: boolean) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -187,18 +215,7 @@ const openAnswer = async (client: InstanceType<typeof QueryClient>) => {
           >
             <ExposeStore ref={store} />
             <DocumentAiSourceBar
-              activeTab={{
-                type: "pdf",
-                id: FILE_FIELD_ID,
-                entityId: ENTITY_ID,
-                label: "Contract.pdf",
-                fileName: "Contract.pdf",
-                mimeType: "application/pdf",
-                pdfFileId: null,
-                justificationFieldId: ANSWER_FIELD_ID,
-                propertyId: "property-file",
-                workspaceId: WORKSPACE_ID,
-              }}
+              activeTab={activeTab}
               fieldId={ANSWER_FIELD_ID}
               isActiveTab={isActiveTab}
               workspaceId={WORKSPACE_ID}
@@ -213,6 +230,11 @@ const openAnswer = async (client: InstanceType<typeof QueryClient>) => {
     store.current?.getState().setDocument(pdf);
   });
   return {
+    reopen: async () =>
+      await act(async () => {
+        activeTab = open();
+        view.rerender(tree(true));
+      }),
     close: async () => await act(async () => view.unmount()),
     /** The viewer has finished its jump and shows this page alone. */
     readPage: async (page: number) =>
@@ -247,6 +269,26 @@ test("a first opening lands on the cited page while its mark is worked out", asy
   await waitFor(() =>
     expect(reader.scrollTo()).toEqual({ pageId: CITED_PAGE_ID }),
   );
+});
+
+test("a mark on a later page keeps the reader on the first cited page", async () => {
+  const marks = {
+    ...MARKS,
+    boxes: MARKS.boxes.map((box) => ({ ...box, pageNumber: CITED_PAGE + 1 })),
+  };
+  const server = startServer({ marks });
+  const reader = await openAnswer(createClient());
+  await waitFor(() => expect(server.marksRequested()).toBe(1));
+  await waitFor(() =>
+    expect(reader.scrollTo()).toEqual({ pageId: CITED_PAGE_ID }),
+  );
+  await server.finishMarks();
+  await waitFor(() =>
+    expect(
+      useWorkspaceStore.getState().justifications.at(0)?.boundingBoxes,
+    ).toEqual(marks),
+  );
+  expect(reader.scrollTo()).toEqual({ pageId: CITED_PAGE_ID });
 });
 
 test("the mark follows its page, asked for once", async () => {
@@ -385,5 +427,24 @@ test("a citation pointed at before its document opens shares the request", async
   await server.finishMarks();
   expect(await pointed).toEqual({ type: "stored" });
   await waitFor(() => expect(reader.scrollTo()).toEqual(MARK_TARGET));
+  expect(server.marksRequested()).toBe(1);
+});
+
+test("every press on the same answer returns to the mark after scrolling away", async () => {
+  const server = startServer();
+  const reader = await openAnswer(createClient());
+  await waitFor(() => expect(server.marksRequested()).toBe(1));
+  await server.finishMarks();
+  await waitFor(() => expect(reader.scrollTo()).toEqual(MARK_TARGET));
+  for (const page of [CITED_PAGE + 1, CITED_PAGE - 1]) {
+    await reader.readPage(page);
+    expect(reader.scrollTo()).toBeNull();
+    useWorkspaceStore.getState().setActiveJustification(null);
+    await reader.reopen();
+    expect(useWorkspaceStore.getState().activeJustification?.id).toBe(
+      JUSTIFICATION_ID,
+    );
+    expect(reader.scrollTo()).toEqual(MARK_TARGET);
+  }
   expect(server.marksRequested()).toBe(1);
 });

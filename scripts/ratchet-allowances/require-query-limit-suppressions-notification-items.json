@@ -1,5 +1,0 @@
-{
-  "metric": "require-query-limit-suppressions",
-  "delta": 1,
-  "reason": "The notifications list reduces one person's inbox to its newest event per item in a subquery; the page query around it applies the limit, and one inside would cut items by their id."
-}

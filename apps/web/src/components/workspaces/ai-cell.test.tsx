@@ -47,7 +47,7 @@ const expectedLabels = {
   done: "Answer value",
   not_stated: "Nothing found",
   not_found_in_cut_document: "Nothing found in the part that was read",
-  failed: "Error",
+  failed: "Could not answer",
   refused: "The model refused to answer",
   refused_budget: "answer budget unavailable",
 } as const satisfies Record<AiCellState["type"], string>;

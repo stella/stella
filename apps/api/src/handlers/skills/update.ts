@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE } from "@stll/api-contract";
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import { abortTransaction } from "@/api/db/safe-db";
 import {
@@ -27,6 +29,10 @@ import {
   skillConflict,
 } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
+import {
+  fixedSkillIcon,
+  skillIconOf,
+} from "@/api/lib/agent-skills/fixed-skill-icon";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import {
   type ProposalToTake,
@@ -68,6 +74,7 @@ const updateSkillBodySchema = v.object({
   expectedCopyVersion: expectedCopyVersionSchema,
   enabled: v.optional(v.boolean()),
   invocation: v.optional(tSkillInvocation()),
+  icon: v.optional(v.picklist(SKILL_ICONS)),
   name: v.optional(displayNameSchema({ maxLength: 64 })),
   description: v.optional(
     v.pipe(
@@ -112,8 +119,8 @@ const config = {
     "Change an agent skill: enable or disable it, set its invocation (`auto`: " +
     "the assistant may use it on its own; `manual`: only when the user " +
     "invokes it), or edit its name, description, instruction body, version, " +
-    "or slash command. Pass command as null to clear it; at least one field " +
-    "is required. Enabling, disabling and the invocation work on any skill " +
+    "or slash command, or its `icon`, a name from the fixed set. Pass command as null to clear it; at least one field " +
+    "is required. Enabling, disabling, the invocation and the icon work on any skill " +
     "you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. " +
     "Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. " +
     "A rename derives a new unique slug from the " +
@@ -138,6 +145,7 @@ type SkillUpdateChanges = {
   description?: SkillUpdateChange<string>;
   enabled?: SkillUpdateChange<boolean>;
   invocation?: SkillUpdateChange<AgentSkillInvocation>;
+  icon?: SkillUpdateChange<SkillIconName>;
   name?: SkillUpdateChange<string>;
   slug?: SkillUpdateChange<string>;
   version?: SkillUpdateChange<string | null>;
@@ -149,6 +157,8 @@ type SkillUpdateExisting = {
   description: string;
   enabled: boolean;
   invocation: AgentSkillInvocation;
+  icon: SkillIconName | null;
+  origin: WorkingSkillFolder["published"]["origin"];
   name: string;
   slug: string;
   version: string | null;
@@ -158,6 +168,7 @@ type SkillUpdateExisting = {
 type SkillUpdateBody = {
   enabled?: boolean | undefined;
   invocation?: AgentSkillInvocation | undefined;
+  icon?: SkillIconName | undefined;
   name?: string | undefined;
   description?: string | undefined;
   body?: string | undefined;
@@ -168,7 +179,11 @@ type SkillUpdateBody = {
 type SkillUpdateDiff = {
   changes: SkillUpdateChanges;
   /** Settings of the skill itself: they apply at once, never in a draft. */
-  control: { enabled?: boolean; invocation?: AgentSkillInvocation };
+  control: {
+    enabled?: boolean;
+    icon?: SkillIconName;
+    invocation?: AgentSkillInvocation;
+  };
   text: SkillTextChanges;
 };
 
@@ -217,12 +232,22 @@ const buildSkillUpdateDiff = (
     control.invocation = body.invocation;
     changes.invocation = { old: existing.invocation, new: body.invocation };
   }
+  const shownIcon = skillIconOf(existing);
+  if (body.icon !== undefined && body.icon !== shownIcon) {
+    control.icon = body.icon;
+    changes.icon = { old: shownIcon, new: body.icon };
+  }
   if (body.name !== undefined && body.name !== existing.name) {
     const slug = uniqueSlug(body.name);
     text.name = body.name;
     text.slug = slug;
     changes.name = { old: existing.name, new: body.name };
     changes.slug = { old: existing.slug, new: slug };
+    // Its own sign is found by the slug, so a rename writes it down.
+    const own = existing.icon === null ? fixedSkillIcon(existing) : undefined;
+    if (control.icon === undefined && own !== undefined) {
+      control.icon = own;
+    }
   }
   if (
     body.description !== undefined &&
@@ -277,18 +302,23 @@ const saveSkillUpdate = async (
 ): Promise<Result<void, HandlerError>> => {
   const skillId = folder.published.id;
   const { slug } = folder.published;
-  const { enabled, invocation, ...textChanges } = changes;
+  const { enabled, icon, invocation, ...textChanges } = changes;
   // Turning on a skill nobody has published yet publishes it, after the
   // text this call saves with it.
   const publishes =
     control.enabled === true && folder.published.publication === "unpublished";
   const settings = publishes ? { ...control, enabled: undefined } : control;
   let current = folder;
-  if (settings.enabled !== undefined || settings.invocation !== undefined) {
+  if (
+    settings.enabled !== undefined ||
+    settings.icon !== undefined ||
+    settings.invocation !== undefined
+  ) {
     const [row] = await tx
       .update(agentSkills)
       .set({
         enabled: settings.enabled,
+        icon: settings.icon,
         invocation: settings.invocation,
         updatedBy: editorId,
       })
@@ -301,6 +331,7 @@ const saveSkillUpdate = async (
       resourceId: skillId,
       changes: {
         ...(enabled === undefined || publishes ? {} : { enabled }),
+        ...(icon === undefined ? {} : { icon }),
         ...(invocation === undefined ? {} : { invocation }),
       },
       metadata: { slug },
@@ -406,6 +437,7 @@ const updateSkill = createSafeRootHandler(
       body.command !== undefined;
     if (
       body.enabled === undefined &&
+      body.icon === undefined &&
       body.invocation === undefined &&
       !hasMetadataEdit
     ) {

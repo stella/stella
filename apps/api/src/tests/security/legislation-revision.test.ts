@@ -29,13 +29,13 @@ const fetched = {
 const sourceRaw = { sourceRawS3Key: null, sourceRawContentType: null };
 
 test("revision writers reject separately assembled metadata and body", async () => {
-  const first = new LegislationRevision(fetched);
-  const second = new LegislationRevision({
+  const first = LegislationRevision.create(fetched).unwrap();
+  const second = LegislationRevision.create({
     ...fetched,
     title: "Second revision",
     fulltext: "Second text",
     rawHash: "second",
-  });
+  }).unwrap();
   const mixedRevision = {
     input: first.input,
     window: first.window,
@@ -76,7 +76,7 @@ test("revision writers reject separately assembled metadata and body", async () 
 
 test("caller mutations cannot change a captured revision", () => {
   const raw = structuredClone(fetched);
-  const revision = new LegislationRevision(raw);
+  const revision = LegislationRevision.create(raw).unwrap();
   const before = revision.sourceHash(classification);
   raw.fulltext = "Changed by caller";
   raw.metadata.revision = "changed";
@@ -99,7 +99,10 @@ test("non-cloneable metadata values are sanitized instead of aborting the revisi
     pending: Promise.resolve("not data"),
     nested: { callback: () => "not data" },
   };
-  const revision = new LegislationRevision({ ...fetched, metadata });
+  const revision = LegislationRevision.create({
+    ...fetched,
+    metadata,
+  }).unwrap();
   expect(revision.input.metadata).toEqual(sanitizeMetadata(metadata));
   expect(revision.input.metadata).toMatchObject({
     kept: "value",

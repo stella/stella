@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, ne } from "drizzle-orm";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
 import type {
@@ -28,6 +28,13 @@ import {
   createDraftInvoice,
   createInvoiceInput,
 } from "@/api/lib/billing/invoice-create-operation";
+import {
+  creditedWorkStaysBilled,
+  LIVE_REPLACEMENT_STEP,
+  readLiveReplacement,
+  readReplacedEntryIds,
+  releaseReplacedWork,
+} from "@/api/lib/billing/invoice-credit-release";
 import {
   insertInvoiceLines,
   type InvoiceLineDraft,
@@ -77,6 +84,7 @@ const NEXT_STEPS = {
     "Delete the draft credit note that references this invoice first.",
   issued_credit_note:
     "A credit note already corrects this invoice, so it stays on record. Bill any further change on a new invoice.",
+  live_replacement: LIVE_REPLACEMENT_STEP,
   advance_deducted:
     "A final invoice deducts this advance. While that invoice is a draft, take the advance off it (invoices.update) or delete the draft, then try again; once it is issued, the advance stays on record.",
   credit_note_document:
@@ -95,11 +103,29 @@ const NEXT_STEPS = {
     "A credit note matches its original's currency, and one stating VAT in a currency other than the seller's home VAT currency cannot be issued in stella. Correct this invoice outside stella.",
 } as const satisfies Record<InvoiceRemovalBlocker, string>;
 
-const blocked = (reason: InvoiceRemovalBlocker): InvoiceRemoval => ({
-  type: "blocked",
-  reason,
-  nextStep: NEXT_STEPS[reason],
-});
+/**
+ * Steps for an `issued_credit_note` whose work is not where the general one
+ * expects it: still billed here with no replacement, or beside a voided
+ * document. Voiding a credit note is an accounting step, so it is named only
+ * for one the client does not have.
+ */
+const CREDIT_NOTE_STEPS = {
+  unsent_note_keeps_work:
+    "A credit note credits this invoice, but its time entries and expenses stay billed here. If the client does not have that credit note, void it with invoices.transition (a step in your accounts, not an edit) and issue one with invoices.create that credits whole lines (type full); that makes the work billable again.",
+  notes_keep_work:
+    "Issued credit notes credit this invoice, so it stays on record. Its time entries and expenses stay billed on it.",
+  voided_note_on_live_invoice:
+    "A voided credit note still names this invoice, so it cannot be deleted. Void this invoice with invoices.transition instead, after voiding its payments; its time entries and expenses return to unbilled.",
+  voided_note_on_voided_invoice:
+    "A voided credit note still names this voided invoice, so both stay on record; nothing more is needed.",
+  voided_replacement:
+    "The invoice that replaced this one was voided, so it cannot be corrected this way again. Issue a credit note with invoices.create that credits whole lines (type full), which makes their work billable again, then bill a new invoice.",
+} as const;
+
+const blocked = (
+  reason: InvoiceRemovalBlocker,
+  nextStep: string = NEXT_STEPS[reason],
+): InvoiceRemoval => ({ type: "blocked", reason, nextStep });
 
 const exists = async (query: PromiseLike<readonly unknown[]>) =>
   (await query).length > 0;
@@ -109,7 +135,10 @@ const exists = async (query: PromiseLike<readonly unknown[]>) =>
  * or paid, an email send may have reached a recipient, or a payment on it
  * still stands. A send that every recipient refused is no delivery.
  */
-const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
+const invoiceReachedClient = async (
+  tx: Transaction,
+  invoice: Pick<RemovalSubject, "id" | "status" | "sentAt" | "organizationId">,
+) =>
   invoice.status === INVOICE_STATUS.SENT ||
   invoice.status === INVOICE_STATUS.PAID ||
   invoice.sentAt !== null ||
@@ -198,28 +227,109 @@ const correctionCreditNoteIssuable = async (
       });
 };
 
-/** Credit notes naming this invoice: any one issued, else any draft. */
-const creditNoteState = async (tx: Transaction, invoice: RemovalSubject) => {
+/**
+ * The replacement a correction already made for this invoice. A correction
+ * is two documents; when only its credit note was deleted or voided, a retry
+ * credits the invoice again and keeps this replacement. `createReplacement`
+ * is the only writer of `correctsInvoiceId` and runs only when this finds
+ * none under the original's lock, so an invoice never has two. A voided one
+ * is never reused, so `readInvoiceRemoval` refuses the retry.
+ */
+const readReplacement = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  invoiceId: SafeId<"invoice">,
+) =>
+  (
+    await tx
+      .select({ id: invoices.id, status: invoices.status })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.organizationId, organizationId),
+          eq(invoices.correctsInvoiceId, invoiceId),
+        ),
+      )
+      .limit(1)
+  ).at(0) ?? null;
+
+/**
+ * Credit notes naming this invoice: the ones issued and not voided, else any
+ * draft, else any voided. A voided one credits nothing, so the invoice may be
+ * corrected again, but it still names the invoice, which cannot be deleted.
+ */
+const readCreditNoteState = async (
+  tx: Transaction,
+  invoice: RemovalSubject,
+) => {
   const naming = and(
     eq(invoices.organizationId, invoice.organizationId),
     eq(invoices.originalInvoiceId, invoice.id),
   );
-  if (
-    await exists(
-      tx
-        .select({ id: invoices.id })
-        .from(invoices)
-        .where(and(naming, isNotNull(invoices.finalizedAt)))
-        .limit(1),
-    )
-  ) {
-    return "issued_credit_note" as const;
+  const issued = await readBounded(
+    tx
+      .select({
+        id: invoices.id,
+        status: invoices.status,
+        sentAt: invoices.sentAt,
+      })
+      .from(invoices)
+      .where(
+        and(
+          naming,
+          ne(invoices.status, INVOICE_STATUS.VOID),
+          isNotNull(invoices.finalizedAt),
+        ),
+      ),
+    1,
+  );
+  if (issued.type === "overflow") {
+    return { type: "issued" as const, onlyNote: null };
   }
-  return (await exists(
-    tx.select({ id: invoices.id }).from(invoices).where(naming).limit(1),
-  ))
-    ? ("draft_credit_note" as const)
-    : null;
+  const [onlyNote] = issued.rows;
+  if (onlyNote !== undefined) {
+    return { type: "issued" as const, onlyNote };
+  }
+  const [other] = await tx
+    .select({ status: invoices.status })
+    .from(invoices)
+    .where(naming)
+    // Drafts first: false sorts before true.
+    .orderBy(eq(invoices.status, INVOICE_STATUS.VOID))
+    .limit(1);
+  if (other === undefined) {
+    return { type: "none" as const };
+  }
+  return other.status === INVOICE_STATUS.VOID
+    ? { type: "voided" as const }
+    : { type: "draft" as const };
+};
+
+/** What to do about an invoice that issued credit notes credit. */
+const issuedCreditStep = async (
+  tx: Transaction,
+  invoice: RemovalSubject,
+  /** The issued credit note when there is just one, null when several. */
+  onlyNote: Pick<RemovalSubject, "id" | "status" | "sentAt"> | null,
+): Promise<string> => {
+  const replacement = await readReplacement(
+    tx,
+    invoice.organizationId,
+    invoice.id,
+  );
+  if (
+    (replacement !== null && replacement.status !== INVOICE_STATUS.VOID) ||
+    !(await creditedWorkStaysBilled(tx, invoice.id))
+  ) {
+    return NEXT_STEPS.issued_credit_note;
+  }
+  return onlyNote === null ||
+    (await invoiceReachedClient(tx, {
+      ...onlyNote,
+      organizationId: invoice.organizationId,
+    }))
+    ? CREDIT_NOTE_STEPS.notes_keep_work
+    : CREDIT_NOTE_STEPS.unsent_note_keeps_work;
 };
 
 const removableNumber = async (
@@ -335,6 +445,38 @@ const correctionBlocker = async (
     : "foreign_currency_credit_note";
 };
 
+/** An invoice only a voided credit note still names cannot be deleted. */
+const voidedCreditNote = (invoice: RemovalSubject) =>
+  blocked(
+    "issued_credit_note",
+    invoice.status === INVOICE_STATUS.VOID
+      ? CREDIT_NOTE_STEPS.voided_note_on_voided_invoice
+      : CREDIT_NOTE_STEPS.voided_note_on_live_invoice,
+  );
+
+/**
+ * An issued invoice that may be deleted, unless another record holds it: a
+ * live replacement, which charges for the work a deletion would release, or
+ * a voided credit note that still names it.
+ */
+const deletableUnlessHeld = async (
+  tx: Transaction,
+  invoice: RemovalSubject,
+  type: ConfirmedInvoiceRemovalType,
+  credit: "none" | "voided",
+): Promise<InvoiceRemoval> => {
+  const replacement = await readLiveReplacement(tx, invoice.id);
+  if (replacement !== null) {
+    return blocked(
+      "live_replacement",
+      `Invoice ${replacement} replaces this one. ${LIVE_REPLACEMENT_STEP}`,
+    );
+  }
+  return credit === "voided"
+    ? voidedCreditNote(invoice)
+    : await removableNumber(tx, invoice, type);
+};
+
 /**
  * The one decision on whether and how an invoice can be taken back. Every
  * surface (the invoice detail, delete, correct; so the web app, MCP and the
@@ -359,9 +501,21 @@ export const readInvoiceRemoval = async (
   if (invoice.documentType === "credit_note") {
     return blocked("credit_note_document");
   }
-  const credit = await creditNoteState(tx, invoice);
-  if (credit !== null) {
-    return blocked(credit);
+  const credit = await readCreditNoteState(tx, invoice);
+  switch (credit.type) {
+    case "none":
+    case "voided":
+      break;
+    case "draft":
+      return blocked("draft_credit_note");
+    case "issued":
+      return blocked(
+        "issued_credit_note",
+        await issuedCreditStep(tx, invoice, credit.onlyNote),
+      );
+    default:
+      credit satisfies never;
+      return panic("Unknown credit note state");
   }
   if (
     await exists(
@@ -380,18 +534,39 @@ export const readInvoiceRemoval = async (
     return blocked("advance_deducted");
   }
   if (!(await invoiceReachedClient(tx, invoice))) {
-    return await removableNumber(tx, invoice, "deletable-unsent");
+    return await deletableUnlessHeld(
+      tx,
+      invoice,
+      "deletable-unsent",
+      credit.type,
+    );
   }
   const vatStatus = await issuedVatStatus(tx, invoice);
   switch (vatStatus) {
     case "non_payer":
-      return (await hasActiveInvoicePayments(tx, invoice.id))
+      return credit.type === "none" &&
+        (await hasActiveInvoicePayments(tx, invoice.id))
         ? blocked("active_payments")
-        : await removableNumber(tx, invoice, "deletable-sent-non-vat");
+        : await deletableUnlessHeld(
+            tx,
+            invoice,
+            "deletable-sent-non-vat",
+            credit.type,
+          );
     case "vat_payer":
     case "unknown": {
       const blocker = await correctionBlocker(tx, invoice);
-      return blocker === null ? { type: "correct-only" } : blocked(blocker);
+      if (blocker !== null) {
+        return blocked(blocker);
+      }
+      const replacement = await readReplacement(
+        tx,
+        invoice.organizationId,
+        invoice.id,
+      );
+      return replacement?.status === INVOICE_STATUS.VOID
+        ? blocked("issued_credit_note", CREDIT_NOTE_STEPS.voided_replacement)
+        : { type: "correct-only" };
     }
     default: {
       vatStatus satisfies never;
@@ -442,6 +617,7 @@ type DeleteInvoiceOptions = {
   workspaceId: SafeId<"workspace">;
   invoiceId: SafeId<"invoice">;
   request: InvoiceDeleteRequest;
+  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -455,7 +631,8 @@ export type DeletedInvoice = {
  * Deletes an invoice as `readInvoiceRemoval` allows, in one transaction: its
  * lines, sends and voided payments go with it, its time entries and
  * expenses return to approved and unbilled, and an issued number is
- * released (`releaseInvoiceNumber`).
+ * released (`releaseInvoiceNumber`). Deleting a replacement also frees the
+ * credited work of the invoice it corrects (`releaseReplacedWork`).
  */
 export const deleteInvoiceAsAllowed = async (
   tx: Transaction,
@@ -465,15 +642,17 @@ export const deleteInvoiceAsAllowed = async (
     workspaceId,
     invoiceId,
     request,
+    now,
     recordAuditEvent,
   }: DeleteInvoiceOptions,
 ): Promise<Result<DeletedInvoice, HandlerError>> => {
+  const replacedEntryIds = await readReplacedEntryIds(tx, invoiceId);
   const running = await guardRunningTimeEntries({
     tx,
     organizationId,
     workspaceId,
     actorUserId,
-    selection: { type: "invoice", invoiceId },
+    selection: { type: "invoice", invoiceId, additionalIds: replacedEntryIds },
   });
   if (running.isErr()) {
     return Result.err(running.error);
@@ -537,6 +716,17 @@ export const deleteInvoiceAsAllowed = async (
     selection: { type: "invoice" },
     recordAuditEvent,
   });
+  const replaced = await releaseReplacedWork(tx, {
+    replacement: invoice,
+    workspaceId,
+    matterLocks: running.value,
+    lockedTimeEntryIds: new Set(replacedEntryIds),
+    now,
+    recordAuditEvent,
+  });
+  if (replaced.isErr()) {
+    return Result.err(replaced.error);
+  }
   const released =
     removal.type === "deletable-draft" || invoice.invoiceNumber === null
       ? null
@@ -629,31 +819,6 @@ const replacementLineDraft = (line: CorrectableLine): InvoiceLineDraft => ({
   expenseId: null,
   credit: null,
 });
-
-/**
- * The replacement a correction already made for this invoice. A correction
- * is two documents; when only its draft credit note was deleted, a retry
- * credits the invoice again and keeps this replacement. `createReplacement`
- * is the only writer of `correctsInvoiceId` and runs only when this finds
- * none under the original's lock, so an invoice never has two.
- */
-const existingReplacement = async (
-  tx: Transaction,
-  organizationId: SafeId<"organization">,
-  invoiceId: SafeId<"invoice">,
-) =>
-  (
-    await tx
-      .select({ id: invoices.id })
-      .from(invoices)
-      .where(
-        and(
-          eq(invoices.organizationId, organizationId),
-          eq(invoices.correctsInvoiceId, invoiceId),
-        ),
-      )
-      .limit(1)
-  ).at(0)?.id ?? null;
 
 type CreateReplacementOptions = {
   organizationId: SafeId<"organization">;
@@ -865,7 +1030,7 @@ export const correctInvoiceAsAllowed = async (
     return Result.err(creditNote.error);
   }
   // Under the original's lock, so two corrections cannot both create one.
-  const kept = await existingReplacement(tx, organizationId, invoiceId);
+  const kept = await readReplacement(tx, organizationId, invoiceId);
   const replacement: Result<SafeId<"invoice">, HandlerError> = kept === null
     ? await createReplacement(tx, {
         organizationId,
@@ -875,7 +1040,7 @@ export const correctInvoiceAsAllowed = async (
         creditNoteId: creditNote.value.id,
         recordAuditEvent,
       })
-    : Result.ok(kept);
+    : Result.ok(kept.id);
   if (replacement.isErr()) {
     return Result.err(replacement.error);
   }

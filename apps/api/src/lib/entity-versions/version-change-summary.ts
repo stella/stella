@@ -17,6 +17,7 @@ import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { buildLineDiffSegments, diffSegmentsToText } from "@/api/lib/text-diff";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 type SummarizeVersionChangeOptions = {
   completion: ReturnType<VersionSummaryCompletionDeps>;
@@ -67,7 +68,7 @@ export const summarizeVersionChange = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId,
+      workspaceId: workspaceId ?? noMatter("unscoped_request"),
     },
     feature,
     modelTask: "short-text",

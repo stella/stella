@@ -93,6 +93,8 @@ type SignInPanelProps = {
   redirectTo: string;
   reserveInvitationHint?: boolean;
   showHeading?: boolean;
+  /** The quiet line under the title: why this page asks for a sign-in. */
+  reason?: string;
   /**
    * `offered`: the panel leads with the single sign-on entry and sends a work
    * email whose domain signs in through its organization to that provider.
@@ -918,6 +920,7 @@ export const SignInPanel = (props: SignInPanelProps) => {
           redirectTo={props.redirectTo}
           reserveInvitationHint={props.reserveInvitationHint}
           showHeading={props.showHeading ?? true}
+          reason={props.reason}
           singleSignOn={props.singleSignOn}
           professionalUse={props.professionalUse ?? "panel"}
         />
@@ -937,7 +940,7 @@ export const SignInPanel = (props: SignInPanelProps) => {
       line={
         showInvitationHint || reserveInvitationHint
           ? t("auth.signInBeforeInvitation")
-          : undefined
+          : props.reason
       }
     />
   );

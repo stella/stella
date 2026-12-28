@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Cím létrehozása előtt állítsa be a bejövő levelezést.",
     "addressTitle": "Ügy e-mail-címe",
+    "allMessages": "Összes üzenet",
     "attachmentCountMismatch": "Mellékletek az eredeti üzenetben: {expected, number}. Itt mentve: {linked, number}. Ellenőrizze az eredeti üzenetet.",
     "authResults": {
       "fail": "Sikertelen",
@@ -300,7 +301,29 @@
       "model": "AI",
       "source": "Külső forrás"
     },
-    "proposalView": "Javaslatok: {view}",
+    "personal": {
+      "asks": "{name} kérése",
+      "bringBack": "Visszahozás",
+      "empty": "Most nincs teendője.",
+      "finished": "Az elmúlt 30 napban semmi sem készült el.",
+      "later": "Később",
+      "markSeen": "Megjelölés megtekintettként",
+      "needsYou": "Önre vár",
+      "newHearing": "Új értesítés tárgyalásról",
+      "nextDays": "Következő 7 nap",
+      "noDate": "Dátum nélkül",
+      "openTask": "Feladat megnyitása",
+      "optionalDate": "Határidő (nem kötelező)",
+      "passOn": "Átadás",
+      "passedBy": "Átadta {name}",
+      "taskChanged": "A feladat az utolsó megtekintés óta megváltozott.",
+      "updateFailed": "Nem sikerült frissíteni a beérkezett elemet. Próbálja újra.",
+      "waiting": "Senki másra nem kell várnia.",
+      "withOthers": "Másoknál",
+      "yesterday": "Tegnap",
+      "yourDeadline": "Saját határidő",
+      "yourTask": "Saját feladat"
+    },
     "scout": {
       "documentDeadlines": "Határidők a dokumentumból",
       "documentReview": "Playbook-ellenőrzés",
@@ -325,9 +348,7 @@
       "safe": "Biztonságos"
     },
     "view": {
-      "new": "Új",
-      "resolved": "Lezárt",
-      "snoozed": "Elhalasztott"
+      "new": "Új"
     }
   },
   "lists": {
@@ -585,7 +606,6 @@
     "noTasksAssigned": "Nincsenek hozzárendelt feladatok",
     "noWorkInQueue": "Nincs munka ebben a sorban",
     "notFound": "A feladat nem található",
-    "openWorkflowRun": "Munkafolyamat futtatásának megnyitása",
     "overdue": "Lejárt",
     "overdueDueDate": "<status>Lejárt</status> · {date}",
     "owner": "Kezeli",
@@ -698,6 +718,7 @@
       "moveOption": "Áthelyezés (eredeti törlése)",
       "moved": "Áthelyezve az ügyiratba",
       "noOtherMatters": "Nincs más elérhető ügyirat",
+      "notMovedCount": "{count, plural, one {# elem nem lett áthelyezve} other {# elem nem lett áthelyezve}}",
       "operation": "Művelet",
       "rootFolder": "(Gyökérmappa)",
       "sourceChanged": "Az elem áthelyezés közben megváltozott. Próbálja újra.",
@@ -705,10 +726,22 @@
       "sourceInUse": "Az elem jelenleg használatban van. Fejezze be a feldolgozást, szerkesztést, együttműködést vagy aláírást, majd próbálja újra.",
       "sourceListItem": "Ez az elem egy listához tartozik, ezért nem másolható és nem helyezhető át. Hozza létre abban a listában, ahol szüksége van rá.",
       "sourceReferenced": "Ez az elem időbejegyzésekhez vagy költségekhez kapcsolódik, ezért nem helyezhető át.",
+      "sourceUnavailable": "Ez az elem most nem helyezhető át. Helyette lemásolhatja.",
+      "sourceUnsavedCopy": "Az egyik itteni dokumentumnak nem mentett másolata van. Az áthelyezés előtt a másolat szerzőjének döntenie kell róla.",
       "sourceVersionLimit": "Ennek az elemnek túl sok verziója vagy mezőértéke van, ezért nem helyezhető át.",
       "targetFolder": "Célmappa (opcionális)",
       "targetMatter": "Célügyirat",
-      "title": "Másolás ügyiratba"
+      "taskLinksCount": "{count, plural, one {# feladatkapcsolat} other {# feladatkapcsolat}}",
+      "taskLinksDescription": "A feladatokhoz fűződő kapcsolatok nem vihetők át másik ügyiratba. Az áthelyezés {count, plural, one {# feladatkapcsolatot} other {# feladatkapcsolatot}} töröl.",
+      "taskLinksDescriptionSeveral": "A feladatokhoz fűződő kapcsolatok nem vihetők át másik ügyiratba. Az áthelyezés törli a következő elemek feladatkapcsolatait:",
+      "taskLinksNotConfirmed": "Az elem áthelyezése {count, plural, one {# feladatkapcsolatot} other {# feladatkapcsolatot}} töröl. Helyezze át újra, és erősítse meg.",
+      "taskLinksTitle": "Áthelyezi a feladatkapcsolatok nélkül?",
+      "title": "Másolás ügyiratba",
+      "unsavedColleagueDraft": "{editorName} módosításai a(z) \"{documentName}\" dokumentumban nincsenek verzióként mentve. Kérje meg, hogy mentse vagy vesse el őket, majd helyezze át újra a dokumentumot.",
+      "unsavedOwnDesktopEdit": "A(z) \"{documentName}\" dokumentumnak a stella asztali alkalmazásban végzett módosításai nincsenek verzióként mentve. Fejezze be a szerkesztést az alkalmazásban. Ha ez nem lehetséges, töltse fel a számítógépén lévő másolatot új verzióként, és helyezze át később a dokumentumot.",
+      "unsavedOwnDraft": "Önnek a(z) \"{documentName}\" dokumentumban verzióként nem mentett módosításai vannak. Nyissa meg a dokumentumot, mentse vagy vesse el őket, majd helyezze át újra.",
+      "unsavedRecoveryDraft": "A(z) \"{documentName}\" dokumentumhoz mentett piszkozat tartozik a(z) \"{columnName}\" oszlopban, amely a másik ügyiratban nem létezik. Adja hozzá ott ezt a fájloszlopot, majd helyezze át újra a dokumentumot.",
+      "unsavedSharedEdit": "A(z) \"{documentName}\" dokumentumban verzióként nem mentett közös módosítások vannak. Nyissa meg a dokumentumot, mentse őket verzióként, majd helyezze át újra."
     },
     "create": {
       "matterName": "Ügy neve",
@@ -757,7 +790,7 @@
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",
     "fields": {
       "calculating": "Számítás…",
-      "errored": "Hiba",
+      "errored": "Nem sikerült válaszolni",
       "formatNotSupported": "Formátum nem támogatott",
       "recordChoose": "{count, plural, one {# találat megerősítése} other {Válasszon # találat közül}}",
       "recordCount": "{count, plural, one {# rekord} other {# rekord}}",
@@ -779,6 +812,8 @@
         "title": "Eltávolítja a Word-sablonok hivatkozásait?",
         "unknownLocation": "A sablon helye: a stella által nem ellenőrizhető cím"
       },
+      "changedElsewhere": "Valaki más módosította ezt a fájlt, miközben Ön szerkesztette. A szövege nem lett mentve, de még itt van. Másolja ki, mielőtt bezárja vagy újratölti az oldalt.",
+      "changedMeanwhile": "Valaki más mentette ezt a fájlt, miközben Ön szerkesztette. A szövege megmaradt, és az új verzióval összehasonlítva látható. A lecseréléséhez mentse újra.",
       "checkingFiles": "Fájlok ellenőrzése…",
       "desktopEdit": {
         "accountRequiredTitle": "Csatlakoztassa a stella desktop alkalmazást a fiókjához",
@@ -837,8 +872,10 @@
       },
       "emptyFile": "A fájl üres.",
       "fileTooLarge": "A fájl nagyobb, mint {limit, number} MB.",
+      "firstRow": "Első sor",
       "includeReferenceNumber": "Hivatkozási szám hozzáadása",
       "itemLimitReached": "Ez az ügy elérte az elemek korlátját.",
+      "lastRow": "Utolsó sor",
       "ocrAlreadyProcessed": "A szövegfelismerés már befejeződött",
       "ocrBatchHelp": "A sorban álló dokumentumokat a következő OCR-köteg dolgozza fel.",
       "ocrQueueFailed": "A szövegfelismerést nem sikerült várólistára tenni",
@@ -911,7 +948,10 @@
       "removeMetadata": "Dokumentum metaadatainak eltávolítása",
       "renamedToAvoidConflicts": "{count, plural, one {# fájl átnevezve az ütközések elkerülése érdekében} other {# fájl átnevezve az ütközések elkerülése érdekében}}",
       "retryFailed": "{count, plural, one {# fájl} other {# fájl}} újrapróbálása",
+      "rowDetails": "Sor részletei",
+      "rowNumber": "{number}. sor",
       "scrubFailed": "A fájl metaadatai nem távolíthatók el, ezért nem történt letöltés",
+      "sheet": "Munkalap",
       "unscannedContent": {
         "encrypted": "Néhány benne lévő fájl jelszóval védett, ezért nem ellenőriztük őket fenyegetések szempontjából.",
         "unsupportedCompression": "Néhány benne lévő fájl olyan formátumban van tömörítve, amelyet a stella nem tud beolvasni, ezért nem ellenőriztük őket fenyegetések szempontjából."
@@ -1264,7 +1304,6 @@
       "noRecentDocuments": "Mostanában nem változott dokumentum",
       "noUpcomingTasks": "Nincsenek közelgő feladatok",
       "recentActivity": "Legutóbbi tevékenység",
-      "runningWorkflows": "{count, plural, one {# futó munkafolyamat} other {# futó munkafolyamat}}",
       "timeAndTeam": "Idő és csapat",
       "timeThisWeek": "Idő ezen a héten",
       "totalItems": "Elemek",
@@ -1579,9 +1618,11 @@
         "locked": "Zárolva",
         "unlock": "Cella feloldása"
       },
+      "pageNumbers": "Oldalszámok",
       "portraitDescription": "Fordítsa oldalra az eszközt a teljes táblázathoz, vagy jelenítse meg itt így is.",
       "portraitReveal": "Megjelenítés így is",
       "portraitTitle": "Fordítsa fekvő módba",
+      "rowHeight": "Sormagasság",
       "tightContent": "Kompakt",
       "wrapContent": "Szöveg tördelése"
     },
@@ -1619,6 +1660,7 @@
       "exportXlsx": "XLSX exportálása",
       "filter": "Szűrés",
       "filterByPlaceholder": "Szűrés…",
+      "filterLimit": "Egy nézetben legfeljebb {limit, number} szűrő lehet. Távolítson el egyet, ha újat szeretne hozzáadni.",
       "filtersWithCount": "{count, plural, one {# szűrő} other {# szűrő}}",
       "findAllColumns": "Minden oszlop",
       "findColumnMetadataNotSearchable": "Ezt az oszlopot rendezze ahelyett, hogy keresne benne",
@@ -1643,7 +1685,6 @@
         "table": "Táblázat",
         "timeline": "Idővonal"
       },
-      "newView": "{layoutType, select, other {Új {layout}}}",
       "noFilterResults": "Egyetlen elem sem felel meg ezeknek a szűrőknek",
       "noFilterResultsHint": "A szűrők eltávolítása után itt jelennének meg.",
       "noFindResultsHint": "Próbáljon rövidebb kifejezést, vagy keressen több oszlopban.",
@@ -1666,6 +1707,7 @@
           "exportAgain": "Exportálja újra az ügyiratból.",
           "failed": "A jelentést nem sikerült elkészíteni",
           "gone": "Ez a jelentés már nem érhető el",
+          "matterReport": "Ügyjelentés",
           "preparing": "A jelentés készül",
           "preparingDetail": "Elhagyhatja ezt az oldalt. A jelentés a háttérben készül.",
           "title": "Jelentésexport"
@@ -1701,6 +1743,7 @@
         "week": "Hét"
       },
       "useTemplate": "Előbeállítás használata…",
+      "view": "Nézet",
       "viewSettings": "Nézetbeállítások",
       "viewSettingsFiltersActive": "Nézetbeállítások, a szűrők aktívak",
       "viewSettingsFiltersAndSortActive": "Nézetbeállítások, a szűrők és a rendezés aktívak",

@@ -18,13 +18,13 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { libraryEdit } from "@/api/lib/library/last-editor";
-import { assertUnchangedSince } from "@/api/lib/optimistic-concurrency";
 import type { ModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type {
   PlaybookPositions,
   PlaybookScope,
 } from "@/api/lib/workflow/playbook-positions";
 import { assertPositionsValid } from "@/api/lib/workflow/playbook-positions-validation";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 // The one update path both playbook writers share: the editor's full-replace
 // PUT (update.ts) and the `save_playbook` tool, which merges its upsert into
@@ -37,7 +37,7 @@ type UpdatePlaybookDefinitionBody = {
   description?: string;
   scope?: PlaybookScope;
   positions: PlaybookPositions;
-  expectedUpdatedAt?: string;
+  expectedUpdatedAt: string;
 };
 
 type UpdatePlaybookDefinitionArgs = {
@@ -76,8 +76,7 @@ export const updatePlaybookDefinitionHandler = async function* ({
   // the playbook already had; only added sources need an access check. This
   // read happens before the row lock below. That is safe because both callers
   // send `expectedUpdatedAt`: if the playbook changes in between, the save
-  // fails instead of being checked against an outdated list. A caller that
-  // omits the token can at worst keep a source that was stored a moment ago.
+  // fails instead of being checked against an outdated list.
   const stored = yield* Result.await(
     safeDb((tx) =>
       tx.query.playbookDefinitions.findFirst({
@@ -109,6 +108,7 @@ export const updatePlaybookDefinitionHandler = async function* ({
   // `derived` whose `rulesHash` still matches is reused (no LLM call); a
   // failed derivation persists with `derived` absent.
   const positions = await deriveAutoAsks(body.positions, {
+    safeDb,
     admitModelAction,
     organizationId,
     orgAIConfig,
@@ -138,7 +138,9 @@ export const updatePlaybookDefinitionHandler = async function* ({
         );
       }
 
-      const conflict = assertUnchangedSince({
+      const conflict = enforceWritePrecondition({
+        type: "updatedAt",
+        field: "expectedUpdatedAt",
         storedUpdatedAt: locked.updatedAt,
         expectedUpdatedAt: body.expectedUpdatedAt,
         resource: "Playbook",

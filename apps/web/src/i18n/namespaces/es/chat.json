@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Acceso que obtendrá",
-    "accessReadSearch": "Acceso de lectura y búsqueda",
     "approve": "Aprobar",
     "codeLabel": "Introduce el código mostrado por tu agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lectura y búsqueda",
     "connectedDescription": "Vuelve a tu agente para continuar.",
     "connectedTitle": "Tu agente está conectado",
-    "description": "Un agente de IA está solicitando acceso a tu espacio de trabajo de stella en tu nombre. Apruébalo solo si lo iniciaste tú.",
+    "description": "stella no conoce el nombre de esta aplicación. Aprueba solo un código que hayas solicitado tú.",
     "error": "Algo salió mal. Inténtalo de nuevo.",
     "errorExpired": "Esta solicitud ha caducado. Inicia la conexión de nuevo desde tu agente.",
     "errorInvalid": "Ese código no parece correcto. Compruébalo e inténtalo de nuevo.",
@@ -84,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>María José Núñez</person1> puede reclamar a <person2>Íñigo Ibáñez</person2> la deuda más los intereses de demora.",
       "off": "El modo de IA anonimizado está desactivado: la IA recibe el texto tal como lo escribiste, con los datos personales.",
-      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta.",
+      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta. La precisión no es del 100 %.",
       "prompt": "Redacta una respuesta a <person1>María José Núñez</person1> (DNI <nationalId>48291736Q</nationalId>, <address>Calle Mayor 14, Sevilla</address>) sobre la deuda de <person2>Íñigo Ibáñez</person2>.",
       "steps": {
         "answered": "La IA responde",
@@ -282,7 +280,7 @@
       "cannotOpenYet": "{names}: aún sin acceso a este chat.",
       "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
       "notSharedYet": "Aún sin compartir",
-      "onlyPeople": "Solo lo ven personas.",
+      "onlyPeople": "Cualquier persona con acceso a este chat puede leer su comentario. No se envía a la IA.",
       "shareAndComment": "Compartir para ver y comentar",
       "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
     },
@@ -1097,6 +1095,8 @@
     "threadFiles": {
       "title": "Archivos de este chat"
     },
+    "threadGreeting": "¿Qué desea preguntar?",
+    "threadPlaceholder": "Escriba su pregunta",
     "tool": {
       "add_comment": "Añadiendo comentario",
       "add_matter_member": "Añadir un miembro al expediente",

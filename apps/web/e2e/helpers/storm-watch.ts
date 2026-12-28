@@ -61,7 +61,10 @@ export const installStormWatch = async (context: BrowserContext) => {
 };
 
 /** Inject the watch whatever the mode, for specs that check the watch itself. */
-export const addStormWatch = async (context: BrowserContext) => {
+export const addStormWatch = async (
+  context: BrowserContext,
+  script: "storm-watch" | "storm-watch-frame-loop" = "storm-watch",
+) => {
   const forwarded = new Map<Page, StormWatchViolationReport[]>();
   forwardedReports.set(context, forwarded);
   await context.exposeBinding(
@@ -72,7 +75,7 @@ export const addStormWatch = async (context: BrowserContext) => {
       }
     },
   );
-  await context.addInitScript({ content: await injectedScript("storm-watch") });
+  await context.addInitScript({ content: await injectedScript(script) });
 };
 
 const formatComponents = (components: readonly StormWatchComponent[]) =>

@@ -192,14 +192,17 @@ type AuditLogReads = { rows: number; indexBlocks: number };
 const CountedReads = v.array(
   v.object({
     rows: v.number(),
-    blocksOfIndex: v.record(v.string(), v.number()),
+    indexes: v.record(
+      v.string(),
+      v.object({ scans: v.number(), blocks: v.number() }),
+    ),
   }),
 );
 type AuditLogCounters = v.InferOutput<typeof CountedReads>[number];
 
 /**
- * What this transaction read of the audit log so far: its rows, and the
- * blocks of each index that could order a page. The blocks also show the
+ * What this transaction read of the audit log so far: its rows, and the scans
+ * and blocks of each index that could order a page. The blocks also show the
  * entries a scan passes in an index without fetching their rows.
  */
 const countReads = async (tx: ActivityTransaction): Promise<AuditLogCounters> =>
@@ -211,13 +214,18 @@ const countReads = async (tx: ActivityTransaction): Promise<AuditLogCounters> =>
           SELECT (seq_tup_read + coalesce(idx_tup_fetch, 0))::float8 AS rows, (
               SELECT jsonb_object_agg(
                 index.relname,
-                pg_catalog.pg_stat_get_xact_blocks_fetched(entry.indexrelid)
+                jsonb_build_object(
+                  'scans',
+                  pg_catalog.pg_stat_get_xact_numscans(entry.indexrelid),
+                  'blocks',
+                  pg_catalog.pg_stat_get_xact_blocks_fetched(entry.indexrelid)
+                )
               )
               FROM pg_catalog.pg_index AS entry
               JOIN pg_catalog.pg_class AS index ON index.oid = entry.indexrelid
               WHERE entry.indrelid = audit_log.relid
                 AND index.relname <> 'audit_logs_org_resource_created_id_idx'
-            ) AS "blocksOfIndex"
+            ) AS indexes
           FROM pg_catalog.pg_stat_xact_user_tables AS audit_log
           WHERE schemaname = 'public' AND relname = 'audit_logs'
         `),
@@ -226,22 +234,41 @@ const countReads = async (tx: ActivityTransaction): Promise<AuditLogCounters> =>
     .at(0) ?? panic("The audit log was not counted");
 
 /**
- * What a read took between two counts, without one block of each index: a
- * plan reads the head of every index of the table, whatever it scans, unless
- * the session still has it cached. Another session's schema change, also one
- * to other tables, can empty that cache at any time.
+ * What a read took between two counts, without what its planning took. A
+ * plan reads the head of every B-tree index of the table, whatever it scans,
+ * unless the session still has it cached. Another session's schema change,
+ * also one to other tables, can empty that cache at any time and more than
+ * once. An index that was not scanned was read for its head alone, so it tells
+ * how often that happened, give or take one when the cache is emptied while
+ * the plan is made. If every index was scanned, none can tell.
  */
 const readsBetween = (
   before: AuditLogCounters,
   after: AuditLogCounters,
-): AuditLogReads => ({
-  rows: after.rows - before.rows,
-  indexBlocks: Object.entries(after.blocksOfIndex).reduce(
-    (total, [index, blocks]) =>
-      total + Math.max(blocks - (before.blocksOfIndex[index] ?? 0) - 1, 0),
-    0,
-  ),
-});
+): AuditLogReads => {
+  const indexes = Object.entries(after.indexes).map(
+    ([index, { scans, blocks }]) => ({
+      scanned: scans > (before.indexes[index]?.scans ?? 0),
+      blocks: blocks - (before.indexes[index]?.blocks ?? 0),
+    }),
+  );
+  const unscanned = indexes.filter(({ scanned }) => !scanned);
+  if (unscanned.length === 0) {
+    panic(
+      "The page scanned every index of the audit log, so none is left to tell what its planning read",
+    );
+  }
+  const headReads = Math.max(...unscanned.map(({ blocks }) => blocks));
+  return {
+    rows: after.rows - before.rows,
+    indexBlocks: indexes
+      .filter(({ scanned }) => scanned)
+      .reduce(
+        (total, { blocks }) => total + Math.max(blocks - headReads, 0),
+        0,
+      ),
+  };
+};
 
 type ReadPageOptions = {
   matter: ActivityMatter;

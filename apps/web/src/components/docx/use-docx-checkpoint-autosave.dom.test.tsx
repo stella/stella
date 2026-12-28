@@ -5,14 +5,15 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { DocxDraft, DraftApply } from "./docx-draft-suggestions";
-import type { SnapshotEditor } from "./editor-snapshot";
-import { UNWATCHED } from "./editor-snapshot.test-fixtures";
+import type { SnapshotEditor, UnwrittenText } from "./editor-snapshot";
+import { neverUnwritten, UNWATCHED } from "./editor-snapshot.test-fixtures";
 import type { EditSession } from "./use-edit-session";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
-const { act, cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook, waitFor } =
+  await import("@testing-library/react");
 const { refuseInApply } = await import("./docx-draft-suggestions");
 const { acceptedDirectly, openTestDraft } =
   await import("./docx-draft-suggestions.test-fixtures");
@@ -60,6 +61,7 @@ test("a settled edit checkpoints without requestIdleCallback", async () => {
         hasSessionChangesRef,
         isCollaborativeEditing: false,
         isUnlocked: true,
+        keepUnwritten: neverUnwritten,
         draft: DRAFT,
         record: UNWATCHED,
         saveCheckpoint,
@@ -94,6 +96,7 @@ test("continuous typing checkpoints before the user pauses", async () => {
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
+      keepUnwritten: neverUnwritten,
       draft: DRAFT,
       record: UNWATCHED,
       saveCheckpoint: async () => ({ type: "saved" }),
@@ -124,6 +127,7 @@ test("moving to full view while opening cannot checkpoint the preview over a res
         isCollaborativeEditing: false,
         isUnlocked: editing,
         draft: editing ? DRAFT : null,
+        keepUnwritten: neverUnwritten,
         record: UNWATCHED,
         saveCheckpoint,
         setAutosaveStatus,
@@ -151,7 +155,10 @@ const offline = () =>
     error: new TypeError("offline"),
   }) satisfies CheckpointOutcome;
 
-const delayedUpload = (retry?: CheckpointOutcome) => {
+const delayedUpload = (
+  retry?: CheckpointOutcome,
+  keepUnwritten: () => Promise<UnwrittenText> = neverUnwritten,
+) => {
   const started = Promise.withResolvers<undefined>();
   const response = Promise.withResolvers<CheckpointOutcome>();
   const save = mock(async () => new ArrayBuffer(4));
@@ -167,20 +174,23 @@ const delayedUpload = (retry?: CheckpointOutcome) => {
       return await response.promise;
     })
     .mockImplementationOnce(async () => retry ?? { type: "saved" });
+  // No draft is open while the document loads.
+  const opened: { draft: DocxDraft | null } = { draft: DRAFT };
   const hook = renderHook(
-    (draft: DocxDraft) =>
+    (draft: DocxDraft | null) =>
       useDocxCheckpointAutosave({
         editorRef,
         hasSessionChangesRef: { current: false },
         isCollaborativeEditing: false,
         isUnlocked: true,
+        keepUnwritten,
         record: UNWATCHED,
         saveCheckpoint,
         draft,
         setAutosaveStatus,
         timingSurface: "full-view",
       }),
-    { initialProps: DRAFT },
+    { initialProps: opened.draft },
   );
   act(() => hook.result.current.handleChange());
   return {
@@ -306,6 +316,139 @@ test("a final snapshot serialized for a replaced session is never uploaded", asy
   expect(saveCheckpoint).not.toHaveBeenCalled();
 });
 
+test.each([true, false])(
+  "a failed write cannot close the replacement (waiting for the copy: %s)",
+  async (waitingForCopy) => {
+    const started = Promise.withResolvers<undefined>();
+    const resume = Promise.withResolvers<undefined>();
+    const pause = async () => {
+      started.resolve(undefined);
+      await resume.promise;
+    };
+    const keep = mock(async (): Promise<UnwrittenText> => {
+      if (waitingForCopy) {
+        await pause();
+      }
+      return { type: "kept", end: null };
+    });
+    const { result, rerender } = delayedUpload(undefined, keep);
+    const leaving = result.current.finishAfterCheckpoints(async (prepare) => {
+      const outcome = await prepare()?.(
+        editorOf(async () => {
+          if (!waitingForCopy) {
+            await pause();
+          }
+          return null;
+        }),
+      );
+      return outcome?.type === "unwritten";
+    });
+    await started.promise;
+    rerender(openTestDraft({ entityId: "letter" }).draft);
+    await act(async () => {
+      resume.resolve(undefined);
+      expect(await leaving).toBe(false);
+    });
+    expect(keep).toHaveBeenCalledTimes(waitingForCopy ? 1 : 0);
+  },
+);
+
+test("a leave that waits for a decision never ends the session that replaced its own", async () => {
+  const { result, rerender } = delayedUpload();
+  const decision = Promise.withResolvers<undefined>();
+  const finish = mock(async () => true);
+  const leaving = result.current.finishAfterCheckpoints(
+    finish,
+    decision.promise,
+  );
+  rerender(openTestDraft({ entityId: "letter" }).draft);
+  const finishNext = mock(async () => true);
+  await act(async () => {
+    // The replacement has a leave of its own, which waits for nothing.
+    expect(await result.current.finishAfterCheckpoints(finishNext)).toBe(true);
+    decision.resolve(undefined);
+    expect(await leaving).toBe(false);
+  });
+  expect(finish).not.toHaveBeenCalled();
+  expect(finishNext).toHaveBeenCalledTimes(1);
+});
+
+test("a leave asked for while the document loads goes through once it has loaded", async () => {
+  const { result, rerender } = delayedUpload();
+  rerender(null);
+  const decision = Promise.withResolvers<undefined>();
+  const finish = mock(async () => true);
+  const first = result.current.finishAfterCheckpoints(finish, decision.promise);
+  rerender(DRAFT);
+  const second = result.current.finishAfterCheckpoints(finish);
+  await act(async () => {
+    decision.resolve(undefined);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+  });
+  expect(finish).toHaveBeenCalledTimes(1);
+});
+
+test("the end of an older close leaves the save its replacement has queued", async () => {
+  const { result, rerender, response, saveCheckpoint } = delayedUpload();
+  response.resolve({ type: "saved" });
+  const closed = Promise.withResolvers<boolean>();
+  const started = Promise.withResolvers<undefined>();
+  const leaving = result.current.finishAfterCheckpoints(async () => {
+    started.resolve(undefined);
+    return await closed.promise;
+  });
+  await started.promise;
+  rerender(openTestDraft({ entityId: "letter" }).draft);
+  act(() => result.current.handleChange());
+  await act(async () => {
+    closed.resolve(true);
+    expect(await leaving).toBe(true);
+  });
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+
+  // Hiding the page sends a queued save at once, and only a queued one.
+  jest.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(saveCheckpoint).toHaveBeenCalledTimes(1));
+});
+
+test("a session saves and closes while the one it replaced is still closing", async () => {
+  const { result, rerender, response, saveCheckpoint } = delayedUpload();
+  response.resolve({ type: "saved" });
+  const closed = Promise.withResolvers<boolean>();
+  const started = Promise.withResolvers<undefined>();
+  const leaving = result.current.finishAfterCheckpoints(async () => {
+    started.resolve(undefined);
+    return await closed.promise;
+  });
+  await started.promise;
+  rerender(openTestDraft({ entityId: "letter" }).draft);
+
+  await act(async () => await result.current.flushPendingChanges());
+  expect(saveCheckpoint).toHaveBeenCalledTimes(1);
+  const closedNext = Promise.withResolvers<boolean>();
+  const startedNext = Promise.withResolvers<undefined>();
+  const leavingNext = result.current.finishAfterCheckpoints(async () => {
+    startedNext.resolve(undefined);
+    return await closedNext.promise;
+  });
+  await startedNext.promise;
+  await act(async () => {
+    closed.resolve(true);
+    expect(await leaving).toBe(true);
+  });
+  // The end of the older close does not unlock this one.
+  expect(result.current.isClosing).toBe(true);
+  await act(async () => {
+    closedNext.resolve(false);
+    expect(await leavingNext).toBe(false);
+  });
+  expect(result.current.isClosing).toBe(false);
+});
+
 test("a replacement session cannot inherit a pending reconnect or late failure", async () => {
   const { result, response, started, rerender, save, setAutosaveStatus } =
     delayedUpload();
@@ -334,6 +477,7 @@ test("reconnecting retries a lost checkpoint once without waiting for another ed
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
+      keepUnwritten: neverUnwritten,
       draft: DRAFT,
       record: UNWATCHED,
       saveCheckpoint: async () =>
@@ -378,6 +522,7 @@ test("an acceptance made during a save goes out with the next one", async () => 
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
+      keepUnwritten: neverUnwritten,
       record: UNWATCHED,
       saveCheckpoint,
       draft,
@@ -406,4 +551,53 @@ test("an acceptance made during a save goes out with the next one", async () => 
   );
   await act(async () => jest.advanceTimersByTime(10_000));
   expect(saveCheckpoint).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), []);
+});
+
+const unwritable = (keepUnwritten: () => Promise<UnwrittenText>) => {
+  const setAutosaveStatus = mock(() => {});
+  const saveCheckpoint = mock(async () => offline());
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: { current: editorOf(async () => null) },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      keepUnwritten,
+      record: UNWATCHED,
+      saveCheckpoint,
+      draft: DRAFT,
+      setAutosaveStatus,
+      timingSurface: "full-view",
+    }),
+  );
+  return { result, saveCheckpoint, setAutosaveStatus };
+};
+
+test("a document that cannot be written is kept as a copy and says so", async () => {
+  const keepUnwritten = mock(async (): Promise<UnwrittenText> => ({
+    type: "kept",
+    end: null,
+  }));
+  const { result, saveCheckpoint, setAutosaveStatus } =
+    unwritable(keepUnwritten);
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(keepUnwritten).toHaveBeenCalledTimes(1);
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+});
+
+test("text no server has is not called saved and is sent on reconnecting", async () => {
+  let text: UnwrittenText = { type: "onScreen", error: new Error("offline") };
+  const keepUnwritten = mock(async () => text);
+  const { result, setAutosaveStatus } = unwritable(keepUnwritten);
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("failed");
+  text = { type: "kept", end: null };
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(keepUnwritten).toHaveBeenCalledTimes(2);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
 });

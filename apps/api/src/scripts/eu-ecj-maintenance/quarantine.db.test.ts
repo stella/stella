@@ -12,6 +12,7 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   StoredRawReadError,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -25,11 +26,13 @@ import {
   relations,
 } from "@/api/db/schema";
 import { decisionRecordQuery } from "@/api/handlers/case-law/decisions/get";
+import { euCompletionDecisionNotWithdrawn } from "@/api/handlers/case-law/ingestion/eu-completion-store";
 import { FORMEX_ARCHIVE_PREFIX } from "@/api/handlers/case-law/ingestion/parsers/eu-ecj-formex-parts";
 import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { claimDocumentFetch } from "@/api/lib/legal-search/sk-document-backfill";
 import {
   createStoredRawS3Reader,
   type readStoredRawFromS3,
@@ -38,6 +41,7 @@ import {
   createS3CredentialGuard,
   type S3CredentialRefreshOptions,
 } from "@/api/lib/s3/credential-guard";
+import { runEcjFormexRefresh } from "@/api/scripts/eu-ecj-formex-refresh";
 import {
   maintenanceExitCode,
   reportMaintenance,
@@ -59,6 +63,7 @@ import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { withdrawLinkedDecisions } from "@/api/tests/helpers/withdraw-linked-decisions";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -399,6 +404,62 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
     throw error;
   }
 };
+
+// timeout: Applies the schema and exercises the document loaders against one withdrawal.
+test("document loaders leave both withdrawn decisions empty", async () => {
+  const fixture = await createReplayFixture(["en", "fr"]);
+  const { client, db, ids, shared, plan, apply } = fixture;
+  const directory = await mkdtemp(path.join(tmpdir(), "withdrawal-"));
+  try {
+    const [canonical, retired] = ids;
+    if (!canonical || !retired) {
+      panic("Expected both variants");
+    }
+    const scopedDb = shared.ingestionDb;
+    await db
+      .update(caseLawDecisions)
+      .set({ documentUrl: "https://example.test/document.pdf" })
+      .where(inArray(caseLawDecisions.id, ids));
+    const reviewed = await plan();
+    expect(reviewed.candidates).toHaveLength(2);
+    await withdrawLinkedDecisions({ scopedDb, canonical, members: [retired] });
+    const idsFile = path.join(directory, "ids");
+    await Bun.write(idsFile, ids.join("\n"));
+    const formex = await runEcjFormexRefresh({
+      ingestionDb: scopedDb,
+      sourceId: shared.sourceId,
+      idsFile,
+      resultsOut: path.join(directory, "results"),
+      apply: false,
+      publisherGate: getPublisherRequestGate(),
+      refreshStoredFormex: async () => ({ type: "notice-missing" }),
+    });
+    const fresh = await plan();
+    await apply(reviewed);
+    const claim = await claimDocumentFetch(retired, scopedDb);
+    const rows = await db
+      .select({
+        text: caseLawDecisions.fulltext,
+        completion: euCompletionDecisionNotWithdrawn(),
+        marked: sql<boolean>`text_withdrawn_at IS NOT NULL`,
+        retired: sql<boolean>`retired_at IS NOT NULL`,
+      })
+      .from(caseLawDecisions)
+      .where(inArray(caseLawDecisions.id, ids));
+    const closed = { text: null, completion: false };
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual({ ...closed, marked: true, retired: false });
+    expect(rows).toContainEqual({ ...closed, marked: false, retired: true });
+    expect(claim.status).toBe("held");
+    expect(fresh.candidates).toEqual([]);
+    expect(formex.results.map((row) => row.outcome)).toEqual(
+      ids.map(() => "would-write-rejected"),
+    );
+  } finally {
+    await client.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 120_000);
 
 // timeout: Applies the schema and tests interruption, a watermark, and a newly quarantined language.
 test("resume recognizes target content after a watermark and leaves an unplanned quarantine", async () => {

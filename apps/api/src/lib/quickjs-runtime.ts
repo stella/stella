@@ -1,29 +1,42 @@
-import RELEASE_ASYNC from "@jitl/quickjs-wasmfile-release-asyncify";
+import RELEASE_SYNC from "@jitl/quickjs-wasmfile-release-sync";
 import {
-  newQuickJSAsyncWASMModuleFromVariant,
+  newQuickJSWASMModuleFromVariant,
   newVariant,
 } from "quickjs-emscripten-core";
 
-import wasmLocation from "#quickjs-release-asyncify.wasm" with { type: "file" };
+import wasmLocation from "#quickjs-release-sync.wasm" with { type: "file" };
 
-const EMBEDDED_RELEASE_ASYNC = newVariant(RELEASE_ASYNC, { wasmLocation });
+const WASM_PAGE_BYTES = 65_536;
 
-let modulePromise: ReturnType<
-  typeof newQuickJSAsyncWASMModuleFromVariant
-> | null = null;
+/** Pages the engine's build expects its memory to start with. */
+const ENGINE_INITIAL_PAGES = 256;
 
-const getModule = async () => {
-  modulePromise ??= newQuickJSAsyncWASMModuleFromVariant(
-    EMBEDDED_RELEASE_ASYNC,
-  );
-  return await modulePromise;
+/** The engine's own stack, globals and allocator, beside the script's heap. */
+const ENGINE_OVERHEAD_BYTES = 16 * 1024 * 1024;
+
+type OpenQuickJsOptions = {
+  /** The heap a script may use. */
+  maxMemoryBytes: number;
 };
 
 /**
- * Create an isolated QuickJS context using an explicitly imported WASM asset.
- * Bun embeds the file into standalone executables; ordinary Bun runs resolve
- * the same package export from disk. The dependency's `newVariant` hook owns
- * the locator contract, so callers never infer its installed package layout.
+ * Opens one engine instance with one context. The instance's memory has a
+ * fixed maximum.
+ *
+ * The WASM asset is imported explicitly: Bun ships the file beside a bundle,
+ * and ordinary Bun runs resolve the same package export from disk. The
+ * dependency's `newVariant` hook owns the locator contract, so callers never
+ * infer its installed package layout.
  */
-export const newQuickJsAsyncContext = async () =>
-  (await getModule()).newContext();
+export const openQuickJs = async ({ maxMemoryBytes }: OpenQuickJsOptions) => {
+  const memory = new WebAssembly.Memory({
+    initial: ENGINE_INITIAL_PAGES,
+    maximum: Math.ceil(
+      (maxMemoryBytes + ENGINE_OVERHEAD_BYTES) / WASM_PAGE_BYTES,
+    ),
+  });
+  const engine = await newQuickJSWASMModuleFromVariant(
+    newVariant(RELEASE_SYNC, { wasmLocation, wasmMemory: memory }),
+  );
+  return { context: engine.newContext(), memory };
+};

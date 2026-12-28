@@ -12,6 +12,8 @@ import {
   instrumentQueryOrigins,
   queryCountLogger,
 } from "@/api/lib/db-query-counter";
+import { createOpenChatRunWatch } from "@/api/tests/helpers/open-chat-runs";
+import { testQueryLogger } from "@/api/tests/helpers/test-query-logger";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 export const allRelations = {
@@ -49,14 +51,7 @@ export const withQueryLogger = (
       drizzle({
         client: database.$client,
         relations: allRelations,
-        logger: {
-          logQuery: (query, params) => {
-            queryCountLogger.logQuery(query, params);
-            if (logger !== queryCountLogger) {
-              logger.logQuery(query, params);
-            }
-          },
-        },
+        logger: testQueryLogger(logger),
       }),
     ),
   );
@@ -78,6 +73,7 @@ const DEFAULT_TEST_USER_ID = toSafeId<"user">("user_test");
 let dbPromise: Promise<TestDatabase> | null = null;
 let dbClosePromise = Promise.resolve();
 let dbRefCount = 0;
+const chatRuns = createOpenChatRunWatch();
 
 /**
  * Acquire the shared test database. The PGlite instance
@@ -86,7 +82,10 @@ let dbRefCount = 0;
  */
 export const getTestDb = async (): Promise<TestDatabase> => {
   dbRefCount += 1;
-  dbPromise ??= dbClosePromise.then(createTestDb);
+  dbPromise ??= dbClosePromise.then(async () => {
+    await chatRuns.start();
+    return await createTestDb();
+  });
 
   return await dbPromise;
 };
@@ -107,7 +106,12 @@ export const releaseTestDb = async (): Promise<void> => {
   dbRefCount = 0;
   const closePromise = dbClosePromise.then(async () => {
     const testDb = await closingDbPromise;
-    await testDb.$client.close();
+    try {
+      // While the database is still open: a run may be storing its outcome.
+      await chatRuns.end();
+    } finally {
+      await testDb.$client.close();
+    }
     return undefined;
   });
   // Preserve the failure for this release call, but recover the shared chain

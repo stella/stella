@@ -104,6 +104,28 @@ const refundedAmountSql = (invoiceId: SQLWrapper, organizationId: SQLWrapper) =>
   sql<number>`(SELECT COALESCE(SUM(${refundedOnCredit()}), 0)
     ${issuedCreditsSql(invoiceId, organizationId)})::bigint`.mapWith(Number);
 
+// The preview needs all issued notes, including those outside the detail
+// page. A paid mark alone does not establish that money was returned.
+export const invoiceGrossCreditForPreview = (table: {
+  id: SQLWrapper;
+  organizationId: SQLWrapper;
+  currency: SQLWrapper;
+}) =>
+  sql<string | null>`(SELECT CASE WHEN BOOL_OR(
+      currency IS DISTINCT FROM ${outerColumnReference(table.currency)}
+      OR gross <= 0 OR refunded > gross
+      OR (status = ${INVOICE_STATUS.PAID} AND refunded <> gross)
+    ) THEN NULL ELSE COALESCE(SUM(gross), 0) END
+    FROM (SELECT credit_note.currency, credit_note.status,
+        -credit_note.total_amount AS gross, ${refundedOnCredit()} AS refunded
+      ${issuedCreditsSql(
+        outerColumnReference(table.id),
+        outerColumnReference(table.organizationId),
+      )}) issued_notes)::text`.mapWith((value) => {
+    const gross = parseIntegerToken(value, { sign: "unsigned" });
+    return gross.isOk() ? gross.value : null;
+  });
+
 // The part paid back in cash no longer offsets the original's receipts.
 // Old credit notes could be marked paid without a corresponding receipt.
 // Never make a client pay again for that historical excess.

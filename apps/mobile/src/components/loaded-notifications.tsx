@@ -372,7 +372,7 @@ const useNotificationMessage = (
   variant: "caption" | "rowTitle",
 ): ReactNode => {
   const t = useTranslations("notifications.kind");
-  // Somebody's name, or a workflow's, in a sentence of the reader's language:
+  // Somebody's name in a sentence of the reader's language:
   // isolated, so its direction does not move the words around it.
   const parameter = (key: string) => isolatedText(String(metadata[key] ?? ""));
   const bdi = (chunks: ReactNode) => (
@@ -393,22 +393,30 @@ const useNotificationMessage = (
       return t.rich("chatShared", { actorName: parameter("actorName"), bdi });
     case NOTIFICATION_KIND.TASK_ASSIGNED:
       return t.rich("taskAssigned", { actorName: parameter("actorName"), bdi });
+    case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
+      return t.rich("inboxItemPassedOn", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_ACCEPTED:
+      return t.rich("requestAccepted", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_DECLINED:
+      return t.rich("requestDeclined", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_REOPENED:
+      return t.rich("requestReopened", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
     case NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED:
       return t("reportExportSucceeded");
     case NOTIFICATION_KIND.REPORT_EXPORT_FAILED:
       return t("reportExportFailed");
-    case NOTIFICATION_KIND.FLOW_RUN_COMPLETED:
-      return t.rich("flowRunCompleted", {
-        bdi,
-        flowName: parameter("flowName"),
-      });
-    case NOTIFICATION_KIND.FLOW_RUN_FAILED:
-      return t.rich("flowRunFailed", { bdi, flowName: parameter("flowName") });
-    case NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL:
-      return t.rich("flowRunAwaitingApproval", {
-        bdi,
-        flowName: parameter("flowName"),
-      });
     case NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET:
       return t("localRunLimitReset");
     case NOTIFICATION_KIND.ANNOUNCEMENT:

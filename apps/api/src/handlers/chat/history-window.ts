@@ -11,7 +11,9 @@ import {
   decodeChatCompactionDeltaCursor,
   readLatestChatCompactionOnTx,
 } from "@/api/handlers/chat/persistent-compaction";
+import { storedRestorationsOf } from "@/api/handlers/chat/third-party-boundary";
 import type {
+  ChatAnonRestoration,
   ChatMessageRole,
   PersistedChatMessageContent,
 } from "@/api/handlers/chat/types";
@@ -206,6 +208,57 @@ export const loadWindowedThreadMessages = async (
   args: LoadWindowedThreadMessagesArgs,
 ): Promise<Result<WindowedThreadMessage[], SafeDbError>> =>
   (await loadWindowedThreadHistory(args)).map(({ messages }) => messages);
+
+/** The placeholders a thread's messages store, oldest first, in one row and
+ *  with nothing else of the messages. */
+export const threadRestorationsQuery = ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+}) => {
+  const pairs = sql`${chatMessages.content} #> '{metadata,anonRestorations,pairs}'`;
+  return tx
+    .select({
+      pairsByMessage: sql<ChatAnonRestoration[][]>`coalesce(
+        jsonb_agg(${pairs} ORDER BY ${chatMessages.createdAt}, ${chatMessages.id})
+          FILTER (WHERE ${pairs} IS NOT NULL),
+        '[]'::jsonb
+      )`,
+    })
+    .from(chatMessages)
+    .where(eq(chatMessages.threadId, threadId));
+};
+
+type ReadThreadRestorationsArgs = {
+  history: WindowedThreadHistory;
+  safeDb: SafeDb;
+  threadId: SafeId<"chatThread">;
+};
+
+/**
+ * The placeholders the whole thread already sent, oldest first. A placeholder
+ * names one value for as long as the thread lives, so a window that starts
+ * later than the thread does not say which are taken.
+ */
+export const readThreadRestorations = async ({
+  history: { messages, snapshot },
+  safeDb,
+  threadId,
+}: ReadThreadRestorationsArgs): Promise<
+  Result<ChatAnonRestoration[], SafeDbError>
+> => {
+  if (snapshot.scope.type === "thread") {
+    return Result.ok(storedRestorationsOf(messages));
+  }
+  const rows = await safeDb(
+    async (tx) => await threadRestorationsQuery({ threadId, tx }),
+  );
+  return rows.map((stored) =>
+    stored.flatMap(({ pairsByMessage }) => pairsByMessage.flat()),
+  );
+};
 
 /**
  * Whether the rows a history decision read are still exactly the thread's

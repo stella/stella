@@ -102,7 +102,16 @@ const itemRequests = async ({ db, matter, context }: ListFixture) => {
     taskId: SafeId<"entity">,
     listItemType: ListItemType,
   ) => {
-    const body: TaskBody = { taskId, listItemType };
+    const task = await db.query.entities.findFirst({
+      columns: { updatedAt: true },
+      where: { id: { eq: taskId } },
+    });
+    const body: TaskBody = {
+      taskId,
+      listItemType,
+      expectedUpdatedAt:
+        task?.updatedAt?.toISOString() ?? panic("Missing task"),
+    };
     const changed = await updateTask.handler(
       createTestHandlerContext<Parameters<typeof updateTask.handler>[0]>({
         ...context(matter, owner),

@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "V chatu se nenabízí. Potřebuje nástroj, který tam není k dispozici: {tools}",
     "toolDescriptions": {
-      "anonymize": "Skryje jména klientů, čísla účtů a adresy dřív, než se cokoli odešle poskytovateli AI, a v odpovědi je pro vás zase doplní.",
+      "anonymize": "Jména, čísla účtů a adresy nahradí dřív, než se cokoli odešle poskytovateli AI, a v odpovědi je zase doplní. Před odesláním text zkontrolujte, přesnost není stoprocentní.",
       "ares": "Vyhledejte českou společnost podle názvu nebo IČO ve státním registru.",
       "boe": "Najděte v oficiálním španělském věstníku účinné předpisy, denní vydání i oznámení o společnostech.",
       "brreg": "Vyhledejte norskou společnost podle názvu nebo čísla (organisasjonsnummer) ve státním rejstříku.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Shrňte klíčové povinnosti v této smlouvě",
         "steps": {
           "anonymize": {
-            "body": "Před odesláním skryje osobní údaje a v odpovědi je zase doplní.",
+            "body": "Před odesláním nahradí osobní údaje a v odpovědi je zase doplní. Text předem zkontrolujte, přesnost není stoprocentní.",
             "title": "Odeslat anonymizovaně",
             "when": "Zapněte, když text obsahuje osobní údaje a otázka nestojí na tom, kdo jsou strany. Nechte vypnuté, když jde právě o totožnost, třeba u kontroly střetu zájmů: zástupné hodnoty odeberou přesně to, na co se ptáte."
           },
@@ -685,35 +685,6 @@
           }
         },
         "title": "Revize v tabulce"
-      },
-      "workflows": {
-        "description": "Zřetězte kroky do opakovatelného pracovního postupu",
-        "steps": {
-          "create": {
-            "body": "Tlačítko Vytvořit otevře neuložený koncept pracovního postupu. V dalších krocích určíte, kdy se spustí, co provede a kde musí člověk rozhodnout, zda bude pokračovat.",
-            "title": "Založit koncept pracovního postupu"
-          },
-          "overview": {
-            "body": "Pracovní postup propojuje spouštěč s posloupností akcí, takže rutinní proces proběhne pokaždé stejně. Práci může připravit automaticky, ale v případě potřeby ponechá rozhodnutí na recenzentovi.",
-            "title": "Automatizovat opakovatelný proces",
-            "when": "Automatizujte práci, která má stabilní spouštěč, opakovatelné kroky a jasného vlastníka výjimek. Proměnlivou práci nebo práci založenou převážně na úsudku ponechte ruční, dokud se samotný proces neustálí."
-          },
-          "reviewGate": {
-            "body": "Kontrolní bod pozastaví běh, dokud jej člověk neschválí nebo nezamítne. Umístěte jej před první akci, která se nemá provést pouze na základě automatického výsledku.",
-            "title": "Ponechat rozhodnutí na recenzentovi",
-            "when": "Kontrolní bod použijte před odesláním, založením do spisu, eskalací nebo jiným potvrzením závažného výsledku. Vynechte jej pouze tehdy, když je další krok bezpečně vratný a nevyžaduje lidský úsudek."
-          },
-          "steps": {
-            "body": "Kroky se provádějí v tomto pořadí a předávají svou práci dál. Každý krok by měl odpovídat za jednu jasnou akci, aby byla selhání srozumitelná a posloupnost se dala snadno měnit.",
-            "title": "Sestavit posloupnost"
-          },
-          "trigger": {
-            "body": "Spouštěč určuje, kdy běh začne: ručně, podle plánu nebo po nahrání odpovídajících souborů. Podmínky spisu a souborů nastavte dostatečně úzce, aby nesouvisející práce pracovní postup nikdy nespustila.",
-            "title": "Zvolit, co pracovní postup spustí",
-            "when": "Dokud je proces nový, používejte ruční spuštění; pro časově řízené rutiny použijte plán a nahrání souboru jen tehdy, když je příchod dokumentu spolehlivým signálem k zahájení."
-          }
-        },
-        "title": "Automatizovat pracovní postup"
       }
     },
     "unavailable": "Tento průvodce nyní není k dispozici",
@@ -732,6 +703,8 @@
     "bookTab": "Kniha",
     "bookUnreadable": "Tento soubor nelze přečíst. Odeberte ho, nebo ho opravte a otevřete znovu.",
     "caseLawHeading": "Judikatura",
+    "chapterProgress": "Kapitola {current} z {total}",
+    "chapters": "Kapitoly",
     "checkOriginalText": "Některé znaky v této části mohou být nečitelné. Před citováním zkontrolujte originál.",
     "chooseFiles": "Vybrat soubory",
     "citationMissing": "V údajích o knize chybí: {details}",
@@ -811,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtrovat kolekce…",
     "filterPrivate": "Soukromé",
     "filterShared": "Sdílené",
-    "findAction": "Najít",
+    "findInBook": "Hledat v knize",
     "footnotesHeading": "Poznámky pod čarou",
     "frontMatterBlockUnread": "Řádek {line}: údaje na začátku souboru nelze přečíst, proto zůstanou v knize jako text. Opravte je v souboru.",
     "frontMatterCommentsOnUnread": "Řádek {line}: „comments-on“ není adresa předpisu. Nadpisy se nepropojí s žádným předpisem, dokud soubor neopravíte.",
@@ -882,9 +855,7 @@
     "searchBooksPlaceholder": "Hledat knihy, autory, předpisy…",
     "searchEmptyHint": "Zadejte text a prohledejte všechny kapitoly tohoto vydání.",
     "searchInBookPlaceholder": "Hledat v této knize…",
-    "searchTab": "Hledat",
     "searching": "Vyhledávání…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Rok vydání",
     "sourceFileLabel": "Zdrojový soubor",
     "sourceFilesHeading": "Zdrojové soubory",
@@ -901,7 +872,6 @@
     "statedLinksImportHint": "Knihu můžete importovat tak, jak je. Nenalezený odkaz zůstane tak, jak ho autor napsal.",
     "statedLinksNotStored": "Kniha se importovala a její text je uložený, ale její odkazy na právo se neuložily.",
     "statedLinksSummary": "Odkazy: {stated}. Nalezeno: {found}. Nenalezeno: {notFound}. Neověřeno: {notChecked}.",
-    "statedLinksTruncated": "Zobrazeno je jen prvních {count}.",
     "statedLinksUnavailable": "Odkazy teď nešlo ověřit. Import je ověří znovu.",
     "statusLinkingFailed": "Chybí odkazy na předpisy",
     "statusLinkingLaw": "Propojuje se s předpisy…",
@@ -938,7 +908,7 @@
       "availabilityMatter": "Jeden spis",
       "availabilityMatterBadgeHelp": "Dostupná jen v jednom spisu.",
       "availabilityMatterHelp": "Použitelná jen v tomto spisu. Později to nelze změnit.",
-      "availabilityOrganization": "Celá organizace",
+      "availabilityOrganization": "Všichni klienti a všechny spisy",
       "availabilityTeamNeedsMatter": "Chcete-li dovednost sdílet s týmem, vyberte spis, pro který je určena. Později to nelze změnit.",
       "blindTests": {
         "addPoint": "Přidat bod",
@@ -1068,6 +1038,22 @@
         }
       },
       "builtInSection": "Vestavěné dovednosti",
+      "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
+        "by": "Kontrola: {name}, {date}",
+        "count": "Zkontrolováno: stella {stella}, {name} {person}. Zbývá {open}.",
+        "done": "Všechny citace v této kontrole jsou ověřené",
+        "edit": "Upravit text",
+        "failed": "Otevřete citaci znovu a zkontrolujte aktuální text.",
+        "mark": "Je to správně",
+        "missing": "stella nemá kopii tohoto zdroje.",
+        "pending": "{count, plural, one {# citace ke kontrole} few {# citace ke kontrole} many {# citace ke kontrole} other {# citací ke kontrole}}",
+        "scope": "Poslední kontrola citací",
+        "source": "Ve zdroji",
+        "title": "Zkontrolovat citace",
+        "total": "Ověřeno {count}",
+        "unmatched": "Některé citace nelze přiřadit k jedné větě. Zkontrolujte je v textu."
+      },
       "contextEmpty": "Připojte referenční dokumenty, kontrolní seznamy nebo vzory, ze kterých může asistent čerpat.",
       "create": {
         "addBook": "Přidat knihu",
@@ -1108,6 +1094,16 @@
         "fromTemplate": "Začít ze vzoru",
         "fromYourLibrary": "Z vaší knihovny",
         "haveFiles": "Soubory už mám",
+        "interview": {
+          "check": "3. Kontrola",
+          "choose": "Vyberte odpověď nebo napište vlastní.",
+          "colleagues": "4. Kolegové",
+          "own": "Vlastní odpověď",
+          "ownHint": "Popište jinou roli nebo postup.",
+          "sources": "2. Zdroje",
+          "task": "1. Úkol",
+          "write": "Nejdřív napište odpověď."
+        },
         "keptAsTheyAre": "Beze změn",
         "lawAsOf": "Právní stav k {date}",
         "letStellaBuild": "Ať ji vytvoří stella",
@@ -1161,6 +1157,81 @@
         "trigger": "Přepnout soubor"
       },
       "howItRuns": "Jak se spouští",
+      "icons": {
+        "change": "Změnit ikonu: {name}",
+        "groups": {
+          "company": "Společnosti a finance",
+          "contracts": "Smlouvy a nemovitosti",
+          "disputes": "Soudy a spory",
+          "people": "Lidé a rodina",
+          "public": "Veřejné právo a regulace",
+          "work": "Druhy práce"
+        },
+        "names": {
+          "accident": "Nehoda",
+          "advertising": "Reklama",
+          "agriculture": "Zemědělství a potraviny",
+          "arbitration": "Rozhodčí řízení",
+          "argument": "Argumentace",
+          "aviation": "Letectví",
+          "banking": "Bankovnictví",
+          "calculation": "Výpočet",
+          "cap": "Dovednost",
+          "checklist": "Kontrolní seznam",
+          "company": "Společnost",
+          "compare": "Porovnání",
+          "construction": "Stavba",
+          "consumer": "Spotřebitel",
+          "contract": "Smlouva",
+          "court": "Soud",
+          "criminal": "Trestní právo",
+          "deadline": "Lhůta",
+          "education": "Vzdělávání",
+          "employment": "Zaměstnání",
+          "energy": "Energie",
+          "enforcement": "Vymáhání",
+          "environment": "Životní prostředí",
+          "evidence": "Důkazy",
+          "family": "Rodina",
+          "health": "Zdraví",
+          "hearing": "Jednání u soudu",
+          "immigration": "Imigrace",
+          "inheritance": "Dědictví",
+          "insolvency": "Insolvence",
+          "insurance": "Pojištění",
+          "invention": "Vynález",
+          "investment": "Investice",
+          "lease": "Nájem",
+          "letter": "Dopis",
+          "media": "Média a autorské právo",
+          "medicine": "Léky",
+          "meeting": "Zápis z jednání",
+          "merger": "Fúze a akvizice",
+          "money": "Peníze",
+          "negotiation": "Vyjednávání",
+          "notary": "Notář",
+          "planning": "Územní plán",
+          "presentation": "Prezentace",
+          "privacy": "Soukromí",
+          "procurement": "Nákup a zakázky",
+          "property": "Nemovitost",
+          "redaction": "Začernění",
+          "research": "Rešerše",
+          "risk": "Riziko",
+          "security": "Bezpečnost",
+          "shipping": "Námořní přeprava",
+          "sport": "Sportovní právo",
+          "strategy": "Strategie",
+          "summary": "Shrnutí",
+          "tax": "Daně",
+          "technology": "Technologie",
+          "timeline": "Časová osa",
+          "trademark": "Ochranná známka",
+          "translation": "Překlad",
+          "transport": "Doprava"
+        },
+        "search": "Hledat ikonu"
+      },
       "importFailureFetch": "Zdroj dovednosti se nepodařilo načíst.",
       "importFailureIntegrity": "Zdroj dovednosti se po nalezení změnil. Zkontrolujte ho znovu.",
       "importFailureLimit": "Byl dosažen limit dovedností.",
@@ -1173,7 +1244,7 @@
       "importedSkills": "{count, plural, one {Importována # dovednost} few {Importovány # dovednosti} other {Importováno # dovedností} many {Importováno # dovednosti}}",
       "invalidPath": "Použijte relativní cestu. Názvy souborů a složek nesmí být . ani .., začínat ani končit mezerou, končit tečkou ani obsahovat \\ : * ? \" |, lomené závorky nebo řídicí znaky.",
       "invocationAuto": "Automaticky",
-      "invocationAutoHelp": "AI může tuto dovednost použít sama, když se hodí k požadavku.",
+      "invocationAutoHelp": "stella ji použije sama, když se hodí k vašemu požadavku.",
       "invocationManual": "Jen na vyžádání",
       "invocationManualHelp": "Použije se jen tehdy, když ji spustíte přes / nebo ji přidáte do zprávy.",
       "license": "Licence: {license}",
@@ -1202,6 +1273,36 @@
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Nová složka",
       "newSkill": "Nová dovednost",
+      "overview": {
+        "audienceClient": "Mohou ji používat všichni, kdo mají přístup k některému spisu tohoto klienta",
+        "audienceMatter": "Mohou ji používat všichni, kdo mají přístup k jejímu spisu",
+        "audienceNone": "Není zveřejněná, takže ji nikdo jiný nemůže používat",
+        "audiencePrivate": "Můžete ji používat jen vy",
+        "audienceTeam": "Může ji používat celá kancelář",
+        "byLine": "Porovnat řádek po řádku",
+        "citationsAtBuild": "Citace byly zkontrolovány při vytvoření dovednosti",
+        "citationsChanged": "Změněno od poslední kontroly",
+        "citationsNone": "Citace nebyly ověřeny",
+        "citationsRead": "Přečíst text",
+        "citationsSome": "Některé citace zůstávají otevřené",
+        "citationsSomeBody": "stella je nenašla. Než se na dovednost spolehnete, podívejte se na ně.",
+        "firstSkill": "Napište, jak na úkol jdete a o které zdroje se opíráte. Vy i vaši kolegové s ním pak můžete pracovat stejně.",
+        "lastCheck": "Poslední kontrola {date}",
+        "ownSkills": "Dovednosti vaší kanceláře",
+        "sceneAsk": "Může nájemce z této smlouvy odejít dřív?",
+        "sceneClause": "Článek 12.3 a náš dopis ze 4. května",
+        "sceneFound": "Ano, pokud výpověď dorazí do 31. března",
+        "seeTest": "Zobrazit body",
+        "stellaSkills": "Dodává stella",
+        "testNone": "Zatím nevyzkoušeno na uzavřeném spisu",
+        "testNoneBody": "Uvidíte, které body najde, v porovnání s tím, jak spis dopadl.",
+        "testScore": "S vaší dovedností {found, number} z {total, number} bodů v uzavřeném spisu",
+        "testWithout": "Předtím {found, number} z {total, number}.",
+        "text": "Číst nebo upravit text",
+        "tryIt": "Vyzkoušet",
+        "usage": "{people, plural, one {Použila ji # osoba} few {Použily ji # osoby} many {Použilo ji # osoby} other {Použilo ji # osob}} za posledních {days, number} dní, celkem {times, plural, one {jednou} few {#krát} many {#krát} other {#krát}}.",
+        "usageNone": "Za posledních {days, number} dní ji nikdo nepoužil."
+      },
       "packageUnavailable": "Změny souborů skillu zatím nelze odeslat jako návrh.",
       "pdfPreviewSoon": "Náhled PDF bude k dispozici, jakmile budou podporovány binární zdroje dovedností.",
       "publishing": {
@@ -1259,6 +1360,25 @@
       "selectFiles": "Vybrat soubory",
       "selectSkillToImport": "Vyberte alespoň jednu dovednost.",
       "selectionLimit": "Najednou můžete vybrat nejvýše {count, plural, one {# dovednost} few {# dovednosti} many {# dovedností} other {# dovedností}}.",
+      "settingsPage": {
+        "auto": "Když stella usoudí, že se hodí",
+        "command": "Příkaz v chatu",
+        "downloadBody": "Dovednost se všemi soubory.",
+        "icon": "Ikona",
+        "manual": "Jen když ji vyberu",
+        "off": "Vypnutá",
+        "offBody": "V chatu ji nelze použít.",
+        "on": "Zapnutá",
+        "onBody": "V chatu ji lze použít.",
+        "switchOff": "Vypnout",
+        "switchOn": "Zapnout",
+        "who": "Kdo ji může používat",
+        "whoClient": "Kdo má přístup k některému spisu tohoto klienta",
+        "whoFixed": "Zatím to nelze změnit.",
+        "whoMatter": "Kdo má přístup k tomuto spisu",
+        "whoPrivate": "Jen já",
+        "whoTeam": "Celá kancelář"
+      },
       "skippedFiles": "{count, plural, one {# soubor nebyl importován} few {# soubory nebyly importovány} other {# souborů nebylo importováno} many {# souboru nebylo importováno}}",
       "skippedReasonNotUtf8Text": "Není text v kódování UTF-8",
       "skippedReasonOutsideSkillFolder": "Mimo složku dovednosti",
@@ -1654,9 +1774,6 @@
       "tools": {
         "description": "Dovednosti, integrace a vždy dostupné nástroje, které AI může použít v chatu",
         "title": "Nástroje"
-      },
-      "workflows": {
-        "description": "Automatizujte práci s dokumenty pomocí opakovaně použitelných vícekrokových pracovních postupů."
       }
     },
     "skills": {
@@ -1701,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Vymazat nedávné",
     "clearRecentConfirmation": "Smazat všechna vaše nedávná hledání, rozhodnutí a předpisy v této organizaci? Tuto akci nelze vrátit zpět.",
+    "courtsIn": "Soudy ({country})",
+    "decisionsByYear": "Dostupná rozhodnutí podle roku",
+    "findCourt": "Najít soud",
     "importFailed": "Místní historii se nepodařilo importovat. Zůstává uložená v tomto zařízení.",
     "inForceFrom": "Účinné od {date}",
+    "newAndChangedLaws": "Nové a změněné zákony",
+    "newFromHighestCourts": "Nejnovější rozhodnutí nejvyšších soudů",
     "noRecent": "Zatím žádná nedávná aktivita",
-    "prompt": "Co hledáte?",
     "recent": "Nedávné",
     "recentCasesFilter": "Rozhodnutí",
     "recentLoadFailed": "Nedávnou aktivitu se nepodařilo načíst.",
@@ -1712,7 +1833,6 @@
     "recentUpdateFailed": "Nedávnou aktivitu se nepodařilo aktualizovat.",
     "searchLabel": "Hledat v právní databázi",
     "searchPlaceholder": "Spisová značka, číslo předpisu, ECLI nebo klíčová slova",
-    "signals": "Signály",
     "topCourts": "Z vrcholných soudů"
   },
   "legalReader": {
@@ -2004,6 +2124,7 @@
     "showFullProvision": "Zobrazit celé ustanovení",
     "showInText": "Zobrazit v textu",
     "sortNeedsYear": "Pro řazení podle tohoto sloupce zvolte ve filtrech rok.",
+    "statedUntil": "uvedeno do {date}",
     "statedWindow": "Data uvedená vydavatelem: {range}",
     "status": {
       "current": "Účinné",
@@ -2042,6 +2163,7 @@
     "versionChangesNone": "Znění beze změny",
     "versionChangesRemoved": "{count, plural, one {# vypuštěné ustanovení} few {# vypuštěná ustanovení} many {# vypuštěného ustanovení} other {# vypuštěných ustanovení}}",
     "versionChangesWords": "{inserted, plural, one {# vložené slovo} few {# vložená slova} many {# vloženého slova} other {# vložených slov}}, {deleted, plural, one {# vypuštěné slovo} few {# vypuštěná slova} many {# vypuštěného slova} other {# vypuštěných slov}}",
+    "wordingStatedUntil": "od {from}, uvedeno do {date}",
     "wordingVersionUnknown": "Datum verze znění není k dispozici"
   }
 }

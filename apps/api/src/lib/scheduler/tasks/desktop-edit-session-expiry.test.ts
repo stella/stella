@@ -66,15 +66,17 @@ describe("buildDesktopEditCheckpointCleanupIntents", () => {
     });
 
     expect(intents).toHaveLength(1);
-    expect(intents.at(0)).toMatchObject({
-      nextAttemptAt: new Date(
-        now.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
-      ),
-      objectKey: `${organizationId}/${workspaceId}/${writtenFileId}.docx`,
-      organizationId,
-      status: "orphaned",
-      workspaceId,
-    });
+    expect(intents.at(0)).toEqual(
+      expect.objectContaining({
+        nextAttemptAt: new Date(
+          now.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+        ),
+        objectKey: `${organizationId}/${workspaceId}/${writtenFileId}.docx`,
+        organizationId,
+        status: "orphaned",
+        workspaceId,
+      }),
+    );
   });
 });
 

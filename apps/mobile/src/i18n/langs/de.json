@@ -1111,13 +1111,14 @@
       "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
       "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
-      "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
-      "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> abgeschlossen",
-      "flowRunFailed": "Workflow <bdi>{flowName}</bdi> fehlgeschlagen",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
       "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
       "reportExportFailed": "Ihr Berichtsexport ist fehlgeschlagen",
       "reportExportSucceeded": "Ihr Bericht ist bereit",
+      "requestAccepted": "<bdi>{actorName}</bdi> hat Ihre Anfrage angenommen",
+      "requestDeclined": "<bdi>{actorName}</bdi> hat Ihre Anfrage abgelehnt",
+      "requestReopened": "<bdi>{actorName}</bdi> hat Ihre Anfrage wieder geöffnet",
       "taskAssigned": "<bdi>{actorName}</bdi> hat Ihnen eine Aufgabe zugewiesen"
     },
     "loadFailed": "Ihre Benachrichtigungen konnten nicht geladen werden.",
@@ -1152,17 +1153,9 @@
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
-          "title": "Freigaben"
-        },
-        "flowRunCompleted": {
-          "description": "Wenn ein von Ihnen gestarteter Workflow abgeschlossen ist.",
-          "title": "Abgeschlossene Workflows"
-        },
-        "flowRunFailed": {
-          "description": "Wenn ein von Ihnen gestarteter Workflow fehlschlägt.",
-          "title": "Fehlgeschlagene Workflows"
+        "inboxItemPassedOn": {
+          "description": "Wenn Ihnen jemand einen Eintrag weitergibt.",
+          "title": "An Sie weitergegebene Einträge"
         },
         "localRunLimitReset": {
           "description": "Wenn der Coding-Agent auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
@@ -1179,6 +1172,18 @@
         "reportExportSucceeded": {
           "description": "Wenn ein von Ihnen gestarteter Berichtsexport fertig ist.",
           "title": "Fertige Berichtsexporte"
+        },
+        "requestAccepted": {
+          "description": "Wenn jemand Ihre Anfrage annimmt.",
+          "title": "Angenommene Anfragen"
+        },
+        "requestDeclined": {
+          "description": "Wenn jemand Ihre Anfrage ablehnt.",
+          "title": "Abgelehnte Anfragen"
+        },
+        "requestReopened": {
+          "description": "Wenn jemand Ihre Anfrage wieder öffnet.",
+          "title": "Wieder geöffnete Anfragen"
         },
         "taskAssigned": {
           "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Der überarbeitete Text wird in dieser Sprache geschrieben, egal in welcher Sprache Sie diktieren.",
     "dictationTranslateOff": "Nicht übersetzen",
     "lockScreenTitle": "Sperrbildschirm",
+    "manageProfile": "Profil im Web verwalten",
     "server": "Server",
     "signOut": "Abmelden",
     "signOutFailed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuchen Sie es erneut.",

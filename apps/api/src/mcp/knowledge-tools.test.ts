@@ -501,7 +501,11 @@ describe("MCP knowledge tools", () => {
       const result = await handleMcpToolCall({
         args: {
           ...(mode === "update"
-            ? { clause_id: CLAUSE_ID, snapshot_version: true }
+            ? {
+                clause_id: CLAUSE_ID,
+                expected_updated_at: STORED_UPDATED_AT.toISOString(),
+                snapshot_version: true,
+              }
             : { title: "Terms" }),
           body: [
             {
@@ -585,9 +589,26 @@ describe("MCP knowledge tools", () => {
     }
   });
 
+  test("save_clause requires the opened version before updating", async () => {
+    const result = await handleMcpToolCall({
+      args: { clause_id: CLAUSE_ID, title: "Revised" },
+      context: createContext(),
+      toolName: "save_clause",
+    });
+    expect(parseToolPayload(result)).toMatchObject({
+      error: {
+        code: "validation_error",
+        issues: [{ path: "expected_updated_at" }],
+      },
+    });
+  });
+
   test("save_clause rejects an update that changes nothing", async () => {
     const result = await handleMcpToolCall({
-      args: { clause_id: CLAUSE_ID },
+      args: {
+        clause_id: CLAUSE_ID,
+        expected_updated_at: STORED_UPDATED_AT.toISOString(),
+      },
       context: createContext(),
       toolName: "save_clause",
     });
@@ -694,6 +715,7 @@ describe("MCP knowledge tools", () => {
     const saved = await handleMcpToolCall({
       args: {
         clause_id: CLAUSE_ID,
+        expected_updated_at: stored.updatedAt.toISOString(),
         usage_notes: "Updated",
         expected_body: expectedBody,
       },
@@ -709,6 +731,7 @@ describe("MCP knowledge tools", () => {
       let writes = 0;
       const stored = {
         id: CLAUSE_ID,
+        updatedAt: STORED_UPDATED_AT,
         title: "Clause",
         currentVersion: 1,
         body: [
@@ -741,6 +764,7 @@ describe("MCP knowledge tools", () => {
       const result = await handleMcpToolCall({
         args: {
           clause_id: CLAUSE_ID,
+          expected_updated_at: STORED_UPDATED_AT.toISOString(),
           usage_notes: "Updated notes",
           expected_body: [
             {

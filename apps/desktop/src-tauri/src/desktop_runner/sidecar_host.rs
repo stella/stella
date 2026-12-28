@@ -357,6 +357,18 @@ impl SidecarHarnessHost {
     });
   }
 
+  /// Stores `report` as a probe that found it does.
+  #[cfg(all(test, unix))]
+  pub(crate) fn store_report(&self, harness: Harness, report: HarnessReport) {
+    self.shared.store(harness, Cached::new(report, None));
+  }
+
+  /// Whether a reader of the reports would get them now, without waiting.
+  #[cfg(all(test, unix))]
+  pub(crate) fn reports_can_be_read(&self) -> bool {
+    self.shared.cache.try_lock().is_ok()
+  }
+
   /// How many restore requests the host was handed, repeats included.
   #[cfg(all(test, unix))]
   pub(crate) fn restores_asked(&self) -> usize {
@@ -513,13 +525,15 @@ impl Shared {
     let usable = cache.iter().any(|(id, held)| {
       *id == harness && matches!(held.report, HarnessReport::Ready(_))
     });
+    if harness == Harness::ClaudeCode && !usable {
+      // Signed out, removed or out of its plan's allowance. Sent before anyone
+      // can read the report, so it never ends a process that was started for
+      // a later one.
+      self.cool_dictation(None);
+    }
     drop(cache);
     #[cfg(all(test, unix))]
     self.observed_changed();
-    if harness == Harness::ClaudeCode && !usable {
-      // Signed out, removed or out of its plan's allowance.
-      self.cool_dictation(None);
-    }
     if changed {
       self
         .changes

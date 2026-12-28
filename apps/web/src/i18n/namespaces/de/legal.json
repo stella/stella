@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Wird im Chat nicht angeboten. Benötigt ein Tool, das dort nicht verfügbar ist: {tools}",
     "toolDescriptions": {
-      "anonymize": "Verbirgt Mandantennamen, Kontonummern und Adressen, bevor etwas an einen KI-Anbieter geht, und setzt sie für Sie wieder ein.",
+      "anonymize": "Ersetzt Namen, Kontonummern und Adressen, bevor etwas an einen KI-Anbieter geht, und setzt sie in der Antwort wieder ein. Prüfen Sie Ihren Text vor dem Senden: Die Genauigkeit liegt nicht bei 100 %.",
       "ares": "Sucht tschechische Unternehmen nach Name oder Nummer (IČO) im amtlichen Register.",
       "boe": "Findet geltende Gesetze, die tägliche Ausgabe und Unternehmensbekanntmachungen im spanischen Staatsanzeiger.",
       "brreg": "Sucht norwegische Unternehmen nach Name oder Nummer (organisasjonsnummer) im amtlichen Register.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Fassen Sie die wichtigsten Pflichten in diesem Vertrag zusammen",
         "steps": {
           "anonymize": {
-            "body": "Verbirgt persönliche Daten vor dem Senden und zeigt sie in der Antwort wieder an.",
+            "body": "Ersetzt personenbezogene Daten vor dem Senden und setzt sie in der Antwort wieder ein. Prüfen Sie Ihren Text vorher: Die Genauigkeit liegt nicht bei 100 %.",
             "title": "Anonymisiert senden",
             "when": "Schalten Sie es an, wenn der Text personenbezogene Daten enthält und die Frage nicht davon abhängt, wer die Parteien sind. Lassen Sie es aus, wenn es gerade um die Identität geht, etwa bei einer Interessenkollisionsprüfung: Platzhalter nehmen genau das weg, wonach Sie fragen."
           },
@@ -685,35 +685,6 @@
           }
         },
         "title": "In einer Tabelle prüfen"
-      },
-      "workflows": {
-        "description": "Verketten Sie Schritte zu einem wiederholbaren Arbeitsablauf",
-        "steps": {
-          "create": {
-            "body": "Mit „Erstellen“ öffnen Sie einen noch nicht gespeicherten Arbeitsablaufentwurf. In den nächsten Schritten legen Sie fest, wann er startet, was er ausführt und an welcher Stelle eine Person über die Fortsetzung entscheiden muss.",
-            "title": "Arbeitsablaufentwurf anlegen"
-          },
-          "overview": {
-            "body": "Ein Arbeitsablauf verbindet einen Auslöser mit einer Abfolge von Aktionen, damit ein Routineprozess jedes Mal gleich abläuft. Er kann Arbeit automatisch vorbereiten und Entscheidungen bei Bedarf weiterhin einer prüfenden Person überlassen.",
-            "title": "Wiederholbaren Prozess automatisieren",
-            "when": "Automatisieren Sie Aufgaben mit einem stabilen Auslöser, wiederholbaren Schritten und klarer Verantwortung für Ausnahmen. Lassen Sie wechselnde oder stark ermessensabhängige Aufgaben manuell, bis der Prozess selbst gefestigt ist."
-          },
-          "reviewGate": {
-            "body": "Ein Prüfpunkt hält die Ausführung an, bis eine Person sie genehmigt oder ablehnt. Setzen Sie ihn vor die erste Aktion, die nicht allein aufgrund eines automatisierten Ergebnisses erfolgen darf.",
-            "title": "Entscheidung bei einer prüfenden Person belassen",
-            "when": "Verwenden Sie einen Prüfpunkt vor dem Versenden, Ablegen, Eskalieren oder einer anderen verbindlichen Übernahme eines folgenreichen Ergebnisses. Überspringen Sie ihn nur, wenn der nächste Schritt sicher rückgängig zu machen ist und kein menschliches Urteilsvermögen erfordert."
-          },
-          "steps": {
-            "body": "Die Schritte werden in dieser Reihenfolge ausgeführt und geben ihre Arbeit weiter. Jeder Schritt sollte für eine klar abgegrenzte Aktion zuständig sein, damit Fehler nachvollziehbar bleiben und sich die Abfolge leicht ändern lässt.",
-            "title": "Abfolge aufbauen"
-          },
-          "trigger": {
-            "body": "Der Auslöser bestimmt, wann eine Ausführung beginnt: manuell, nach Zeitplan oder beim Hochladen passender Dateien. Grenzen Sie die Bedingungen für Akte und Dateien so ein, dass sachfremde Vorgänge den Arbeitsablauf niemals starten.",
-            "title": "Auslöser für den Arbeitsablauf auswählen",
-            "when": "Verwenden Sie den manuellen Start, solange der Prozess neu ist, einen Zeitplan für zeitgesteuerte Routinen und den Datei-Upload nur dann, wenn ein eingehendes Dokument ein verlässliches Startsignal darstellt."
-          }
-        },
-        "title": "Arbeitsablauf automatisieren"
       }
     },
     "unavailable": "Diese Anleitung ist derzeit nicht verfügbar",
@@ -732,6 +703,8 @@
     "bookTab": "Buch",
     "bookUnreadable": "Diese Datei ist nicht lesbar. Entfernen Sie sie oder korrigieren Sie sie und öffnen Sie sie erneut.",
     "caseLawHeading": "Rechtsprechung",
+    "chapterProgress": "Kapitel {current} von {total}",
+    "chapters": "Kapitel",
     "checkOriginalText": "Einige Zeichen in diesem Abschnitt sind möglicherweise unleserlich. Prüfen Sie vor dem Zitieren das Original.",
     "chooseFiles": "Dateien auswählen",
     "citationMissing": "In den Buchdaten fehlt: {details}",
@@ -811,7 +784,7 @@
     "filterCollectionsPlaceholder": "Sammlungen filtern…",
     "filterPrivate": "Privat",
     "filterShared": "Geteilt",
-    "findAction": "Suchen",
+    "findInBook": "Im Buch suchen",
     "footnotesHeading": "Fußnoten",
     "frontMatterBlockUnread": "Zeile {line}: Die Angaben am Anfang der Datei sind nicht lesbar und bleiben deshalb als Text im Buch. Korrigieren Sie sie in der Datei.",
     "frontMatterCommentsOnUnread": "Zeile {line}: „comments-on“ ist nicht die Adresse eines Gesetzes. Die Überschriften werden mit keinem Gesetz verknüpft, bis Sie die Datei korrigieren.",
@@ -882,9 +855,7 @@
     "searchBooksPlaceholder": "Bücher, Autoren, Rechtsvorschriften suchen…",
     "searchEmptyHint": "Geben Sie Text ein, um alle Kapitel dieser Auflage zu durchsuchen.",
     "searchInBookPlaceholder": "In diesem Buch suchen…",
-    "searchTab": "Suchen",
     "searching": "Suche läuft…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Erscheinungsjahr",
     "sourceFileLabel": "Quelldatei",
     "sourceFilesHeading": "Quelldateien",
@@ -901,7 +872,6 @@
     "statedLinksImportHint": "Sie können das Buch so importieren, wie es ist. Ein nicht gefundener Verweis bleibt, wie der Autor ihn geschrieben hat.",
     "statedLinksNotStored": "Das Buch wurde importiert und sein Text ist gespeichert, seine Verweise auf Rechtsquellen wurden aber nicht gespeichert.",
     "statedLinksSummary": "Verweise: {stated}. Gefunden: {found}. Nicht gefunden: {notFound}. Nicht geprüft: {notChecked}.",
-    "statedLinksTruncated": "Nur die ersten {count} werden angezeigt.",
     "statedLinksUnavailable": "Die Verweise konnten gerade nicht geprüft werden. Der Import prüft sie noch einmal.",
     "statusLinkingFailed": "Verweise auf Vorschriften fehlen",
     "statusLinkingLaw": "Vorschriften werden verknüpft…",
@@ -938,7 +908,7 @@
       "availabilityMatter": "Eine Akte",
       "availabilityMatterBadgeHelp": "Nur in einer Akte verfügbar.",
       "availabilityMatterHelp": "Nur in dieser Akte nutzbar. Das lässt sich später nicht ändern.",
-      "availabilityOrganization": "Gesamte Organisation",
+      "availabilityOrganization": "Alle Klienten und Akten",
       "availabilityTeamNeedsMatter": "Um einen Skill mit dem Team zu teilen, wählen Sie die Akte, für die er gedacht ist. Das lässt sich später nicht ändern.",
       "blindTests": {
         "addPoint": "Punkt hinzufügen",
@@ -1068,6 +1038,22 @@
         }
       },
       "builtInSection": "Integrierte Skills",
+      "citationReview": {
+        "breakdown": "{stella} von stella, {person} von {name}",
+        "by": "Geprüft von {name}, {date}",
+        "count": "{stella} von stella geprüft, {person} von {name}, {open} offen",
+        "done": "Alle Zitate dieser Prüfung sind geprüft",
+        "edit": "Text bearbeiten",
+        "failed": "Öffnen Sie das Zitat erneut, um den aktuellen Text zu prüfen.",
+        "mark": "Das stimmt",
+        "missing": "stella hat keine Kopie dieser Quelle.",
+        "pending": "{count, plural, one {# Zitat zu prüfen} other {# Zitate zu prüfen}}",
+        "scope": "Letzte Zitatprüfung",
+        "source": "In der Quelle",
+        "title": "Zitate prüfen",
+        "total": "{count} geprüft",
+        "unmatched": "Einige Zitate lassen sich keinem einzelnen Satz zuordnen. Prüfen Sie sie im Text."
+      },
       "contextEmpty": "Fügen Sie Referenzdokumente, Checklisten oder Vorlagen hinzu, auf die der Assistent zugreifen kann.",
       "create": {
         "addBook": "Buch hinzufügen",
@@ -1108,6 +1094,16 @@
         "fromTemplate": "Mit einer Vorlage beginnen",
         "fromYourLibrary": "Aus Ihrer Bibliothek",
         "haveFiles": "Ich habe die Dateien schon",
+        "interview": {
+          "check": "3. Prüfung",
+          "choose": "Wählen Sie eine Antwort oder schreiben Sie eine eigene.",
+          "colleagues": "4. Team",
+          "own": "Eigene Antwort",
+          "ownHint": "Beschreiben Sie eine andere Rolle oder Vorgehensweise.",
+          "sources": "2. Quellen",
+          "task": "1. Aufgabe",
+          "write": "Schreiben Sie zuerst Ihre Antwort."
+        },
         "keptAsTheyAre": "Bleiben unverändert",
         "lawAsOf": "Rechtsstand: {date}",
         "letStellaBuild": "Lieber von stella erstellen lassen",
@@ -1161,6 +1157,81 @@
         "trigger": "Datei wechseln"
       },
       "howItRuns": "Ausführung",
+      "icons": {
+        "change": "Symbol ändern: {name}",
+        "groups": {
+          "company": "Unternehmen und Finanzen",
+          "contracts": "Verträge und Immobilien",
+          "disputes": "Gerichte und Streitigkeiten",
+          "people": "Menschen und Familie",
+          "public": "Öffentliches Recht und Regulierung",
+          "work": "Arten von Arbeit"
+        },
+        "names": {
+          "accident": "Unfall",
+          "advertising": "Werbung",
+          "agriculture": "Landwirtschaft und Lebensmittel",
+          "arbitration": "Schiedsverfahren",
+          "argument": "Argumentation",
+          "aviation": "Luftfahrt",
+          "banking": "Bankwesen",
+          "calculation": "Berechnung",
+          "cap": "Allgemeiner Skill",
+          "checklist": "Checkliste",
+          "company": "Gesellschaft",
+          "compare": "Textvergleich",
+          "construction": "Bau",
+          "consumer": "Verbraucher",
+          "contract": "Vertrag",
+          "court": "Gericht",
+          "criminal": "Strafrecht",
+          "deadline": "Frist",
+          "education": "Bildung",
+          "employment": "Arbeit",
+          "energy": "Energie",
+          "enforcement": "Vollstreckung",
+          "environment": "Umwelt",
+          "evidence": "Beweise",
+          "family": "Familie",
+          "health": "Gesundheit",
+          "hearing": "Anhörung",
+          "immigration": "Einwanderung",
+          "inheritance": "Erbe",
+          "insolvency": "Insolvenz",
+          "insurance": "Versicherung",
+          "invention": "Erfindung",
+          "investment": "Investition",
+          "lease": "Miete",
+          "letter": "Brief",
+          "media": "Medien und Urheberrecht",
+          "medicine": "Arzneimittel",
+          "meeting": "Besprechungsnotizen",
+          "merger": "Fusionen und Übernahmen",
+          "money": "Geld",
+          "negotiation": "Verhandlung",
+          "notary": "Notar",
+          "planning": "Bauplanung",
+          "presentation": "Präsentation",
+          "privacy": "Datenschutz",
+          "procurement": "Beschaffung",
+          "property": "Immobilie",
+          "redaction": "Schwärzung",
+          "research": "Recherche",
+          "risk": "Risiko",
+          "security": "Sicherheit",
+          "shipping": "Schifffahrt",
+          "sport": "Sportrecht",
+          "strategy": "Strategie",
+          "summary": "Zusammenfassung",
+          "tax": "Steuern",
+          "technology": "Technologie",
+          "timeline": "Zeitstrahl",
+          "trademark": "Marke",
+          "translation": "Übersetzung",
+          "transport": "Transporte"
+        },
+        "search": "Symbole suchen"
+      },
       "importFailureFetch": "Die Skill-Quelle konnte nicht geladen werden.",
       "importFailureIntegrity": "Die Skill-Quelle hat sich nach der Erkennung geändert. Prüfen Sie sie erneut.",
       "importFailureLimit": "Das Skill-Limit wurde erreicht.",
@@ -1173,7 +1244,7 @@
       "importedSkills": "{count, plural, one {# Skill importiert} other {# Skills importiert}}",
       "invalidPath": "Verwenden Sie einen relativen Pfad. Datei- und Ordnernamen dürfen nicht . oder .. sein, nicht mit einem Leerzeichen beginnen oder enden, nicht auf einen Punkt enden und weder \\ : * ? \" | noch spitze Klammern oder Steuerzeichen enthalten.",
       "invocationAuto": "Automatisch",
-      "invocationAutoHelp": "Die KI kann diesen Skill selbstständig verwenden, wenn er zur Anfrage passt.",
+      "invocationAutoHelp": "stella nutzt ihn von selbst, wenn er zu Ihrer Anfrage passt.",
       "invocationManual": "Nur auf Abruf",
       "invocationManualHelp": "Wird nur verwendet, wenn Sie ihn mit / aufrufen oder Ihrer Nachricht hinzufügen.",
       "license": "Lizenz: {license}",
@@ -1202,6 +1273,36 @@
       "newFilePathPlaceholder": "ordner/notizen.md",
       "newFolder": "Neuer Ordner",
       "newSkill": "Neuer Skill",
+      "overview": {
+        "audienceClient": "Alle mit Zugang zu einer Akte dieses Klienten können ihn nutzen",
+        "audienceMatter": "Alle mit Zugang zu seiner Akte können ihn nutzen",
+        "audienceNone": "Nicht veröffentlicht, daher kann ihn sonst niemand nutzen",
+        "audiencePrivate": "Nur Sie können ihn nutzen",
+        "audienceTeam": "Die ganze Kanzlei kann ihn nutzen",
+        "byLine": "Zeile für Zeile vergleichen",
+        "citationsAtBuild": "Die Zitate wurden beim Erstellen des Skills geprüft",
+        "citationsChanged": "Seit der letzten Prüfung geändert",
+        "citationsNone": "Zitate wurden nicht geprüft",
+        "citationsRead": "Text lesen",
+        "citationsSome": "Einige Zitate sind noch offen",
+        "citationsSomeBody": "stella konnte sie nicht finden. Sehen Sie sie an, bevor Sie sich auf den Skill verlassen.",
+        "firstSkill": "Beschreiben Sie, wie Sie an eine Aufgabe herangehen und auf welche Quellen Sie sich stützen. Sie und Ihre Kollegen können dann genauso damit arbeiten.",
+        "lastCheck": "Zuletzt geprüft am {date}",
+        "ownSkills": "Skills Ihrer Kanzlei",
+        "sceneAsk": "Kann der Mieter diesen Vertrag vorzeitig beenden?",
+        "sceneClause": "Ziffer 12.3 und unser Schreiben vom 4. Mai",
+        "sceneFound": "Ja, wenn die Kündigung bis zum 31. März eingeht",
+        "seeTest": "Punkte ansehen",
+        "stellaSkills": "In stella enthalten",
+        "testNone": "Noch nicht an einer abgeschlossenen Akte erprobt",
+        "testNoneBody": "Sie sehen, welche Punkte er findet, verglichen mit dem Ausgang der Akte.",
+        "testScore": "Mit Ihrem Skill {found, number} von {total, number} Punkten in einer abgeschlossenen Akte",
+        "testWithout": "Vorher {found, number} von {total, number}.",
+        "text": "Text lesen oder ändern",
+        "tryIt": "Ausprobieren",
+        "usage": "In den letzten {days, number} Tagen von {people, plural, one {# Person} other {# Personen}} {times, plural, one {einmal} other {#-mal}} genutzt.",
+        "usageNone": "In den letzten {days, number} Tagen hat ihn niemand genutzt."
+      },
       "packageUnavailable": "Änderungen an Skill-Dateien lassen sich noch nicht als Vorschlag senden.",
       "pdfPreviewSoon": "Die PDF-Vorschau wird verfügbar sein, sobald binäre Skill-Ressourcen unterstützt werden.",
       "publishing": {
@@ -1259,6 +1360,25 @@
       "selectFiles": "Dateien auswählen",
       "selectSkillToImport": "Wählen Sie mindestens einen Skill aus.",
       "selectionLimit": "Wählen Sie höchstens {count, plural, one {# Skill} other {# Skills}} gleichzeitig aus.",
+      "settingsPage": {
+        "auto": "Wenn er nach Ansicht von stella passt",
+        "command": "Chatbefehl",
+        "downloadBody": "Der Skill mit allen Dateien.",
+        "icon": "Symbol",
+        "manual": "Nur wenn ich ihn auswähle",
+        "off": "Ausgeschaltet",
+        "offBody": "Er kann im Chat nicht genutzt werden.",
+        "on": "Eingeschaltet",
+        "onBody": "Er kann im Chat genutzt werden.",
+        "switchOff": "Ausschalten",
+        "switchOn": "Einschalten",
+        "who": "Wer ihn nutzen darf",
+        "whoClient": "Alle mit Zugang zu einer Akte dieses Klienten",
+        "whoFixed": "Das lässt sich noch nicht ändern.",
+        "whoMatter": "Alle mit Zugang zu dieser Akte",
+        "whoPrivate": "Nur ich",
+        "whoTeam": "Die ganze Kanzlei"
+      },
       "skippedFiles": "{count, plural, one {# Datei wurde nicht importiert} other {# Dateien wurden nicht importiert}}",
       "skippedReasonNotUtf8Text": "Kein UTF-8-Text",
       "skippedReasonOutsideSkillFolder": "Außerhalb des Skill-Ordners",
@@ -1654,9 +1774,6 @@
       "tools": {
         "description": "Skills, Integrationen und stets verfügbare Tools, die die KI im Chat nutzen kann",
         "title": "Tools"
-      },
-      "workflows": {
-        "description": "Automatisieren Sie die Dokumentenarbeit mit wiederverwendbaren, mehrstufigen Workflows."
       }
     },
     "skills": {
@@ -1701,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Verlauf löschen",
     "clearRecentConfirmation": "Alle Ihre letzten Suchanfragen, Entscheidungen und Rechtsvorschriften in dieser Organisation löschen? Dies kann nicht rückgängig gemacht werden.",
+    "courtsIn": "Gerichte ({country})",
+    "decisionsByYear": "Verfügbare Entscheidungen nach Jahr",
+    "findCourt": "Gericht suchen",
     "importFailed": "Der lokale Verlauf konnte nicht importiert werden. Er ist weiterhin auf diesem Gerät gespeichert.",
     "inForceFrom": "In Kraft ab {date}",
+    "newAndChangedLaws": "Neue und geänderte Gesetze",
+    "newFromHighestCourts": "Neues von den höchsten Gerichten",
     "noRecent": "Noch keine kürzlichen Aktivitäten",
-    "prompt": "Wonach suchen Sie?",
     "recent": "Zuletzt verwendet",
     "recentCasesFilter": "Entscheidungen",
     "recentLoadFailed": "Die letzten Aktivitäten konnten nicht geladen werden.",
@@ -1712,7 +1833,6 @@
     "recentUpdateFailed": "Die letzten Aktivitäten konnten nicht aktualisiert werden.",
     "searchLabel": "Rechtsdatenbank durchsuchen",
     "searchPlaceholder": "Aktenzeichen, Gesetzesnummer, ECLI oder Stichwörter",
-    "signals": "Signale",
     "topCourts": "Von den Höchstgerichten"
   },
   "legalReader": {
@@ -2004,6 +2124,7 @@
     "showFullProvision": "Ganze Vorschrift anzeigen",
     "showInText": "Im Text anzeigen",
     "sortNeedsYear": "Wählen Sie in den Filtern ein Jahr, um nach dieser Spalte zu sortieren.",
+    "statedUntil": "angegeben bis {date}",
     "statedWindow": "Vom Herausgeber angegebene Daten: {range}",
     "status": {
       "current": "In Kraft",
@@ -2042,6 +2163,7 @@
     "versionChangesNone": "Wortlaut unverändert",
     "versionChangesRemoved": "{count, plural, one {# Vorschrift gestrichen} other {# Vorschriften gestrichen}}",
     "versionChangesWords": "{inserted, plural, one {# Wort eingefügt} other {# Wörter eingefügt}}, {deleted, plural, one {# Wort gestrichen} other {# Wörter gestrichen}}",
+    "wordingStatedUntil": "ab {from}, angegeben bis {date}",
     "wordingVersionUnknown": "Datum der Wortlautversion nicht verfügbar"
   }
 }

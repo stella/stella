@@ -37,6 +37,23 @@ test("slug spelling preserves identity and trims only outer whitespace", () => {
   );
 });
 
+test("the note shows where a long spelling differs", () => {
+  // The quoted slug fills the 80 characters a note quotes from its start.
+  const fits = "a".repeat(78);
+  expect(normalizeSlug(`${fits} `)).toEqual({
+    ok: true,
+    value: fits,
+    note: `Read "${fits} … as "${fits}".`,
+  });
+  const long = "a".repeat(100);
+  expect(normalizeSlug(`${long} `)).toEqual({
+    ok: true,
+    value: long,
+    note: `Read …${"a".repeat(40)} " as …${"a".repeat(40)}".`,
+  });
+  expect(normalizeSlug(long)).toEqual({ ok: true, value: long });
+});
+
 test("slug normalization refuses changes to token identity", () => {
   assertProperty(
     "slug normalization refuses changes to token identity",

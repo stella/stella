@@ -1,7 +1,12 @@
 {
   "id": "inbox-marks",
   "owner": "jan-kubica",
-  "reason": "No screen sends these writes yet; the journey comes with the list. The inbox.later, inbox.passed-on and inbox.seen workflow tests cover them.",
+  "reason": "No screen sends these writes yet; the journey comes with the list. The inbox.later, inbox.passed-on, inbox.seen and signals.reopenings workflow tests cover them.",
   "expiresAt": "2027-01-20T00:00:00.000Z",
-  "covers": ["write:inbox.later", "write:inbox.passed-on", "write:inbox.seen"]
+  "covers": [
+    "write:inbox.later",
+    "write:inbox.passed-on",
+    "write:inbox.seen",
+    "write:signals.reopenings"
+  ]
 }

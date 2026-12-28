@@ -9,10 +9,10 @@ import {
   AccordionPanel,
   AccordionTrigger,
 } from "@stll/ui/accordion";
-import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
 
+import { MessagePageFace } from "@/components/message-page-face.pending";
 import { StandsAloneContext } from "@/components/page-main";
 import { StellaWordmark } from "@/components/stella-wordmark";
 
@@ -21,7 +21,7 @@ type MessagePageProps = {
   title: string;
   description: ReactNode;
   /** The way on: the main button first, a quieter one after it. */
-  actions: ReactNode;
+  actions?: ReactNode;
   /** What only support needs. It opens downwards, under everything else. */
   details?: ReactNode;
   className?: string | undefined;
@@ -31,12 +31,7 @@ type MessagePageProps = {
   headingRef?: Ref<HTMLHeadingElement>;
 };
 
-/**
- * What stands in place of a page that cannot be shown: one fact, one line and
- * the way on, a little above the middle. The room above and below keeps its
- * share, so opening the details moves nothing over them. The logo shows only
- * where no frame around the page has one.
- */
+/** What stands in place of a page that cannot be shown. */
 export const MessagePage = ({
   title,
   description,
@@ -50,51 +45,22 @@ export const MessagePage = ({
   const standsAlone = use(StandsAloneContext);
   return (
     <ScrollArea axis="vertical" className={cn("flex-1", className)}>
-      <div
-        className="relative flex min-h-full flex-col px-6 sm:px-10"
-        data-slot="message-page"
-      >
-        {standsAlone && (
-          <div className="absolute start-6 top-0 flex h-20 items-center sm:start-10">
-            <StellaWordmark className="h-5 w-auto" />
-          </div>
-        )}
-        <div
-          className={cn(
-            "shrink-0 grow-[4] basis-0",
-            standsAlone ? "min-h-20" : "min-h-6",
-          )}
-        />
-        <section
-          aria-labelledby={headingId}
-          className="mx-auto flex w-full max-w-md shrink-0 flex-col items-center text-center"
-          role={role}
-        >
-          <Heading
-            id={headingId}
-            level={1}
-            ref={headingRef}
-            tabIndex={headingRef === undefined ? undefined : -1}
-            variant="display"
-          >
-            {title}
-          </Heading>
-          <p className="text-muted-foreground mt-2 text-sm leading-relaxed text-balance">
-            {description}
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-            {actions}
-          </div>
-        </section>
-        <div
-          className={cn(
-            "shrink-0 grow-[5] basis-0",
-            details === undefined ? "min-h-6" : "min-h-40",
-          )}
-        >
-          {details !== undefined && <MessageDetails>{details}</MessageDetails>}
-        </div>
-      </div>
+      <MessagePageFace
+        actions={actions}
+        description={description}
+        details={
+          details === undefined ? undefined : (
+            <MessageDetails>{details}</MessageDetails>
+          )
+        }
+        headingId={headingId}
+        headingRef={headingRef}
+        logo={
+          standsAlone ? <StellaWordmark className="h-5 w-auto" /> : undefined
+        }
+        role={role}
+        title={title}
+      />
     </ScrollArea>
   );
 };

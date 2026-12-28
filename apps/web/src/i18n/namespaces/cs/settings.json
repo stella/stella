@@ -67,7 +67,7 @@
     "changeInSettings": "Přihlaste se do aplikace stella a změňte nastavení e-mailů.",
     "confirmAction": "Vypnout tyto e-maily",
     "confirmAllAction": "Vypnout všechny e-maily",
-    "confirmBody": "Vypněte e-maily pro tento druh oznámení, nebo všechny e-maily s oznámeními od aplikace stella. Znovu je můžete zapnout v nastavení.",
+    "confirmBody": "E-maily pro tento druh oznámení přestanou chodit. Znovu je můžete zapnout v nastavení.",
     "confirmTitle": "Přestat posílat tyto e-maily?",
     "doneAllBody": "Už vám nebudou chodit e-maily s oznámeními od aplikace stella. Znovu je můžete zapnout v nastavení.",
     "doneKindBody": "Už vám nebudou chodit e-maily pro: {kind}. Znovu je můžete zapnout v nastavení aplikace stella.",
@@ -90,13 +90,14 @@
       "chatComment": "<bdi>{actorName}</bdi>: nový komentář v chatu",
       "chatShared": "<bdi>{actorName}</bdi>: sdílení chatu s vámi",
       "comment": "<bdi>{actorName}</bdi>: nový komentář k úkolu",
-      "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",
-      "flowRunCompleted": "Pracovní postup <bdi>{flowName}</bdi> byl dokončen",
-      "flowRunFailed": "Pracovní postup <bdi>{flowName}</bdi> selhal",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: předaná položka pro vás",
       "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
       "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
       "reportExportFailed": "Export vaší zprávy se nezdařil",
       "reportExportSucceeded": "Vaše zpráva je připravena",
+      "requestAccepted": "<bdi>{actorName}</bdi>: vaše žádost byla přijata",
+      "requestDeclined": "<bdi>{actorName}</bdi>: vaše žádost byla zamítnuta",
+      "requestReopened": "<bdi>{actorName}</bdi>: vaše žádost byla znovu otevřena",
       "taskAssigned": "<bdi>{actorName}</bdi>: nový úkol pro vás"
     },
     "loadOlder": "Načíst starší",
@@ -129,17 +130,9 @@
           "description": "Když někdo okomentuje váš úkol nebo úkol, který jste komentovali.",
           "title": "Komentáře k úkolům"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Když workflow čeká na vaše schválení.",
-          "title": "Schvalování"
-        },
-        "flowRunCompleted": {
-          "description": "Když workflow, které jste spustili, skončí.",
-          "title": "Dokončená workflow"
-        },
-        "flowRunFailed": {
-          "description": "Když workflow, které jste spustili, selže.",
-          "title": "Neúspěšná workflow"
+        "inboxItemPassedOn": {
+          "description": "Když vám někdo předá položku.",
+          "title": "Položky předané vám"
         },
         "localRunLimitReset": {
           "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
@@ -156,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Když je export reportu, který jste spustili, připravený.",
           "title": "Hotové exporty reportů"
+        },
+        "requestAccepted": {
+          "description": "Když někdo přijme vaši žádost.",
+          "title": "Přijaté žádosti"
+        },
+        "requestDeclined": {
+          "description": "Když někdo zamítne vaši žádost.",
+          "title": "Zamítnuté žádosti"
+        },
+        "requestReopened": {
+          "description": "Když někdo znovu otevře vaši žádost.",
+          "title": "Znovu otevřené žádosti"
         },
         "taskAssigned": {
           "description": "Když vám někdo přidělí úkol.",
@@ -472,7 +477,7 @@
       "confirmDelete": "Potvrdit smazání účtu",
       "dangerZone": "Nebezpečná zóna",
       "deleteAccount": "Smazat účet",
-      "deleteAccountConfirmDescription": "Opravdu chcete smazat svůj účet? O přístup přijdete natrvalo.",
+      "deleteAccountConfirmDescription": "Přístup ztratíte natrvalo. Smažou se i neuložené změny dokumentů, pokud se na ně nevztahuje právní pozastavení. Nejdřív si stáhněte, co si chcete ponechat.",
       "deleteAccountConfirmationLabel": "Pro pokračování opište tuto frázi",
       "deleteAccountConfirmationPhrase": "Smazání je nezvratný krok.",
       "deleteAccountOtpDescription": "Na váš e-mail jsme odeslali 6místný ověřovací kód. Pro potvrzení smazání jej zadejte níže.",
@@ -677,7 +682,7 @@
       "integrationsOverLimit": "Je připojeno příliš mnoho služeb. AI používá nástroje jen prvních {max}; odpojte službu, kterou nepotřebujete, a uvolněte místo jiné.",
       "integrationsTitle": "Připojené služby",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
-      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté.",
+      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté. Přesnost není stoprocentní.",
       "mcpFullNote": "Plný přístup k vašim spisům a dokumentům.",
       "mcpLawLabel": "Koncový bod právního korpusu",
       "mcpLawShortNote": "Jen veřejná judikatura a legislativa, bez dat ze spisů.",
@@ -716,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "Všichni členové",
       "aiClientsAllMembersHint": "Členové, kterým to povolíte ve sloupci AI asistenti v tabulce výše, si připojení ponechají, až přístup omezíte.",
+      "aiClientsAllMembersMenuHint": "V nabídce … u člena výše vyberte „Může připojit AI asistenty“. Vybraným členům zůstanou připojení i po omezení přístupu.",
       "aiClientsAllowedMembers": "Jen členové, kterým to povolíte",
       "aiClientsAllowedMembersHint": "Členům to povolíte ve sloupci AI asistenti v tabulce výše. Členové bez povolení přijdou o AI asistenty, které připojili.",
+      "aiClientsAllowedMembersMenuHint": "V nabídce … u člena výše vyberte „Může připojit AI asistenty“. Zrušením zaškrtnutí odpojíte asistenty daného člena.",
+      "aiClientsCanConnect": "Může připojit AI asistenty",
       "aiClientsDisconnected": "{count, plural, one {Odpojeno # připojení AI asistenta.} few {Odpojena # připojení AI asistentů.} many {Odpojeno # připojení AI asistentů.} other {Odpojeno # připojení AI asistentů.}}",
       "aiClientsLimitConfirm": "Omezit přístup",
       "aiClientsLimitDescription": "{count, plural, =0 {Žádný člen nepřijde o připojení AI asistenta.} one {# člen bez povolení přijde o AI asistenty, které připojil.} few {# členové bez povolení přijdou o AI asistenty, které připojili.} many {# člena bez povolení přijde o AI asistenty, které připojil.} other {# členů bez povolení přijde o AI asistenty, které připojili.}} Noví členové povolení nemají, dokud jim ho nedáte.",

@@ -135,7 +135,10 @@
     "customize": "Personnaliser",
     "date": "Date",
     "datePicker": {
+      "hint": "Par exemple 3/4 ou demain",
+      "invalid": "Saisissez une date valide.",
       "label": "Sélecteur de date",
+      "monthLimit": "En {year}, le mois de {month} compte {days} jours.",
       "nextDecade": "Décennie suivante",
       "nextMonth": "Mois suivant",
       "nextYear": "Année suivante",
@@ -271,13 +274,6 @@
           "hourly": "Le client paie <amount></amount> par heure de travail.",
           "parties": "Le présent contrat est conclu avec <client></client>.",
           "title": "Contrat de prestation de services"
-        },
-        "workflows": {
-          "approve": "Approuver",
-          "compare": "3 clauses s’écartent de votre standard",
-          "read": "Accord de confidentialité lu",
-          "saved": "Enregistré dans le dossier",
-          "yourTurn": "Votre approbation"
         }
       }
     },
@@ -391,6 +387,7 @@
       "title": "Papier à en-tête de l’organisation",
       "use": "Utiliser le papier à en-tête de l’organisation"
     },
+    "listTruncated": "Seuls les {count} premiers éléments sont affichés.",
     "loadFailed": "Échec du chargement.",
     "loadMore": "Charger plus",
     "loading": "Chargement",
@@ -588,7 +585,6 @@
     "website": "Site web",
     "whenToUse": "Quand utiliser",
     "workflow": "Flux de travail",
-    "workflows": "Flux de travail",
     "you": "Vous",
     "zoomIn": "Zoom avant",
     "zoomOut": "Zoom arrière"
@@ -684,7 +680,6 @@
       "encryptedContent": "Le contenu d’un document chiffré ne peut pas être extrait. Retirez le mot de passe du fichier et réessayez.",
       "filePropertyTypeImmutable": "Le type d’une propriété de fichier ne peut pas être modifié. Conservez le type actuel ; créez une propriété personnalisée pour les autres valeurs.",
       "fileSecurityRejected": "Le fichier a été refusé par un contrôle de sécurité. Retirez le contenu signalé et téléversez une copie nettoyée.",
-      "flowReviewStepChanged": "Cette étape de revue n’est plus ouverte. Consultez l’étape actuelle du flux de travail avant de décider.",
       "forbidden": "Vous n’avez pas l’autorisation d’effectuer cette action.",
       "hostedCheckoutOpen": "Un paiement est déjà en cours pour cette organisation. Finalisez-le ou lancez-en un nouveau après son expiration.",
       "hostedSubscriptionLive": "Cette organisation a déjà un abonnement. Modifiez-le dans « Gérer l’utilisation hébergée ».",
@@ -778,6 +773,8 @@
       "sharepointSyncUnavailable": "La mise à jour automatique des fichiers depuis SharePoint et OneDrive n’est pas disponible.",
       "sharepointThrottled": "Microsoft limite les requêtes. Réessayez dans quelques instants.",
       "sharepointWriteNotGranted": "L’enregistrement dans SharePoint et OneDrive n’est pas autorisé pour votre compte Microsoft ou votre organisation.",
+      "signalDeadlineDateFixed": "Utilisez la date d’échéance proposée.",
+      "signalDueDateNotApplicable": "Retirez la date d’échéance. Cette action ne crée ni tâche ni échéance.",
       "skillFromChatAnonymizedThread": "Il n'est pas encore possible de créer une compétence à partir d'une conversation anonymisée.",
       "skillFromChatEmptyThread": "Cette conversation ne contient encore rien à partir de quoi créer une compétence.",
       "skillFromChatLocalRunThread": "Cette conversation s'exécute sur votre ordinateur : aucune compétence n'en est créée dans le cloud.",
@@ -789,18 +786,24 @@
       "ssoAlreadyReviewed": "Cette demande a déjà été approuvée ou refusée.",
       "ssoDomainAlreadyExists": "Ce domaine est déjà ajouté.",
       "ssoDomainDnsFailed": "La requête DNS a échoué. Réessayez dans quelques minutes.",
+      "ssoDomainLimitReached": "La limite de domaines est atteinte. Supprimez d’abord un domaine que vous n’utilisez plus.",
       "ssoDomainVerifiedElsewhere": "Une autre organisation a déjà vérifié ce domaine.",
       "ssoInvalidConfig": "Les paramètres de connexion ne sont pas valides. Vérifiez les valeurs de votre fournisseur d’identité.",
       "ssoInvalidUrl": "Saisissez une adresse https valide.",
       "ssoLastProviderWhileRequired": "C’est le dernier fournisseur d’identité alors que le SSO est obligatoire. Rendez d’abord le SSO facultatif.",
+      "ssoMemberLimitReached": "Votre organisation compte déjà le nombre maximal de membres. Retirez quelqu’un pour approuver une autre personne.",
       "ssoMembersNotSignedIn": "Certains membres ne se sont pas encore connectés via le SSO. Chacun doit se connecter une fois via le SSO avant qu’il puisse être exigé.",
       "ssoOidcInvalidDocument": "L’adresse n’a pas renvoyé de configuration OpenID Connect valide.",
       "ssoOidcIssuerMismatch": "L’émetteur indiqué dans la configuration du fournisseur ne correspond pas à l’adresse saisie.",
       "ssoOidcUnsupportedIssuer": "Ce fournisseur d’identité n’est pas pris en charge.",
+      "ssoProviderInUseWhileRequired": "Certains membres ne peuvent se connecter que par ce fournisseur et le SSO est obligatoire. Rendez d’abord le SSO facultatif.",
+      "ssoProviderLimitReached": "La limite de fournisseurs d’identité est atteinte. Supprimez d’abord un fournisseur que vous n’utilisez plus.",
       "ssoProviderRequired": "Connectez un fournisseur d’identité avant d’exiger le SSO.",
       "ssoProviderUnreachable": "Le fournisseur d’identité est injoignable. Réessayez dans un instant.",
+      "ssoRequestProviderRemoved": "Le fournisseur d’identité utilisé par cette personne pour se connecter a été supprimé. Refusez la demande et envoyez-lui plutôt une invitation.",
       "ssoSamlMetadataInvalidDocument": "Le fichier ou l’adresse ne contient pas de métadonnées SAML valides.",
       "ssoSeatLimitReached": "La limite de sièges est atteinte. Augmentez-la pour approuver d’autres personnes.",
+      "ssoSignInMethodRequired": "Votre organisation exige le SSO et c’est votre seul moyen de vous y connecter. Demandez d’abord à un administrateur de rendre le SSO facultatif.",
       "usageLimitExceeded": "Limite d’utilisation atteinte.",
       "validationInvalid": "Un champ contient une valeur qui ne peut pas être enregistrée.",
       "validationRequired": "Un champ obligatoire est vide.",
@@ -884,10 +887,11 @@
     "starts_with": "commence par"
   },
   "guidance": {
-    "notCaseLaw": "Lignes directrices émises par un régulateur. Il ne s’agit pas d’une décision de justice.",
+    "notCaseLaw": "Orientations réglementaires et non décision de justice",
     "openAtPublisher": "Ouvrir chez l’éditeur",
     "source": "Source : {attribution}",
-    "textUnavailable": "Le texte de ce document n’est pas disponible ici. Consultez-le chez l’éditeur."
+    "textUnavailable": "Le texte de ce document n’est pas disponible ici. Consultez-le chez l’éditeur.",
+    "title": "Orientations"
   },
   "navigation": {
     "chat": "Conversation",
@@ -997,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Saisissez le nom de votre organisation et une adresse e-mail de contact. Ces informations seront enregistrées de manière sécurisée pour toute votre organisation.",
     "registryDetails": {
       "actingClause": "Pouvoir de représentation",
+      "companiesHouseStatus": {
+        "administration": "Sous administration judiciaire",
+        "closed": "Fermée",
+        "convertedClosed": "Transformée ou fermée",
+        "dissolved": "Dissoute",
+        "insolvencyProceedings": "En procédure d’insolvabilité",
+        "liquidation": "En liquidation",
+        "receivership": "Sous séquestre",
+        "registered": "Immatriculée",
+        "removed": "Radiée du registre",
+        "unknown": "Statut inconnu",
+        "voluntaryArrangement": "Accord volontaire"
+      },
+      "companyDetails": "Informations sur la société",
+      "copyWording": "Copier le texte",
       "courtFile": "Numéro de dossier",
       "dissolved": "Dissolution",
+      "editFormat": "Modifier le format",
       "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles",
       "entered": "Immatriculation",
       "established": "Constitution",

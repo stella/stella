@@ -41,9 +41,9 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { Menu, MenuPopup } = await import("@stll/ui/menu");
 const { Button } = await import("@stll/ui/button");
 const { RowFeatureMenuActions, RowOcrMenuActions, SelectionChatButton } =
-  await import("@/components/workspaces/row-actions");
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/row-actions");
 const { TranslateDocumentDialog } =
-  await import("@/components/translate-document-dialog");
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog");
 const router = await import("@tanstack/react-router");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { toSafeId } = await import("@/lib/safe-id");

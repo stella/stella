@@ -7,11 +7,6 @@ import { workObligationRealtimeUpdates } from "@/api/handlers/realtime-resource-
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import {
-  decideGateForTask,
-  gateDecisionForTransition,
-  reviewGateForTask,
-} from "@/api/lib/flows/review-gate-task";
 import { lockWorkObligation } from "@/api/lib/work-obligations/lock-work-obligation";
 import { settleWorkObligation } from "@/api/lib/work-obligations/settle-work-obligation";
 import {
@@ -33,7 +28,7 @@ const transitionWorkObligation = createSafeHandler(
     effect: "write",
     contract: "patch",
     description:
-      "Complete, cancel, or reopen governed work while preserving its lifecycle history. Completing or cancelling the task a workflow review gate raised approves or rejects that gate.",
+      "Complete, cancel, or reopen governed work while preserving its lifecycle history.",
     permissions: { entity: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     realtime: workObligationRealtimeUpdates,
@@ -56,14 +51,6 @@ const transitionWorkObligation = createSafeHandler(
     const reason = body.reason?.trim() || undefined;
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        if (
-          await reviewGateForTask(tx, {
-            workspaceId,
-            taskEntityId: params.entityId,
-          })
-        ) {
-          return { status: "flow_review" as const };
-        }
         const existing = await lockWorkObligation(tx, {
           entityId: params.entityId,
           workspaceId,
@@ -104,8 +91,6 @@ const transitionWorkObligation = createSafeHandler(
     switch (result.status) {
       case "transitioned":
         return Result.ok({ success: true });
-      case "flow_review":
-        break;
       case "not_found":
         return Result.err(
           new HandlerError({
@@ -139,31 +124,6 @@ const transitionWorkObligation = createSafeHandler(
         return panic(`Unhandled result: ${String(result)}`);
       }
     }
-
-    // The task belongs to a workflow review gate: the decision is the gate's,
-    // and the run settles the task itself once it is recorded.
-    const decision = gateDecisionForTransition(body.action);
-    if (decision === null) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          message:
-            "A workflow review cannot be reopened; start the workflow again instead",
-        }),
-      );
-    }
-    yield* Result.await(
-      decideGateForTask({
-        safeDb,
-        workspaceId,
-        taskEntityId: params.entityId,
-        userId: user.id,
-        decision,
-        note: reason ?? null,
-        recordAuditEvent,
-      }),
-    );
-    return Result.ok({ success: true });
   },
 );
 

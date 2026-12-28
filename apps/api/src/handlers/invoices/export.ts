@@ -109,6 +109,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       const file = yield* Result.await(
         buildInvoiceExportFile({
           format: body.format,
+          ledger: loaded.ledger,
           records,
           lang: extractLangFromRequest(request) === "cs" ? "cs" : "en",
           packageId: `stella-${Bun.randomUUIDv7()}`,

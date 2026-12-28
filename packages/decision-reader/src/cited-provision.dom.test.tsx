@@ -1,12 +1,12 @@
-import { act } from "react";
 import type { ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
 import type { PublicCountry } from "@stll/api-contract/public-country-capability";
+import { composeCourtListenerText } from "@stll/case-law-parsers/courtlistener/compose";
+import { opinionRow } from "@stll/case-law-parsers/courtlistener/opinion-row.fixtures";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { section72aSubsection1Blocks } from "@stll/legal-ast/fixtures/cz-141-1961-section-72a";
 import { section128Subsection2Blocks } from "@stll/legal-ast/fixtures/sk-300-2005-section-128";
@@ -17,15 +17,21 @@ import {
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
 
-import { fakeReaderAdapters } from "../tests/reader-adapters";
-import { CitedProvisionExpansion, CitedProvisionPeek } from "./cited-provision";
-import { BlockRenderer } from "./document-ast-text";
-import { DecisionReaderProvider } from "./reader-adapters";
 import type {
   CitedProvisionTarget,
   ProvisionPreviewData,
 } from "./reader-types";
-import { SourceLinkPolicyProvider } from "./source-link-policy";
+// The portal needs the DOM before React and the tooltip load.
+GlobalRegistrator.register();
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { fakeReaderAdapters } = await import("../tests/reader-adapters");
+const { CitedProvisionExpansion, CitedProvisionPeek } =
+  await import("./cited-provision");
+const { BlockRenderer } = await import("./document-ast-text");
+const { DecisionReaderProvider } = await import("./reader-adapters");
+const { SourceLinkPolicyProvider } = await import("./source-link-policy");
 
 const CZECH_JURISDICTION = "CZE" satisfies PublicCountry;
 const SLOVAK_JURISDICTION = "SVK" satisfies PublicCountry;
@@ -38,6 +44,7 @@ const citation = {
     slug: null,
     versionValidFrom: "2026-01-01",
   },
+  windowEnd: { type: "open" },
   payload: {
     anchorId: "par_72a",
     documentId: "act",
@@ -73,6 +80,7 @@ const slovakCitation = {
     slug: null,
     versionValidFrom: "2026-08-18",
   },
+  windowEnd: { type: "open" },
   payload: {
     anchorId: "paragraf-128",
     documentId: "sk-act",
@@ -184,24 +192,66 @@ const expectOneStructuredQuote = (surface: Element) => {
   return paragraphs;
 };
 
-describe("a cited provision's wording", () => {
-  // Scoped to this block: the shared fixture module brings its own tests,
-  // which register the DOM themselves.
-  let previousActEnvironment: unknown;
-
-  beforeAll(() => {
-    GlobalRegistrator.register();
-    previousActEnvironment = Reflect.get(
-      globalThis,
-      "IS_REACT_ACT_ENVIRONMENT",
-    );
-    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-  });
-
+describe("decision text and cited provisions", () => {
   afterAll(async () => {
-    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
     await GlobalRegistrator.unregister();
   });
+  test("a column note previews, opens and returns to its call", async () => {
+    const body =
+      "The carrier delivered the timber to the wharf on the third day, and the consignee signed for it without protest.";
+    const note =
+      "The bill was amended twice before trial. Neither amendment changes the agreed price of the timber.";
+    const result = composeCourtListenerText([
+      {
+        type: "020lead",
+        row: opinionRow(
+          {
+            xml_harvard: `<opinion><p>${body}</p></opinion>`,
+            html_columbia: `<p>${body}<a href="#fn1">1</a></p><div class="footnote" id="fn1"><p>${note}</p></div>`,
+          },
+          "123",
+        ),
+      },
+    ]);
+    const edition = result.status === "parsed" && result.furtherEditions?.at(0);
+    if (!edition) {
+      panic("Missing printing");
+    }
+    const reader = await mount(
+      <article>
+        {edition.blocks.map((block) => (
+          <BlockRenderer
+            key={block.id}
+            variant="case-law"
+            block={block}
+            activeMatchIndex={-1}
+            rangesByPieceId={{}}
+            noteBackJumpTo={block.anchorId}
+          />
+        ))}
+      </article>,
+    );
+    const call =
+      reader.querySelector<HTMLAnchorElement>("a.reader-note-ref") ??
+      panic("Missing call");
+    const target =
+      document.querySelector(`[id="${call.hash.slice(1)}"]`) ??
+      panic("Missing note");
+    expect(edition.sourceRowId).toBe("123-html-columbia");
+    await act(async () => call.focus());
+    expect(
+      document.querySelector('[data-slot="tooltip-popup"]')?.textContent,
+    ).toContain(note);
+    await act(async () => call.click());
+    expect(document.activeElement === target).toBe(true);
+    const back =
+      target.querySelector<HTMLButtonElement>(".reader-note-back button") ??
+      panic("Missing return");
+    await act(async () => back.click());
+    expect(document.activeElement === call).toBe(true);
+  });
+
   test("missing words are named in the quoted wording, and never by a link to the decision's publisher", async () => {
     const before = "The fee is ";
     const container = await mount(
@@ -305,6 +355,45 @@ describe("a cited provision's wording", () => {
       );
     });
   }
+
+  test("the cited act and its printed wording each name the same stated limit", async () => {
+    const target = {
+      ...citation,
+      windowEnd: { type: "stated-until", on: "2027-01-01" },
+    } satisfies CitedProvisionTarget;
+    const preview = {
+      ...wording,
+      wordingOnDay: {
+        status: "undetermined",
+        reason: "wording_date_unknown",
+        printed: [
+          {
+            anchorId: wording.anchorId,
+            type: "from",
+            date: "2026-03-01",
+            blockId: wording.blocks[0].id,
+          },
+        ],
+      },
+    } satisfies ProvisionPreviewData;
+    const container = await mount(
+      <CitedProvisionExpansion
+        citations={[target]}
+        full={{ isPending: false, whole: null }}
+        onToggleFull={() => undefined}
+        showsFull={false}
+        wordings={[{ target, wording: preview }]}
+      />,
+    );
+    const card = await openCard(container);
+    expect(card.textContent).toContain(
+      "from 2026-01-01, stated until 2027-01-01",
+    );
+    expect(wordingOf(card).textContent).toContain(
+      "from 2026-03-01, stated until 2027-01-01",
+    );
+    expect(card.textContent).not.toContain("in force since");
+  });
 
   test("the hover preview quotes a paragraph and its letters as one unit", async () => {
     const container = await mount(

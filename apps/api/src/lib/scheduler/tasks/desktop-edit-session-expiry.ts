@@ -3,6 +3,7 @@ import { and, asc, eq, gt, inArray, isNull, lt, not, sql } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { desktopEditSessions, workspaces } from "@/api/db/schema";
 import { finalizeExpiredDocxDraft } from "@/api/handlers/entities/finalize-desktop-edit-session";
 import { isHttpStatusResponse } from "@/api/http/status";
@@ -71,7 +72,7 @@ export const expireDesktopEditSessions = async (
       .from(desktopEditSessions)
       .where(
         and(
-          eq(desktopEditSessions.status, "expired"),
+          lifecycleIs(desktopEditSessions.status, "expired"),
           isNull(desktopEditSessions.expiryNotificationPublishedAt),
         ),
       )
@@ -109,7 +110,7 @@ export const expireDesktopEditSessions = async (
       .innerJoin(workspaces, eq(workspaces.id, desktopEditSessions.workspaceId))
       .where(
         and(
-          eq(desktopEditSessions.status, "open"),
+          lifecycleIs(desktopEditSessions.status, "open"),
           lt(desktopEditSessions.tokenExpiresAt, now),
           after === undefined ? undefined : gt(desktopEditSessions.id, after),
         ),
@@ -173,7 +174,7 @@ export const expireDesktopEditSessions = async (
         .where(
           and(
             inArray(desktopEditSessions.id, batchIds),
-            eq(desktopEditSessions.status, "open"),
+            lifecycleIs(desktopEditSessions.status, "open"),
             // Re-check expiry inside the UPDATE: a checkpoint or resume can
             // extend tokenExpiresAt between the SELECT and here, renewing the
             // session. Without this guard we would expire a freshly-renewed
@@ -302,7 +303,7 @@ const publishAndMarkExpiryNotifications = async (
           desktopEditSessions.id,
           sessions.map((session) => session.id),
         ),
-        eq(desktopEditSessions.status, "expired"),
+        lifecycleIs(desktopEditSessions.status, "expired"),
         isNull(desktopEditSessions.expiryNotificationPublishedAt),
       ),
     );

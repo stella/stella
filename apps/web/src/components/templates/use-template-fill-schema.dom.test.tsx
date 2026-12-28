@@ -683,3 +683,69 @@ test("a template form closes its own validation notice on valid submit without c
     queryClient.clear();
   }
 });
+
+test("a date draft blocks both the download menu and moving a template to a matter", async () => {
+  submittedFills.length = 0;
+  using downloads = observeDownloads();
+  filledDocument = await downloadDocxFixture("2026-02-28");
+  const { view, queryClient } = renderFillPage(
+    <TemplateForm
+      conditions={[]}
+      fields={[
+        {
+          path: "start",
+          kind: "string",
+          inputType: "date",
+          label: "Start date",
+          required: true,
+          count: 1,
+        },
+      ]}
+      initialValues={{ start: "2026-02-03" }}
+      fileName="Restored_Contract.docx"
+      structureErrors={[]}
+      templateId={TEMPLATE_ID}
+      saveTarget={{ kind: "chooseMatter", onCreated: () => undefined }}
+      onBack={() => undefined}
+      onDone={() => undefined}
+    />,
+  );
+  try {
+    const input = await view.findByRole("textbox", { name: /^Start date/u });
+    const download = async () => {
+      fireEvent.click(
+        await view.findByRole("button", { name: messages.common.download }),
+      );
+      fireEvent.click(
+        await view.findByRole("menuitem", {
+          name: messages.templates.downloadDocx,
+        }),
+      );
+      await waitFor(() => expect(view.queryByRole("menu") === null).toBe(true));
+    };
+    fireEvent.change(input, { target: { value: "2026-02-31" } });
+    fireEvent.blur(input);
+    await download();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.click(
+      view.getByRole("button", { name: messages.templates.moveToMatter }),
+    );
+    expect(
+      view.queryByRole("dialog", { name: messages.templates.moveToMatter }),
+    ).toBeNull();
+    expect(submittedFills).toEqual([]);
+    expect(downloads.clicks).toEqual([]);
+    fireEvent.change(input, { target: { value: "2026-02-28" } });
+    fireEvent.blur(input);
+    await download();
+    await waitFor(() => expect(downloads.clicks).toHaveLength(1));
+    expect(submittedFills).toEqual([
+      expect.objectContaining({ values: { start: "2026-02-28" } }),
+    ]);
+  } finally {
+    view.unmount();
+    queryClient.clear();
+    filledDocument = undefined;
+    submittedFills.length = 0;
+  }
+});

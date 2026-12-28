@@ -242,117 +242,117 @@ file_chat_threads.created_at                                timestamptz         
 file_chat_threads.updated_at                                timestamptz         default,not null  chat.ts:1453
 ```
 
-## template_chat_threads · `templateChatThreads` · chat.ts:1524 · rls
+## template_chat_threads · `templateChatThreads` · chat.ts:1525 · rls
 
 Per-user mapping of an org-scoped template to its latest chat thread, so reopening a template in the Template Studio resumes the conversation.
 
 ```text
-template_chat_threads.id               pUuid               pk,not null       chat.ts:1527
-template_chat_threads.organization_id  safeOrganizationId  fk,not null       chat.ts:1528
-template_chat_threads.user_id          text                fk,not null       chat.ts:1531
-template_chat_threads.template_id      safeUuid            fk,not null       chat.ts:1535
-template_chat_threads.chat_thread_id   safeUuid            fk,not null       chat.ts:1536
-template_chat_threads.created_at       timestamptz         default,not null  chat.ts:1539
-template_chat_threads.updated_at       timestamptz         default,not null  chat.ts:1540
+template_chat_threads.id               pUuid               pk,not null       chat.ts:1528
+template_chat_threads.organization_id  safeOrganizationId  fk,not null       chat.ts:1529
+template_chat_threads.user_id          text                fk,not null       chat.ts:1532
+template_chat_threads.template_id      safeUuid            fk,not null       chat.ts:1536
+template_chat_threads.chat_thread_id   safeUuid            fk,not null       chat.ts:1537
+template_chat_threads.created_at       timestamptz         default,not null  chat.ts:1540
+template_chat_threads.updated_at       timestamptz         default,not null  chat.ts:1541
 ```
 
-## chat_thread_search_documents · `chatThreadSearchDocuments` · chat.ts:1563 · rls
+## chat_thread_search_documents · `chatThreadSearchDocuments` · chat.ts:1564 · rls
 
 ```text
-chat_thread_search_documents.thread_id           safeUuid     pk,fk,not null    chat.ts:1566
-chat_thread_search_documents.title               text         default,not null  chat.ts:1569
-chat_thread_search_documents.searchable_text     text         default,not null  chat.ts:1570
-chat_thread_search_documents.preview_generation  uuid         null              chat.ts:1571
-chat_thread_search_documents.tsv                 tsvector     null              chat.ts:1572
-chat_thread_search_documents.updated_at          timestamptz  default,not null  chat.ts:1573
+chat_thread_search_documents.thread_id           safeUuid     pk,fk,not null    chat.ts:1567
+chat_thread_search_documents.title               text         default,not null  chat.ts:1570
+chat_thread_search_documents.searchable_text     text         default,not null  chat.ts:1571
+chat_thread_search_documents.preview_generation  uuid         null              chat.ts:1572
+chat_thread_search_documents.tsv                 tsvector     null              chat.ts:1573
+chat_thread_search_documents.updated_at          timestamptz  default,not null  chat.ts:1574
 ```
 
-## chat_thread_search_preview_passages · `chatThreadSearchPreviewPassages` · chat.ts:1581 · rls
+## chat_thread_search_preview_passages · `chatThreadSearchPreviewPassages` · chat.ts:1582 · rls
 
 ```text
-chat_thread_search_preview_passages.thread_id   safeUuid  fk,not null  chat.ts:1584
-chat_thread_search_preview_passages.generation  uuid      not null     chat.ts:1589
-chat_thread_search_preview_passages.ordinal     integer   not null     chat.ts:1590
-chat_thread_search_preview_passages.content     text      not null     chat.ts:1591
-chat_thread_search_preview_passages.tsv         tsvector  not null     chat.ts:1592
+chat_thread_search_preview_passages.thread_id   safeUuid  fk,not null  chat.ts:1585
+chat_thread_search_preview_passages.generation  uuid      not null     chat.ts:1590
+chat_thread_search_preview_passages.ordinal     integer   not null     chat.ts:1591
+chat_thread_search_preview_passages.content     text      not null     chat.ts:1592
+chat_thread_search_preview_passages.tsv         tsvector  not null     chat.ts:1593
 ```
 
-## chat_message_search_documents · `chatMessageSearchDocuments` · chat.ts:1607 · rls
+## chat_message_search_documents · `chatMessageSearchDocuments` · chat.ts:1608 · rls
 
 ```text
-chat_message_search_documents.message_id       safeUuid     pk,fk,not null    chat.ts:1610
-chat_message_search_documents.thread_id        safeUuid     fk,not null       chat.ts:1613
-chat_message_search_documents.role             varchar      not null          chat.ts:1616
-chat_message_search_documents.searchable_text  text         default,not null  chat.ts:1617
-chat_message_search_documents.tsv              tsvector     null              chat.ts:1618
-chat_message_search_documents.created_at       timestamptz  not null          chat.ts:1619
-chat_message_search_documents.updated_at       timestamptz  default,not null  chat.ts:1620
+chat_message_search_documents.message_id       safeUuid     pk,fk,not null    chat.ts:1611
+chat_message_search_documents.thread_id        safeUuid     fk,not null       chat.ts:1614
+chat_message_search_documents.role             varchar      not null          chat.ts:1617
+chat_message_search_documents.searchable_text  text         default,not null  chat.ts:1618
+chat_message_search_documents.tsv              tsvector     null              chat.ts:1619
+chat_message_search_documents.created_at       timestamptz  not null          chat.ts:1620
+chat_message_search_documents.updated_at       timestamptz  default,not null  chat.ts:1621
 ```
 
-## chat_thread_names · `chatThreadNames` · chat.ts:1637 · rls
+## chat_thread_names · `chatThreadNames` · chat.ts:1638 · rls
 
 The names a thread's requests minted that later requests must read the same way (`ChatThreadNameKind`), so each request reads them with one indexed query inste…
 
 ```text
-chat_thread_names.thread_id   safeUuid     fk,not null       chat.ts:1640
-chat_thread_names.kind        varchar      not null          chat.ts:1643
-chat_thread_names.name        text         not null          chat.ts:1644
-chat_thread_names.target      jsonb        null              chat.ts:1647  What a `ref-binding` names (`ChatRefBinding`); null for any other kind.
-chat_thread_names.created_at  timestamptz  default,not null  chat.ts:1648
+chat_thread_names.thread_id   safeUuid     fk,not null       chat.ts:1641
+chat_thread_names.kind        varchar      not null          chat.ts:1644
+chat_thread_names.name        text         not null          chat.ts:1645
+chat_thread_names.target      jsonb        null              chat.ts:1648  What a `ref-binding` names (`ChatRefBinding`); null for any other kind.
+chat_thread_names.created_at  timestamptz  default,not null  chat.ts:1649
 ```
 
-## chat_thread_compactions · `chatThreadCompactions` · chat.ts:1667 · rls
+## chat_thread_compactions · `chatThreadCompactions` · chat.ts:1668 · rls
 
 ```text
-chat_thread_compactions.id                                    pUuid               pk,not null             chat.ts:1670
-chat_thread_compactions.thread_id                             safeUuid            fk,not null             chat.ts:1671
-chat_thread_compactions.status                                varchar             default,not null        chat.ts:1674
-chat_thread_compactions.summary                               jsonb               not null                chat.ts:1678
-chat_thread_compactions.summary_markdown                      text                not null                chat.ts:1679
-chat_thread_compactions.first_summarized_message_id           safeUuid            fk,not null             chat.ts:1680
-chat_thread_compactions.last_summarized_message_id            safeUuid            fk,not null             chat.ts:1683
-chat_thread_compactions.first_kept_message_id                 safeUuid            fk,not null             chat.ts:1686
-chat_thread_compactions.summarized_message_count              integer             not null                chat.ts:1689
-chat_thread_compactions.delta_cursor                          text                null                    chat.ts:1697  Encoded `(created_at, id)` keyset cursor for the last message this checkpoint chain summarized.
-chat_thread_compactions.total_summarized_message_count        integer             default,not null        chat.ts:1704  Messages summarized by the whole checkpoint chain, not just this run.
-chat_thread_compactions.total_tokens                          integer             not null                chat.ts:1708
-chat_thread_compactions.preserved_tokens                      integer             not null                chat.ts:1709
-chat_thread_compactions.prompt_version                        smallint            not null                chat.ts:1710
-chat_thread_compactions.model_provider                        text                null                    chat.ts:1711
-chat_thread_compactions.model_id                              text                null                    chat.ts:1712
-chat_thread_compactions.memory_eligibility                    varchar             default,not null        chat.ts:1719  Whether this summary may be mined for AI memory, and when not, why.
-chat_thread_compactions.memory_extracted_at                   timestamptz         null                    chat.ts:1726  Set by the memory extractor once it has proposed memories from this compaction, so the background job stays idempotent.
-chat_thread_compactions.memory_extraction_attempted_at        timestamptz         null                    chat.ts:1729  Failed attempts stay eligible, but rotate behind untouched work so a permanently bad compaction cannot monopolize its tenant's queue slice.
-chat_thread_compactions.memory_extraction_organization_id     safeOrganizationId  fk,null                 chat.ts:1734  Stamped from the owning thread by a database trigger on insert.
-chat_thread_compactions.memory_extraction_consent_at          timestamptz         null                    chat.ts:1740  Copies organization_settings.memory_extraction_enabled_at only when extraction consent is active at insert time.
-chat_thread_compactions.memory_extraction_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1744  Snapshot of the thread's validated matter-data scope when this compaction was created.
-chat_thread_compactions.created_at                            timestamptz         default,not null        chat.ts:1750
+chat_thread_compactions.id                                    pUuid               pk,not null             chat.ts:1671
+chat_thread_compactions.thread_id                             safeUuid            fk,not null             chat.ts:1672
+chat_thread_compactions.status                                varchar             default,not null        chat.ts:1675
+chat_thread_compactions.summary                               jsonb               not null                chat.ts:1679
+chat_thread_compactions.summary_markdown                      text                not null                chat.ts:1680
+chat_thread_compactions.first_summarized_message_id           safeUuid            fk,not null             chat.ts:1681
+chat_thread_compactions.last_summarized_message_id            safeUuid            fk,not null             chat.ts:1684
+chat_thread_compactions.first_kept_message_id                 safeUuid            fk,not null             chat.ts:1687
+chat_thread_compactions.summarized_message_count              integer             not null                chat.ts:1690
+chat_thread_compactions.delta_cursor                          text                null                    chat.ts:1698  Encoded `(created_at, id)` keyset cursor for the last message this checkpoint chain summarized.
+chat_thread_compactions.total_summarized_message_count        integer             default,not null        chat.ts:1705  Messages summarized by the whole checkpoint chain, not just this run.
+chat_thread_compactions.total_tokens                          integer             not null                chat.ts:1709
+chat_thread_compactions.preserved_tokens                      integer             not null                chat.ts:1710
+chat_thread_compactions.prompt_version                        smallint            not null                chat.ts:1711
+chat_thread_compactions.model_provider                        text                null                    chat.ts:1712
+chat_thread_compactions.model_id                              text                null                    chat.ts:1713
+chat_thread_compactions.memory_eligibility                    varchar             default,not null        chat.ts:1720  Whether this summary may be mined for AI memory, and when not, why.
+chat_thread_compactions.memory_extracted_at                   timestamptz         null                    chat.ts:1727  Set by the memory extractor once it has proposed memories from this compaction, so the background job stays idempotent.
+chat_thread_compactions.memory_extraction_attempted_at        timestamptz         null                    chat.ts:1730  Failed attempts stay eligible, but rotate behind untouched work so a permanently bad compaction cannot monopolize its tenant's queue slice.
+chat_thread_compactions.memory_extraction_organization_id     safeOrganizationId  fk,null                 chat.ts:1735  Stamped from the owning thread by a database trigger on insert.
+chat_thread_compactions.memory_extraction_consent_at          timestamptz         null                    chat.ts:1741  Copies organization_settings.memory_extraction_enabled_at only when extraction consent is active at insert time.
+chat_thread_compactions.memory_extraction_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1745  Snapshot of the thread's validated matter-data scope when this compaction was created.
+chat_thread_compactions.created_at                            timestamptz         default,not null        chat.ts:1751
 ```
 
-## ai_memories · `aiMemories` · chat.ts:1878 · rls
+## ai_memories · `aiMemories` · chat.ts:1879 · rls
 
 Persistent AI memory: typed facts and preferences the assistant recalls across sessions, scoped to the firm (organization), the lawyer (user), or a matter (wor…
 
 ```text
-ai_memories.id                         pUuid               pk,not null             chat.ts:1881
-ai_memories.organization_id            safeOrganizationId  fk,not null             chat.ts:1882
-ai_memories.scope                      text                not null                chat.ts:1885
-ai_memories.user_id                    text                fk,null                 chat.ts:1886
-ai_memories.workspace_id               safeWorkspaceId     fk,null                 chat.ts:1890
-ai_memories.kind                       text                not null                chat.ts:1891
-ai_memories.content                    text                not null                chat.ts:1892
-ai_memories.dedup_key                  varchar             not null                chat.ts:1896  SHA-256 over canonical scope, owner, kind, sanitized content, and provenance.
-ai_memories.language                   varchar             null                    chat.ts:1897
-ai_memories.source_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1901  Workspaces whose content this memory was derived from.
-ai_memories.status                     text                default,not null        chat.ts:1905
-ai_memories.pinned                     boolean             default,not null        chat.ts:1909
-ai_memories.source                     text                not null                chat.ts:1910
-ai_memories.source_message_id          safeUuid            fk,null                 chat.ts:1911
-ai_memories.confidence                 doublePrecision     null                    chat.ts:1915
-ai_memories.created_by                 text                fk,null                 chat.ts:1918  Initiating user for explicit writes and extracted suggestions.
-ai_memories.superseded_by_id           safeUuid            fk,null                 chat.ts:1922
-ai_memories.created_at                 timestamptz         default,not null        chat.ts:1926
-ai_memories.updated_at                 timestamptz         default,not null        chat.ts:1927
-ai_memories.last_used_at               timestamptz         default,not null        chat.ts:1933  No longer written or read; drop with the `stale` status once no running release uses them.
-ai_memories.archived_at                timestamptz         null                    chat.ts:1934
+ai_memories.id                         pUuid               pk,not null             chat.ts:1882
+ai_memories.organization_id            safeOrganizationId  fk,not null             chat.ts:1883
+ai_memories.scope                      text                not null                chat.ts:1886
+ai_memories.user_id                    text                fk,null                 chat.ts:1887
+ai_memories.workspace_id               safeWorkspaceId     fk,null                 chat.ts:1891
+ai_memories.kind                       text                not null                chat.ts:1892
+ai_memories.content                    text                not null                chat.ts:1893
+ai_memories.dedup_key                  varchar             not null                chat.ts:1897  SHA-256 over canonical scope, owner, kind, sanitized content, and provenance.
+ai_memories.language                   varchar             null                    chat.ts:1898
+ai_memories.source_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1902  Workspaces whose content this memory was derived from.
+ai_memories.status                     text                default,not null        chat.ts:1906
+ai_memories.pinned                     boolean             default,not null        chat.ts:1910
+ai_memories.source                     text                not null                chat.ts:1911
+ai_memories.source_message_id          safeUuid            fk,null                 chat.ts:1912
+ai_memories.confidence                 doublePrecision     null                    chat.ts:1916
+ai_memories.created_by                 text                fk,null                 chat.ts:1919  Initiating user for explicit writes and extracted suggestions.
+ai_memories.superseded_by_id           safeUuid            fk,null                 chat.ts:1923
+ai_memories.created_at                 timestamptz         default,not null        chat.ts:1927
+ai_memories.updated_at                 timestamptz         default,not null        chat.ts:1928
+ai_memories.last_used_at               timestamptz         default,not null        chat.ts:1934  No longer written or read; drop with the `stale` status once no running release uses them.
+ai_memories.archived_at                timestamptz         null                    chat.ts:1935
 ```

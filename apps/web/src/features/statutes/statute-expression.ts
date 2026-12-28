@@ -10,7 +10,7 @@ import type {
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 
-import { resolveStatuteDisplayStatus } from "@/features/statutes/statute-status";
+import { resolveStatuteTemporalStatus } from "@/features/statutes/statute-status";
 import type { TranslationKey } from "@/i18n/types";
 
 /**
@@ -71,7 +71,7 @@ export const isComingVersion = (
   },
 ): boolean =>
   isEligibleLegislationExpression(version) &&
-  resolveStatuteDisplayStatus({
+  resolveStatuteTemporalStatus({
     status: version.status,
     validFrom: version.versionValidFrom,
   }) === "future";

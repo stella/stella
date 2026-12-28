@@ -1,5 +1,6 @@
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, gt, isNull, sql } from "drizzle-orm";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { chatTurns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -38,7 +39,7 @@ export const sweepHandedOverChatTurnsOnTx = async ({
       .from(chatTurns)
       .where(
         and(
-          eq(chatTurns.status, "handed-over"),
+          lifecycleIs(chatTurns.status, "handed-over"),
           isNull(chatTurns.executionId),
           gt(chatTurns.leaseExpiresAt, sql<Date>`now()`),
         ),

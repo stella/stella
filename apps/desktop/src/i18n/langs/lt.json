@@ -143,7 +143,7 @@
     "deletionOnly": "Įrašytos veiklos atidaryti negalima, nes šiame kompiuteryje nebėra ją atrakinančio rakto. Norėdami pradėti iš naujo, galite ištrinti įrašytą veiklą ir nebaigtus juodraščius.",
     "detailsManaged": "Jūsų organizacija šiame kompiuteryje išjungė langų pavadinimų ir dokumentų įrašymą. Programų pavadinimai ir toliau įrašomi.",
     "detailsUnavailable": "Šiame įrenginyje detalės nepasiekiamos. Programų pavadinimai ir toliau įrašomi.",
-    "detectCalls": "Registruoti skambučius",
+    "detectCalls": "Skaičiuoti pokalbių trukmę",
     "detectCallsDescription": "Laikas, kai palaikoma skambučių programa ar naršyklė naudoja mikrofoną, skaičiuojamas kaip skambutis. Garsas niekada neįrašomas.",
     "disclosure": {
       "aiDraftInputs": {
@@ -187,6 +187,16 @@
     "draftMarkerFailed": "Juodraščiai sukurti, bet šiam kompiuteriui nepavyko išsaugoti įrašo apie tai. Bandykite dar kartą, kad užbaigtumėte; nė vienas juodraštis nebus sukurtas du kartus.",
     "draftedEntry": "Juodraštis sukurtas",
     "draftedRange": "{range} · juodraštis",
+    "durationField": {
+      "hint": "Pavyzdžiui, 1:30, 1,5 arba 90 min.",
+      "hours": "Valandos",
+      "minutes": "Minutės",
+      "notWhole": "Tai nėra sveikas minučių skaičius.",
+      "pick": "Pasirinkti valandas ir minutes",
+      "tooLong": "Vienas įrašas gali būti ne ilgesnis kaip 24 valandos.",
+      "unclear": "Įrašykite trukmę, pavyzdžiui, 1:30, 1,5 arba 90 min.",
+      "zero": "Įveskite trukmę, didesnę už nulį."
+    },
     "durationHoursMinutes": "{hours} val. {minutes} min.",
     "durationMinutes": "{minutes} min.",
     "durationUnderMinute": "Mažiau nei 1 min.",
@@ -207,7 +217,7 @@
     "entryTimeRecorded": "įrašyta {worked}, apmokestinama {billed}",
     "entryTimeSelected": "pasirinkta {worked}, apmokestinama {billed}",
     "entryTimeSet": "dirbta {worked}, apmokestinama {billed}",
-    "entryWorked": "Dirbtos minutės",
+    "entryWorked": "Dirbtas laikas",
     "errorCopy": "Nepavyko nukopijuoti santraukos. Bandykite dar kartą.",
     "errorMatterSearch": "Nepavyko įkelti bylų. Pabandykite kitą paiešką.",
     "errorRead": "Nepavyko įkelti veiklos. Uždarykite šį langą ir atverkite jį iš naujo.",
@@ -1714,6 +1724,7 @@
       "cloud": "stella DI",
       "cloudDescription": "Garsas transkribuoti siunčiamas programai stella ir diktavimo nustatymuose pasirinkto modelio teikėjui. stella jo nesaugo.",
       "cloudDescriptionModel": "Garsas transkribuoti siunčiamas programai stella ir modelio {model} teikėjui. stella jo nesaugo.",
+      "cloudDescriptionProvider": "Kai naudojate „stella“ DI, stella siunčia garsą transkribavimo paslaugai, kuri naudoja įmonės {provider} modelį {model}. stella garso nesaugo.",
       "loadingModel": "Tikrinamas stella DI transkribavimo modelis…",
       "localDescription": "Įrašas lieka šiame kompiuteryje.",
       "localMissing": "Norėdami transkribuoti šiame kompiuteryje, atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas.",

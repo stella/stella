@@ -109,6 +109,7 @@ const expectedWriteCounts = {
   "src/handlers/entities/copy-utils.ts": 1,
   "src/handlers/entities/finalize-desktop-edit-session.ts": 2,
   "src/handlers/entities/publish-folio-collab-version.ts": 2,
+  "src/handlers/entities/unsaved-copies/keep.ts": 2,
   "src/handlers/entities/upload.ts": 2,
   "src/handlers/invoice-reports/monthly/export.ts": 1,
   "src/handlers/reports/report-export-queue.ts": 1,

@@ -139,14 +139,10 @@ const readMarkPages = async ({
     signal,
   });
   const withDigests = await Promise.all(
-    pages.map(async ({ lineOrder, ...page }): Promise<DocumentMarkPage> => ({
+    pages.map(async (page): Promise<DocumentMarkPage> => ({
       ...page,
       pdfOffsetVersion,
       sha256: await sha256Hex(page.text),
-      lineOrder:
-        lineOrder === null
-          ? null
-          : { ...lineOrder, sha256: await sha256Hex(lineOrder.text) },
     })),
   );
   return new Map(withDigests.map((page) => [page.pageNumber, page] as const));

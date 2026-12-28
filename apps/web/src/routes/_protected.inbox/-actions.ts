@@ -1,0 +1,198 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
+import { useTranslations } from "use-intl";
+
+import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
+
+import { useIdempotentSignalActions } from "@/components/inbox/signal-actions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
+import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import { inboxItemRef, inboxKeys } from "@/lib/inbox/queries";
+import type { InboxItem } from "@/lib/inbox/queries";
+import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { entityViewKeys } from "@/lib/workspaces/queries/entity-views";
+import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
+import { taskKeys } from "@/lib/workspaces/queries/tasks";
+
+type InboxTaskStatus =
+  "done" | "open" | NonNullable<InboxItem["restoreStatus"]>;
+
+export const useInboxActions = (row: InboxItem) => {
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const item = inboxItemRef(row);
+  const key = [
+    ...inboxKeys.all(organizationId, userId),
+    row.type === INBOX_ITEM_TYPE.SIGNAL ? "decideSignal" : "decideTask",
+    row.id,
+  ];
+  const flight = useSharedFlight(key);
+  const submit = useIdempotentSubmit(key);
+  const acknowledge = resourceMutation({
+    mutation: "acknowledgeWorkObligation",
+    queryClient,
+    mutationFn: async (
+      { workspaceId, entityId }: { workspaceId: string; entityId: string },
+      request: IdempotentRequest,
+    ) =>
+      await invokeCapability(
+        "work-obligations.acknowledgements.create",
+        async (capability) =>
+          unwrapApiResponse(
+            await api["work-obligations"]({
+              workspaceId: toSafeId<"workspace">(workspaceId),
+            })({ entityId: toSafeId<"entity">(entityId) }).acknowledge.post(
+              {},
+              {
+                ...capability,
+                headers: {
+                  "Idempotency-Key": request.headers["Idempotency-Key"],
+                  ...capability.headers,
+                },
+              },
+            ),
+          ),
+      ),
+  });
+  const signals = useIdempotentSignalActions(key);
+  const saveTask = resourceMutation({
+    mutation: "updateTask",
+    queryClient,
+    mutationFn: async ({
+      workspaceId,
+      entityId,
+      status,
+    }: {
+      workspaceId: string;
+      entityId: string;
+      status: InboxTaskStatus;
+    }) =>
+      await invokeCapability("tasks.update", async (request) =>
+        unwrapApiResponse(
+          await api
+            .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
+            .patch(
+              {
+                taskId: toSafeId<"entity">(entityId),
+                status,
+                expectedUpdatedAt: row.updatedAt,
+              },
+              request,
+            ),
+        ),
+      ),
+  });
+  const decide = async (operation: () => Promise<Result<unknown, unknown>>) =>
+    (await flight.run(async () => {
+      const answer = await operation();
+      if (Result.isError(answer)) {
+        if (
+          item.type === INBOX_ITEM_TYPE.TASK &&
+          isVersionConflict(answer.error)
+        ) {
+          notifyUserProblem("expected", t("inbox.personal.taskChanged"));
+        } else {
+          notifyUserError(answer.error, t("inbox.personal.updateFailed"));
+        }
+      }
+      // A lost reply can still mean the write committed. Read all views back.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: myWorkKeys.all }),
+        queryClient.invalidateQueries({
+          queryKey: entityViewKeys.all(organizationId, userId),
+        }),
+        ...(row.workspaceId && item.type === INBOX_ITEM_TYPE.TASK
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: taskKeys.detail(row.workspaceId, row.id),
+              }),
+            ]
+          : []),
+      ]);
+      return Result.isOk(answer);
+    })) ?? false;
+  const write = async (operation: () => Promise<unknown>) =>
+    await decide(
+      async () =>
+        await Result.tryPromise({ try: operation, catch: (error) => error }),
+    );
+  return {
+    busy: flight.pending,
+    acknowledge: async (workspaceId: string) =>
+      await decide(
+        async () =>
+          await submit.run({
+            operation: `inbox-acknowledge:${row.id}`,
+            body: { workspaceId, entityId: row.id },
+            send: async (
+              body: { workspaceId: string; entityId: string },
+              request: IdempotentRequest,
+            ) =>
+              await Result.tryPromise(
+                async () => await acknowledge(body, request),
+              ),
+          }),
+      ),
+    task: async (workspaceId: string, status: InboxTaskStatus) =>
+      await write(
+        async () => await saveTask({ workspaceId, entityId: row.id, status }),
+      ),
+    later: async (laterUntil: string | null) =>
+      await write(
+        async () =>
+          await invokeCapability("inbox.later.update", async (request) =>
+            unwrapApiResponse(
+              await api.inbox.later.put({ item, laterUntil }, request),
+            ),
+          ),
+      ),
+    pass: async (id: string) =>
+      await write(
+        async () =>
+          await invokeCapability("inbox.passed-on.update", async (request) =>
+            unwrapApiResponse(
+              await api.inbox["passed-on"].put(
+                {
+                  item,
+                  toUserId: toSafeId<"user">(id),
+                },
+                request,
+              ),
+            ),
+          ),
+      ),
+    seen: async (seen: boolean) =>
+      await write(
+        async () =>
+          await invokeCapability("inbox.seen.update", async (request) =>
+            unwrapApiResponse(
+              await api.inbox.seen.put({ item, seen }, request),
+            ),
+          ),
+      ),
+    undo: async () =>
+      await decide(
+        async () => await signals.reopenSignal({ signalId: row.id }),
+      ),
+    dismiss: async (reason: string | null) =>
+      await decide(
+        async () => await signals.dismissSignal({ signalId: row.id, reason }),
+      ),
+    accept: async (
+      input: Omit<Parameters<typeof signals.acceptSignal>[0], "signalId">,
+    ) =>
+      await decide(
+        async () => await signals.acceptSignal({ ...input, signalId: row.id }),
+      ),
+  };
+};
+export type InboxActions = ReturnType<typeof useInboxActions>;

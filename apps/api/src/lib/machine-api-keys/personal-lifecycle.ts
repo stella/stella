@@ -22,6 +22,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockMemberAccessRow,
+  withAggregateLock,
   withAggregateParentBatch,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -89,7 +90,9 @@ type Principal = {
  * Revocation and policy changes only manage existing keys.
  */
 type KeyMutationAuthority =
-  { type: "issue"; sessionId: string | null } | { type: "manage" };
+  | { type: "issue"; sessionId: string | null }
+  | { type: "manage" }
+  | { type: "policy" };
 const MANAGE = { type: "manage" } as const satisfies KeyMutationAuthority;
 type CreateApiKey = Parameters<typeof mintMachineApiKey>[1];
 
@@ -179,6 +182,16 @@ const mutatePersonalKeys = async <T>(
         });
         if (!parents.organizationIds.has(options.organizationId)) {
           return abortTransaction(keyNotFound());
+        }
+        if (options.authority.type === "policy") {
+          // A departure holds the settings before the membership and the keys.
+          // Without a row it holds none, and the change writes the first one.
+          await withAggregateLock({
+            aggregate: "organizationSettings",
+            id: options.organizationId,
+            mode: "update",
+            tx,
+          });
         }
         const membership = await lockMemberAccessRow({
           tx,
@@ -659,7 +672,7 @@ export const updatePersonalApiKeyPolicy = async (
   },
 ) =>
   mutatePersonalKeys(
-    { ...options, authority: MANAGE },
+    { ...options, authority: { type: "policy" } },
     async ({ tx, memberRole }) => {
       requireOrganizationAdministrator(memberRole);
       if (options.policy === "disabled") {

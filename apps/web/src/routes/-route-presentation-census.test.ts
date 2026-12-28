@@ -187,10 +187,6 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason: "The matter layout owns the document title.",
       fields: ["title"],
     },
-    "/_protected/workspaces/$workspaceId/workflows": {
-      reason:
-        "The matter view shell owns this legacy nested screen's presentation.",
-    },
     "/knowledge/company-formats/$registry/$companyId": {
       reason: "The company's register supplies its name, once it answers.",
       fields: ["title"],

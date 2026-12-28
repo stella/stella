@@ -394,12 +394,12 @@ test("a decision of a jurisdiction without such a source pays no query", async (
   expect(
     await readDecisionCourtSentences({ tx, decisionId, jurisdiction: "CZE" }),
   ).toEqual([]);
-  // The same transaction refuses a jurisdiction that has one.
+  // A jurisdiction that has one does reach the query.
   expect(
     await rejectionOf(
       readDecisionCourtSentences({ tx, decisionId, jurisdiction: "SVK" }),
     ),
-  ).toBeDefined();
+  ).toMatchObject({ message: "No query is due" });
 });
 
 test("the view is the reader's alone, and the records behind it stay closed to it", async () => {

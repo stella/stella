@@ -1,6 +1,7 @@
 import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
+import * as v from "valibot";
 
 import {
   type HarnessEvent,
@@ -13,19 +14,25 @@ import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
-import { DESKTOP_RUNNER_DESKTOP_MESSAGE } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_DESKTOP_MESSAGE,
+  desktopRunnerDesktopMessageSchema,
+} from "@stll/api-contract/desktop-runner";
 
 import { createLocalChatRun } from "@/api/handlers/chat/local-run-chunks";
 import type { LocalRunContext } from "@/api/handlers/chat/local-run-chunks";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { askedHashesOf } from "@/api/lib/desktop-runner/asked-calls";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
+import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import type {
   DesktopRunnerRunView,
+  RunOwner,
   StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
 
-const RUNNER_RUN_ID = "0198c0de-0000-7000-8000-000000000001";
+export const RUNNER_RUN_ID = "0198c0de-0000-7000-8000-000000000001";
 export const REQUEST_ID = "0198c0de-0000-7000-8000-000000000002";
 export const THREAD_ID = toSafeId<"chatThread">("thread_bound");
 export const TURN_ID = toSafeId<"chatTurn">("turn_bound");
@@ -232,6 +239,28 @@ export const createComputer = () => {
         }));
       }
     },
+    /** `events`, stored as the gateway stores them: masked, with what they ask. */
+    gatewayEvents: async (chunks: readonly StreamChunk[]) => {
+      for (const chunk of chunks) {
+        const message = v.parse(desktopRunnerDesktopMessageSchema, {
+          type: DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent,
+          runId: RUNNER_RUN_ID,
+          seq: stored.length + 1,
+          chunk,
+        });
+        if (message.type !== DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent) {
+          panic("An event reads as another message");
+        }
+        const askedHashes = await askedHashesOf(
+          context.owner.organizationId,
+          message,
+        );
+        store(() => ({
+          ...maskRunMessage(message),
+          ...(askedHashes === null ? {} : { askedHashes }),
+        }));
+      }
+    },
     approvalRequest: () => {
       store((seq) => ({
         type: DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest,
@@ -271,7 +300,10 @@ export const createComputer = () => {
 };
 
 export const localSource =
-  (computer: ReturnType<typeof createComputer>) =>
+  (
+    computer: ReturnType<typeof createComputer>,
+    onAnswer?: (runId: string) => void,
+  ) =>
   (abortSignal: AbortSignal, handOverSignal = new AbortController().signal) =>
     createLocalChatRun(computer.context, {
       type: "start",
@@ -288,6 +320,7 @@ export const localSource =
         await Promise.resolve();
       },
     }).stream({
+      ...(onAnswer ? { onAnswer } : {}),
       chatRunId: "chat-run-bound",
       chatTurnId: TURN_ID,
       messages: [],
@@ -300,12 +333,16 @@ export const localSource =
 
 /** The turn's run as a task that adopted the turn reads it on. */
 export const adoptedSource =
-  (computer: ReturnType<typeof createComputer>) =>
+  (
+    computer: ReturnType<typeof createComputer>,
+    onAnswer?: (runId: string) => void,
+  ) =>
   (abortSignal: AbortSignal, handOverSignal = new AbortController().signal) =>
     createLocalChatRun(computer.context, {
       type: "adopt",
       harness: DESTINATION.harness,
     }).stream({
+      ...(onAnswer ? { onAnswer } : {}),
       chatRunId: "chat-run-bound",
       chatTurnId: TURN_ID,
       messages: [],
@@ -371,11 +408,15 @@ export const askingChunks = async (
 
 /** A computer that asks so, and the position its question has among the events. */
 export const askingComputer = async (
-  ...asked: Parameters<typeof askingChunks>
+  toolCall: Parameters<typeof askingChunks>[0],
+  { owner, ...asked }: AskOptions & { owner?: RunOwner } = {},
 ) => {
   const computer = createComputer();
-  const chunks = await askingChunks(...asked);
-  computer.events(chunks);
+  if (owner !== undefined) {
+    computer.context.owner = owner;
+  }
+  const chunks = await askingChunks(toolCall, asked);
+  await computer.gatewayEvents(chunks);
   computer.finish();
   return { computer, askedAt: chunks.findIndex(isAsk) + 1 };
 };
