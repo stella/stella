@@ -910,7 +910,7 @@ const DEFAULT_FAST_PREFLIGHT_IO: FastPreflightIO = {
 type FastPreflightRun = {
   repo?: string;
   steps: readonly FastPreflightStep[];
-  /** Affected generated families; the last line names them, pass or fail. */
+  /** Affected generated families, listed before any failed-step summary. */
   unchecked: readonly string[];
   /** Checks this machine cannot run; named with the gaps of the short ones. */
   gaps?: readonly string[];
@@ -1027,5 +1027,21 @@ export const runFastPreflightSteps = async ({
     }
   }
   logUnchecked();
+  // Worker logs retain this bounded list of plan IDs, never step output.
+  let failedIds = "";
+  for (const { step } of failures) {
+    const { id } = step;
+    if (!/^[a-z0-9-]+$/u.test(id)) {
+      continue;
+    }
+    const next = failedIds === "" ? id : `${failedIds},${id}`;
+    if (next.length > 200) {
+      break;
+    }
+    failedIds = next;
+  }
+  if (failedIds !== "") {
+    io.log(`verify --fast: failed-steps=${failedIds}`);
+  }
   return failures.length > 0 ? 1 : 0;
 };
