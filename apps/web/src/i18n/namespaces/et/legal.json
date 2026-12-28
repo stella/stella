@@ -912,6 +912,7 @@
       "accessInherited": "Päritud kõigilt oskustelt",
       "accessNotChanged": "Juurdepääsu ei õnnestunud muuta",
       "accessOwners": "Organisatsiooni omanikud ja haldurid",
+      "accessPendingDraft": "Sellel oskusel on avaldamata mustand. Haldurid ja muutjad näevad seda.",
       "accessThrough": "Rühma {source} kaudu. Otsene juurdepääs: {level}.",
       "accessView": "Vaatamine",
       "accessViewHelp": "Loeb faile ja teksti ning soovitab muudatusi.",

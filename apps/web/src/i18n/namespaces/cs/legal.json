@@ -912,6 +912,7 @@
       "accessInherited": "Zděděno ze všech dovedností",
       "accessNotChanged": "Přístup se nepodařilo změnit",
       "accessOwners": "Vlastníci a správci organizace",
+      "accessPendingDraft": "Tato dovednost má nezveřejněný koncept. Správci a editoři ho uvidí.",
       "accessThrough": "Přes {source}. Přímý přístup: {level}.",
       "accessView": "Čtení",
       "accessViewHelp": "Čte soubory a text, navrhuje změny.",

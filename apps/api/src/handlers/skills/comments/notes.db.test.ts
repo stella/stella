@@ -17,7 +17,10 @@ import { registerMockAI } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import {
@@ -152,7 +155,8 @@ const writeNote = async (
 };
 
 type ProposeFromNotesOptions = {
-  commentIds: SafeId<"agentSkillComment">[];
+  commentIds?: SafeId<"agentSkillComment">[];
+  proposeOnly?: boolean;
   /** Collects what the model is asked. */
   prompts: string[];
   revised: string;
@@ -163,6 +167,7 @@ type ProposeFromNotesOptions = {
 
 const proposeFromNotes = async ({
   commentIds,
+  proposeOnly,
   prompts,
   revised,
   role,
@@ -181,8 +186,16 @@ const proposeFromNotes = async ({
   return await handler.handler(
     createTestHandlerContext<Parameters<typeof handler.handler>[0]>({
       audit: auditRecorderDouble(),
-      body: { commentIds },
-      memberRole: sessionMemberRole(role),
+      body: commentIds ? { commentIds } : {},
+      memberRole: proposeOnly
+        ? authorizedMemberRole({
+            role,
+            credential: {
+              type: "attenuated",
+              permissions: { agentSkill: ["propose"] },
+            },
+          })
+        : sessionMemberRole(role),
       modelAdmission: admitFixtureModelDispatch({
         userId,
         organizationId: ids.orgA,
@@ -197,6 +210,33 @@ const proposeFromNotes = async ({
     }),
   );
 };
+
+test.each(["owner", "member"] as const)(
+  "a propose-only credential cannot use open comments (%s)",
+  async (role) => {
+    const skillId = await seedTeamSkill();
+    await writeNote(skillId, "lease", "Which lease?");
+    const prompts: string[] = [];
+    const result = await proposeFromNotes({
+      proposeOnly: true,
+      prompts,
+      role,
+      userId: role === "owner" ? ids.userAdmin : ids.userA2,
+      skillId,
+      revised: "Check the signed lease.",
+    });
+    expect({
+      code: handlerFailure(result)?.code,
+      prompts: prompts.length,
+    }).toEqual({ code: 403, prompts: 0 });
+    expect(
+      await testDb.$count(
+        agentSkillProposals,
+        eq(agentSkillProposals.skillId, skillId),
+      ),
+    ).toBe(0);
+  },
+);
 
 test("a reader cannot open the notes or history of a published skill", async () => {
   const skillId = await seedTeamSkill();

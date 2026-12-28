@@ -912,6 +912,7 @@
       "accessInherited": "Hérité de toutes les compétences",
       "accessNotChanged": "L’accès n’a pas pu être modifié",
       "accessOwners": "Propriétaires et administrateurs de l’organisation",
+      "accessPendingDraft": "Cette compétence comporte un brouillon non publié. Les administrateurs et les éditeurs le verront.",
       "accessThrough": "Via {source}. Accès direct : {level}.",
       "accessView": "Peut consulter",
       "accessViewHelp": "Lit les fichiers et le texte et suggère des modifications.",

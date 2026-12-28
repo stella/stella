@@ -26,7 +26,7 @@ const config = {
 const previewShare = createSafeRootHandler(
   config,
   async function* ({ params, safeDb, session, user, memberRole }) {
-    const { files, reviewId, copyVersion } = yield* Result.await(
+    const { files, reviewId, copyVersion, draftVersion } = yield* Result.await(
       reviewSource({
         safeDb,
         organizationId: session.activeOrganizationId,
@@ -36,6 +36,7 @@ const previewShare = createSafeRootHandler(
       }),
     );
     return Result.ok({
+      hasDraft: draftVersion !== null,
       files: files.map(({ summary }) => summary),
       reviewId,
       copyVersion,

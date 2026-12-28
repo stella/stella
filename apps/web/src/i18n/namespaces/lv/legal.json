@@ -912,6 +912,7 @@
       "accessInherited": "Mantots no visām prasmēm",
       "accessNotChanged": "Piekļuvi neizdevās mainīt",
       "accessOwners": "Organizācijas īpašnieki un administratori",
+      "accessPendingDraft": "Šai prasmei ir nepublicēts melnraksts. Administratori un redaktori to redzēs.",
       "accessThrough": "Ar {source} starpniecību. Tiešā piekļuve: {level}.",
       "accessView": "Var skatīt",
       "accessViewHelp": "Lasa failus un tekstu un iesaka izmaiņas.",

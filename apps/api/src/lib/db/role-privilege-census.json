@@ -2724,6 +2724,7 @@
         "table:public.agent_skills:INSERT:GRANTOR:census_admin:GRANTABLE:false",
         "table:public.agent_skills:POLICY:agent_skill_delete",
         "table:public.agent_skills:POLICY:agent_skill_insert",
+        "table:public.agent_skills:POLICY:agent_skill_private_membership",
         "table:public.agent_skills:POLICY:agent_skill_select",
         "table:public.agent_skills:POLICY:agent_skill_update",
         "table:public.agent_skills:RLS_ENABLED:true",

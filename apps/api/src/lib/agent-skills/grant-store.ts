@@ -728,6 +728,8 @@ const writeTiers = async (
 
 // Only the sharing transaction supplies the previous tier. Direct changes
 // to one skill may remove or lower a grant under the same row lock.
+// Organization owners and admins alone may change all-skills grants or add
+// group members. These two organization-wide operations need no file review.
 const matchesReview = (
   skillId: Target["skillId"],
   held: Grant["tier"] | null,
@@ -782,7 +784,16 @@ const changeLockedGrants = async (
       continue;
     }
     if (!matchesReview(skillId, held, previous, tier)) {
-      return Result.err(shareRefusal());
+      return Result.err(
+        previous === undefined
+          ? new HandlerError({
+              status: 409,
+              code: SKILL_ACCESS_ERROR.reviewRequired,
+              message:
+                "Ask a skill admin to open the Share window on this skill to add or raise access.",
+            })
+          : shareRefusal(),
+      );
     }
     if (held === "admin") {
       reductions.push(target);

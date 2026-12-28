@@ -912,6 +912,7 @@
       "accessInherited": "Inherited from all skills",
       "accessNotChanged": "Access could not be changed",
       "accessOwners": "Organization owners and admins",
+      "accessPendingDraft": "This skill has an unpublished draft. Admins and editors will see it.",
       "accessThrough": "Through {source}. Own access: {level}.",
       "accessView": "Can see",
       "accessViewHelp": "Reads files and text, suggests changes.",

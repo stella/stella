@@ -17,7 +17,10 @@ import {
   publishedCopyVersion,
 } from "@/api/lib/agent-skills/copy-version";
 import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
-import { managesTeamSkills } from "@/api/lib/agent-skills/skill-tier";
+import {
+  managesTeamSkills,
+  skillWriteCondition,
+} from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -133,7 +136,13 @@ const listSkills = createSafeRootHandler(
         eq(agentSkills.userId, currentUser.id),
       ),
     );
-    const conditions = [visibilityFilter];
+    const conditions = [
+      visibilityFilter,
+      or(
+        eq(agentSkills.publication, "published"),
+        skillWriteCondition(memberRole, "edit"),
+      ),
+    ];
 
     if (query.cursor) {
       const cursor = decodeSkillCursor(query.cursor);

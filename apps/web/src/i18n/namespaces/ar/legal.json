@@ -912,6 +912,7 @@
       "accessInherited": "موروث من كل المهارات",
       "accessNotChanged": "تعذّر تغيير صلاحية الوصول",
       "accessOwners": "مالكو المؤسسة ومسؤولوها",
+      "accessPendingDraft": "لهذه المهارة مسودة غير منشورة. سيراها المسؤولون والمحررون.",
       "accessThrough": "عبر {source}. الوصول المباشر: {level}.",
       "accessView": "يمكنه العرض",
       "accessViewHelp": "يقرأ الملفات والنص ويقترح التغييرات.",

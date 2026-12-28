@@ -652,6 +652,16 @@
   {
     "schema": "public",
     "table": "agent_skills",
+    "policy": "agent_skill_private_membership",
+    "command": "ALL",
+    "roles": ["stella"],
+    "permissive": "RESTRICTIVE",
+    "using": "((scope <> 'private'::text) OR (((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (EXISTS ( SELECT 1\n   FROM member m\n  WHERE ((m.organization_id = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (m.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)))))))",
+    "withCheck": "((scope <> 'private'::text) OR (((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (EXISTS ( SELECT 1\n   FROM member m\n  WHERE ((m.organization_id = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (m.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)))))))"
+  },
+  {
+    "schema": "public",
+    "table": "agent_skills",
     "policy": "agent_skill_select",
     "command": "SELECT",
     "roles": ["stella"],

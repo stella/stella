@@ -99,8 +99,8 @@ const useShareFeedback = (
 ) => {
   const t = useTranslations();
   const draftMessage =
-    APIError.is(error) && error.code === SKILL_ACCESS_ERROR.draftFiles
-      ? t("errors.apiCodes.skillAccessDraftFiles")
+    APIError.is(error) && error.code === SKILL_ACCESS_ERROR.pendingDraft
+      ? t("errors.apiCodes.skillAccessPendingDraft")
       : undefined;
   const disabledReason =
     draftMessage ??
@@ -108,6 +108,13 @@ const useShareFeedback = (
       ? t("knowledge.agentSkills.share.failed")
       : t("knowledge.agentSkills.accessAdd"));
   return { draftMessage, disabledReason, showFailure: failed && !draftMessage };
+};
+
+const DraftNotice = ({ visible }: { visible: boolean }) => {
+  const t = useTranslations();
+  return visible ? (
+    <p className="text-sm">{t("knowledge.agentSkills.accessPendingDraft")}</p>
+  ) : null;
 };
 
 const ShareContent = ({
@@ -306,18 +313,21 @@ const ShareContent = ({
             </>
           )}
         {reviewing && review.type === "items" && (
-          <SkillAccessFiles
-            key={review.items.reviewId}
-            review={review.items}
-            accepted={accepted}
-            accept={(path) =>
-              setConsent({
-                reviewId: review.items.reviewId,
-                paths: [...new Set([...accepted, path])],
-              })
-            }
-            edit={fileEditor(edit, close)}
-          />
+          <>
+            <DraftNotice visible={review.items.hasDraft} />
+            <SkillAccessFiles
+              key={review.items.reviewId}
+              review={review.items}
+              accepted={accepted}
+              accept={(path) =>
+                setConsent({
+                  reviewId: review.items.reviewId,
+                  paths: [...new Set([...accepted, path])],
+                })
+              }
+              edit={fileEditor(edit, close)}
+            />
+          </>
         )}
         <p className="text-muted-foreground text-sm">
           {t("knowledge.agentSkills.accessWarning")}

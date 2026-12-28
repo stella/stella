@@ -27,6 +27,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import updateBillingDrafts from "@/api/handlers/organization-settings/billing-drafts/update";
+import addGroupMember from "@/api/handlers/organization-settings/groups/members/add";
 import { canReadActiveSkillBody } from "@/api/lib/agent-skills/access";
 import {
   callerSkillTier,
@@ -42,6 +43,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import {
   authorizedMemberRole,
+  hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
 import { skillCapacity } from "@/api/lib/skills/install";
@@ -68,8 +70,10 @@ import {
   type TestDatabase,
 } from "@/api/tests/security/test-utils";
 
+import discardDraft from "../draft/delete";
 import getDraft from "../draft/get";
 import getSkill from "../get";
+import listSkills from "../list";
 import previewShare from "../preview-share";
 import getProposal from "../proposals/get";
 import listProposals from "../proposals/list";
@@ -537,6 +541,28 @@ test("revoking the last grant hides the skill and its history but managers can r
     expect(await list(reviewer, { skillId })).toMatchObject({
       canAdmin: false,
     });
+    expect(handlerFailure(await remove(actor, target))).toBeNull();
+  }
+});
+
+test("only organization managers grant all skills and add group members without file review", async () => {
+  const target = { ...committee, skillId: null };
+  for (const role of ["member", "intern", "external"] as const) {
+    const actor = { ...reviewer, memberRole: sessionMemberRole(role) };
+    expect(
+      handlerFailure(await setAccessDirect(actor, target, "edit"))?.code,
+    ).toBe(403);
+    expect(
+      hasMemberPermission(actor.memberRole, addGroupMember.config.permissions),
+    ).toBe(false);
+  }
+  for (const actor of [owner, admin]) {
+    expect(
+      handlerFailure(await setAccessDirect(actor, target, "edit")),
+    ).toBeNull();
+    expect(
+      hasMemberPermission(actor.memberRole, addGroupMember.config.permissions),
+    ).toBe(true);
     expect(handlerFailure(await remove(actor, target))).toBeNull();
   }
 });
@@ -1391,6 +1417,75 @@ test("a chat-only credential reads the publication without the owner's draft", a
   ).toBe(404);
 });
 
+const firstShare = async (id: SkillId, reviewId: string) =>
+  await share(owner, id, {
+    reviewId,
+    acknowledged: [],
+    changes: [{ ...organization, tier: "edit", previous: null }],
+  });
+
+test.each(["text", "fields"] as const)(
+  "first sharing requires publishing or discarding draft %s",
+  async (kind) => {
+    const id = await insertTestSkill(db, {
+      organizationId,
+      userId: owner.userId,
+    });
+    const { reviewId } = await review(id);
+    const draft =
+      kind === "text"
+        ? { body: "Unpublished lease terms.", baseBodySha256: "a".repeat(64) }
+        : {
+            fields: { name: "New review", description: "Unpublished summary" },
+          };
+    await db
+      .insert(agentSkillDrafts)
+      .values({ organizationId, skillId: id, ...draft });
+    const read = await preview(owner, id);
+    const write = await firstShare(id, reviewId);
+    expect([handlerFailure(read)?.code, handlerFailure(write)?.code]).toEqual([
+      409, 409,
+    ]);
+    expect(
+      await db
+        .select({ scope: agentSkills.scope })
+        .from(agentSkills)
+        .where(eq(agentSkills.id, id)),
+    ).toEqual([{ scope: "private" }]);
+  },
+);
+
+test("a discarded draft leaves an empty row and permits first sharing", async () => {
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+  });
+  await db.insert(agentSkillDrafts).values({
+    organizationId,
+    skillId: id,
+    fields: { description: "Not shared" },
+  });
+  const caller = { ...context(owner), params: { skillId: id } };
+  const draft = await getDraft.handler(
+    createTestHandlerContext<Parameters<typeof getDraft.handler>[0]>(caller),
+  );
+  if (!("copyVersion" in draft)) {
+    throw new TypeError("Expected a draft");
+  }
+  const result = await discardDraft.handler(
+    createTestHandlerContext<Parameters<typeof discardDraft.handler>[0]>({
+      ...caller,
+      body: { expectedCopyVersion: draft.copyVersion },
+    }),
+  );
+  expect(handlerFailure(result)).toBeNull();
+  expect(
+    await db.$count(agentSkillDrafts, eq(agentSkillDrafts.skillId, id)),
+  ).toBe(1);
+  const { reviewId } = await review(id);
+  expect(handlerFailure(await firstShare(id, reviewId))).toBeNull();
+});
+
 test("first sharing rechecks draft files when an inherited group can edit", async () => {
   expect(
     handlerFailure(await set(owner, { ...committee, skillId: null }, "edit")),
@@ -1403,7 +1498,6 @@ test("first sharing rechecks draft files when an inherited group can edit", asyn
   await db.insert(agentSkillDrafts).values({
     organizationId,
     skillId: id,
-    fields: { description: "New terms" },
   });
   await db.insert(agentSkillDraftFiles).values({
     organizationId,
@@ -1418,10 +1512,10 @@ test("first sharing rechecks draft files when an inherited group can edit", asyn
     changes: [{ ...organization, tier: "view", previous: null }],
   });
   expect(handlerFailure(result)).toMatchObject(
-    refused409(SKILL_ACCESS_ERROR.draftFiles),
+    refused409(SKILL_ACCESS_ERROR.pendingDraft),
   );
   expect(handlerFailure(await preview(owner, id))).toMatchObject(
-    refused409(SKILL_ACCESS_ERROR.draftFiles),
+    refused409(SKILL_ACCESS_ERROR.pendingDraft),
   );
   expect(
     await db
@@ -1494,6 +1588,74 @@ test.each(["get", "list"] as const)(
     ]).toEqual([404, 404]);
   },
 );
+
+test("a credential without edit cannot list unpublished team skills", async () => {
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+    scope: "team",
+    publication: "unpublished",
+  });
+  const listed = async (actor: Actor) => {
+    const result = await listSkills.handler(
+      createTestHandlerContext<Parameters<typeof listSkills.handler>[0]>({
+        ...context(actor),
+        query: {},
+      }),
+    );
+    if (!("installed" in result)) {
+      throw new TypeError("Expected a skill list");
+    }
+    return result.installed.map((item) => item.id);
+  };
+  expect(await listed(owner)).toContain(id);
+  const restricted = await listed({
+    ...owner,
+    memberRole: authorizedMemberRole({
+      role: "owner",
+      credential: { type: "attenuated", permissions: { chat: ["create"] } },
+    }),
+  });
+  expect(restricted).toContain(skillId);
+  expect(restricted).not.toContain(id);
+});
+
+test("sharing a team skill names the pending draft and requires a fresh review after each change", async () => {
+  const before = await review(skillId);
+  const grant = async (reviewId: string) =>
+    await share(owner, skillId, {
+      reviewId,
+      acknowledged: [],
+      changes: [{ ...committee, previous: null, tier: "edit" }],
+    });
+  await db
+    .insert(agentSkillDrafts)
+    .values({ organizationId, skillId, fields: { description: "New review" } });
+  const pending = await review(skillId);
+  const first = await grant(before.reviewId);
+  expect(handlerFailure(first)?.code).toBe(409);
+  expect(pending).toMatchObject({ hasDraft: true });
+  expect(before).toMatchObject({ hasDraft: false });
+  await db
+    .update(agentSkillDrafts)
+    .set({ fields: { description: "Another review" } })
+    .where(eq(agentSkillDrafts.skillId, skillId));
+  expect(handlerFailure(await grant(pending.reviewId))?.code).toBe(409);
+  const current = await review(skillId);
+  expect(handlerFailure(await grant(current.reviewId))).toBeNull();
+});
+
+test("a direct increase points to the Share window", async () => {
+  const result = await setAccessDirect(
+    owner,
+    { ...committee, skillId },
+    "edit",
+  );
+  expect(handlerFailure(result)).toMatchObject({
+    code: 409,
+    message: expect.stringContaining("Share window"),
+  });
+});
 
 test("per-skill grants require review to add or raise access", async () => {
   const target = { ...committee, skillId };

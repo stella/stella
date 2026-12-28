@@ -912,6 +912,7 @@
       "accessInherited": "Dostęp odziedziczony ze wszystkich umiejętności",
       "accessNotChanged": "Nie udało się zmienić dostępu",
       "accessOwners": "Właściciele i administratorzy organizacji",
+      "accessPendingDraft": "Ta umiejętność ma nieopublikowaną wersję roboczą. Administratorzy i redaktorzy ją zobaczą.",
       "accessThrough": "Przez {source}. Dostęp bezpośredni: {level}.",
       "accessView": "Odczyt",
       "accessViewHelp": "Czyta pliki i tekst oraz proponuje zmiany.",

@@ -32,7 +32,7 @@ type Access = { userId: SafeId<"user">; memberRole: AuthorizedMemberRole };
 export const maySharePublication = (
   { published: skill, tier }: Pick<SkillFolder, "published" | "tier">,
   access: Access,
-  changedFiles: boolean,
+  pending: boolean,
 ) => {
   if (
     skill.publication !== "published" ||
@@ -45,11 +45,11 @@ export const maySharePublication = (
     action: "share",
     ...access,
   });
-  if (manager.isOk() && skill.scope === "private" && changedFiles) {
+  if (manager.isOk() && skill.scope === "private" && pending) {
     return Result.err(
       new HandlerError({
         status: 409,
-        code: SKILL_ACCESS_ERROR.draftFiles,
+        code: SKILL_ACCESS_ERROR.pendingDraft,
         message: "Publish or discard the draft before sharing this skill.",
       }),
     );
@@ -94,7 +94,7 @@ export const reviewSource = async ({
               const allowed = maySharePublication(
                 folder,
                 access,
-                folder.changedFiles,
+                folder.draft !== null,
               );
               if (allowed.isErr()) {
                 return allowed;
@@ -107,7 +107,9 @@ export const reviewSource = async ({
           ),
       ),
     );
-    const { contents, skill, copyVersion } = yield* read;
+    const { contents, skill, copyVersion, draft } = yield* read;
+    // The publication version alone does not change while a draft is edited.
+    const draftVersion = draft?.copyWrites ?? null;
     const files = [];
     let total = 0;
     for (const row of contents) {
@@ -142,6 +144,7 @@ export const reviewSource = async ({
     const reviewId = sha256Hex(
       JSON.stringify([
         sharedPublicationOf(skill),
+        draftVersion,
         files.map(({ summary, digest, textSha256 }) => [
           summary,
           digest,
@@ -149,5 +152,5 @@ export const reviewSource = async ({
         ]),
       ]),
     );
-    return Result.ok({ skill, files, reviewId, copyVersion });
+    return Result.ok({ skill, files, reviewId, copyVersion, draftVersion });
   });

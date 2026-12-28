@@ -912,6 +912,7 @@
       "accessInherited": "Herdado de todas as habilidades",
       "accessNotChanged": "Não foi possível alterar o acesso",
       "accessOwners": "Proprietários e administradores da organização",
+      "accessPendingDraft": "Esta habilidade tem um rascunho não publicado. Administradores e editores poderão vê-lo.",
       "accessThrough": "Por meio de {source}. Acesso direto: {level}.",
       "accessView": "Pode visualizar",
       "accessViewHelp": "Lê arquivos e texto e sugere alterações.",

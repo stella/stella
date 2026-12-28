@@ -8,7 +8,8 @@ export const SKILL_ACCESS_ERROR = {
   privateSkill: "skill_access_private_skill",
   /** The member would take away the last grant that administers the skill. */
   lastAdmin: "skill_access_last_admin",
-  draftFiles: "skill_access_draft_files",
+  pendingDraft: "skill_access_pending_draft",
+  reviewRequired: "skill_access_review_required",
   /** Everyone reads the skill's file as a billing guideline. */
   billingGuideline: "skill_access_billing_guideline",
   invalidCursor: "skill_access_invalid_cursor",

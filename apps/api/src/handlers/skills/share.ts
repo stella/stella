@@ -18,6 +18,7 @@ import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { applySkillAccessChanges } from "@/api/lib/agent-skills/grant-store";
 import { shareRefusal } from "@/api/lib/agent-skills/share-files";
 import {
+  hasPendingChanges,
   sharePublishedSkill,
   type WorkingSkillFolder,
 } from "@/api/lib/agent-skills/skill-folder-write";
@@ -162,11 +163,8 @@ export default createSafeRootHandler(
         if (locked.isErr()) {
           return Result.err(locked.error);
         }
-        const allowed = maySharePublication(
-          locked.value,
-          caller,
-          locked.value.draftFiles.length > 0,
-        );
+        const pending = hasPendingChanges(locked.value);
+        const allowed = maySharePublication(locked.value, caller, pending);
         if (allowed.isErr()) {
           return allowed;
         }
@@ -180,6 +178,10 @@ export default createSafeRootHandler(
             first: false,
             changes: body.changes,
           });
+        }
+        const draftVersion = pending ? locked.value.draft?.copyWrites : null;
+        if (source.draftVersion !== draftVersion) {
+          return Result.err(shareRefusal());
         }
         const reviewed = new Map(
           source.files.map((file) => [file.summary.path, file]),
