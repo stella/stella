@@ -13,18 +13,24 @@ import {
 } from "@/features/knowledge/member/use-update-template";
 import { useFormatter } from "@/i18n/formatting-context";
 import { INLINE_FIELD_SAVE } from "@/routes/knowledge/-components/use-last-field-save";
-import { useTextFieldSave } from "@/routes/knowledge/-components/use-text-field-save";
+
+import { FieldSaveConflict } from "./field-save-conflict";
+import { type FieldRefresh, useTextFieldSave } from "./use-text-field-save";
 
 /** Both guidance notes, each saved on blur as its own field of the template
  *  (the same fields the list's guidance dialog writes). Keyed on templateId so
  *  switching templates resets the local drafts. */
 export const GuidanceFields = ({
   templateId,
+  updatedAt,
+  refresh,
   version,
   whenToUse,
   whenNotToUse,
 }: {
   templateId: string;
+  updatedAt: string;
+  refresh: FieldRefresh;
   version: { current: string };
   whenToUse: string | null;
   whenNotToUse: string | null;
@@ -33,11 +39,14 @@ export const GuidanceFields = ({
   const updateTemplate = useUpdateTemplate();
   const scopeId = templateFieldsScopeId(templateId);
   const whenNote = useTextFieldSave({
+    updatedAt,
+    refresh,
     value: whenToUse,
     field: "whenToUse",
     scopeId,
-    persist: async (next) =>
+    persist: async (next, draftRevision) =>
       await updateTemplate({
+        draftRevision,
         templateId,
         version,
         patch: { whenToUse: next },
@@ -46,11 +55,14 @@ export const GuidanceFields = ({
     failureTitle: t("templates.saveFailed"),
   });
   const whenNotNote = useTextFieldSave({
+    updatedAt,
+    refresh,
     value: whenNotToUse,
     field: "whenNotToUse",
     scopeId,
-    persist: async (next) =>
+    persist: async (next, draftRevision) =>
       await updateTemplate({
+        draftRevision,
         templateId,
         version,
         patch: { whenNotToUse: next },
@@ -61,12 +73,20 @@ export const GuidanceFields = ({
 
   return (
     <div className="flex flex-col gap-4 p-4">
+      <FieldSaveConflict
+        choice={whenNote.choice}
+        title={t("folio.versionConflictTitle")}
+      />
       <GuidanceNote
         label={t("common.whenToUse")}
         onBlur={() => whenNote.save(whenNote.text)}
         onChange={whenNote.change}
         placeholder={t("templates.whenToUsePlaceholder")}
         value={whenNote.text}
+      />
+      <FieldSaveConflict
+        choice={whenNotNote.choice}
+        title={t("folio.versionConflictTitle")}
       />
       <GuidanceNote
         label={t("templates.whenNotToUse")}

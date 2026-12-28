@@ -15,6 +15,7 @@ type UpdateTemplateInput = {
   templateId: string;
   patch: TemplatePatch;
   version: { current: string | undefined };
+  draftRevision?: string | undefined;
   /** Kept on the save for the views that read it back. */
   meta?: Record<string, unknown>;
 };
@@ -39,9 +40,15 @@ export const useUpdateTemplate = () => {
       templateId,
       patch,
       version,
-    }: Pick<UpdateTemplateInput, "templateId" | "patch" | "version">) => {
+      draftRevision,
+    }: Pick<
+      UpdateTemplateInput,
+      "templateId" | "patch" | "version" | "draftRevision"
+    >) => {
       const expectedUpdatedAt =
-        version.current ?? panic("A member template must have a version");
+        draftRevision ??
+        version.current ??
+        panic("A member template must have a version");
       const saved = unwrapApiResponse(
         await invokeCapability("templates.update", async (request) =>
           api
@@ -49,20 +56,37 @@ export const useUpdateTemplate = () => {
             .post({ ...patch, expectedUpdatedAt }, request),
         ),
       );
-      version.current = saved.updatedAt;
+      if (version.current === expectedUpdatedAt) {
+        version.current = saved.updatedAt;
+      }
       return saved;
     },
   });
-  return async ({ templateId, patch, meta, version }: UpdateTemplateInput) =>
-    await queryClient
+  return async ({
+    templateId,
+    patch,
+    meta,
+    version,
+    draftRevision,
+  }: UpdateTemplateInput) => {
+    const submission = { ...meta, draftRevision };
+    return await queryClient
       .getMutationCache()
       .build(queryClient, {
         scope: { id: templateFieldsScopeId(templateId) },
         // Offline, the save fails with its message instead of waiting unseen.
         networkMode: "always",
-        ...(meta && { meta }),
-        mutationFn: async (variables: TemplatePatch) =>
-          await updateTemplate({ templateId, patch: variables, version }),
+        ...(meta && { meta: submission }),
+        mutationFn: async (variables: TemplatePatch) => {
+          submission.draftRevision ??= version.current;
+          return await updateTemplate({
+            templateId,
+            patch: variables,
+            version,
+            draftRevision: submission.draftRevision,
+          });
+        },
       })
       .execute(patch);
+  };
 };

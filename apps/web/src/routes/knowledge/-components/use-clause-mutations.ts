@@ -50,18 +50,26 @@ export const clauseFieldsScopeId = (clauseId: string) =>
  */
 export const useUpdateClause = (clauseId: string, version: ClauseVersion) => {
   const queryClient = useQueryClient();
-  type Submission = ClauseFieldsPatch & { revision: { head: ClauseRevision } };
-  const postFields = async ({ revision, ...patch }: Submission) => {
+  type Submission = ClauseFieldsPatch & {
+    revision: { head: ClauseRevision };
+    draftRevision?: string | undefined;
+  };
+  const postFields = async ({
+    revision,
+    draftRevision,
+    ...patch
+  }: Submission) => {
     const base = revision.head;
+    const expectedUpdatedAt = draftRevision ?? base.updatedAt;
     const saved = unwrapApiResponse(
       await invokeCapability("clauses.update", async (request) =>
         api
           .clauses({ clauseId })
-          .post({ ...patch, expectedUpdatedAt: base.updatedAt }, request),
+          .post({ ...patch, expectedUpdatedAt }, request),
       ),
     );
     // A field-only write keeps the body it was conditional on.
-    if (version.read() === base) {
+    if (version.read() === base && expectedUpdatedAt === base.updatedAt) {
       version.acknowledge({ body: base.body, updatedAt: saved.updatedAt });
     }
     return saved;
@@ -81,11 +89,16 @@ export const useUpdateClause = (clauseId: string, version: ClauseVersion) => {
   const { mutateAsync } = useMutation({
     scope: { id: clauseFieldsScopeId(clauseId) },
     meta: INLINE_FIELD_SAVE,
-    mutationFn: async (patch: Submission) =>
-      await (patch.title === undefined ? updateClause : renameClause)(patch),
+    mutationFn: async (patch: Submission) => {
+      // Pin the actual attempt after earlier queued saves advanced the head.
+      patch.draftRevision ??= patch.revision.head.updatedAt;
+      return await (patch.title === undefined ? updateClause : renameClause)(
+        patch,
+      );
+    },
   });
   return {
-    mutateAsync: async (patch: ClauseFieldsPatch) =>
-      await mutateAsync({ ...patch, revision: version.pin() }),
+    mutateAsync: async (patch: ClauseFieldsPatch, draftRevision?: string) =>
+      await mutateAsync({ ...patch, revision: version.pin(), draftRevision }),
   };
 };
