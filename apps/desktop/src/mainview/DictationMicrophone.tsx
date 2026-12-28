@@ -43,6 +43,7 @@ import type {
   MicrophoneLevel,
   MicrophonesSnapshot,
 } from "./dictation-microphone";
+import { DictationDetail } from "./DictationDetail";
 
 /** With reduced motion the level is read out twice a second, not 25 times. */
 const REDUCED_MOTION_INTERVAL_MS = 500;
@@ -92,7 +93,6 @@ export const DictationMicrophoneRow = ({
       labelledBy={ids.label}
       layout={({ message, meter, select, test }) => (
         <SettingsRow
-          description={t("hint")}
           footer={
             meter === null && message === null && !failed ? undefined : (
               <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -110,7 +110,7 @@ export const DictationMicrophoneRow = ({
             )
           }
           id="dictation-microphone"
-          title={t("title")}
+          title={<DictationDetail detail={t("hint")} title={t("title")} />}
         >
           <div className="flex items-center gap-2">
             {select}

@@ -93,6 +93,7 @@ import {
   useCloudModels,
 } from "./DictationDestination";
 import type { DictationDestinationValue } from "./DictationDestination";
+import { DictationDetail } from "./DictationDetail";
 import { DictationInputFix } from "./DictationInputFix";
 import { DictationKeyModeRow } from "./DictationKeyMode";
 import { DictationLearnedFixes } from "./DictationLearnedFixes";
@@ -487,7 +488,7 @@ const DictationPage = ({
       <SettingsPageHeader
         action={
           <Switch
-            aria-describedby="dictation-description"
+            aria-describedby="dictation-switch-description"
             aria-label={t("title")}
             checked={snapshot.enabled}
             onCheckedChange={(enabled) => {
@@ -497,7 +498,10 @@ const DictationPage = ({
         }
         description={
           <span id="dictation-description">
-            {t.rich("lede", {
+            <span hidden id="dictation-switch-description">
+              {t.rich("lede", { key: (chunks) => chunks, shortcut })}
+            </span>
+            {t.rich("holdToSpeak", {
               key: (chunks) => <Kbd className="mx-0.5">{chunks}</Kbd>,
               shortcut,
             })}
@@ -861,6 +865,7 @@ const DictationShortcutSection = ({
     <SettingsSection title={t("groups.shortcut")}>
       {snapshot.holdKeys.length > 1 && (
         <DictationHoldKeyRow
+          shortcut={holdKeyLabel}
           holdKey={snapshot.holdKey}
           holdKeys={snapshot.holdKeys}
           caps={holdKeyCapsOf}
@@ -962,9 +967,9 @@ const TranscribeRecordingGroup = () => {
   return (
     <SettingsSection>
       <SettingsRow
-        description={t("description")}
+        description={t("limit")}
         id="dictation-transcribe-recording"
-        title={t("title")}
+        title={<DictationDetail detail={t("description")} title={t("title")} />}
       >
         <Button
           onClick={() => {
@@ -1010,12 +1015,14 @@ const DictationReadFailed = ({ onRetry }: { onRetry: () => void }) => {
  *  as keycaps with a Change button, like the clipboard shortcut, but chosen
  *  from a list because only these keys can be held on their own. */
 const DictationHoldKeyRow = ({
+  shortcut,
   caps,
   holdKey,
   holdKeys,
   note,
   onChange,
 }: {
+  shortcut: string;
   caps: (holdKey: HoldKey) => Keycap[];
   holdKey: HoldKey;
   holdKeys: readonly HoldKey[];
@@ -1029,10 +1036,18 @@ const DictationHoldKeyRow = ({
   const ids = settingsRowIds("dictation-hold-key");
   return (
     <SettingsRow
-      description={t("description")}
       footer={note}
       id="dictation-hold-key"
-      title={t("title")}
+      title={
+        <DictationDetail
+          detail={
+            note
+              ? `${t("description")} ${t("systemRespondsMac", { shortcut })}`
+              : t("description")
+          }
+          title={t("title")}
+        />
+      }
     >
       <ShortcutKeysControl caps={caps(holdKey)}>
         <Menu>
@@ -1081,9 +1096,14 @@ const DictationSoundsRow = ({
   const ids = settingsRowIds("dictation-sounds");
   return (
     <SettingsRow
-      description={t("description")}
       id="dictation-sounds"
-      title={t("title")}
+      title={
+        <DictationDetail
+          descriptionId={ids.description}
+          detail={t("description")}
+          title={t("title")}
+        />
+      }
     >
       <Switch
         aria-describedby={ids.description}
@@ -1112,13 +1132,19 @@ const DictationRetypeRow = ({
   const ids = settingsRowIds("dictation-retype");
   return (
     <SettingsRow
-      description={
-        checked && taken
-          ? t("taken", { shortcut })
-          : t("description", { shortcut })
-      }
+      description={checked && taken ? t("taken", { shortcut }) : undefined}
       id="dictation-retype"
-      title={t("title")}
+      title={
+        checked && taken ? (
+          t("title")
+        ) : (
+          <DictationDetail
+            descriptionId={ids.description}
+            detail={t("description", { shortcut })}
+            title={t("title")}
+          />
+        )
+      }
     >
       <Switch
         aria-describedby={ids.description}
@@ -1147,13 +1173,19 @@ const DictationFixRow = ({
   const ids = settingsRowIds("dictation-fix");
   return (
     <SettingsRow
-      description={
-        checked && taken
-          ? t("taken", { shortcut })
-          : t("description", { shortcut })
-      }
+      description={checked && taken ? t("taken", { shortcut }) : undefined}
       id="dictation-fix"
-      title={t("title")}
+      title={
+        checked && taken ? (
+          t("title")
+        ) : (
+          <DictationDetail
+            descriptionId={ids.description}
+            detail={t("description", { shortcut })}
+            title={t("title")}
+          />
+        )
+      }
     >
       <Switch
         aria-describedby={ids.description}

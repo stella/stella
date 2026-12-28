@@ -1067,6 +1067,7 @@
     },
     "holdKey": {
       "description": "Inne skróty z tym klawiszem nadal działają.",
+      "keyboardAction": "W ustawieniach Klawiatury wybierz „Brak efektu” dla klawisza {shortcut}.",
       "openKeyboardSettings": "Otwórz ustawienia Klawiatury",
       "right": "Prawy {key}",
       "systemRespondsMac": "macOS też używa {shortcut}, na przykład do emoji. W ustawieniach Klawiatury wybierz „Brak efektu”.",
@@ -1074,6 +1075,7 @@
       "unavailable": "stella nie może wykrywać {shortcut} na tym komputerze. Wybierz inny klawisz.",
       "waiting": "stella wykryje {shortcut}, gdy otrzyma dostęp do Dostępności."
     },
+    "holdToSpeak": "Przytrzymaj <key>{shortcut}</key> i mów.",
     "instructionPhrases": {
       "description": "Pod koniec dyktowania powiedz jedną z tych fraz, a potem, jak napisać tekst, na przykład „bardziej formalnie”. Poprawki uwzględnią ją tylko w tym dyktowaniu. Instrukcja nigdy nie zostanie wpisana, a przy wyłączonych poprawkach zostanie pominięta.",
       "phrases": "Frazy rozpoczynające instrukcję",
@@ -1225,6 +1227,7 @@
     "transcribeRecording": {
       "description": "Zamienia na tekst notatkę głosową lub spotkanie trwające do 4 godzin.",
       "failed": "Nie udało się otworzyć okna. Spróbuj ponownie.",
+      "limit": "Do czterech godzin.",
       "open": "Otwórz",
       "title": "Transkrypcja nagrania"
     },

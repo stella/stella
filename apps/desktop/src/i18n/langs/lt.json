@@ -1067,6 +1067,7 @@
     },
     "holdKey": {
       "description": "Kiti šį klavišą naudojantys spartieji klavišai veikia kaip anksčiau.",
+      "keyboardAction": "Klaviatūros nustatymuose klavišui {shortcut} pasirinkite „Do Nothing“.",
       "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
       "right": "Dešinysis {key}",
       "systemRespondsMac": "{shortcut} naudoja ir macOS, pavyzdžiui, jaustukams. Klaviatūros nustatymuose pasirinkite „Do Nothing“.",
@@ -1074,6 +1075,7 @@
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
     },
+    "holdToSpeak": "Laikykite <key>{shortcut}</key> ir kalbėkite.",
     "instructionPhrases": {
       "description": "Diktavimo pabaigoje pasakykite vieną iš šių frazių, o tada – kaip parašyti tekstą, pavyzdžiui, „oficialiau“. Taisymas jo laikosi tik tame diktavime. Nurodymas niekada neįrašomas, o išjungus taisymą jis praleidžiamas.",
       "phrases": "Frazės, kuriomis prasideda nurodymas",
@@ -1225,6 +1227,7 @@
     "transcribeRecording": {
       "description": "Balso pastabą ar iki 4 valandų trukmės susitikimą paverčia tekstu.",
       "failed": "Nepavyko atidaryti lango. Bandykite dar kartą.",
+      "limit": "Iki keturių valandų.",
       "open": "Atidaryti",
       "title": "Įrašo transkribavimas"
     },

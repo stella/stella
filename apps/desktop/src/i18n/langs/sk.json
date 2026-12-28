@@ -1067,6 +1067,7 @@
     },
     "holdKey": {
       "description": "Ostatné skratky s týmto klávesom fungujú ďalej.",
+      "keyboardAction": "V nastaveniach Klávesnice vyberte pre {shortcut} možnosť „Neurobí nič“.",
       "openKeyboardSettings": "Otvoriť nastavenia Klávesnice",
       "right": "Pravý {key}",
       "systemRespondsMac": "{shortcut} používa aj macOS, napríklad na emoji. V nastaveniach Klávesnice vyberte „Neurobí nič“.",
@@ -1074,6 +1075,7 @@
       "unavailable": "stella na tomto počítači nemôže sledovať {shortcut}. Vyberte iný kláves.",
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."
     },
+    "holdToSpeak": "Podržte <key>{shortcut}</key> a hovorte.",
     "instructionPhrases": {
       "description": "Na konci diktovania povedzte jednu z týchto fráz a potom, ako text napísať, napríklad „formálnejšie“. Úprava sa ním riadi len pri tomto diktovaní. Pokyn sa nikdy nenapíše, a keď je úprava vypnutá, vynechá sa.",
       "phrases": "Frázy, ktorými sa začína pokyn",
@@ -1225,6 +1227,7 @@
     "transcribeRecording": {
       "description": "Hlasovú poznámku alebo rokovanie do 4 hodín prevedie na text.",
       "failed": "Okno sa nepodarilo otvoriť. Skúste to znova.",
+      "limit": "Najviac štyri hodiny.",
       "open": "Otvoriť",
       "title": "Prepísať nahrávku"
     },

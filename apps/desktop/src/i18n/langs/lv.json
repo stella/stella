@@ -1067,6 +1067,7 @@
     },
     "holdKey": {
       "description": "Citi īsinājumtaustiņi ar šo taustiņu joprojām darbojas.",
+      "keyboardAction": "Tastatūras iestatījumos taustiņam {shortcut} izvēlieties „Do Nothing”.",
       "openKeyboardSettings": "Atvērt tastatūras iestatījumus",
       "right": "Labais {key}",
       "systemRespondsMac": "Arī macOS izmanto {shortcut}, piemēram, emocijzīmēm. Tastatūras iestatījumos izvēlieties „Do Nothing”.",
@@ -1074,6 +1075,7 @@
       "unavailable": "stella šajā datorā nevar sekot {shortcut}. Izvēlieties citu taustiņu.",
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
     },
+    "holdToSpeak": "Turiet <key>{shortcut}</key> un runājiet.",
     "instructionPhrases": {
       "description": "Diktēšanas beigās sakiet vienu no šīm frāzēm un pēc tam, kā rakstīt tekstu, piemēram, “formālāk”. Labošana to ievēro tikai šajā diktēšanā. Norādījums nekad netiek ierakstīts, un, ja labošana ir izslēgta, tas tiek izlaists.",
       "phrases": "Frāzes, ar kurām sākas norādījums",
@@ -1225,6 +1227,7 @@
     "transcribeRecording": {
       "description": "Pārvērš tekstā balss piezīmi vai līdz 4 stundām garu sanāksmi.",
       "failed": "Neizdevās atvērt logu. Mēģiniet vēlreiz.",
+      "limit": "Līdz četrām stundām.",
       "open": "Atvērt",
       "title": "Ieraksta transkribēšana"
     },
