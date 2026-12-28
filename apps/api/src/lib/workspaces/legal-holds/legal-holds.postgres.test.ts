@@ -1530,6 +1530,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                           await Result.tryPromise(async () => await run(tx)),
                         organizationId,
                         workspaceId,
+                        deletedByUserId: userId,
                         recordAuditEvent,
                         body: { entityIds: [folderId] },
                       }),

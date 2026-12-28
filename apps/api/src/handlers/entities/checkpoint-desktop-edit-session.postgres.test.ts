@@ -31,6 +31,7 @@ import {
   entityVersions,
   workspaces,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import listDocumentReviewRuns from "@/api/handlers/document-reviews/list-runs";
 import listDocxSuggestions from "@/api/handlers/docx-suggestions/list";
 import rejectPendingDocxSuggestions from "@/api/handlers/docx-suggestions/reject-pending";
@@ -52,6 +53,7 @@ import type {
   SuggestionRefusal,
   SuggestionRejection,
 } from "@/api/lib/docx/suggestion-state";
+import { createFileKey } from "@/api/lib/files/utils";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { prepareEditSession } from "@/api/tests/helpers/desktop-edit-session";
 import { docxSuggestionStateFields } from "@/api/tests/helpers/docx-suggestion-state-fields";

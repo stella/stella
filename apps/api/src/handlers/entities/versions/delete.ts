@@ -66,7 +66,7 @@ type DeleteEntityVersionHandlerProps = {
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   versionId: SafeId<"entityVersion">;
-  deletedByUserId: string;
+  deletedByUserId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   processPromotedVersion?: typeof processExtraction;
 };
