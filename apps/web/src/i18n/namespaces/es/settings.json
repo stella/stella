@@ -1180,7 +1180,7 @@
           "requireConfirm": "Exigir SSO",
           "requireConfirmBody": "Los miembros solo podrán acceder a la organización tras iniciar sesión mediante el proveedor de identidad. El SSO puede exigirse cuando todos los miembros hayan iniciado sesión mediante SSO al menos una vez.",
           "requireConfirmTitle": "¿Exigir SSO?",
-          "requiredBlocked": "{count, plural, one {# miembro aún no ha iniciado sesión con SSO.} other {# miembros aún no han iniciado sesión con SSO.}} Todos deben iniciar sesión una vez mediante SSO antes de poder exigirlo.",
+          "requiredBlocked": "{count, plural, one {# miembro aún no ha iniciado sesión con SSO.} many {# miembros aún no han iniciado sesión con SSO.} other {# miembros aún no han iniciado sesión con SSO.}} Todos deben iniciar sesión una vez mediante SSO antes de poder exigirlo.",
           "requiredDescription": "El acceso a la organización requiere iniciar sesión mediante el proveedor de identidad. Si el proveedor desactiva la cuenta de un miembro, este pierde el acceso al terminar la sesión actual, o de inmediato con la gestión automática de miembros (SCIM).",
           "requiredSummary": "Los miembros solo inician sesión a través de tu proveedor de identidad.",
           "requiredTitle": "Solo SSO",

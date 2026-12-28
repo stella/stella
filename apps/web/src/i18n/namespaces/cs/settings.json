@@ -1180,7 +1180,7 @@
           "requireConfirm": "Vynutit SSO",
           "requireConfirmBody": "Členové budou mít přístup k organizaci jen po přihlášení přes poskytovatele identity. SSO lze vynutit, až se každý člen alespoň jednou přihlásí přes SSO.",
           "requireConfirmTitle": "Vynutit SSO?",
-          "requiredBlocked": "{count, plural, one {# člen se zatím nepřihlásil přes SSO.} few {# členové se zatím nepřihlásili přes SSO.} other {# členů se zatím nepřihlásilo přes SSO.}} Než bude SSO možné vyžadovat, musí se přes něj každý jednou přihlásit.",
+          "requiredBlocked": "{count, plural, one {# člen se zatím nepřihlásil přes SSO.} few {# členové se zatím nepřihlásili přes SSO.} many {# člena se zatím nepřihlásilo přes SSO.} other {# členů se zatím nepřihlásilo přes SSO.}} Než bude SSO možné vyžadovat, musí se přes něj každý jednou přihlásit.",
           "requiredDescription": "Přístup k organizaci je možný jen po přihlášení přes poskytovatele identity. Člen, jehož účet poskytovatel deaktivuje, ztratí přístup po skončení aktuální relace, při automatické správě členů (SCIM) okamžitě.",
           "requiredSummary": "Členové se přihlašují pouze přes vašeho poskytovatele identity.",
           "requiredTitle": "Jen přes SSO",

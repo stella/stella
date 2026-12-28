@@ -1180,7 +1180,7 @@
           "requireConfirm": "Rendi obbligatorio l’SSO",
           "requireConfirmBody": "I membri potranno accedere all’organizzazione solo dopo l’accesso tramite il provider di identità. L’SSO può essere reso obbligatorio quando ogni membro ha effettuato almeno una volta l’accesso tramite SSO.",
           "requireConfirmTitle": "Rendere obbligatorio l’SSO?",
-          "requiredBlocked": "{count, plural, one {# membro non ha ancora effettuato l’accesso tramite SSO.} other {# membri non hanno ancora effettuato l’accesso tramite SSO.}} Tutti devono accedere una volta tramite SSO prima che possa essere reso obbligatorio.",
+          "requiredBlocked": "{count, plural, one {# membro non ha ancora effettuato l’accesso tramite SSO.} many {# membri non hanno ancora effettuato l’accesso tramite SSO.} other {# membri non hanno ancora effettuato l’accesso tramite SSO.}} Tutti devono accedere una volta tramite SSO prima che possa essere reso obbligatorio.",
           "requiredDescription": "L’accesso all’organizzazione richiede l’autenticazione tramite il provider di identità. Un membro il cui account viene disattivato presso il provider perde l’accesso al termine della sessione corrente, oppure subito con il provisioning SCIM.",
           "requiredSummary": "I membri accedono solo tramite il tuo provider di identità.",
           "requiredTitle": "Solo SSO",

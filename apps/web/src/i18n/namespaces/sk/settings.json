@@ -1180,7 +1180,7 @@
           "requireConfirm": "Vynútiť SSO",
           "requireConfirmBody": "Členovia budú mať prístup k organizácii až po prihlásení cez poskytovateľa identity. SSO je možné vynútiť, keď sa každý člen aspoň raz prihlási cez SSO.",
           "requireConfirmTitle": "Vynútiť SSO?",
-          "requiredBlocked": "{count, plural, one {# člen sa zatiaľ neprihlásil cez SSO.} few {# členovia sa zatiaľ neprihlásili cez SSO.} other {# členov sa zatiaľ neprihlásilo cez SSO.}} Kým bude možné SSO vyžadovať, musí sa cez neho každý raz prihlásiť.",
+          "requiredBlocked": "{count, plural, one {# člen sa zatiaľ neprihlásil cez SSO.} few {# členovia sa zatiaľ neprihlásili cez SSO.} many {# člena sa zatiaľ neprihlásilo cez SSO.} other {# členov sa zatiaľ neprihlásilo cez SSO.}} Kým bude možné SSO vyžadovať, musí sa cez neho každý raz prihlásiť.",
           "requiredDescription": "Prístup k organizácii vyžaduje prihlásenie cez poskytovateľa identity. Člen, ktorého účet poskytovateľ deaktivuje, stratí prístup po skončení aktuálnej relácie, pri automatickej správe členov (SCIM) okamžite.",
           "requiredSummary": "Členovia sa prihlasujú iba cez vášho poskytovateľa identity.",
           "requiredTitle": "Iba cez SSO",

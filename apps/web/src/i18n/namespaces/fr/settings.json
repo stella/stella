@@ -1180,7 +1180,7 @@
           "requireConfirm": "Imposer le SSO",
           "requireConfirmBody": "Les membres ne pourront accéder à l'organisation qu'après s'être connectés via le fournisseur d'identité. Le SSO peut être imposé dès que chaque membre s'est connecté au moins une fois via SSO.",
           "requireConfirmTitle": "Imposer le SSO ?",
-          "requiredBlocked": "{count, plural, one {# membre ne s’est pas encore connecté via SSO.} other {# membres ne se sont pas encore connectés via SSO.}} Chacun doit se connecter une fois via le SSO avant qu’il puisse être exigé.",
+          "requiredBlocked": "{count, plural, one {# membre ne s’est pas encore connecté via SSO.} many {# membres ne se sont pas encore connectés via SSO.} other {# membres ne se sont pas encore connectés via SSO.}} Chacun doit se connecter une fois via le SSO avant qu’il puisse être exigé.",
           "requiredDescription": "L'accès à l'organisation nécessite une connexion via le fournisseur d'identité. Un membre dont le compte est désactivé chez le fournisseur perd l'accès à la fin de la session en cours, ou immédiatement avec la gestion automatique des membres (SCIM).",
           "requiredSummary": "Les membres se connectent uniquement via votre fournisseur d’identité.",
           "requiredTitle": "SSO uniquement",

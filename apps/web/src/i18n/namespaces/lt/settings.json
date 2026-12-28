@@ -1180,7 +1180,7 @@
           "requireConfirm": "Reikalauti SSO",
           "requireConfirmBody": "Nariai galės pasiekti organizaciją tik prisijungę per tapatybės teikėją. SSO galima reikalauti, kai kiekvienas narys bent kartą prisijungė per SSO.",
           "requireConfirmTitle": "Reikalauti SSO?",
-          "requiredBlocked": "{count, plural, one {# narys dar neprisijungė per SSO.} few {# nariai dar neprisijungė per SSO.} other {# narių dar neprisijungė per SSO.}} Kad SSO būtų galima reikalauti, kiekvienas turi bent kartą per jį prisijungti.",
+          "requiredBlocked": "{count, plural, one {# narys dar neprisijungė per SSO.} few {# nariai dar neprisijungė per SSO.} many {# nario dar neprisijungė per SSO.} other {# narių dar neprisijungė per SSO.}} Kad SSO būtų galima reikalauti, kiekvienas turi bent kartą per jį prisijungti.",
           "requiredDescription": "Norint pasiekti organizaciją, būtina prisijungti per tapatybės teikėją. Teikėjui išjungus nario paskyrą, prieiga baigiasi pasibaigus dabartinei sesijai, o naudojant automatinį narių valdymą (SCIM) iškart.",
           "requiredSummary": "Nariai prisijungia tik per jūsų tapatybės teikėją.",
           "requiredTitle": "Tik SSO",
