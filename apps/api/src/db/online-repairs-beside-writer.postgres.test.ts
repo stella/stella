@@ -2321,6 +2321,19 @@ const SEEDS = {
     "notifications_comment_id_comments_id_fkey",
     `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
   ),
+  case_law_analysis_failures_settings_failure_values: noRowSeed(
+    "case_law_analysis_failures",
+    "case_law_analysis_failures_settings_failure_values",
+    `INSERT INTO case_law_analysis_failures (decision_id, key_tag, input_fingerprint, code, key_source, provider, settings_failure, recorded_at) VALUES ('${ID_2}', 'fixture', 'fixture', 'provider_refused', 'organization', 'google', 'provider_billing', now())`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          FIXTURE_CASE_LAW_DECISION,
+        ]);
+      },
+    },
+  ),
   organization_sso_pending_member_requested_through_check: noRowSeed(
     "organization_sso_pending_member",
     "organization_sso_pending_member_requested_through_check",

@@ -24,6 +24,10 @@
     "title": "Használd a stella alkalmazást az AI-asszisztensedben"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "A(z) {provider} számlázási problémát jelez. Ellenőrizze a szolgáltatónál az egyenleget és a fizetési adatokat, majd próbálja újra.",
+      "key": "A(z) {provider} nem fogadja el az API-kulcsot. Cserélje ki az AI-beállításokban."
+    },
     "chooseRewriteInstruction": "Átírási lehetőségek",
     "editWithAI": "Szerkesztés AI-val",
     "enterRewriteInstruction": "Adja meg az átfogalmazásra vonatkozó utasításokat.",
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Az ügynökfuttatások itt nem érhetők el. Forduljon a munkaterület adminisztrátorához.",
     "sendErrorAnonymizationBlocked": "A stella nem tudta anonimizálni az egyik mellékletet, ezért semmi sem lett elküldve. Távolítsa el a fájlt, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAnonymizationFailed": "A stella nem tudta anonimizálni ezt az üzenetet, ezért semmi sem lett elküldve. Próbálja újra kis idő múlva.",
+    "sendErrorAnonymizationLimit": "Ez a csevegés már nem tud több nevet és adatot anonimizálni. Kérjük, folytassa egy új csevegésben.",
     "sendErrorAnonymizedToolMedia": "Ez a csevegés egy eszközből származó képet vagy fájlt tartalmaz, amelyet a stella nem tud anonimizálni, ezért semmi sem lett elküldve. Kezdjen új csevegést, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAttachmentNoText": "Az egyik csatolt fájl nem tartalmaz olyan szöveget, amelyet a stella el tud olvasni. Távolítsa el, vagy csatoljon másik fájlt.",
     "sendErrorAttachmentUnreadable": "Az egyik mellékletet nem sikerült beolvasni. Lehet, hogy a fájlt a csatolás után áthelyezték vagy módosították. Távolítsa el a fájlt, csatolja újra, majd küldje el az üzenetet.",

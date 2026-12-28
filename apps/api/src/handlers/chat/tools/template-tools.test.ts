@@ -377,6 +377,7 @@ describe("fill_template grades the fill", () => {
       organizationId: orgId,
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -442,6 +443,7 @@ describe("createTemplateAuthoringTools", () => {
       organizationId: orgId,
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const sentTexts: string[] = [];

@@ -1978,6 +1978,7 @@
     ],
     "./preview-pane": ["MenuPreviewLayout", "PreviewPane"],
     "./prose": ["LEGAL_TEXT_CLASS_NAME", "Prose"],
+    "./reorder-handle": ["ReorderHandle", "ReorderList"],
     "./resource-calendar": ["ResourceCalendar"],
     "./resource-calendar.logic": [
       "assertConsecutiveCalendarDates",

@@ -270,6 +270,7 @@ const TABLE_CLASSIFICATIONS = {
   chatSubagentRuns: FORMAT_SCOPE_EXCLUSION,
   chatThreadCompactions: FORMAT_SCOPE_EXCLUSION,
   chatThreadNames: FORMAT_SCOPE_EXCLUSION,
+  chatThreadPlaceholders: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchPreviewPassages: FORMAT_SCOPE_EXCLUSION,
   chatThreadReaderStates: FORMAT_SCOPE_EXCLUSION,

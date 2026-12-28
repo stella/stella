@@ -498,7 +498,7 @@ export const MODEL_OUTPUT_TOKEN_LIMITS = {
   "gemini-helium": 65_536,
   "gemini-4-neon": 65_536,
   "gemini-4-hydrogen": 65_536,
-  "gemini-4-carbon": 32_768,
+  "gemini-4-carbon": 65_536,
   "gemini-3.8-flash": 65_536,
   "gemini-3.6-flash": 65_536,
   "gemini-3.5-flash-lite": 65_536,

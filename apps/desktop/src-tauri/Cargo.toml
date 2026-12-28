@@ -189,7 +189,7 @@ zip = { version = "9.0.0", default-features = false }
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus-secret-service-keyring-store = { version = "1", features = [
+zbus-secret-service-keyring-store = { version = "2", features = [
   "crypto-rust",
 ] }
 

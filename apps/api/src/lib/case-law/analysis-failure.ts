@@ -11,6 +11,7 @@ import type {
   CaseLawAnalysisFailureCode,
   CaseLawAnalysisKeySource,
 } from "@stll/api-contract";
+import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 import type { AnalysisInputFingerprint } from "@stll/legal-ast/analysis";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -81,6 +82,8 @@ export type AnalysisFailureRecord = {
    */
   retryAfter?: Date | undefined;
   providerDiagnostic?: RedactedProviderDiagnostic | undefined;
+  /** Set where the organization fixes the failure in its AI settings. */
+  settingsFailure?: AISettingsFailureKind | undefined;
 };
 
 export const analysisFailureRecord = ({
@@ -90,6 +93,7 @@ export const analysisFailureRecord = ({
   reader,
   providerDiagnostic,
   retryAfterMs,
+  settingsFailure,
 }: {
   code: CaseLawAnalysisFailureCode;
   fingerprint: AnalysisInputFingerprint;
@@ -98,6 +102,7 @@ export const analysisFailureRecord = ({
   providerDiagnostic?: RedactedProviderDiagnostic | undefined;
   /** The provider's stated retry delay, when it named one. */
   retryAfterMs?: number | undefined;
+  settingsFailure?: AISettingsFailureKind | undefined;
 }): AnalysisFailureRecord => ({
   code,
   inputFingerprint: fingerprint,
@@ -110,6 +115,7 @@ export const analysisFailureRecord = ({
     ? {}
     : { retryAfter: new Date(now.getTime() + retryAfterMs) }),
   ...(providerDiagnostic === undefined ? {} : { providerDiagnostic }),
+  ...(settingsFailure === undefined ? {} : { settingsFailure }),
 });
 
 /** Whether a failure's provider retry time is still ahead of `now`. */

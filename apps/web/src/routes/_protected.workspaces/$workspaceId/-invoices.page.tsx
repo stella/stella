@@ -13,7 +13,6 @@ import { useTranslations } from "use-intl";
 
 import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
-import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { PlusIcon } from "@stll/ui/icons";
 import { ListSurface } from "@stll/ui/list-shell";
@@ -43,7 +42,6 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { useDayReading } from "@/lib/organization/day-reading";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { queryView } from "@/lib/query-view.logic";
@@ -56,6 +54,7 @@ import { AdvanceInvoiceDialog } from "@/routes/_protected.workspaces/$workspaceI
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { isPartiallyPaid } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
 import { InvoiceStatusText } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { useInvoiceDay } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/use-invoice-day";
 import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import { BillingListFooter } from "./-components/billing/billing-page.pending";
@@ -282,7 +281,7 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
       documentType: null,
     }),
   );
-  const { today } = useDayReading(Temporal.Now.timeZoneId());
+  const { day, today } = useInvoiceDay();
   const view = queryView(everyInvoice);
   useQueryViewError(view, "InvoicesBody:query");
   if (everyInvoice.data === undefined) {
@@ -326,11 +325,15 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
 
   return (
     <>
-      <OutstandingLead
-        invoices={invoices}
-        complete={!hasNextPage}
-        today={today}
-      />
+      {today !== null ? (
+        <OutstandingLead
+          invoices={invoices}
+          complete={!hasNextPage}
+          today={today}
+        />
+      ) : (
+        <QueryViewFeedback view={day} />
+      )}
       <InvoicesList {...list} today={today} />
     </>
   );
@@ -342,7 +345,9 @@ const InvoicesList = ({
   workspaceId,
   documentType,
   today,
-}: Omit<InvoicesBodyProps, "createDisabledReason"> & { today: string }) => {
+}: Omit<InvoicesBodyProps, "createDisabledReason"> & {
+  today: string | null;
+}) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const format = useFormatter();

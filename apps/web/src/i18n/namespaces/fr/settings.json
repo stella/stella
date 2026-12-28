@@ -1092,6 +1092,8 @@
         "description": "stella classe les documents dans ces types, et les playbooks s’y appliquent.",
         "empty": "Aucun type de document pour l’instant",
         "labelAria": "Nom du type de document",
+        "orderChanged": "La liste a changé. Votre déplacement n’a pas été enregistré.",
+        "orderFailed": "Votre déplacement n’a pas été enregistré.",
         "reorder": "Réorganiser le type de document",
         "title": "Types de documents"
       },

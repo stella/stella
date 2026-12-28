@@ -1092,6 +1092,8 @@
         "description": "stella ordnet Dokumente diesen Arten zu; Playbooks gelten für sie.",
         "empty": "Noch keine Dokumenttypen",
         "labelAria": "Name der Dokumentart",
+        "orderChanged": "Die Liste wurde geändert. Die Verschiebung wurde nicht gespeichert.",
+        "orderFailed": "Die Verschiebung wurde nicht gespeichert.",
         "reorder": "Dokumentart neu anordnen",
         "title": "Dokumentarten"
       },

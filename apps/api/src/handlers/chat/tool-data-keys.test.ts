@@ -94,6 +94,7 @@ const boundaryOf = (
   anonymizeFields,
   excludedCanonicals: Promise.resolve([]),
   gazetteerEntries: Promise.resolve([]),
+  keeping: { type: "request" },
   historicalRedactionMap: new Map(earlier),
   literalPlaceholderAliases: new Map(),
   organizationId: toSafeId<"organization">(

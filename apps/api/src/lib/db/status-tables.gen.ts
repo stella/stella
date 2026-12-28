@@ -363,7 +363,7 @@ export const ENUM_COLUMNS = {
   billing_arrangements: ["mode"],
   billing_codes: ["scope", "type"],
   business_registry_credentials: ["registry"],
-  case_law_analysis_failures: ["code", "key_source"],
+  case_law_analysis_failures: ["code", "key_source", "settings_failure"],
   case_law_browse_facet_counts: ["kind"],
   case_law_bulk_load_exceptions: ["kind", "line_file"],
   case_law_bulk_load_shards: ["writes"],

@@ -315,6 +315,7 @@ const chatContextToolNames = (
       sendMode: chatContext.anonymized
         ? CHAT_SEND_MODE.anonymized
         : CHAT_SEND_MODE.rawOverride,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
       workspaceId: chatContext.workspaceId ?? undefined,
     }),

@@ -3282,6 +3282,23 @@ export const chatThreadNamePolicies = () => [
   }),
 ];
 
+/** A co-worker's send reads and extends the thread's placeholders too; a
+ *  reader's never does. */
+export const chatThreadPlaceholderPolicies = () => [
+  p.pgPolicy("chat_thread_placeholder_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadWriteCheck(sql`chat_thread_placeholders.thread_id`),
+  }),
+  p.pgPolicy("chat_thread_placeholder_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatDerivedThreadWriteCheck(
+      sql`chat_thread_placeholders.thread_id`,
+    ),
+  }),
+];
+
 export const fileChatThreadPolicies = () => [
   p.pgPolicy("file_chat_thread_select", {
     for: "select",

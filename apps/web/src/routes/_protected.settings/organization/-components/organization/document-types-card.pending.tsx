@@ -36,14 +36,12 @@ export function DocumentTypesCardShell({
 
 export function DocumentTypeRowFace({
   className,
-  dropTarget = false,
   ...props
-}: ComponentProps<"li"> & { dropTarget?: boolean }) {
+}: ComponentProps<"li">) {
   return (
     <li
       className={cn(
         "bg-card flex min-h-12 items-center gap-2 px-2 py-1.5",
-        dropTarget && "ring-primary ring-2 ring-inset",
         className,
       )}
       {...props}

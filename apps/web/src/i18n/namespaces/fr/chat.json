@@ -24,6 +24,10 @@
     "title": "Utilisez stella dans votre assistant IA"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} signale un problème de facturation. Vérifiez vos crédits et vos informations de paiement auprès du fournisseur, puis réessayez.",
+      "key": "{provider} n’accepte pas la clé API. Remplacez-la dans les paramètres IA."
+    },
     "chooseRewriteInstruction": "Options de réécriture",
     "editWithAI": "Modifier avec l’IA",
     "enterRewriteInstruction": "Saisissez les consignes de reformulation.",
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Les exécutions de l’agent ne sont pas disponibles ici. Contactez l’administrateur de l’espace de travail.",
     "sendErrorAnonymizationBlocked": "stella n’a pas pu anonymiser une pièce jointe, donc rien n’a été envoyé. Retirez le fichier ou envoyez ce message sans anonymisation.",
     "sendErrorAnonymizationFailed": "stella n’a pas pu anonymiser ce message, donc rien n’a été envoyé. Réessayez dans un instant.",
+    "sendErrorAnonymizationLimit": "Cette conversation ne peut plus anonymiser d’autres noms ni données. Veuillez continuer dans une nouvelle conversation.",
     "sendErrorAnonymizedToolMedia": "Cette conversation contient une image ou un fichier provenant d’un outil que stella ne peut pas anonymiser, donc rien n’a été envoyé. Commencez une nouvelle conversation ou envoyez ce message sans anonymisation.",
     "sendErrorAttachmentNoText": "Un fichier joint ne contient aucun texte que stella puisse lire. Retirez-le ou joignez un autre fichier.",
     "sendErrorAttachmentUnreadable": "Une pièce jointe n’a pas pu être lue. Le fichier a peut-être été déplacé ou modifié après avoir été joint. Retirez le fichier, joignez-le à nouveau, puis envoyez le message.",
