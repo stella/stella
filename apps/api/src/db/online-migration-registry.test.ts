@@ -742,7 +742,11 @@ describe("online entry lifecycles", () => {
     repair: OnlineMigrationEntry,
   ): string | undefined => {
     const [first] = orderOnlineMigrationEntries([index, repair]);
-    if (first !== repair || repair.introducedBy === index.introducedBy) {
+    // Entries older than the folder names have none, only a revision.
+    const inOneMigration =
+      repair.introducedBy !== undefined &&
+      repair.introducedBy === index.introducedBy;
+    if (first !== repair || inOneMigration) {
       return `${index.id} needs ${repair.id}, which is not from an earlier migration`;
     }
     return index.lifecycle === ONLINE_LIFECYCLE.finalized &&
@@ -756,8 +760,10 @@ describe("online entry lifecycles", () => {
       if (entry.type !== "indexes" || entry.requiredRepair === undefined) {
         return [];
       }
-      const id = entry.requiredRepair.replaceAll("_", "-");
-      const repair = ONLINE_MIGRATION_ENTRIES.find((other) => other.id === id);
+      const id = entry.requiredRepair;
+      const repair = ONLINE_MIGRATION_ENTRIES.find(
+        (other) => other.id.replaceAll("-", "_") === id,
+      );
       if (repair === undefined) {
         return [`${entry.id} needs ${id}, which is not registered`];
       }
@@ -801,6 +807,13 @@ describe("online entry lifecycles", () => {
         requiredRepairProblem(index, repair(stamped(stamp), finalized)),
       ).toContain("not from an earlier migration");
     }
+    const legacyIndex = fixtureEntry("indexes-fixture", { revision: 2 });
+    expect(
+      requiredRepairProblem(legacyIndex, repair({ revision: 1 }, pending)),
+    ).toBe(undefined);
+    expect(
+      requiredRepairProblem(legacyIndex, repair({ revision: 3 }, pending)),
+    ).toContain("not from an earlier migration");
     expect(
       requiredRepairProblem(finalizedIndex, repair(earlier, pending)),
     ).toContain("finalized before");
