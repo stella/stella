@@ -319,6 +319,9 @@ test("a member who may only read finds matters but records no time", async () =>
 
   expect(result).toEqual([200, 403]);
   expect(changes).toEqual({});
+  expect((await send(search("REF-A1"), reader)).body).toMatchObject({
+    matters: [{ id: ids.wsA1 }],
+  });
 });
 
 test("dictation alone opens the matter search and nothing about time", async () => {
@@ -333,6 +336,9 @@ test("dictation alone opens the matter search and nothing about time", async () 
     const { changes, result } = await sendAll(everything, { features });
     expect(result).toEqual([200, 403, 403, 403]);
     expect(changes).toEqual({});
+    expect((await send(search("REF-A1"), { features })).body).toMatchObject({
+      matters: [{ id: ids.wsA1 }],
+    });
   }
   // Without a confirmed address there is not even dictation.
   expect((await sendAll(everything, { emailVerified: false })).result).toEqual([
@@ -441,11 +447,16 @@ const seedSignals = async () => {
     effectiveFrom: REVIEWED_DATE,
   });
 
+  await database
+    .update(workspaces)
+    .set({ color: "--option-emerald" })
+    .where(eq(workspaces.id, ids.wsA1));
+
   const quiet = {
     id: ids.wsA1,
     name: "WS A1",
     reference: "REF-A1",
-    color: null,
+    color: "--option-emerald",
     clientName: "Contact A",
     signals: { lastWorkedAt: null, newlyAssignedAt: null, upcomingDeadline },
     billableByDefault: false,
@@ -520,6 +531,10 @@ test("resolving names only matters the member can open, each once, in the order 
       ...inaccessible,
       { type: "accessible", matter: active },
     ],
+  });
+  // Also when the member can open none of them.
+  expect((await send(resolve([UNKNOWN_MATTER, ...matters]))).body).toEqual({
+    matters: inaccessible,
   });
 });
 

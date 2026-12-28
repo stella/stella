@@ -10,6 +10,7 @@ import {
   TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "@stll/api-contract/refusal-constants";
+import { sha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -265,11 +266,16 @@ test("batch fingerprint follows reviewed field values rather than JSON key order
   );
 });
 
-test("a classification is part of the fingerprint, in any key order, and an entry without one hashes as before", () => {
+test("a classification is part of the fingerprint, in any key order, and an entry without one keeps its stored fingerprint", () => {
   const entry = entryOf();
   const withCodes = (classification: Entry["classification"]) =>
     desktopBatchFingerprint(batchOf({ ...entry, classification }));
-  expect(withCodes(undefined)).toBe(desktopBatchFingerprint(batchOf(entry)));
+  // Written out, as days already recorded were fingerprinted from this text.
+  expect(withCodes(undefined)).toBe(
+    sha256Hex(
+      `[{"matterId":"${matter}","dateWorked":"2020-02-03","timezoneId":"UTC","durationMinutes":6,"narrative":"Reviewed agreement","billable":false}]`,
+    ),
+  );
   expect(withCodes(LEDES)).not.toBe(desktopBatchFingerprint(batchOf(entry)));
   expect(withCodes(LEDES)).toBe(
     withCodes({ activityCode: "A104", taskCode: "L120", type: "ledes" }),
@@ -372,6 +378,13 @@ test("a day that would overfill a matter is refused whole, and one that just fit
 
     expect((await send(batchOf(entryOf({ matterId })))).status).toBe(200);
     expect(await recorded()).toHaveLength(1);
+
+    const nextDay = {
+      ...batchOf(entryOf({ matterId })),
+      idempotencyKey: "next review",
+    };
+    expect((await send(nextDay)).status).toBe(400);
+    expect(await recorded()).toHaveLength(1);
   } finally {
     await database
       .delete(timeEntries)
@@ -449,9 +462,12 @@ test("UTBMS codes reach the entry only on a matter whose client bills in LEDES",
   ]);
 });
 
-test.each(["categories", "no client"] as const)(
-  "the client activity group fits a matter billed in %s, and adds no codes",
-  async (billing) => {
+test.each([
+  { billing: "categories", matterIs: "whose client bills in categories" },
+  { billing: "no client", matterIs: "without a client" },
+] as const)(
+  "client work on a matter $matterIs is recorded without codes",
+  async ({ billing }) => {
     await billIn(billing);
 
     const { status } = await send(
@@ -465,7 +481,7 @@ test.each(["categories", "no client"] as const)(
   },
 );
 
-test("the client activity group is refused on a LEDES matter, and the internal one on any", async () => {
+test("client work without codes is refused where the client bills in LEDES, and internal work on every matter", async () => {
   const internal = batchOf(
     entryOf({
       classification: { type: "activity_group", activityGroup: "internal" },
@@ -487,7 +503,7 @@ test("the client activity group is refused on a LEDES matter, and the internal o
   }
 });
 
-test("a classified entry on a matter whose client the member cannot read is refused, not failed", async () => {
+test("a client the member cannot read stops only entries with a classification", async () => {
   await database
     .update(workspaces)
     .set({ clientId: ids.contactB })
