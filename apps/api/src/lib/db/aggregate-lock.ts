@@ -50,6 +50,7 @@ import {
   scimUser,
 } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
@@ -9095,7 +9096,7 @@ export const lockOpenDesktopEdits = async (
     .where(
       and(
         eq(desktopEditSessions.workspaceId, workspaceId),
-        eq(desktopEditSessions.status, "open"),
+        lifecycleIs(desktopEditSessions.status, "open"),
         where,
       ),
     )

@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { desktopEditSessions } from "@/api/db/schema";
 import type { DesktopEditCloseReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -146,7 +147,7 @@ export const detachKeptDraftsOnTx = async ({
       and(
         eq(desktopEditSessions.workspaceId, workspaceId),
         inArray(desktopEditSessions.entityId, entityIds),
-        eq(desktopEditSessions.status, "revoked"),
+        lifecycleIs(desktopEditSessions.status, "revoked"),
         eq(desktopEditSessions.entityFeatureGate, "open"),
       ),
     )
