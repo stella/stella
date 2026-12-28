@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as slimdom from "slimdom";
 
 import {
@@ -278,8 +278,8 @@ describe("resolvePath", () => {
 // ── flattenTemplateData ──────────────────────────────────
 
 describe("flattenTemplateData", () => {
-  test("flat template data preserves own string entries", () => {
-    assertProperty(
+  test("flat template data preserves own string entries", async () => {
+    await assertProperty(
       "flat template data preserves own string entries",
       fc.property(
         fc.array(fc.tuple(fc.string(), fc.string()), { maxLength: 50 }),
@@ -1705,8 +1705,8 @@ test.each(["single run", "separate runs"])(
   },
 );
 
-test("inline loop scope restores outer aliases across generated rows", () => {
-  assertProperty(
+test("inline loop scope restores outer aliases across generated rows", async () => {
+  await assertProperty(
     "inline loop scope restores outer aliases across generated rows",
     fc.property(
       fc.array(

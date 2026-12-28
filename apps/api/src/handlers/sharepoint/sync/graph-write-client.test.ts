@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   SHAREPOINT_REFUSAL_CODE,

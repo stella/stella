@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -107,8 +107,8 @@ describe("steps a run still has to send at its end", () => {
 });
 
 describe("a stored step's content", () => {
-  test("windows read in order are whole characters that rejoin to the text", () => {
-    assertProperty(
+  test("windows read in order are whole characters that rejoin to the text", async () => {
+    await assertProperty(
       "windows read in order are whole characters that rejoin to the text",
       fc.property(
         fc.string({ unit: "grapheme", maxLength: 200 }),

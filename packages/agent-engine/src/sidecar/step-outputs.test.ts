@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdtempSync,
@@ -35,8 +35,8 @@ const read = (file: ReturnType<typeof stepOutputFile>) => {
 };
 
 describe("a kept step output", () => {
-  test("names how much the step produced and keeps a whole-character prefix within the cap", () => {
-    assertProperty(
+  test("names how much the step produced and keeps a whole-character prefix within the cap", async () => {
+    await assertProperty(
       "names how much the step produced and keeps a whole-character prefix within the cap",
       fc.property(
         fc.string({ unit: "grapheme", maxLength: 40 }),
@@ -86,8 +86,8 @@ const inFolder = async <T>(run: (folder: string) => Promise<T>): Promise<T> => {
 };
 
 describe("a subagent's conversation kept on the computer", () => {
-  test("holds no more than a step may keep, counts the rest, and keeps what it was told and reported first", () => {
-    assertProperty(
+  test("holds no more than a step may keep, counts the rest, and keeps what it was told and reported first", async () => {
+    await assertProperty(
       "holds no more than a step may keep, counts the rest, and keeps what it was told and reported first",
       fc.property(
         fc.array(

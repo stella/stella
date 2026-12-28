@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -72,8 +72,8 @@ const leafPattern = /(?:[a-z_]+:)?"(?:[^"\\]|\\["\\])*"/gu;
 
 test(
   "corpus-query-variant/off-and-no-mention-byte-identical",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "corpus-query-variant/off-and-no-mention-byte-identical",
       fc.property(
         queryText,
@@ -123,8 +123,8 @@ test(
 
 test(
   "corpus-query-variant/leaves-stay-budgeted-and-quoted",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "corpus-query-variant/leaves-stay-budgeted-and-quoted",
       fc.property(
         queryText,

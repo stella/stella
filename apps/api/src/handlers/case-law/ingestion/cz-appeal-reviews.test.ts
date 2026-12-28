@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -629,8 +629,8 @@ describe("Czech appeal history", () => {
     ).toBe("Nejvyšší soud");
   });
 
-  test("Czech review extraction retains evidence across long adversarial court spacing and separators", () => {
-    assertProperty(
+  test("Czech review extraction retains evidence across long adversarial court spacing and separators", async () => {
+    await assertProperty(
       "Czech review extraction retains evidence across long adversarial court spacing and separators",
       fc.property(
         fc.integer({ min: 1024, max: 8192 }),
@@ -660,8 +660,8 @@ describe("Czech appeal history", () => {
     );
   });
 
-  test("Czech review extraction preserves links across publisher whitespace and Unicode forms", () => {
-    assertProperty(
+  test("Czech review extraction preserves links across publisher whitespace and Unicode forms", async () => {
+    await assertProperty(
       "Czech review extraction preserves links across publisher whitespace and Unicode forms",
       fc.property(
         fc.constantFrom(" ", "\n", "\u00a0", "\u202f"),

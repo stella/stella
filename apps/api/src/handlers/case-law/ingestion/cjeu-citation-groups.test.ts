@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -132,8 +132,8 @@ describe("ranges", () => {
     ]);
   });
 
-  test("a range reads exactly the cases from its first end to its last", () => {
-    assertProperty(
+  test("a range reads exactly the cases from its first end to its last", async () => {
+    await assertProperty(
       "a range reads exactly the cases from its first end to its last",
       fc.property(
         fc.constantFrom("C", "T", "F"),

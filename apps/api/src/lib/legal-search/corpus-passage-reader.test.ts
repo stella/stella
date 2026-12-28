@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -282,9 +282,9 @@ describe("readCorpusPassages", () => {
   });
 });
 
-test("every projected and legacy anchor opens across stale caches", () => {
+test("every projected and legacy anchor opens across stale caches", async () => {
   const values = fc.constantFrom("", " ", "12", "1 2", "Reasons ".repeat(160));
-  assertProperty(
+  await assertProperty(
     "every projected and legacy anchor opens across stale caches",
     fc.property(
       fc.array(fc.tuple(values, values, fc.boolean()), { maxLength: 12 }),

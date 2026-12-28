@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -27,8 +27,8 @@ describe("running headers", () => {
     expect(isRunningHeaderLine(line)).toBe(true);
   });
 
-  test("running header spellings", () => {
-    assertProperty(
+  test("running header spellings", async () => {
+    await assertProperty(
       "running header spellings",
       fc.property(
         fc.integer({ min: 1, max: 999 }),

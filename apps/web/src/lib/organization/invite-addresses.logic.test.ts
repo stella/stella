@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -106,8 +106,8 @@ describe("reading a list of people", () => {
         ] ?? email,
     }));
 
-  test("every address of a pasted list is listed, however it is written", () => {
-    assertProperty(
+  test("every address of a pasted list is listed, however it is written", async () => {
+    await assertProperty(
       "every address of a pasted list is listed, however it is written",
       fc.property(
         fc.array(written, { minLength: 1, maxLength: 12 }),
@@ -124,14 +124,14 @@ describe("reading a list of people", () => {
     );
   });
 
-  test("every entry of a mixed list is listed or left to be put right", () => {
+  test("every entry of a mixed list is listed or left to be put right", async () => {
     const broken = fc
       .tuple(word, word, fc.boolean())
       .map(([name, host, signed]) => ({
         email: null,
         text: signed ? `${name}@${host}` : `${name}.${host}.example`,
       }));
-    assertProperty(
+    await assertProperty(
       "every entry of a mixed list is listed or left to be put right",
       fc.property(
         fc.array(fc.oneof(written, broken), { minLength: 1, maxLength: 12 }),
@@ -149,8 +149,8 @@ describe("reading a list of people", () => {
     );
   });
 
-  test("text left in the field reads the same again", () => {
-    assertProperty(
+  test("text left in the field reads the same again", async () => {
+    await assertProperty(
       "text left in the field reads the same again",
       fc.property(
         fc.string({

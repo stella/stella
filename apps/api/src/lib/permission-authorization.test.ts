@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { roles, statements } from "@stll/permissions";
 import type { PermissionInput } from "@stll/permissions";
@@ -223,8 +223,8 @@ describe("permission authorization", () => {
     },
   );
 
-  test("a session spends exactly its role", () => {
-    assertProperty(
+  test("a session spends exactly its role", async () => {
+    await assertProperty(
       "a session spends exactly its role",
       fc.property(
         fc.constantFrom(...MEMBER_ROLES),
@@ -241,8 +241,8 @@ describe("permission authorization", () => {
     );
   });
 
-  test("an attenuated credential spends what both its role and its set grant", () => {
-    assertProperty(
+  test("an attenuated credential spends what both its role and its set grant", async () => {
+    await assertProperty(
       "an attenuated credential spends what both its role and its set grant",
       fc.property(
         fc.constantFrom(...MEMBER_ROLES),

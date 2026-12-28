@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   inlinesToPlainText,
@@ -12,8 +12,8 @@ import type * as cheerio from "@stll/html";
 import type { AnyNode } from "@stll/html/nodes";
 import { assertProperty } from "@stll/property-testing";
 
-test("HTML text excludes scripts and styles at every nesting depth", () => {
-  assertProperty(
+test("HTML text excludes scripts and styles at every nesting depth", async () => {
+  await assertProperty(
     "HTML text excludes scripts and styles at every nesting depth",
     fc.property(fc.integer({ min: 0, max: 8 }), (depth) => {
       let html =
@@ -47,7 +47,7 @@ const htmlTree: fc.Arbitrary<string> = fc.letrec<{ node: string }>((tie) => ({
   ),
 })).node;
 
-test("HTML text reads exactly what clone-and-remove reads", () => {
+test("HTML text reads exactly what clone-and-remove reads", async () => {
   // The reading before the walk replaced it: a clone with every script and
   // style removed. The walk must agree with it on every tree, including the
   // root being a script or style itself.
@@ -56,7 +56,7 @@ test("HTML text reads exactly what clone-and-remove reads", () => {
     copy.find("script, style").remove();
     return copy.not("script, style").text();
   };
-  assertProperty(
+  await assertProperty(
     "HTML text reads exactly what clone-and-remove reads",
     fc.property(fc.array(htmlTree, { maxLength: 5 }), (nodes) => {
       const $ = load(`<body>${nodes.join("")}</body>`);
@@ -75,8 +75,8 @@ test("HTML text reads exactly what clone-and-remove reads", () => {
   );
 });
 
-test("Table rows retain nested cell text exactly once", () => {
-  assertProperty(
+test("Table rows retain nested cell text exactly once", async () => {
+  await assertProperty(
     "Table rows retain nested cell text exactly once",
     fc.property(
       fc.integer({ min: 1, max: 6 }),

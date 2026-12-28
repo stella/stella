@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -59,8 +59,8 @@ test("capital sharp S reaches the same stable key as its case variants", () => {
   expect(archivePathKey("SS.pdf")).toBe("ss.pdf");
 });
 
-test("archive keys close over collation and iterated case equivalence", () => {
-  assertProperty(
+test("archive keys close over collation and iterated case equivalence", async () => {
+  await assertProperty(
     "archive keys close over collation and iterated case equivalence",
     fc.property(
       fc.oneof(equivalentNames, fc.tuple(randomName, randomName)),

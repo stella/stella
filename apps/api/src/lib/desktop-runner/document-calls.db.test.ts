@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS,

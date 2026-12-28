@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {

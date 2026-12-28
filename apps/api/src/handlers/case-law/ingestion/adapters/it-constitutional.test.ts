@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -196,13 +196,13 @@ test("annual nested ZIPs replay distinct records with provenance and a dated dec
   expect((await opened.read(2002)).isErr()).toBe(true);
 });
 
-test("ita-constitutional-mixed-text", () => {
+test("ita-constitutional-mixed-text", async () => {
   const segment = fc
     .array(fc.constantFrom("è", "a", " ", "\n", "&", "<", "§", "名"), {
       maxLength: 30,
     })
     .map((chars) => chars.join(""));
-  assertProperty(
+  await assertProperty(
     "ita-constitutional-mixed-text",
     fc.property(fc.array(segment, { minLength: 1, maxLength: 12 }), (parts) => {
       const xml = parts
@@ -797,8 +797,8 @@ test("Italian references retain individual list and range spans and reversible X
   });
 });
 
-test("ita-constitutional-key", () => {
-  assertProperty(
+test("ita-constitutional-key", async () => {
+  await assertProperty(
     "ita-constitutional-key",
     fc.property(
       fc.integer({ min: 1, max: 9999 }),
@@ -1140,8 +1140,8 @@ test("ita-constitutional-linear-massima-headers", async () => {
   );
 });
 
-test("ita-constitutional-identity-bounds", () => {
-  assertProperty(
+test("ita-constitutional-identity-bounds", async () => {
+  await assertProperty(
     "ita-constitutional-identity-bounds",
     fc.property(
       fc.integer({ min: 5, max: 40_960 }),

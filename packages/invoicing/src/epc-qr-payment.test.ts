@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -171,8 +171,8 @@ describe("EPC QR payment payload", () => {
     ).toEqual({ status: "not_payable", reason: "bic_required" });
   });
 
-  test("EPC QR payload stays within its byte budget with one line per field", () => {
-    assertProperty(
+  test("EPC QR payload stays within its byte budget with one line per field", async () => {
+    await assertProperty(
       "EPC QR payload stays within its byte budget with one line per field",
       fc.property(
         fc.string({ unit: "binary", maxLength: 120 }),

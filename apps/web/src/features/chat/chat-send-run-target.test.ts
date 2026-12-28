@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
@@ -53,7 +53,7 @@ const place: fc.Arbitrary<ChatRunTarget> = fc.oneof(
   }),
 );
 
-test("a message from a surface without a Run on choice runs on stella and leaves the chat's place and level", () => {
+test("a message from a surface without a Run on choice runs on stella and leaves the chat's place and level", async () => {
   const threadId = toChatThreadId("thread-A");
   const sent = (context: ChatSurfaceContext) =>
     buildSendRequestBody({
@@ -68,7 +68,7 @@ test("a message from a surface without a Run on choice runs on stella and leaves
       ],
       run: { runId: "run-A", threadId },
     }).runTarget;
-  assertProperty(
+  await assertProperty(
     "a message from a surface without a Run on choice runs on stella and leaves the chat's place and level",
     fc.property(fc.option(place, { nil: undefined }), (stored) => {
       const thread = stored ?? CHAT_CLOUD_RUN_TARGET;
@@ -84,7 +84,7 @@ test("a message from a surface without a Run on choice runs on stella and leaves
   );
 });
 
-test("every turn names a place: a new one the place shown, one that starts from an answer no higher level", () => {
+test("every turn names a place: a new one the place shown, one that starts from an answer no higher level", async () => {
   const threadId = toChatThreadId("thread-A");
   const user = {
     id: "message-A",
@@ -146,7 +146,7 @@ test("every turn names a place: a new one the place shown, one that starts from 
     fc.constant(CLOUD_CHAT_SURFACE),
     place.map((thread) => studioAt(thread)),
   );
-  assertProperty(
+  await assertProperty(
     "every turn names a place: a new one the place shown, one that starts from an answer no higher level",
     fc.property(
       fc.constantFrom(...Object.values(sends)),

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { IntlProvider } from "use-intl";
 
 import { GENERATED_VISUAL_MIME_TYPE } from "@stll/api-contract/generated-visual";
@@ -248,8 +248,8 @@ describe("rich chat message parts", () => {
     ).toBeNull();
   });
 
-  test("handles every resource blob without throwing", () => {
-    assertProperty(
+  test("handles every resource blob without throwing", async () => {
+    await assertProperty(
       "handles every resource blob without throwing",
       fc.property(fc.string(), (blob) => {
         expect(() =>

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fileURLToPath } from "node:url";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -616,7 +616,7 @@ describe("replay runtime boundaries", () => {
     expect(queried).toBe(false);
   });
 
-  test("EMF declares only nonzero values and only bounded source dimensions", () => {
+  test("EMF declares only nonzero values and only bounded source dimensions", async () => {
     const source = {
       id: createSafeId<"caseLawSource">(),
       adapterKey: ADAPTER_KEYS.EU_ECJ,
@@ -625,7 +625,7 @@ describe("replay runtime boundaries", () => {
       mode: "dry-run",
       rowsBehind: 2,
     } as const;
-    assertProperty(
+    await assertProperty(
       "EMF declares only nonzero values and only bounded source dimensions",
       fc.property(
         fc.dictionary(
@@ -679,7 +679,7 @@ describe("replay runtime boundaries", () => {
     );
   });
 
-  test("every reported tick declares the account-wide failure count, zero included", () => {
+  test("every reported tick declares the account-wide failure count, zero included", async () => {
     const source = {
       id: createSafeId<"caseLawSource">(),
       adapterKey: ADAPTER_KEYS.CZ_US,
@@ -701,7 +701,7 @@ describe("replay runtime boundaries", () => {
       "row-limit",
       "failed",
     ] as const satisfies readonly BackgroundReplayTickReport["status"][];
-    assertProperty(
+    await assertProperty(
       "every reported tick declares the account-wide failure count, zero included",
       fc.property(
         fc.constantFrom(...statuses),

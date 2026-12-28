@@ -1,7 +1,7 @@
 import { materializeXlsxWorkbook } from "@silurus/ooxml/node";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as SSF from "ssf";
 
 import { ZipArchive } from "@stll/docx-core/zip";

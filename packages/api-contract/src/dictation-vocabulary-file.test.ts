@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -83,8 +83,8 @@ const rowsOf = (text: string, name: string) =>
   );
 
 describe("a list of words in a file", () => {
-  test("export then import yields the same words in the same order", () => {
-    assertProperty(
+  test("export then import yields the same words in the same order", async () => {
+    await assertProperty(
       "export then import yields the same words in the same order",
       fc.property(
         fc.array(awkwardText, { maxLength: 60 }),
@@ -103,8 +103,8 @@ describe("a list of words in a file", () => {
     );
   });
 
-  test("export then import yields the same words and misheard forms", () => {
-    assertProperty(
+  test("export then import yields the same words and misheard forms", async () => {
+    await assertProperty(
       "export then import yields the same words and misheard forms",
       fc.property(
         fc.array(
@@ -301,8 +301,8 @@ describe("planning an import", () => {
     expect(plan.misheardLeftOut).toBe(1);
   });
 
-  test("a planned list is within its limit and keyed once", () => {
-    assertProperty(
+  test("a planned list is within its limit and keyed once", async () => {
+    await assertProperty(
       "a planned list is within its limit and keyed once",
       fc.property(
         fc.array(fc.string({ maxLength: 8 }), { maxLength: 30 }),

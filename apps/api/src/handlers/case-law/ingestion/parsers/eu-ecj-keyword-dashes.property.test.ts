@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -123,8 +123,8 @@ test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", ()
   ).toBe(true);
 });
 
-test("a parse handed the check's load gives what a parse of its own gives, with or without an unset leading label", () => {
-  assertProperty(
+test("a parse handed the check's load gives what a parse of its own gives, with or without an unset leading label", async () => {
+  await assertProperty(
     "a parse handed the check's load gives what a parse of its own gives, with or without an unset leading label",
     fc.property(
       fc.array(keyword, { minLength: 1, maxLength: 4 }),
@@ -204,8 +204,8 @@ test("a lower-case Latin term after the separator is a keyword, also where its f
   }
 });
 
-test("an en or em dash splits a chain in either spacing, a hyphen-like character only as its one separator in the Court's spacing, and a hyphen-minus never", () => {
-  assertProperty(
+test("an en or em dash splits a chain in either spacing, a hyphen-like character only as its one separator in the Court's spacing, and a hyphen-minus never", async () => {
+  await assertProperty(
     "an en or em dash splits a chain in either spacing, a hyphen-like character only as its one separator in the Court's spacing, and a hyphen-minus never",
     fc.property(
       fc.array(keyword, { minLength: 2, maxLength: 6 }),

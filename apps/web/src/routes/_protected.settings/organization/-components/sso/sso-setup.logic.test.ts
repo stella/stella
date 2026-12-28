@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -52,8 +52,8 @@ describe("setup guides", () => {
     }
   });
 
-  test("a guide opens inside its steps and never past the connect step before the connection exists", () => {
-    assertProperty(
+  test("a guide opens inside its steps and never past the connect step before the connection exists", async () => {
+    await assertProperty(
       "a guide opens inside its steps and never past the connect step before the connection exists",
       fc.property(
         fc.constantFrom(...KINDS),
@@ -83,8 +83,8 @@ describe("setup guides", () => {
 });
 
 describe("draft SAML provider ids", () => {
-  test("every draft id is one the API accepts and the URL keeps", () => {
-    assertProperty(
+  test("every draft id is one the API accepts and the URL keeps", async () => {
+    await assertProperty(
       "every draft id is one the API accepts and the URL keeps",
       fc.property(
         fc.uint8Array({ minLength: DRAFT_ID_BYTES, maxLength: DRAFT_ID_BYTES }),
@@ -188,8 +188,8 @@ describe("seat limit input", () => {
     });
   });
 
-  test("a value the input accepts is one the policy contract accepts", () => {
-    assertProperty(
+  test("a value the input accepts is one the policy contract accepts", async () => {
+    await assertProperty(
       "a value the input accepts is one the policy contract accepts",
       fc.property(fc.oneof(fc.string(), fc.integer().map(String)), (raw) => {
         const parsed = parseSeatLimitInput(
@@ -208,8 +208,8 @@ describe("seat limit input", () => {
     );
   });
 
-  test("every limit the policy contract accepts can be typed", () => {
-    assertProperty(
+  test("every limit the policy contract accepts can be typed", async () => {
+    await assertProperty(
       "every limit the policy contract accepts can be typed",
       fc.property(
         fc.integer({ min: -10, max: ORGANIZATION_SSO_SEAT_LIMIT_MAX + 10 }),

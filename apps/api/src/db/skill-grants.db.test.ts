@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { assertProperty } from "@stll/property-testing";

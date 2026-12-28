@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { IntlProvider, useTranslations } from "use-intl";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
@@ -134,8 +134,8 @@ const versionWindow = fc.record({
   isDefault: fc.boolean(),
 });
 
-test("stated version labels match the original menu on every kind of window", () => {
-  assertProperty(
+test("stated version labels match the original menu on every kind of window", async () => {
+  await assertProperty(
     "stated version labels match the original menu on every kind of window",
     fc.property(versionWindow, (window) => {
       const expected = renderToStaticMarkup(
@@ -150,8 +150,8 @@ test("stated version labels match the original menu on every kind of window", ()
   );
 });
 
-test("a stated limit names its exact day across past and future versions", () => {
-  assertProperty(
+test("a stated limit names its exact day across past and future versions", async () => {
+  await assertProperty(
     "a stated limit names its exact day across past and future versions",
     fc.property(versionWindow, (window) => {
       const label = labelOf({ ...window, claimCutoff: "2027-01-01" });

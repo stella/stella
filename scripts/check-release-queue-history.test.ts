@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -883,8 +883,8 @@ describe("merge queue membership", () => {
     );
   });
 
-  test("depends on the removal reasons, not on the order of the final events", () => {
-    assertProperty(
+  test("depends on the removal reasons, not on the order of the final events", async () => {
+    await assertProperty(
       "depends on the removal reasons, not on the order of the final events",
       fc.property(
         fc.array(otherRemovalReason, { maxLength: 4 }),

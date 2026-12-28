@@ -2,7 +2,7 @@ import type { WebSearchToolResultBlockParam } from "@anthropic-ai/sdk/resources/
 import type { ModelMessage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BYOK_MODEL_OPTIONS,
@@ -403,8 +403,8 @@ describe("continuing a tool-use turn whose reasoning was not replayed", () => {
     toolCallId: "call-1",
     content: JSON.stringify({ status: "completed" }),
   } satisfies ModelMessage;
-  test("Anthropic replay is scoped to the latest user turn across tool steps", () => {
-    assertProperty(
+  test("Anthropic replay is scoped to the latest user turn across tool steps", async () => {
+    await assertProperty(
       "Anthropic replay is scoped to the latest user turn across tool steps",
       fc.property(
         fc.array(fc.integer({ min: 1, max: 4 }), {

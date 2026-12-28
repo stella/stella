@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -115,8 +115,8 @@ describe("compareByLocale", () => {
     ]);
   });
 
-  test("defines a total order whose result is sorted consistently", () => {
-    assertProperty(
+  test("defines a total order whose result is sorted consistently", async () => {
+    await assertProperty(
       "defines a total order whose result is sorted consistently",
       fc.property(
         fc.array(collationString, { maxLength: 40 }),
@@ -176,8 +176,8 @@ describe("compareCodeUnit", () => {
     expect(compareCodeUnit("\u{1F600}", "\uE000")).toBe(-1);
   });
 
-  test("code-unit comparison defines a total order", () => {
-    assertProperty(
+  test("code-unit comparison defines a total order", async () => {
+    await assertProperty(
       "code-unit comparison defines a total order",
       fc.property(
         collationString,
