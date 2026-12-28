@@ -364,7 +364,7 @@ type OAuthPolicyMiddlewareOptions = {
 // A hosted client can reuse an earlier consent without a prompt. In a bound
 // browser the page must first narrow the account permissions.
 const authorizationPrompt = async (
-  ctx: HookEndpointContext,
+  ctx: Parameters<typeof getSessionFromCtx>[0],
   client: SchemaClient<Scope[]> | null,
   {
     parameters,
