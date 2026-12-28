@@ -478,7 +478,7 @@ test("a continuation refused after the member interrupts leaves the turn interru
   });
   session.attach({
     request: async () => Result.ok({}),
-    requestWhile: async (wanted) => {
+    requestWhile: async (...[wanted]) => {
       requested.resolve(wanted);
       return Result.ok(await refused.promise);
     },
