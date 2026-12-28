@@ -283,6 +283,8 @@ const CloseWithUnsavedDialog = ({
   onKeepOpen: () => void;
 }) => {
   const t = useTranslations("transcribe");
+  const tClip = useTranslations("clipboard");
+  const stay = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog
       onOpenChange={(next) => {
@@ -292,7 +294,7 @@ const CloseWithUnsavedDialog = ({
       }}
       open={open}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup initialFocus={stay}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("history.closeTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -303,8 +305,8 @@ const CloseWithUnsavedDialog = ({
           <Button onClick={onClose} variant="destructive-ghost">
             {t("history.closeAnyway")}
           </Button>
-          <AlertDialogClose render={<Button />}>
-            {t("history.keepOpen")}
+          <AlertDialogClose ref={stay} render={<Button />}>
+            {tClip("keepEditing")}
           </AlertDialogClose>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -345,6 +347,7 @@ export const UnsavedChangesDialog = ({
   onStay: () => void;
 }) => {
   const t = useTranslations("transcribe");
+  const tClip = useTranslations("clipboard");
   const stay = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog
@@ -372,7 +375,7 @@ export const UnsavedChangesDialog = ({
             ref={stay}
             render={<Button variant={retryable ? "ghost" : "default"} />}
           >
-            {t("history.cancel")}
+            {tClip("keepEditing")}
           </AlertDialogClose>
           {retryable ? <Button onClick={onRetry}>{t("retry")}</Button> : null}
         </AlertDialogFooter>

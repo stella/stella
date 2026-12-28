@@ -1418,13 +1418,13 @@ test("an edit to a transcript no longer kept is never shown as kept, and stays u
   await expect(dialog).toContainText(t.history.goneDescription);
   await expect(dialog.getByRole("button")).toHaveText([
     t.history.discardChanges,
-    t.history.cancel,
+    en.clipboard.keepEditing,
   ]);
   await expect(
-    dialog.getByRole("button", { name: t.history.cancel }),
+    dialog.getByRole("button", { name: en.clipboard.keepEditing }),
   ).toBeFocused();
   await expect(dialog.getByRole("button", { name: t.retry })).toHaveCount(0);
-  await dialog.getByRole("button", { name: t.history.cancel }).click();
+  await dialog.getByRole("button", { name: en.clipboard.keepEditing }).click();
   await expect(dialog).toHaveCount(0);
   // The edit is still there to copy.
   await expect(editor).toContainText(EDIT);
@@ -1537,8 +1537,11 @@ test("a close with an edit that cannot be kept asks first, and closes only when 
   await emitTauriEvent(page, "transcribe-close-requested");
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText(t.history.closeTitle);
-  // Keep open: the window stays, with the edit to copy.
-  await dialog.getByRole("button", { name: t.history.keepOpen }).click();
+  const keepEditing = dialog.getByRole("button", {
+    name: en.clipboard.keepEditing,
+  });
+  await expect(keepEditing).toBeFocused();
+  await keepEditing.click();
   await expect(dialog).toHaveCount(0);
   await expect(editor).toContainText(EDIT);
   expect(await closeAnswers(page)).toEqual(["writing", "stay"]);
