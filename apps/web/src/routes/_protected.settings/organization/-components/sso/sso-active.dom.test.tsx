@@ -308,7 +308,12 @@ for (const verified of [false, true]) {
           .closest('[aria-hidden="true"]'),
       ).toBeNull();
     }
-    expect(screen.queryByText(steps.stepDone) !== null).toBe(verified);
+    const domainStep = `1. ${steps.domainTitle}`;
+    expect(
+      screen.getByRole("button", {
+        name: verified ? `${domainStep} ${steps.stepDone}` : domainStep,
+      }),
+    ).toBeDefined();
   });
 }
 
