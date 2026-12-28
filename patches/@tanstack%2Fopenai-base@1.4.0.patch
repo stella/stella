@@ -1,6 +1,9 @@
 Response terminal events retain provider stop evidence, and incomplete
 responses retain reported usage. Missing-terminal handling is upstream.
 Regression: apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
+Tool schemas with a record or a discriminated union keep strict: false, so the
+cached tool prefix keeps its size. Remove to send them strict.
+Regression: apps/api/src/handlers/chat/provider-request-cache.integration.test.ts.
 
 diff --git a/dist/esm/adapters/responses-text.js b/dist/esm/adapters/responses-text.js
 index 37592f755aea098f99dfbe3f7f4bc33cc9271b58..44ac10b228f3fb2c76985cc8f4ff4d222e063361 100644
@@ -35,3 +38,18 @@ index 37592f755aea098f99dfbe3f7f4bc33cc9271b58..44ac10b228f3fb2c76985cc8f4ff4d22
  						runId: aguiState.runId,
  						threadId: aguiState.threadId,
  						model: model || options.model,
+diff --git a/dist/esm/utils/schema-converter.js b/dist/esm/utils/schema-converter.js
+index 980437c7395360119327ba9ef36935488c4ba837..082ce3a143a70f0ed0cbb1fceb76372d3a258a02 100644
+--- a/dist/esm/utils/schema-converter.js
++++ b/dist/esm/utils/schema-converter.js
+@@ -152,8 +152,8 @@ function strictModeFallbackReason(schema, options) {
+ }
+ /** Options for tool input schemas, which the tool input normalizer restores. */
+ var TOOL_SCHEMA_OPTIONS = {
+-	records: true,
+-	discriminatedUnions: true
++	records: false,
++	discriminatedUnions: false
+ };
+ /**
+ * Record options for a structured-output request and its response restore.
