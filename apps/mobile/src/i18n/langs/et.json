@@ -38,6 +38,11 @@
     "statedInFile": "Nagu failis märgitud"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} teatab arveldusprobleemist. Kontrollige teenusepakkuja juures krediiti ja makseandmeid ning proovige uuesti.",
+      "key": "{provider} ei aktsepteeri API-võtit. Vahetage see AI seadetes välja.",
+      "openAICompatible": "OpenAI-ühilduv server"
+    },
     "alreadyAnswered": "Sellele on juba vastatud.",
     "answerAwaitingInput": "See vastus vajab teie sisendit.",
     "answerFailed": "Vastust ei õnnestunud lõpetada.",

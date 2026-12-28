@@ -62,6 +62,7 @@
     "./organization-create": "./src/organization-create.ts",
     "./organization-ai-config": "./src/organization-ai-config.ts",
     "./organization-ai-endpoint": "./src/organization-ai-endpoint.ts",
+    "./organization-ai-provider-brands": "./src/organization-ai-provider-brands.ts",
     "./organization-ai-availability": "./src/organization-ai-availability.ts",
     "./currency-code": "./src/currency-code.ts",
     "./billing": "./src/billing.ts",

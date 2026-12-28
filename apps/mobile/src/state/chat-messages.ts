@@ -58,7 +58,7 @@ import type { ChatDraft, SentFile } from "@/state/chat-attachments";
 import { readCloudStart } from "@/state/chat-cloud-start";
 import { draftDocumentsOf } from "@/state/chat-documents";
 import type { ChatDraftDocument } from "@/state/chat-documents";
-import { storedTurnFailure } from "@/state/chat-failure";
+import { storedFailureProvider, storedTurnFailure } from "@/state/chat-failure";
 import { storedLimitResetsAt } from "@/state/chat-limit-reminder";
 import { pendingInputOf } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
@@ -209,6 +209,8 @@ export type ChatEntry = {
   readonly drafts: readonly ChatDraftDocument[];
   /** Why the answer's turn failed; absent for one that did not. */
   readonly failure?: AIErrorKind;
+  /** The provider the failure names, if it names one. */
+  readonly failureProvider?: string;
   /**
    * When the usage limit of the agent on the person's computer that stopped
    * the answer's turn resets; absent for any other answer.
@@ -356,6 +358,10 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
     message.role === "assistant"
       ? storedTurnFailure(message.metadata)
       : undefined;
+  const failureProvider =
+    message.role === "assistant"
+      ? storedFailureProvider(message.metadata)
+      : undefined;
   const limitResetsAt =
     message.role === "assistant"
       ? storedLimitResetsAt(message.metadata)
@@ -390,6 +396,7 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
         ? (contextNoticeIn(message.metadata) ?? null)
         : null,
     ...(failure === undefined ? {} : { failure }),
+    ...(failureProvider === undefined ? {} : { failureProvider }),
     ...(limitResetsAt === undefined ? {} : { limitResetsAt }),
     ...(ranOnModel === null ? {} : { ranOnModel }),
     ...(unansweredRequests.length === 0 ? {} : { unansweredRequests }),

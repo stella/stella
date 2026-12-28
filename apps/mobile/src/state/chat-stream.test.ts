@@ -2,6 +2,11 @@ import { panic, Result } from "better-result";
 import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import {
+  AI_ERROR_KINDS,
+  AI_FAILURE_CODES,
+  aiRunFailure,
+} from "@stll/api-contract/ai-errors";
+import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
@@ -812,21 +817,26 @@ describe("drawing an answer from its events", () => {
     );
   });
 
-  test("a failure says why by the code its error event carries", () => {
+  test("a failure says why by the message its error event carries", () => {
     const failureAfter = (event: unknown) =>
       reduce([parseChatEvent(JSON.stringify(event)) ?? []].flat()).failure;
-    expect(
-      failureAfter({
-        type: "RUN_ERROR",
-        message: "None of the member's computers is connected.",
-        code: "ai_local_runner_no_computer",
-      }),
-    ).toBe("local_runner_no_computer");
-    // A code this build does not know, or none, still reads as a failure.
-    expect(
-      failureAfter({ type: "RUN_ERROR", message: "x", code: "ai_newer" }),
-    ).toBe("unknown");
-    expect(failureAfter({ type: "RUN_ERROR", message: "x" })).toBe("unknown");
+    for (const kind of AI_ERROR_KINDS) {
+      const failure = aiRunFailure(kind);
+      expect(failureAfter({ type: "RUN_ERROR", ...failure })).toBe(kind);
+      // A delivery failure carries the REST code beside the same message.
+      expect(
+        failureAfter({
+          type: "RUN_ERROR",
+          ...failure,
+          code: AI_FAILURE_CODES[kind],
+        }),
+      ).toBe(kind);
+    }
+    // A message this build does not know, or none, still reads as a failure.
+    expect(failureAfter({ type: "RUN_ERROR", message: "newer_kind" })).toBe(
+      "unknown",
+    );
+    expect(failureAfter({ type: "RUN_ERROR" })).toBe("unknown");
     expect(
       failureAfter({ type: "RUN_FINISHED", outcome: { type: "completed" } }),
     ).toBeUndefined();

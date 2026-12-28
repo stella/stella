@@ -38,6 +38,11 @@
     "statedInFile": "Zgodnie z danymi w pliku"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} zgłasza problem z płatnością. Sprawdź u dostawcy saldo i dane płatności, a potem spróbuj ponownie.",
+      "key": "{provider} nie przyjmuje klucza API. Zmień go w ustawieniach AI.",
+      "openAICompatible": "Serwer zgodny z OpenAI"
+    },
     "alreadyAnswered": "Odpowiedź została już udzielona.",
     "answerAwaitingInput": "Ta odpowiedź wymaga Twojej decyzji.",
     "answerFailed": "Nie udało się dokończyć odpowiedzi.",
