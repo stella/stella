@@ -1056,11 +1056,18 @@ const keepLock = (
   const detached = createDetached((_error, context) => {
     log(`checkpoint store work failed: ${context}`);
   });
+  let refreshing: Promise<unknown> = Promise.resolve();
   const timer = setInterval(() => {
-    detached(beat(), "checkpoints.heartbeat");
+    const refresh = beat();
+    refreshing = Promise.allSettled([refreshing, refresh]).then(
+      () => undefined,
+    );
+    detached(refresh, "checkpoints.heartbeat");
   }, limits.lockHeartbeatMs);
-  return () => {
+  // Settles after the last refresh, so none runs once the lock is given up.
+  return async () => {
     clearInterval(timer);
+    await refreshing;
   };
 };
 
@@ -1167,7 +1174,7 @@ const withStore = async <T>(
         try: work,
         catch: refused("failed", "The checkpoint store failed."),
       }).then((result) => (Result.isOk(result) ? result.value : result));
-      stopBeating();
+      await stopBeating();
       const released = await releaseLock(store, mine);
       return Result.isError(released) && Result.isOk(outcome)
         ? released

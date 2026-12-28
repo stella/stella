@@ -1171,6 +1171,21 @@ describe("a run folder's checkpoint", () => {
     const holder = (pid: number) =>
       JSON.stringify({ pid, token: crypto.randomUUID() });
 
+    test("no refresh of the lock outlives the work that held it", async () => {
+      const { workspaceDir } = place();
+      write(workspaceDir, "a.txt", "old");
+      for (let turn = 0; turn < 15; turn += 1) {
+        write(workspaceDir, "a.txt", `turn ${String(turn)}`);
+        // await-in-loop: each capture gives the lock up before the next.
+        const { report } = await capture(workspaceDir, {
+          limits: { lockHeartbeatMs: 1 },
+        });
+        expect(report).toEqual({ status: "taken" });
+      }
+      // A refresh that failed after its lock was given up would be here.
+      expect(logged).toEqual([]);
+    });
+
     test("a store another live process holds is not used; one whose holder is gone is taken over", async () => {
       const { workspaceDir } = place();
       write(workspaceDir, "a.txt", "saved");
