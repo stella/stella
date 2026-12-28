@@ -788,23 +788,53 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
     );
   });
 
-  test("a save after one that an earlier server wrote in place replaces it", async () => {
-    const opened = await openBrowser();
-    const { rotatedSessionToken } = await fixture.save(opened, first);
-    // Such a server overwrites the file the edit names at that moment.
-    const [[key] = panic("The first text was not stored")] = storedDrafts();
-    fixture.store.put(envBase.S3_BUCKET, key, second);
+  /** An earlier server overwrites the file the edit names at that moment. */
+  const saveInPlace = async (bytes: Uint8Array) => {
+    const { session } = await fixture.read();
+    const key =
+      [...storedDrafts().keys()].find((stored) =>
+        stored.includes(session.checkpointFileId),
+      ) ?? panic("The edit names no stored file");
+    fixture.store.put(envBase.S3_BUCKET, key, bytes);
     await rootDb
       .update(desktopEditSessions)
       .set({
-        checkpointSha256Hex: sha256Hex(second),
-        checkpointSizeBytes: second.byteLength,
+        checkpointSha256Hex: sha256Hex(bytes),
+        checkpointSizeBytes: bytes.byteLength,
       })
-      .where(eq(desktopEditSessions.id, opened.sessionId));
+      .where(eq(desktopEditSessions.id, session.id));
+  };
+
+  test("a save after one that an earlier server wrote in place replaces it", async () => {
+    const opened = await openBrowser();
+    const { rotatedSessionToken } = await fixture.save(opened, first);
+    await saveInPlace(second);
     expect(await savedText()).toBe("second");
 
     await fixture.save(opened, third, rotatedSessionToken);
     expect(await savedText()).toBe("third");
     expect(storedTexts()).toEqual(["third"]);
+  });
+
+  test("a text an earlier server writes in place outlives the removals already owed", async () => {
+    const opened = await openBrowser();
+    await fixture.save(opened, first);
+    const reopened = await openBrowser();
+    await fixture.save(reopened, second);
+    await saveInPlace(third);
+
+    // The link's file is owed, and never the one the edit names: an earlier
+    // server's cleanup does not ask whether an edit still needs a file.
+    const { session } = await fixture.read();
+    const owed = await owedRemovals();
+    expect(owed).toHaveLength(1);
+    expect(owed[0]?.objectKey).not.toContain(session.checkpointFileId);
+
+    await cleanUpWhatIsDue();
+    expect(await textAt(reopened.downloadUrl)).toBe("first");
+    await cleanUpEverythingOwed();
+    expect(await savedText()).toBe("third");
+    expect(storedTexts()).toEqual(["third"]);
+    expect(await owedRemovals()).toEqual([]);
   });
 });
