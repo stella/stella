@@ -27,8 +27,11 @@ const { OpenWorkQuestionHost } =
   await import("@/routes/-open-work-question-host");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { SAVE_ANSWER_WAIT_MS } = await import("./open-work");
-const { leaveOpenWork, prepareSignIn, settleBeforeSessionChange: settle } =
-  await import("./settle-open-work");
+const {
+  leaveOpenWork,
+  prepareSignIn,
+  settleBeforeSessionChange: settle,
+} = await import("./settle-open-work");
 // Starting the change mounts the question host. Its answer comes from a later click.
 const settleBeforeSessionChange = async <T,>(
   ...args: Parameters<typeof settle<T>>
@@ -591,13 +594,19 @@ test("another sign-in waits for a successful retry of a failed timed save", asyn
   fireEvent.change(screen.getByRole("textbox", { name: "note" }), {
     target: { value: "initial" },
   });
-  expect(await prepareSignIn(open)).toBe("unsaved");
+  await act(async () => {
+    expect(await prepareSignIn(open)).toBe("unsaved");
+  });
   expect(open).not.toHaveBeenCalled();
-  expect(await prepareSignIn(open)).toBe("saved");
+  await act(async () => {
+    expect(await prepareSignIn(open)).toBe("saved");
+  });
   expect(sent).toEqual(["initial", "initial"]);
   expect(stored).toBe("initial");
   expect(open).not.toHaveBeenCalled();
-  expect(await prepareSignIn(open)).toBe("opened");
+  await act(async () => {
+    expect(await prepareSignIn(open)).toBe("opened");
+  });
   expect(open).toHaveBeenCalledTimes(1);
 });
 

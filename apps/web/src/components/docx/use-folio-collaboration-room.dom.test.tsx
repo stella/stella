@@ -226,7 +226,9 @@ test("a slow document confirmation waits for a new click to open sign-in", async
     restoreRealTimers();
     screen.getByText(messages.common.saved);
     expect(open).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText(messages.auth.sso.signInAnotherWay));
+    await act(async () => {
+      fireEvent.click(screen.getByText(messages.auth.sso.signInAnotherWay));
+    });
     expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
       "/auth?reauth=1&redirectTo=%2Feditor",
       "_blank",

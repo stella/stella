@@ -83,7 +83,9 @@ const openConsent = async (
       ],
     );
   }
-  await client.query(roleOptions);
+  if (activeOrganizationId !== null) {
+    await client.query(roleOptions);
+  }
   const Component = Route.options.component;
   if (Component === undefined) {
     throw new Error("Consent must declare its page component");
@@ -317,7 +319,7 @@ test.each(["openid", "openid stella:organization_create"])(
           /To use .*Claude.* with your account, sign in with your email/u,
         ),
       ).toBeTruthy();
-      fireEvent.click(again);
+      await act(async () => fireEvent.click(again));
       expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
         `/auth?reauth=1${address.slice(address.indexOf("#"))}`,
         "_blank",

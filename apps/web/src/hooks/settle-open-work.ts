@@ -252,11 +252,9 @@ export const prepareSignIn = async (open: () => void) => {
   if (leavePhase() !== "idle") {
     return "stay";
   }
-  const unsaved = () =>
-    openWorkNow().some((work) => isAskedForHere(work) && work.isUnsaved());
+  const unsaved = () => openWorkNow().some((work) => work.isUnsaved());
   const before = pageWorkFailures();
-  flushTimedSaves();
-  if (!isPageStoring() && !unsaved() && before === pageWorkFailures()) {
+  if (!isPageStoring() && !unsaved()) {
     open();
     return "opened";
   }

@@ -93,6 +93,7 @@ import {
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
   type McpAccessRefusalError,
+  McpAuthenticationError,
   McpCredentialLimitedError,
   McpGatewayLoadError,
   McpOrganizationAccessError,

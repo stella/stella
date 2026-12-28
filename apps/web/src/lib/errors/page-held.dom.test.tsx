@@ -89,7 +89,6 @@ const answerSwitch = async (request: Request): Promise<Response> => {
   }
 };
 
-let listResponse: Promise<Response> | null = null;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -229,7 +228,6 @@ afterEach(async () => {
   uninstall = [];
   opened = [];
   server.open = SHOWN.id;
-  listResponse = null;
   server.needsCompany = false;
   server.sessionId = MEMBER_SESSION.session.id;
   server.contacts.clear();
