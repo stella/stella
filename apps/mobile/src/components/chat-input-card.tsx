@@ -2,8 +2,8 @@ import { use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import * as WebBrowser from "expo-web-browser";
-import { Alert, View } from "react-native";
-import { useTranslations } from "use-intl";
+import { AccessibilityInfo, Alert, View } from "react-native";
+import { useLocale, useTranslations } from "use-intl";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import {
@@ -27,8 +27,8 @@ import {
   canSubmitLocalRunAnswers,
   type ChatLocalRunQuestion,
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
+  localRunAnswerOf,
   localRunAnswersOf,
-  localRunOptionLayout,
   localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
@@ -45,6 +45,7 @@ import {
   getReadableInputRows,
 } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
+import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
@@ -59,6 +60,7 @@ import { ThreadMatter } from "@/components/thread-matter";
 import { useToolGrant } from "@/components/use-tool-grant";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
+import { SquareCheckIcon, SquareIcon } from "@/icons.gen";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
   allowedWithGrant,
@@ -79,6 +81,7 @@ import type {
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
 import { cancelChatTurn } from "@/state/chat-stream";
+import { useUiColors } from "@/theme";
 
 /**
  * Sends the answer to what a turn waits for. `onNotTaken` runs when the turn
@@ -695,6 +698,15 @@ const useKeepUnsentWords = (words: string) => {
   return () => unsent.sent(words);
 };
 
+const questionHint = (question: ChatLocalRunQuestion, ownWords: boolean) => {
+  if (ownWords) {
+    return "questionWriteFirst";
+  }
+  return question.allowsFreeText
+    ? "questionChooseOrWrite"
+    : "questionPickFirst";
+};
+
 /**
  * A coding agent's blocking question, as the web's card asks it: each
  * question with its options, the person's own words where the agent takes
@@ -715,6 +727,14 @@ export const QuestionCard = ({
     Readonly<Record<string, LocalRunQuestionDraft>>
   >({});
   const { questions } = pause;
+  const [unanswered, setUnanswered] = useState<string[]>([]);
+  const answers = localRunAnswersOf(questions, drafts);
+  const complete = canSubmitLocalRunAnswers(questions, drafts);
+  const missingIds = questions
+    .filter((q) => answers[q.id]?.length === 0)
+    .map((q) => q.id);
+
+  const firstMissing = questions.find((q) => unanswered.includes(q.id));
   const markSent = useKeepUnsentWords(unsentOwnWords(questions, drafts));
   // A message that answers the question takes the options picked here too.
   useExternalSyncEffect(
@@ -725,8 +745,8 @@ export const QuestionCard = ({
       ),
     [drafts, pause.interruptId, questions],
   );
-  const send = (answers: Record<string, string[]> | null) => {
-    onAnswer({ type: "question", answers }, markSent());
+  const send = (response: Record<string, string[]> | null) => {
+    onAnswer({ type: "question", answers: response }, markSent());
   };
   const draftOf = (question: ChatLocalRunQuestion): LocalRunQuestionDraft =>
     Object.hasOwn(drafts, question.id)
@@ -748,40 +768,118 @@ export const QuestionCard = ({
 
   return (
     <View className="gap-4">
-      <Text variant="label">{t("questionTitle")}</Text>
       {questions.map((question) => (
         <QuestionField
           busy={busy}
           draft={draftOf(question)}
+          missing={unanswered.includes(question.id)}
           key={question.id}
-          onChange={(next) => {
-            update(question, next);
+          onChange={(transform) => {
+            if (
+              unanswered.includes(question.id) &&
+              localRunAnswerOf(question, transform(draftOf(question))).length >
+                0
+            ) {
+              setUnanswered((ids) => ids.filter((id) => id !== question.id));
+            }
+            update(question, transform);
           }}
           question={question}
         />
       ))}
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          disabled={busy || !canSubmitLocalRunAnswers(questions, drafts)}
-          loading={busy}
-          onPress={() => {
-            send(localRunAnswersOf(questions, drafts));
-          }}
-          size="sm"
-        >
-          {t("submitAnswers")}
-        </Button>
-        <Button
-          disabled={busy}
-          onPress={() => {
-            send(null);
-          }}
-          size="sm"
-          variant="muted"
-        >
+      {questions.length > 1 && firstMissing ? (
+        <Text variant="error">{firstMissing.prompt}</Text>
+      ) : null}
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Button disabled={busy} onPress={() => send(null)} variant="ghost">
           {t("questionDismiss")}
         </Button>
+        <Button
+          disabled={busy || (!complete && missingIds.length === 0)}
+          loading={busy}
+          onPress={() => {
+            if (!complete) {
+              setUnanswered(missingIds);
+              const first = questions.find((q) => q.id === missingIds[0]);
+              if (first) {
+                const hint = questionHint(
+                  first,
+                  answersInOwnWords(first, draftOf(first)),
+                );
+                AccessibilityInfo.announceForAccessibility(
+                  `${first.prompt}\n${t(hint)}`,
+                );
+              }
+              return;
+            }
+            send(answers);
+          }}
+        >
+          {t("questionContinue")}
+        </Button>
       </View>
+    </View>
+  );
+};
+
+const QuestionOption = ({
+  busy,
+  label,
+  description,
+  multiple,
+  checked,
+  onPress,
+}: {
+  busy: boolean;
+  label: string;
+  description?: string;
+  multiple: boolean;
+  checked: boolean;
+  onPress: () => void;
+}) => {
+  const ui = useUiColors();
+  const Icon = checked ? SquareCheckIcon : SquareIcon;
+  return (
+    <View className="border-border border-b">
+      <Button
+        size="row"
+        variant="ghost"
+        className="min-h-12 px-0 py-2"
+        disabled={busy}
+        accessibilityLabel={description ? `${label}\n${description}` : label}
+        accessibilityRole={multiple ? "checkbox" : "radio"}
+        accessibilityState={{ checked }}
+        onPress={onPress}
+      >
+        <View className="flex-1 flex-row items-center gap-3">
+          {multiple ? (
+            <Icon
+              color={checked ? ui.foreground : ui.mutedForeground}
+              size={19}
+            />
+          ) : (
+            <View
+              className="items-center justify-center rounded-full border"
+              style={{
+                width: 20,
+                height: 20,
+                borderColor: checked ? ui.foreground : ui.mutedForeground,
+              }}
+            >
+              {checked ? (
+                <View
+                  className="bg-foreground rounded-full"
+                  style={{ width: 10, height: 10 }}
+                />
+              ) : null}
+            </View>
+          )}
+          <View className="flex-1 items-start gap-1">
+            <Text variant="rowTitle">{label}</Text>
+            {description ? <Text variant="caption">{description}</Text> : null}
+          </View>
+        </View>
+      </Button>
     </View>
   );
 };
@@ -789,11 +887,13 @@ export const QuestionCard = ({
 /** One question: its options to pick, or a field for the person's own words. */
 const QuestionField = ({
   busy,
+  missing,
   draft,
   onChange,
   question,
 }: {
   busy: boolean;
+  missing: boolean;
   draft: LocalRunQuestionDraft;
   onChange: (
     next: (draft: LocalRunQuestionDraft) => LocalRunQuestionDraft,
@@ -801,91 +901,87 @@ const QuestionField = ({
   question: ChatLocalRunQuestion;
 }) => {
   const t = useTranslations("chat");
+  const rtl = getUiLocaleDirection(useLocale()) === "rtl";
   const ownWords = answersInOwnWords(question, draft);
-
   return (
     <View className="gap-2">
       {question.header === "" ? null : (
-        <Text variant="caption">{question.header}</Text>
+        <Text variant="caption" className="self-start">
+          {question.header}
+        </Text>
       )}
-      <Text>{question.prompt}</Text>
+      <Text
+        variant="label"
+        accessibilityRole="header"
+        className="text-xl"
+        style={{ textAlign: rtl ? "right" : "left" }}
+      >
+        {question.prompt}
+      </Text>
       {question.multiSelect && question.options.length > 0 && !ownWords ? (
         <Text variant="caption">{t("questionChooseSeveral")}</Text>
       ) : null}
-      {ownWords ? (
-        <View className="gap-2">
-          <Input
-            accessibilityLabel={question.prompt}
-            autoComplete="off"
-            disabled={busy}
-            onChangeText={(text) => {
-              onChange((current) => ({ ...current, text }));
-            }}
-            placeholder={
-              question.secret
-                ? t("questionSecretPlaceholder")
-                : t("questionPlaceholder")
-            }
-            secureTextEntry={question.secret}
-            size="sm"
-            value={draft.text}
-          />
-          {question.options.length > 0 ? (
-            <Button
-              className="self-start"
-              disabled={busy}
-              onPress={() => {
-                onChange((current) => ({ ...current, ownWords: false }));
-              }}
-              size="sm"
-              variant="muted"
-            >
-              {t("questionShowOptions")}
-            </Button>
-          ) : null}
-        </View>
-      ) : (
-        <View
-          className={
-            localRunOptionLayout(question) === "list"
-              ? "items-start gap-2"
-              : "flex-row flex-wrap gap-2"
-          }
-        >
+      {question.options.length > 0 ? (
+        <View>
           {question.options.map((option) => (
-            <View className="items-start gap-1" key={option.label}>
-              <Button
-                disabled={busy}
-                onPress={() => {
-                  onChange((current) =>
-                    toggleLocalRunOption(question, current, option.label),
-                  );
-                }}
-                selected={draft.picked.includes(option.label)}
-                size="sm"
-                variant="outline"
-              >
-                {option.label}
-              </Button>
-              {option.description === "" ? null : (
-                <Text variant="caption">{option.description}</Text>
-              )}
-            </View>
+            <QuestionOption
+              key={option.label}
+              busy={busy}
+              checked={!ownWords && draft.picked.includes(option.label)}
+              multiple={question.multiSelect}
+              label={option.label}
+              description={option.description}
+              onPress={() =>
+                onChange((current) =>
+                  toggleLocalRunOption(
+                    question,
+                    { ...current, ownWords: false },
+                    option.label,
+                  ),
+                )
+              }
+            />
           ))}
           {question.allowsFreeText ? (
-            <Button
-              disabled={busy}
-              onPress={() => {
-                onChange((current) => ({ ...current, ownWords: true }));
-              }}
-              size="sm"
-              variant="muted"
-            >
-              {t("questionOwnWords")}
-            </Button>
+            <QuestionOption
+              busy={busy}
+              checked={ownWords}
+              multiple={false}
+              label={t("questionMyAnswer")}
+              onPress={() =>
+                onChange((current) => ({
+                  ...current,
+                  ownWords: true,
+                  picked: [],
+                }))
+              }
+            />
           ) : null}
         </View>
-      )}
+      ) : null}
+      {ownWords ? (
+        <Input
+          accessibilityLabel={question.prompt}
+          autoComplete="off"
+          disabled={busy}
+          onChangeText={(text) => {
+            onChange((current) => ({ ...current, text }));
+          }}
+          placeholder={
+            question.secret
+              ? t("questionSecretPlaceholder")
+              : t("questionPlaceholder")
+          }
+          secureTextEntry={question.secret}
+          size="sm"
+          value={draft.text}
+        />
+      ) : null}
+      {missing ? (
+        <Text accessibilityRole="alert" variant="error">
+          {t(questionHint(question, ownWords))}
+        </Text>
+      ) : null}
     </View>
   );
 };
