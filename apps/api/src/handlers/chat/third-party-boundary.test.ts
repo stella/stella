@@ -1,6 +1,6 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -1310,6 +1310,8 @@ describe("chat third-party anonymization boundary", () => {
     expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
   });
 
+  // A link is refused when it differs once its aliases are undone: one that
+  // gave back another spelling would refuse every link that writes a name.
   test("keeps a tool result's link that writes a placeholder's name", async () => {
     const boundary = createThreadBoundary([
       { placeholder: "[PERSON_1]", original: "Alice" },
@@ -2786,6 +2788,22 @@ describe("a text that is spelled like a placeholder", () => {
     expect(prepared.unwrap()).toBe("[[PERSON_1]]");
   });
 
+  test("is no name between letters of any alphabet", async () => {
+    const boundary = createThreadBoundary([]);
+    const text = "Alice ŽPERSON_1č";
+
+    const prepared = await prepareTextForThirdParty({ boundary, text });
+
+    expect(prepared.unwrap()).toBe("[PERSON_1] ŽPERSON_1č");
+    expect(
+      deanonymizeUnknownStringsFromBoundary(
+        boundary,
+        prepared.unwrap(),
+        "lenient",
+      ),
+    ).toBe(text);
+  });
+
   test("is read whole where one name begins another", async () => {
     const boundary = createThreadBoundary([]);
     const text = String.raw`PERSON\_1 PERSON_2\_3 Alice`;
@@ -2801,22 +2819,29 @@ describe("a text that is spelled like a placeholder", () => {
     ).toBe(text);
   });
 
-  test.each(["PERSON_10", "XPERSON_1", "PERSON_1A", "person_1"])(
-    "takes no number where a source writes %s",
-    async (written) => {
-      const prepared = await prepareTextForThirdParty({
-        boundary: createThreadBoundary([]),
-        text: `Field ${written} holds Alice`,
-      });
+  test.each([
+    "PERSON_10",
+    "XPERSON_1",
+    "PERSON_1A",
+    "person_1",
+    "ŽPERSON_1",
+    "PERSON_1č",
+    "PERSON_1\u0301",
+  ])("takes no number where a source writes %s", async (written) => {
+    const prepared = await prepareTextForThirdParty({
+      boundary: createThreadBoundary([]),
+      text: `Field ${written} holds Alice`,
+    });
 
-      expect(prepared.unwrap()).toBe(`Field ${written} holds [PERSON_1]`);
-    },
-  );
+    expect(prepared.unwrap()).toBe(`Field ${written} holds [PERSON_1]`);
+  });
 
   test.each([
     String.raw`\[PERSON\_1\]`,
     String.raw`[PERSON\_1]`,
     String.raw`\[PERSON_1\]`,
+    String.raw`[PERSON_1\\]`,
+    String.raw`\\\[PERSON\\_1]`,
   ])(
     "is told from the value of that number where a source writes %s",
     async (written) => {
@@ -2836,36 +2861,90 @@ describe("a text that is spelled like a placeholder", () => {
     },
   );
 
+  test("has aliases whose numbers are looked for once", async () => {
+    const lookupsFor = async (count: number): Promise<number> => {
+      const numbers = Array.from({ length: count }, (_, index) =>
+        String(index + 1),
+      );
+      const boundary = createThreadBoundary(
+        numbers.map((number) => ({
+          placeholder: `[CUSTOM_${number}]`,
+          original: `value ${number}`,
+        })),
+      );
+      if (boundary.type !== "anonymized") {
+        throw new TypeError("Expected an anonymized boundary");
+      }
+      const text = [
+        ...numbers.map((number) => `LITERAL_PLACEHOLDER_${number}`),
+        ...numbers.map((number) => String.raw`[CUSTOM\_${number}]`),
+      ].join(" ");
+      const lookups = spyOn(boundary.sourcePlaceholders, "has");
+      try {
+        const prepared = await prepareTextForThirdParty({ boundary, text });
+        expect(
+          deanonymizeFromBoundary({ boundary, text: prepared.unwrap() }),
+        ).toBe(text);
+        return lookups.mock.calls.length;
+      } finally {
+        lookups.mockRestore();
+      }
+    };
+
+    const few = await lookupsFor(100);
+
+    expect(few).toBeGreaterThan(0);
+    expect(await lookupsFor(400)).toBeLessThanOrEqual(4 * few);
+  });
+
   test("comes back as it was written beside the names it looks like", async () => {
+    const backslashes = fc
+      .integer({ min: 0, max: 3 })
+      .map((n) => "\\".repeat(n));
+    const spelled = fc
+      .tuple(
+        fc.constantFrom("PERSON", "CUSTOM", "LITERAL_PLACEHOLDER"),
+        fc.integer({ min: 1, max: 4 }),
+        fc.tuple(backslashes, backslashes, backslashes),
+      )
+      .map(
+        ([label, index, [open, inner, close]]) =>
+          `${open}[${label.replaceAll("_", () => `${inner}_`)}${inner}_${String(index)}${close}]`,
+      );
+    const word = fc.oneof(
+      spelled,
+      fc.constantFrom(
+        "NOVAK",
+        "[NOVAK]",
+        "[NOVAK_1]",
+        "[SMLOUVA]",
+        "Alice",
+        "[Alice]",
+        "Bob",
+        "PERSON_1",
+        "ŽPERSON_1č",
+        "PERSON_1č",
+        "ŽCUSTOM_1",
+        "CUSTOM_1\u0301",
+        String.raw`PERSON\_2`,
+        String.raw`PERSON_2\_3`,
+        "CUSTOM_1",
+        "CUSTOM_2",
+        String.raw`CUSTOM_1\_2`,
+        String.raw`CUSTOM_1\_č`,
+        String.raw`CUSTOM\_1\_PERSON_2`,
+        "LITERAL_PLACEHOLDER_1",
+        "LITERAL_PLACEHOLDER_2 LITERAL_PLACEHOLDER_3",
+      ),
+    );
     await assertProperty(
       "comes back as it was written beside the names it looks like",
       fc.asyncProperty(
-        fc.array(
-          fc.constantFrom(
-            "NOVAK",
-            "[NOVAK]",
-            "[NOVAK_1]",
-            "Alice",
-            "[Alice]",
-            "Bob",
-            "PERSON_1",
-            String.raw`PERSON\_2`,
-            "[PERSON_2]",
-            String.raw`\[PERSON\_1\]`,
-            String.raw`[CUSTOM\_1]`,
-            String.raw`\[LITERAL\_PLACEHOLDER\_1\]`,
-            "CUSTOM_1",
-            "CUSTOM_2",
-            String.raw`PERSON_2\_3`,
-            String.raw`CUSTOM_1\_2`,
-            String.raw`CUSTOM\_1\_PERSON_2`,
-            "[SMLOUVA]",
-          ),
-          { minLength: 1, maxLength: 10 },
-        ),
-        async (words) => {
+        fc.array(word, { minLength: 1, maxLength: 10 }),
+        fc.constantFrom(" ", ", ", "\n"),
+        async (words, separator) => {
           const boundary = createThreadBoundary([KNOWN]);
-          const text = words.join(" ");
+          const text = words.join(separator);
 
           const prepared = (
             await prepareTextForThirdParty({ boundary, text })
@@ -2875,7 +2954,8 @@ describe("a text that is spelled like a placeholder", () => {
           expect(
             deanonymizeUnknownStringsFromBoundary(boundary, prepared, "strict"),
           ).toBe(text);
-          // The bare name of a number sent for a value is that value.
+          // A source's bare name keeps its number from new values only: where
+          // the thread has sent it for a value, tool input reads that value.
           const bareValue = prepared.includes(KNOWN.placeholder)
             ? KNOWN.original
             : "CUSTOM_1";
@@ -2886,11 +2966,13 @@ describe("a text that is spelled like a placeholder", () => {
               "lenient",
             ),
           ).toBe(
-            text.replaceAll(/\bCUSTOM_1\b(?!\]|\\_\d)/gu, () => bareValue),
+            words
+              .map((written) => (written === "CUSTOM_1" ? bareValue : written))
+              .join(separator),
           );
         },
       ),
-      { numRuns: 100 },
+      { numRuns: 300 },
     );
   });
 });

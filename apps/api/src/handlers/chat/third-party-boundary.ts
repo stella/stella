@@ -270,11 +270,13 @@ type AnonymizedTextFieldsResult = {
 
 const INDEXED_PLACEHOLDER =
   /^\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>[1-9]\d*)\]$/u;
-/** An indexed placeholder in a text, or its name as a word of its own, which
- *  Markdown writes with escaped underscores. What a source keeps from new
- *  values and what is restored without brackets are both read with it. */
+/** An indexed placeholder as a text may write it, with any backslashes before
+ *  its brackets and underscores, or its name as a word of its own: one in
+ *  brackets is part of the placeholder. What a source keeps from new values,
+ *  what it has aliases for and what is restored without brackets are all read
+ *  with it. */
 const PLACEHOLDER_OR_NAME =
-  /\[[A-Z][A-Z0-9_]*_\d+\]|(?<!\w)[A-Z](?:[A-Z0-9_]|\\_)*\\?_\d+(?!\w)/gu;
+  /(?<!\\)\\*\[[A-Z](?:[A-Z0-9_]|\\+_)*\\*_\d+\\*\]|(?<![\p{L}\p{M}\p{N}_])[A-Z](?:[A-Z0-9_]|\\+_)*\\*_\d+(?![\p{L}\p{M}\p{N}]|\\*_)/gu;
 
 const parseIndexedPlaceholder = (
   placeholder: string,
@@ -390,16 +392,16 @@ const reserveSourcePlaceholders = (
 ) => {
   for (const field of fields) {
     for (const [written] of field.matchAll(PLACEHOLDER_OR_NAME)) {
-      boundary.sourcePlaceholders.add(written.replaceAll("\\", ""));
+      boundary.sourcePlaceholders.add(
+        written.includes("\\") ? written.replaceAll(/[\\[\]]/gu, "") : written,
+      );
     }
   }
 };
 
 const BRACKETED = /\[[^[\]]*\]/gu;
 const IS_BRACKETED = /^\[[^[\]]*\]$/u;
-/** An indexed placeholder as a text may write it: Markdown escapes brackets and
- *  underscores. */
-const PLACEHOLDER_SPELLING = /\\?\[[A-Z](?:[A-Z0-9_]|\\_)*\\?_[1-9]\d*\\?\]/gu;
+const LITERAL_LABEL = "LITERAL_PLACEHOLDER";
 
 const encodeLateLiteralPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
@@ -422,23 +424,19 @@ const encodeLateLiteralPlaceholders = (
     boundary.historicalRedactionMap.has(token) ||
     boundary.literalPlaceholderAliases.has(token);
   // Each spelling has an alias of its own, so it comes back as it was written.
-  const escaped = [...new Set(text.match(PLACEHOLDER_SPELLING))].filter(
+  const escaped = [...new Set(text.match(PLACEHOLDER_OR_NAME))].filter(
     (spelling) =>
       spelling.includes("\\") && isRestorable(spelling.replaceAll("\\", "")),
   );
   for (const token of [...restorableTokens.filter(isWritten), ...escaped]) {
-    let index = boundary.literalPlaceholderAliases.size + 1;
-    let alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
-    while (
-      bracketed.has(alias) ||
-      boundary.redactionMap.has(alias) ||
-      boundary.literalPlaceholderAliases.has(alias) ||
-      boundary.sourcePlaceholders.has(alias) ||
-      boundary.sourcePlaceholders.has(alias.slice(1, -1))
-    ) {
-      index += 1;
-      alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
-    }
+    const alias = nextFreePlaceholder(boundary.placeholderOffsets, {
+      isTaken: (placeholder) =>
+        bracketed.has(placeholder) ||
+        isRestorable(placeholder) ||
+        boundary.sourcePlaceholders.has(placeholder) ||
+        boundary.sourcePlaceholders.has(placeholder.slice(1, -1)),
+      label: LITERAL_LABEL,
+    });
     boundary.literalPlaceholderAliases.set(alias, token);
     replacements.set(token, alias);
     boundary.sourcePlaceholders.add(token);
