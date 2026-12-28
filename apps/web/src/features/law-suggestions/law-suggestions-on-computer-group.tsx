@@ -4,8 +4,12 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { lawSuggestionSwitchNote } from "@stll/api-contract/law-suggestion-computer";
-import { ItemRow, RowsSection, type RowState, ToggleRow } from "@stll/ui/rows";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { LockIcon } from "@stll/ui/icons";
+import { ItemRow } from "@stll/ui/rows";
 import { RowsSkeleton } from "@stll/ui/rows-shell";
+import { SettingsRow } from "@stll/ui/settings";
+import { Switch } from "@stll/ui/switch";
 
 import { useTimePassed } from "@/hooks/use-time-passed";
 import { detached } from "@/lib/detached";
@@ -35,12 +39,11 @@ export const LawSuggestionsOnComputerGroup = () => {
   const pauseOver = useTimePassed(
     pausedUntil === null ? undefined : new Date(pausedUntil),
   );
-  const group = useRef<HTMLDivElement>(null);
+  const switchRef = useRef<HTMLButtonElement>(null);
   const stopPressed = useFocusAfterRow({
     // The switch takes the focus only once the change is through.
     shown: stored?.running === "running" || mutation.isPending,
-    findNext: () =>
-      group.current?.querySelector<HTMLElement>('[role="switch"]'),
+    findNext: () => switchRef.current,
   });
   const title = t("lawSuggestionsOnComputer.title");
   const description = t("lawSuggestionsOnComputer.description");
@@ -50,7 +53,7 @@ export const LawSuggestionsOnComputerGroup = () => {
   ): string | undefined => {
     switch (note) {
       case "organization_off":
-        return t("chat.localRun.stateOrganizationOff");
+        return t("settings.connections.organizationLock");
       case "agents_off":
         return t("settings.account.betaRequiresFeatures", {
           features: t("settings.account.betaLocalAgents"),
@@ -68,33 +71,29 @@ export const LawSuggestionsOnComputerGroup = () => {
   switch (view.type) {
     case "pending":
       return (
-        <RowsSection>
-          <RowsSkeleton
-            title={title}
-            description={description}
-            control="toggle"
-          />
-        </RowsSection>
+        <RowsSkeleton
+          title={title}
+          description={description}
+          control="toggle"
+        />
       );
     case "empty":
       return null;
     case "error":
       return (
-        <RowsSection>
-          <ItemRow
-            title={title}
-            description={description}
-            state={{
-              type: "error",
-              message: t("common.loadFailed"),
-              recovery: {
-                label: t("common.retry"),
-                onRecover: () =>
-                  detached(view.retry(), "law-suggestions-on-computer.retry"),
-              },
-            }}
-          />
-        </RowsSection>
+        <ItemRow
+          title={title}
+          description={description}
+          state={{
+            type: "error",
+            message: t("common.loadFailed"),
+            recovery: {
+              label: t("common.retry"),
+              onRecover: () =>
+                detached(view.retry(), "law-suggestions-on-computer.retry"),
+            },
+          }}
+        />
       );
     case "items": {
       const state = view.items;
@@ -102,55 +101,71 @@ export const LawSuggestionsOnComputerGroup = () => {
         return null;
       }
       const agreed = state.answer === "agreed";
-      const note = noteText(
-        lawSuggestionSwitchNote({
-          agents,
-          organization: state.organization,
-          answer: state.answer,
-          pausedUntil: pauseOver ? null : pausedUntil,
-        }),
-      );
-      const settled: RowState =
-        !agreed && note !== undefined
-          ? { type: "disabled", reason: note }
-          : { type: "ready" };
+      const reason = lawSuggestionSwitchNote({
+        agents,
+        organization: state.organization,
+        answer: state.answer,
+        pausedUntil: pauseOver ? null : pausedUntil,
+      });
+      const note = noteText(reason);
+      const locked = reason === "organization_off";
+      // Even if the firm has paused the feature, the person may still withdraw consent.
       return (
-        <div className="contents" ref={group}>
-          <RowsSection footnote={agreed ? note : undefined}>
-            <ToggleRow
-              title={title}
-              description={description}
-              checked={agreed}
-              state={mutation.isPending ? { type: "pending" } : settled}
-              onChange={(checked) =>
-                mutation.mutate(
-                  checked
-                    ? { type: "agree", revision: state.revision }
-                    : { type: "decline" },
-                )
-              }
-            />
-            {state.running === "running" && (
-              <ItemRow
-                title={t("lawSuggestionsOnComputer.running")}
-                state={mutation.isPending ? { type: "pending" } : undefined}
-                actions={[
-                  {
-                    kind: "button",
-                    label: t("chat.stopResponse"),
-                    onPress: () => {
-                      stopPressed.note();
-                      mutation.mutate(
-                        { type: "stop" },
-                        { onError: stopPressed.forget },
-                      );
-                    },
-                  },
-                ]}
+        <>
+          <SettingsRow
+            title={
+              <DottedDetail title={title} detail={description}>
+                {title}
+              </DottedDetail>
+            }
+            description={
+              locked ? (
+                <span className="inline-flex items-center gap-1">
+                  <LockIcon aria-hidden="true" className="size-3.5" />
+                  {note}
+                </span>
+              ) : (
+                note
+              )
+            }
+          >
+            {(!locked || agreed) && (
+              <Switch
+                ref={switchRef}
+                aria-label={title}
+                checked={agreed}
+                disabled={mutation.isPending || (!agreed && note !== undefined)}
+                disabledReason={mutation.isPending ? undefined : note}
+                onCheckedChange={(checked) =>
+                  mutation.mutate(
+                    checked
+                      ? { type: "agree", revision: state.revision }
+                      : { type: "decline" },
+                  )
+                }
               />
             )}
-          </RowsSection>
-        </div>
+          </SettingsRow>
+          {state.running === "running" && (
+            <ItemRow
+              title={t("lawSuggestionsOnComputer.running")}
+              state={mutation.isPending ? { type: "pending" } : undefined}
+              actions={[
+                {
+                  kind: "button",
+                  label: t("chat.stopResponse"),
+                  onPress: () => {
+                    stopPressed.note();
+                    mutation.mutate(
+                      { type: "stop" },
+                      { onError: stopPressed.forget },
+                    );
+                  },
+                },
+              ]}
+            />
+          )}
+        </>
       );
     }
     default:

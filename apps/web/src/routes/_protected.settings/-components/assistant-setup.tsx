@@ -18,10 +18,10 @@ import {
 
 /** The one source of setup steps for connecting an assistant or agent: the
  *  copied agent instructions point here, and so do the manual guide links. */
-const GUIDE_URL = publicSiteUrl("connectAiAssistantDocs");
+export const GUIDE_URL = publicSiteUrl("connectAiAssistantDocs");
 
 /** Heading anchors on the setup guide, the single source of the steps. */
-const GUIDE_ANCHOR = {
+export const GUIDE_ANCHOR = {
   agent: "#instructions-for-ai-agents",
   claude: "#connect-claude",
   generic: "#connect-your-assistant",

@@ -9,7 +9,8 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const connectedAppsKeys = {
   all: ["settings", "connections", "connected-apps"] as const,
-  list: (userId: string) => [...connectedAppsKeys.all, userId] as const,
+  list: (organizationId: string, userId: string) =>
+    [...connectedAppsKeys.all, organizationId, userId] as const,
 };
 
 type ListConnectedAppsFn = (typeof api.me)["oauth-connections"]["get"];
@@ -32,18 +33,17 @@ const fetchConnectedApps = async ({
   return unwrapApiResponse(response);
 };
 
-// Keyed by the session user; see `sessionsOptions` in
-// `apps/web/src/lib/account/queries.ts` for the same shape.
-export const connectedAppsOptions = (userId: string) =>
+// Grants belong to the person. The assistant decision also depends on the active firm.
+export const connectedAppsOptions = (organizationId: string, userId: string) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: connectedAppsKeys.list(userId),
+      queryKey: connectedAppsKeys.list(organizationId, userId),
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
       queryFn: fetchConnectedApps,
     }),
     {
       // A connection names the organization it was granted for.
       resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
-      scope: { type: "user", userId },
+      scope: { type: "organization", organizationId, userId },
     },
   );

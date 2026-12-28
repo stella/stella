@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
+import { MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -14,7 +15,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { LibraryIcon } from "@stll/ui/icons";
 import { ItemRow, type RowAction, RowsSection } from "@stll/ui/rows";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -91,6 +91,7 @@ export const useSharepointConnectionRow = (
       ? (state.connection?.accountLabel ?? "")
       : "";
   return matchesConnectionQuery(query, [
+    "Microsoft 365",
     t("sharepoint.title"),
     t("sharepoint.description"),
     accountLabel,
@@ -109,16 +110,19 @@ export const SharepointGroup = ({
 }: {
   state: SharepointRowState;
   access: SharepointAccessView;
-}) => (
-  <>
-    <RowsSection>
-      <SharepointRowContent state={state} />
-    </RowsSection>
-    {state.type !== "failed" && <QueryViewFeedback view={access} />}
-  </>
-);
+}) => {
+  const t = useTranslations();
+  return (
+    <>
+      <RowsSection title={t("settings.connections.filesElsewhere")}>
+        <SharepointRowContent state={state} />
+      </RowsSection>
+      {state.type !== "failed" && <QueryViewFeedback view={access} />}
+    </>
+  );
+};
 
-const SHAREPOINT_MEDIA = { type: "icon", icon: LibraryIcon } as const;
+const SHAREPOINT_MEDIA = { type: "mark", icon: MicrosoftIcon } as const;
 
 const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
   const t = useTranslations();

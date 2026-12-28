@@ -828,7 +828,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "keyed",
     calls: ['api.me["oauth-connections"].get'],
     files: ["routes/_protected.settings/-queries/connections.ts"],
-    keys: () => [connectedAppsOptions(USER).queryKey],
+    keys: () => [connectedAppsOptions(ORG, USER).queryKey],
   },
   "me/professional-use.ts": {
     kind: "keyed",

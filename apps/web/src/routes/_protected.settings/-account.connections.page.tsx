@@ -9,12 +9,14 @@ import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DesktopConnectionGroup } from "@/features/desktop/desktop-connection-card";
 import { LawSuggestionsOnComputerGroup } from "@/features/law-suggestions/law-suggestions-on-computer-group";
+import { usePermissions } from "@/hooks/use-permissions";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { ConnectionsPageShell } from "@/routes/_protected.settings/-account.connections.pending";
 import {
   AppsGroup,
   useConnectedApps,
 } from "@/routes/_protected.settings/-components/account/connections/apps-group";
+import { AssistantRow } from "@/routes/_protected.settings/-components/account/connections/assistant-row";
 import { BrowserExtensionGroup } from "@/routes/_protected.settings/-components/account/connections/browser-extension-group";
 import {
   BrowserSitesGroup,
@@ -29,7 +31,6 @@ import {
   SharepointGroup,
   useSharepointConnectionRow,
 } from "@/routes/_protected.settings/-components/account/connections/sharepoint-group";
-import { AssistantSetup } from "@/routes/_protected.settings/-components/assistant-setup";
 import { usePageFilter } from "@/routes/_protected.settings/-components/settings-shell/use-page-filter";
 
 /** The connections page: its shell (`ConnectionsPageShell`) with the lists. */
@@ -43,8 +44,16 @@ export function ConnectionsPage() {
   const apps = useConnectedApps(trimmedQuery);
   const sites = useBrowserSites(trimmedQuery);
   const sharepoint = useSharepointConnectionRow(trimmedQuery);
-  const showIntegrations = !isSearching || integrations.visible.length > 0;
-  const showApps = !isSearching || apps.visible.length > 0;
+  const canAdd = usePermissions({ organizationSettings: ["update"] });
+  const showIntegrations =
+    (!isSearching && canAdd) || integrations.visible.length > 0;
+  const showApps =
+    apps.connected.length > 0 ||
+    apps.standard.length > 0 ||
+    (isSearching && apps.developer.length > 0);
+  const developerApps = apps.developer.map((brand) => (
+    <AssistantRow key={brand} brand={brand} restricted={apps.restricted} />
+  ));
   const showSites = sites.visible.length > 0;
 
   return (
@@ -60,24 +69,38 @@ export function ConnectionsPage() {
         />
       }
     >
-      {!isSearching && <AssistantSetup />}
-      {showIntegrations && <IntegrationsGroup integrations={integrations} />}
+      {showApps && (
+        <AppsGroup
+          apps={apps}
+          developerApps={isSearching ? developerApps : null}
+        />
+      )}
       {sharepoint.visible && (
         <SharepointGroup access={sharepoint.access} state={sharepoint.state} />
       )}
-      {showApps && <AppsGroup apps={apps} />}
-      {!isSearching && <DesktopConnectionGroup />}
-      {!isSearching && <LawSuggestionsOnComputerGroup />}
+      {showIntegrations && (
+        <IntegrationsGroup
+          integrations={integrations}
+          showAdd={canAdd && !isSearching}
+        />
+      )}
+      {!isSearching && (
+        <DesktopConnectionGroup>
+          <LawSuggestionsOnComputerGroup />
+          <ClientSetupGroups apiOrigin={externalApiOrigin()}>
+            {developerApps}
+          </ClientSetupGroups>
+        </DesktopConnectionGroup>
+      )}
       {!isSearching && <BrowserExtensionGroup />}
       {showSites && <BrowserSitesGroup sites={sites} />}
-      {!isSearching && <ClientSetupGroups apiOrigin={externalApiOrigin()} />}
+
       {!showIntegrations && !showApps && !showSites && !sharepoint.visible && (
         <div className="flex flex-col items-start gap-1 px-1">
           <CollectionEmpty
             filters={null}
             elsewhere={null}
             layout="inline"
-            // Unreachable: with no search, the integrations group always shows.
             noRecords={t("common.noResults")}
             search={{
               query: trimmedQuery,
@@ -85,13 +108,15 @@ export function ConnectionsPage() {
               field: searchFieldRef,
             }}
           />
-          <Link
-            className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-            search={{ kind: "mcp" }}
-            to="/knowledge/tools"
-          >
-            {t("settings.connections.browseIntegrations")}
-          </Link>
+          {canAdd && (
+            <Link
+              className="text-muted-foreground text-sm underline-offset-4 hover:underline"
+              search={{ kind: "mcp" }}
+              to="/knowledge/tools"
+            >
+              {t("settings.connections.browseIntegrations")}
+            </Link>
+          )}
         </div>
       )}
     </ConnectionsPageShell>
