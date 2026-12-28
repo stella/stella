@@ -106,7 +106,7 @@ const grantEdit = async (
 };
 
 /** One row of the skill in each table a person reads, as the owner. */
-const insertRows = async () => {
+const insertRows = async (testId = createSafeId<"skillBlindTest">()) => {
   const { id: skillId } =
     (await insertSkills(1)).at(0) ?? panic("The skill was not stored");
   // Storing a skill writes its first revision.
@@ -160,7 +160,9 @@ const insertRows = async () => {
   await db
     .insert(schema.skillBuilds)
     .values({ organizationId, userId, skillId, mode: "own_files" });
-  await db.insert(schema.skillBlindTests).values(newTest(skillId));
+  await db
+    .insert(schema.skillBlindTests)
+    .values({ ...newTest(skillId), id: testId });
   return skillId;
 };
 
@@ -236,18 +238,22 @@ test("a table no application role reads has only its owner's policy", () => {
 });
 
 test("a deleted skill's tests are read by nobody", async () => {
-  const skillId = await insertRows();
+  const id = createSafeId<"skillBlindTest">();
+  const skillId = await insertRows(id);
   await grantEdit(skillId);
-  await db.delete(schema.agentSkills).where(eq(schema.agentSkills.id, skillId));
   const asAuthor = createScopedDb(db, [ids.wsA1], organizationId, userId);
-  expect(
+  // Deletion clears the skill reference. Follow this test by its own id.
+  const read = async () =>
     await asAuthor(
       async (tx) =>
         await tx
           .select({ id: schema.skillBlindTests.id })
-          .from(schema.skillBlindTests),
-    ),
-  ).toEqual([]);
+          .from(schema.skillBlindTests)
+          .where(eq(schema.skillBlindTests.id, id)),
+    );
+  expect(await read()).toEqual([{ id }]);
+  await db.delete(schema.agentSkills).where(eq(schema.agentSkills.id, skillId));
+  expect(await read()).toEqual([]);
 });
 
 test("the author's list of a skill's tests asks for the skill once, however many there are", async () => {
