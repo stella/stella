@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { MAX_PACKAGE_BYTES } from "../../src/features/matter-import/migration-package";
 import {
   historySchema,
   MIGRATION_PATH,
@@ -78,6 +79,65 @@ test("the web queue lists jobs for one owner and supports pause, resume and expl
     expect((await call({ action: "retry", id, position: 1 })).status).toBe(409);
     expect((await call({ action: "retry", id, position: 0 })).status).toBe(200);
     expect(queue.next(owner)?.id).toBe(id);
+  } finally {
+    queue.close();
+  }
+});
+
+test("the gateway refuses any request that is not an authorized, sized operator command", async () => {
+  const queue = openQueue(":memory:");
+  try {
+    let uploads = 0;
+    const handle = gateway({
+      origin,
+      organizationId,
+      code,
+      queue,
+      owner,
+      enqueue: async () => {
+        uploads += 1;
+      },
+    });
+    const send = async (
+      changed: Record<string, string>,
+      { path = MIGRATION_PATH, method = "POST" } = {},
+    ) => {
+      const body = JSON.stringify({ action: "history" });
+      const response = await handle(
+        new Request(new URL(path, origin).href, {
+          method,
+          ...(method === "POST" && { body }),
+          headers: {
+            Authorization: `Bearer ${code}`,
+            Origin: origin,
+            "X-Stella-Organization": organizationId,
+            "Content-Length": String(body.length),
+            "Content-Type": "application/json",
+            ...changed,
+          },
+        }),
+      );
+      return response.status;
+    };
+    expect(await send({})).toBe(200);
+    expect(await send({ Authorization: "" })).toBe(403);
+    expect(await send({ Authorization: `Bearer ${code}x` })).toBe(403);
+    expect(await send({ Authorization: code })).toBe(403);
+    expect(await send({ Origin: "https://other.example.test" })).toBe(403);
+    expect(await send({ Origin: "null" })).toBe(403);
+    expect(await send({ "X-Stella-Organization": "other" })).toBe(403);
+    expect(await send({}, { method: "GET" })).toBe(403);
+    expect(await send({}, { path: `${MIGRATION_PATH}/jobs` })).toBe(404);
+    expect(await send({ "Content-Length": "" })).toBe(411);
+    expect(await send({ "Content-Length": "1025" })).toBe(415);
+    expect(await send({ "Content-Type": "text/plain" })).toBe(415);
+    expect(
+      await send({
+        "Content-Type": "application/zip",
+        "Content-Length": String(MAX_PACKAGE_BYTES + 1),
+      }),
+    ).toBe(413);
+    expect(uploads).toBe(0);
   } finally {
     queue.close();
   }
