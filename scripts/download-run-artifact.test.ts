@@ -51,7 +51,8 @@ source "$FAKE_ROOT/responses/$count"
 // stopped at the bound and the exit status is 124. The bound counts from the
 // moment the command says that it stalls, so an attempt that answers is never
 // stopped, however long the host takes to start it. With STALL_SIGNAL=none it
-// counts from the start, as GNU timeout does.
+// counts from the start, as GNU timeout does. Stderr belongs to the command:
+// some shells report a job they stopped there, so the stand-in keeps none.
 const TIMEOUT_STAND_IN = `#!/usr/bin/env bash
 set -u
 grace=1
@@ -68,26 +69,30 @@ seconds=$1
 shift
 echo "$seconds" >> "$FAKE_ROOT/bounds"
 marker=$(mktemp -d)
+mkfifo "$marker/pause"
 if [[ "\${STALL_SIGNAL:-}" != none ]]; then
   export STALL_SIGNAL="$marker/stalls"
   mkfifo "$STALL_SIGNAL"
 fi
+exec 3>&2 2>/dev/null
 set -m
-"$@" &
+"$@" 2>&3 3>&- &
 command_pid=$!
+# The watcher waits in reads of its own, never in a child that could outlive it.
 (
   [[ "$STALL_SIGNAL" == none ]] || read -r _ < "$STALL_SIGNAL"
-  sleep "$seconds"
+  read -r -t "$seconds" _ <> "$marker/pause"
   : > "$marker/expired"
-  kill -TERM -- "-$command_pid" 2>/dev/null
-  sleep "$grace"
-  kill -KILL -- "-$command_pid" 2>/dev/null
-) >/dev/null 2>&1 &
+  kill -TERM -- "-$command_pid"
+  read -r -t "$grace" _ <> "$marker/pause"
+  kill -KILL -- "-$command_pid"
+) >/dev/null 3>&- &
 watcher_pid=$!
+echo "$watcher_pid" >> "$FAKE_ROOT/watchers"
 wait "$command_pid"
 status=$?
-kill -KILL -- "-$watcher_pid" 2>/dev/null
-wait "$watcher_pid" 2>/dev/null
+kill -KILL "$watcher_pid"
+wait "$watcher_pid"
 if [[ -e "$marker/expired" ]]; then status=124; fi
 rm -rf "$marker"
 exit "$status"
@@ -267,6 +272,50 @@ const runScenario = async ({
 
 const errorLines = (output: string) =>
   output.split("\n").filter((line) => line.startsWith("::error::"));
+
+test.each([
+  { ends: "answers", command: "exit 3", exitCode: 3 },
+  {
+    ends: "stalls",
+    command: 'echo stalls > "$STALL_SIGNAL"; exec sleep 120',
+    exitCode: 124,
+  },
+])(
+  "stderr holds only the command's own words when it $ends, and no watcher stays",
+  async ({ command, exitCode }) => {
+    const root = await mkdtemp(path.join(tmpdir(), "download-run-artifact-"));
+    roots.push(root);
+    const standIn = path.join(root, "timeout");
+    await writeFile(standIn, TIMEOUT_STAND_IN);
+    const child = Bun.spawn(
+      [
+        "bash",
+        standIn,
+        "--kill-after=600",
+        String(STALL_BOUND_SECONDS),
+        "bash",
+        "-c",
+        `echo said >&2; ${command}`,
+      ],
+      {
+        env: { PATH: process.env["PATH"] ?? "", TMPDIR: root, FAKE_ROOT: root },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [stdout, stderr] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(await child.exited).toBe(exitCode);
+    expect({ stdout, stderr }).toEqual({ stdout: "", stderr: "said\n" });
+    const watcher = Number(
+      await readFile(path.join(root, "watchers"), "utf-8"),
+    );
+    // Neither the watcher nor anything it started.
+    expect([isRunning(watcher), isRunning(-watcher)]).toEqual([false, false]);
+  },
+);
 
 test("a stalled first attempt is stopped at the bound and the retry's files alone reach the destination", async () => {
   const result = await runScenario({
