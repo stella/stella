@@ -1082,7 +1082,7 @@ test("clearing a draft workspace ID back to absent clears row dirty state and th
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-test("Advanced gives each role its own provider and model controls", async () => {
+test("Models by task gives each role its own provider and model controls", async () => {
   const defaults = {
     ...savedConfig,
     overrideModels: null,
@@ -1090,7 +1090,9 @@ test("Advanced gives each role its own provider and model controls", async () =>
   responseConfig = defaults;
   await mount(defaults);
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const { roles, modelForRole, providerForRole } =
     messages.organization.aiConfig;
@@ -1890,6 +1892,7 @@ test("each refused key is described by its own provider's refusal", async () => 
       name: messages.organization.aiConfig.addProvider,
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
   const keys = providerQueries().getAllByLabelText(
     messages.organization.aiConfig.apiKey,
   );
