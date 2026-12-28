@@ -627,12 +627,22 @@ test("a saved variant announces its refreshed rank only, even after a read durin
   }
   await waitFor(() => expect(live()).toEqual(["", "Short: position 2 of 2"]));
   const order = clause.stored.variants;
-  clause.stored.variants = order.slice(1);
-  await clause.client.invalidateQueries();
-  await waitFor(() => expect(live()).toEqual([""]));
-  clause.stored.variants = order;
+  // Keep the handle mounted while another row leaves and a new one joins.
+  // Single-item lists omit the handle and its live region altogether.
+  clause.stored.variants = [
+    ...order.slice(1),
+    {
+      id: "55555555-5555-4555-8555-555555555555",
+      label: "Replacement",
+      sortOrder: 2,
+    },
+  ];
   await clause.client.invalidateQueries();
   await waitFor(() => expect(live()).toEqual(["", ""]));
+  clause.stored.variants = order;
+  await clause.client.invalidateQueries();
+  await waitFor(() => expect(variantLabels()).toEqual(["Long", "Short"]));
+  expect(live()).toEqual(["", ""]);
 });
 
 test("a body save resumes the interrupted variant refresh before announcing a move", async () => {
