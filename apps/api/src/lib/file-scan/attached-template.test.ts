@@ -153,7 +153,7 @@ test.each([
     inspected: false,
   },
 ])(
-  "a package that states $mainType is read by its content, whatever its name",
+  "a Word package is recognised by its content types: $mainType",
   async ({ mainType, inspected }) => {
     const zip = new ZipArchive();
     // The default is an embedded document's, not the package's own type.

@@ -171,6 +171,7 @@ describe("fileNameWithExtension", () => {
   test.each([
     { name: "Alfa s.r.o.", fileName: "Alfa s.r.o.xlsx" },
     { name: "Alfa a.s.", fileName: "Alfa a.s.xlsx" },
+    { name: "A .b", fileName: "A .b.xlsx" },
     { name: "Alfa spol. s r.o.", fileName: "Alfa spol. s r.o.xlsx" },
     { name: " Alfa s.r.o. ", fileName: "Alfa s.r.o.xlsx" },
     { name: "Alfa s.r.o.\u200B", fileName: "Alfa s.r.o.xlsx" },
@@ -223,12 +224,14 @@ describe("fileNameWithExtension", () => {
 describe("docxFileName", () => {
   test.each([
     ["Lease", "Lease.docx"],
+    [".docx", "file.docx"],
     ["Lease.DOCX ", "Lease.DOCX"],
     ["Alfa s.r.o.", "Alfa s.r.o.docx"],
     ["Alfa s.r.o..docx", "Alfa s.r.o.docx"],
     ["a".repeat(255), `${"a".repeat(250)}.docx`],
   ])("names a Word document after %s", (name, fileName) => {
     expect<string>(docxFileName(name)).toBe(fileName);
+    expect<string>(docxFileName(fileName)).toBe(fileName);
   });
 });
 

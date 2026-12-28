@@ -167,9 +167,13 @@ export const fileNameWithExtension = ({
   name,
   extension,
 }: FileNameWithExtensionOptions): SanitizedFileName => {
-  const base = sanitizeFilename(
-    trimEndDotsAndSpaces(stripInvisibleFormatting(name)).trimStart(),
-  );
+  // The name is no file name: ".b" in "A .b" is not an extension.
+  const base =
+    replaceUnsafeText(
+      trimEndDotsAndSpaces(
+        stripInvisibleFormatting(name.toWellFormed()),
+      ).trimStart(),
+    ) || "file";
   const shortened = truncateUnicode(
     base,
     MAX_FILENAME_LENGTH - extension.length,
@@ -184,6 +188,6 @@ export const DOCX_EXT_RE = /\.docx$/iu;
 export const docxFileName = (name: string): SanitizedFileName => {
   const visible = stripInvisibleFormatting(name).trim();
   return DOCX_EXT_RE.test(visible)
-    ? sanitizeFilename(visible)
+    ? sanitizeFilenamePreservingExtension(visible)
     : fileNameWithExtension({ name: visible, extension: ".docx" });
 };
