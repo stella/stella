@@ -151,6 +151,7 @@ import {
   resetMemberTwoFactor,
   updateOrganizationTwoFactorRequirement,
 } from "@/api/lib/db/two-factor-policy";
+import { readRunStanding } from "@/api/lib/desktop-runner/run-standing";
 import {
   createSecurityEmailLogStore,
   type RecordSecurityEmailDispatchOptions,
@@ -789,6 +790,14 @@ export const readOAuthGrantAdmission = async ({
       )
       .limit(1)
   ).at(0);
+
+/** Where the run a token names stands, for the token's admission. */
+export const readAgentRunStanding = async ({
+  db = rootDb,
+  ...run
+}: Parameters<typeof readRunStanding>[1] & {
+  db?: Pick<RootDatabase, "select"> | undefined;
+}) => await readRunStanding(db, run);
 
 // Migrated databases use PostgreSQL's inline UNIQUE name; schema-sync databases
 // use Drizzle's name. Both also have the explicitly named unique index.

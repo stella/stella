@@ -15,7 +15,6 @@ import { createTestClock } from "@stll/test-kit";
 import { member, organizationTwoFactorPolicy } from "@/api/db/auth-schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { changeAccountAccess } from "@/api/lib/db/account-row";
-import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
@@ -25,6 +24,7 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
+import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -155,7 +155,7 @@ describe("resolveMcpSessionContext database admission", () => {
     });
   });
 
-  test("a call of an agent run is refused once its member left the organization, however long the run's token is still valid", async () => {
+  test("a call of an agent run is refused once its member left the organization, though its run is still open", async () => {
     const owner = await createHumanSession({
       email: `run-owner-${unique()}@stella.dev`,
       orgName: `Run Law ${unique()}`,
@@ -176,13 +176,8 @@ describe("resolveMcpSessionContext database admission", () => {
       role: "member",
       createdAt: new Date(clock.now()),
     });
-    // The token a computer holds for its run: nothing takes it back.
-    const { token } = await mintAgentRunToken({
-      kind: "desktop_chat",
-      organizationId,
-      runId: Bun.randomUUIDv7(),
-      userId,
-      workspaceIds: [],
+    const { token } = await startChatRun(db, {
+      owner: { organizationId, userId },
     });
     const call = async () => {
       const session = await authenticateMcpRequest(token, {

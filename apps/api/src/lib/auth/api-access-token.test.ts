@@ -19,6 +19,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 const admissionQuery = {
   from: () => admissionQuery,
   leftJoin: () => admissionQuery,
+  where: () => admissionQuery,
   limit: async () => [],
 };
 const admissionOptions = {
