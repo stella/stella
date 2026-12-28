@@ -9,9 +9,11 @@ import {
   type JobAction,
   jobAction,
   MIGRATION_PATH,
+  UPLOAD_TOTAL_MS,
+  WORKER_REFUSAL,
 } from "../../src/features/matter-import/worker-contract";
 import { gatewaySettings } from "./env";
-import { digest, MigrationError, type Queue } from "./queue";
+import { digest, type FailureKind, MigrationError, type Queue } from "./queue";
 
 const respond = (status: number, data?: unknown) =>
   new Response(data === undefined ? null : JSON.stringify(data), {
@@ -48,7 +50,11 @@ const control = (queue: Queue, owner: string, command: JobAction) => {
       queue.resume(job.id);
       return true;
     case "retry":
-      if (job.state !== "review" || job.pending !== command.position) {
+      if (
+        job.state !== "review" ||
+        job.pending !== command.position ||
+        job.reason === "expired"
+      ) {
         return false;
       }
       queue.retry(job.id, command.position);
@@ -61,6 +67,50 @@ const control = (queue: Queue, owner: string, command: JobAction) => {
   }
 };
 
+// Ends before the browser gives up, so a stalled upload still gets an answer.
+const RECEIVE_MS = UPLOAD_TOTAL_MS - 60 * 1000;
+
+/** The whole body, or null when it stops short or outlasts the limit. */
+const receive = async (request: Request, length: number, limitMs: number) => {
+  const reader = request.body?.getReader();
+  if (!reader) {
+    return null;
+  }
+  // Cancelling settles a pending read as the end of the body.
+  const timer = setTimeout(async () => {
+    await Result.tryPromise(async () => await reader.cancel());
+  }, limitMs);
+  try {
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    let next = await reader.read();
+    while (!next.done) {
+      chunks.push(next.value);
+      received += next.value.byteLength;
+      next = await reader.read();
+    }
+    return received === length ? new Uint8Array(Buffer.concat(chunks)) : null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const submissionRefusal = (kind: FailureKind | undefined) => {
+  switch (kind) {
+    case "package":
+    case "matters":
+    case "client":
+      return WORKER_REFUSAL.package;
+    case "account":
+      return WORKER_REFUSAL.account;
+    case undefined:
+      return WORKER_REFUSAL.unavailable;
+    default:
+      kind satisfies never;
+      return panic("Unknown submission failure");
+  }
+};
+
 type GatewayOptions = {
   code: string;
   origin: string;
@@ -68,6 +118,7 @@ type GatewayOptions = {
   owner: string;
   organizationId: string;
   enqueue: (archive: Uint8Array) => Promise<void>;
+  receiveMs?: number;
 };
 
 export const gateway = ({
@@ -77,10 +128,12 @@ export const gateway = ({
   owner,
   organizationId,
   enqueue,
+  receiveMs = RECEIVE_MS,
 }: GatewayOptions) => {
   const authorization = Buffer.from(digest(`Bearer ${code}`));
   let accepting = false;
-  return async (request: Request) => {
+  /** `liftIdleLimit` runs once a whole ZIP has arrived, before its check. */
+  return async (request: Request, liftIdleLimit?: () => void) => {
     if (new URL(request.url).pathname !== MIGRATION_PATH) {
       return respond(404);
     }
@@ -99,7 +152,7 @@ export const gateway = ({
         Buffer.from(digest(request.headers.get("authorization") ?? "")),
       )
     ) {
-      return respond(403);
+      return respond(WORKER_REFUSAL.access);
     }
     const length = Number(request.headers.get("Content-Length"));
     if (!Number.isSafeInteger(length) || length < 1) {
@@ -108,18 +161,32 @@ export const gateway = ({
     const type = request.headers.get("Content-Type");
     if (type === "application/zip") {
       if (length > MAX_PACKAGE_BYTES) {
-        return respond(413);
+        return respond(WORKER_REFUSAL.tooLarge);
       }
       if (accepting) {
-        return respond(409);
+        return respond(WORKER_REFUSAL.conflict);
       }
       accepting = true;
       try {
-        const result = await Result.tryPromise(
-          async () => await enqueue(await request.bytes()),
-        );
+        const result = await Result.tryPromise(async () => {
+          const archive = await receive(request, length, receiveMs);
+          if (!archive) {
+            return "incomplete";
+          }
+          liftIdleLimit?.();
+          await enqueue(archive);
+          return "queued";
+        });
         if (result.isErr()) {
-          return respond(422);
+          const { cause } = result.error;
+          return respond(
+            submissionRefusal(
+              cause instanceof MigrationError ? cause.kind : undefined,
+            ),
+          );
+        }
+        if (result.value === "incomplete") {
+          return respond(408);
         }
       } finally {
         accepting = false;
@@ -129,7 +196,7 @@ export const gateway = ({
         v.parse(jobAction, await request.json()),
       );
       if (command.isErr() || !control(queue, owner, command.value)) {
-        return respond(409);
+        return respond(WORKER_REFUSAL.conflict);
       }
     } else {
       return respond(415);
@@ -221,8 +288,10 @@ export const serveMigrations = async (options: ServiceOptions) => {
     port,
     maxRequestBodySize: MAX_PACKAGE_BYTES,
     idleTimeout: 120,
-    fetch: async (request) =>
-      abort.signal.aborted ? respond(503) : await handle(request),
+    fetch: async (request, bun) =>
+      abort.signal.aborted
+        ? respond(WORKER_REFUSAL.unavailable)
+        : await handle(request, () => bun.timeout(request, 0)),
     error: () => respond(500),
   });
   const stop = () => abort.abort();

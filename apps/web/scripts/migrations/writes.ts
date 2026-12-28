@@ -35,10 +35,13 @@ import {
   putPresignedObject,
 } from "../../../../packages/cli/src/upload-document";
 import type { SourceItem } from "../../src/features/matter-import/migration-package";
-import { digest, MigrationError } from "./queue";
+import { digest, type FailureKind, MigrationError } from "./queue";
 
-const refuse: (message: string) => never = (message) => {
-  throw new MigrationError({ message });
+const refuse: (message: string, kind?: FailureKind) => never = (
+  message,
+  kind,
+) => {
+  throw new MigrationError({ message, ...(kind && { kind }) });
 };
 
 const credentials = () => {
@@ -172,7 +175,7 @@ export const validateCapabilities = async (
         effectiveGrants: { type: "known", scopes: grantedScopes },
       })
     ) {
-      refuse(`Missing access for: ${id}`);
+      refuse(`Missing access for: ${id}`, "account");
     }
     // Upload reservations only stage bytes. Finalize replays by upload ID.
     if (

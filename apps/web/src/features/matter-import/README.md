@@ -223,6 +223,11 @@ X-Stella-Organization, Content-Type and Content-Length. Allow ZIP uploads up
 to 256 MiB. Preserve the X-Stella-Migrations response header. Strip cookies
 and disable caching and logging of credentials and bodies.
 
+A job that needs review shows the reason and the next step. The dialog
+receives only a reason code. Use `status JOB` on the server to read the full
+message. A step that started more than 24 hours ago can no longer be retried
+there: check the destination and use `confirm`.
+
 Open **Import matters** and connect with the access code. Wait until the job
 appears in history before closing the tab. Return to check progress or pause
 and resume work. Stop the service before manual reconciliation or running

@@ -3,11 +3,23 @@ import { Database } from "bun:sqlite";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { JobSummary } from "../../src/features/matter-import/worker-contract";
+import type {
+  JobSummary,
+  ReviewReason,
+} from "../../src/features/matter-import/worker-contract";
+
+/** The causes a person can act on. Any other failure carries no kind. */
+const FAILURE_KINDS = ["package", "matters", "client", "account"] as const;
+export type FailureKind = (typeof FAILURE_KINDS)[number];
 
 export class MigrationError extends TaggedError("MigrationError")<{
   message: string;
+  kind?: FailureKind;
 }> {}
+
+const REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const replayElapsed = (started: number | null, now: number) =>
+  started !== null && now - started >= REPLAY_WINDOW_MS;
 
 export const digest = sha256Hex;
 
@@ -24,6 +36,28 @@ type Progress = {
 
 export const jobId = (owner: string, archive: Uint8Array) =>
   digest(JSON.stringify([owner, digest(archive)]));
+
+type HistoryRow = Omit<JobSummary, "reason"> & {
+  started: number | null;
+  kind: string | null;
+};
+
+const reviewReasonOf = (
+  { state, pending, started, kind }: HistoryRow,
+  now: number,
+): ReviewReason | null => {
+  if (state !== "review") {
+    return null;
+  }
+  if (replayElapsed(started, now)) {
+    return "expired";
+  }
+  const known = FAILURE_KINDS.find((candidate) => candidate === kind);
+  if (known && known !== "package") {
+    return known;
+  }
+  return pending === null ? "service" : "uncertain";
+};
 
 const archiveOperations = (db: Database) => ({
   requestArchive(owner: string, id: string) {
@@ -68,6 +102,40 @@ const archiveOperations = (db: Database) => ({
   },
 });
 
+const reviewOperations = (db: Database) => {
+  const clearKind = (id: string) => {
+    db.query("DELETE FROM review_kinds WHERE job=?").run(id);
+  };
+  return {
+    clearKind,
+    history(owner: string, now = Date.now()): JobSummary[] {
+      return db
+        .query<HistoryRow, [string]>(
+          `SELECT j.id,j.state,j.completed,j.total,j.pending,j.started,k.kind,s.submitted,r.state AS rollback,
+        count(m.destination) AS created,coalesce(sum(m.archived),0) AS archived
+        FROM jobs j LEFT JOIN imported_matters m ON m.job=j.id
+        LEFT JOIN submissions s ON s.job=j.id LEFT JOIN rollbacks r ON r.job=j.id
+        LEFT JOIN review_kinds k ON k.job=j.id WHERE j.owner=?
+        GROUP BY j.id ORDER BY j.rowid DESC`,
+        )
+        .all(owner)
+        .map((row) => {
+          const { started: _started, kind: _kind, ...job } = row;
+          return { ...job, reason: reviewReasonOf(row, now) };
+        });
+    },
+    hold: db.transaction((id: string, reason: string, kind?: FailureKind) => {
+      db.query(
+        "UPDATE jobs SET state='review',reason=? WHERE id=? AND state!='complete'",
+      ).run(reason, id);
+      clearKind(id);
+      if (kind) {
+        db.query("INSERT INTO review_kinds VALUES (?,?)").run(id, kind);
+      }
+    }),
+  };
+};
+
 export const openQueue = (path: string) => {
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA busy_timeout=5000");
@@ -97,6 +165,10 @@ export const openQueue = (path: string) => {
   db.run(`CREATE TABLE IF NOT EXISTS rollbacks (
     job TEXT PRIMARY KEY, state TEXT NOT NULL
   )`);
+  db.run(`CREATE TABLE IF NOT EXISTS review_kinds (
+    job TEXT PRIMARY KEY, kind TEXT NOT NULL
+  )`);
+  const reviews = reviewOperations(db);
   const status = (id: string) =>
     db
       .query<Progress, [string]>(
@@ -122,6 +194,7 @@ export const openQueue = (path: string) => {
       if (!changed.changes) {
         throw new MigrationError({ message: "Step is no longer pending" });
       }
+      reviews.clearKind(id);
       db.query(
         "DELETE FROM archives WHERE job=? AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND state='complete')",
       ).run(id, id);
@@ -149,17 +222,6 @@ export const openQueue = (path: string) => {
         db.query("SELECT 1 FROM jobs WHERE owner<>? LIMIT 1").get(owner),
       );
     },
-    history(owner: string) {
-      return db
-        .query<JobSummary, [string]>(
-          `SELECT j.id,j.state,j.completed,j.total,j.pending,s.submitted,r.state AS rollback,
-        count(m.destination) AS created,coalesce(sum(m.archived),0) AS archived
-        FROM jobs j LEFT JOIN imported_matters m ON m.job=j.id
-        LEFT JOIN submissions s ON s.job=j.id LEFT JOIN rollbacks r ON r.job=j.id WHERE j.owner=?
-        GROUP BY j.id ORDER BY j.rowid DESC`,
-        )
-        .all(owner);
-    },
     finishMatter: db.transaction(
       (id: string, position: number, destination: string) => {
         finish(id, position, destination);
@@ -169,6 +231,8 @@ export const openQueue = (path: string) => {
       },
     ),
     ...archiveOperations(db),
+    history: reviews.history,
+    hold: reviews.hold,
     payload,
     close: () => db.close(),
     status,
@@ -239,23 +303,20 @@ export const openQueue = (path: string) => {
         "UPDATE jobs SET partial=? WHERE id=? AND pending IS NOT NULL",
       ).run(partial, id);
     },
-    hold(id: string, reason: string) {
-      db.query(
-        "UPDATE jobs SET state='review',reason=? WHERE id=? AND state!='complete'",
-      ).run(reason, id);
-    },
     pause(id: string) {
       db.query(
         "UPDATE jobs SET state='paused' WHERE id=? AND state IN ('queued','running')",
       ).run(id);
     },
     resume(id: string) {
+      reviews.clearKind(id);
       db.query(
         `UPDATE jobs SET state='queued',reason=NULL WHERE id=?
         AND state IN ('paused','review') AND pending IS NULL`,
       ).run(id);
     },
     retry(id: string, position: number) {
+      reviews.clearKind(id);
       db.query(
         `UPDATE jobs SET state='queued',reason=NULL
         WHERE id=? AND state IN ('review','paused') AND pending=?`,

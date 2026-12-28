@@ -1,7 +1,7 @@
-import { useId, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -19,14 +19,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { FileInput } from "@stll/ui/file-input";
 import { Label } from "@stll/ui/label";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
 import { SecretInput } from "@/components/secret-input";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { ClientOperationError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -37,10 +38,12 @@ import {
   type JobAction,
   type JobSummary,
   MIGRATION_PATH,
+  type ReviewReason,
+  UPLOAD_TOTAL_MS,
+  WORKER_REFUSAL,
 } from "./worker-contract";
 
 const REQUEST_MS = 30_000;
-const UPLOAD_MS = 15 * 60 * 1000;
 const POLL_MS = 3000;
 const availability = resourceQueryOptions(
   queryOptions({
@@ -108,11 +111,43 @@ const CenterDialog = ({ organizationId }: { organizationId: string }) => {
 };
 
 type Connection = { organizationId: string; code: string };
+
+/** What went wrong, named by the message that says what to do about it. */
+type Failure =
+  | "accessRefused"
+  | "packageRefused"
+  | "workerBusy"
+  | "jobChanged"
+  | "reviewAccount"
+  | "workerUnavailable";
+
+class WorkerRequestError extends TaggedError("WorkerRequestError")<{
+  message: string;
+  failure: Failure;
+  cause?: unknown;
+}> {}
+
+const failureOf = (status: number, uploading: boolean): Failure => {
+  switch (status) {
+    case WORKER_REFUSAL.access:
+      return "accessRefused";
+    case WORKER_REFUSAL.conflict:
+      return uploading ? "workerBusy" : "jobChanged";
+    case WORKER_REFUSAL.tooLarge:
+    case WORKER_REFUSAL.package:
+      return "packageRefused";
+    case WORKER_REFUSAL.account:
+      return "reviewAccount";
+    default:
+      return "workerUnavailable";
+  }
+};
+
 const requestHistory = async (
   { code, organizationId }: Connection,
   command: JobAction | File,
   signal?: AbortSignal,
-): Promise<Result<JobSummary[], ClientOperationError>> => {
+): Promise<Result<JobSummary[], WorkerRequestError>> => {
   const file = command instanceof File;
   const answer = await Result.tryPromise(async () => {
     const response = await fetchWithTimeout(MIGRATION_PATH, {
@@ -121,7 +156,7 @@ const requestHistory = async (
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
-      timeout: { type: "total", ms: file ? UPLOAD_MS : REQUEST_MS },
+      timeout: { type: "total", ms: file ? UPLOAD_TOTAL_MS : REQUEST_MS },
       headers: {
         "Content-Type": file ? "application/zip" : "application/json",
         Authorization: `Bearer ${code}`,
@@ -133,12 +168,20 @@ const requestHistory = async (
       ? v.parse(historySchema, await response.json())
       : response.status;
   });
-  if (answer.isErr() || typeof answer.value === "number") {
+  if (answer.isErr()) {
     return Result.err(
-      new ClientOperationError({
-        action: "migration-worker",
-        message: "The import worker did not return its jobs",
-        cause: answer.isErr() ? answer.error : answer.value,
+      new WorkerRequestError({
+        message: "The import worker did not answer",
+        failure: "workerUnavailable",
+        cause: answer.error,
+      }),
+    );
+  }
+  if (typeof answer.value === "number") {
+    return Result.err(
+      new WorkerRequestError({
+        message: `The import worker answered ${String(answer.value)}`,
+        failure: failureOf(answer.value, file),
       }),
     );
   }
@@ -147,19 +190,20 @@ const requestHistory = async (
 
 const CenterBody = ({ organizationId }: { organizationId: string }) => {
   const t = matterImportCatalog.useTranslations();
+  const common = useTranslations("common");
   const name = useId();
   const [code, setCode] = useState("");
   const [connected, setConnected] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const once = useSingleFlight();
   const connect = async () => {
-    setFailed(false);
+    setFailure(null);
     const jobs = await requestHistory(
       { organizationId, code },
       { action: "history" },
     );
     setConnected(jobs.isOk());
-    setFailed(jobs.isErr());
+    setFailure(jobs.isErr() ? jobs.error.failure : null);
   };
   if (connected) {
     return <History connection={{ organizationId, code }} />;
@@ -175,10 +219,10 @@ const CenterBody = ({ organizationId }: { organizationId: string }) => {
         value={code}
         onChange={(event) => setCode(event.target.value.trim())}
       />
-      {failed && <p role="alert">{t("center.failure")}</p>}
+      {failure && <p role="alert">{t(`center.${failure}`)}</p>}
       <Button
         disabled={!code || once.pending}
-        disabledReason={t("center.access")}
+        disabledReason={once.pending ? common("loading") : t("center.access")}
         onClick={() => detached(once.run(connect), "migration.connect")}
       >
         {t("center.connect")}
@@ -208,6 +252,14 @@ const historyReader =
     readQueryResult(
       await requestHistory(connection, { action: "history" }, signal),
     );
+/** A ref for a button that passes its focus to `heir` when it goes away. */
+const useFocusHandover = (heir: RefObject<HTMLElement | null>) =>
+  useLatestCallback((node: HTMLButtonElement | null) => () => {
+    if (node !== null && document.activeElement === node) {
+      heir.current?.focus();
+    }
+  });
+
 const History = ({ connection }: { connection: Connection }) => {
   const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
@@ -231,16 +283,24 @@ const History = ({ connection }: { connection: Connection }) => {
   );
   const once = useSingleFlight();
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const refresh = useRef<HTMLButtonElement | null>(null);
+  const queueButton = useFocusHandover(refresh);
+  // The button that opened the history is gone.
+  useMountEffect(() => refresh.current?.focus());
+  const readFailure = WorkerRequestError.is(history.error)
+    ? history.error.failure
+    : "workerUnavailable";
+  const shownFailure = failure ?? (history.isError ? readFailure : null);
   const select = async (file: File | null) => {
     setPreview(null);
-    setFailed(false);
+    setFailure(null);
     if (!file) {
       return;
     }
     const result = await previewPackage(file);
     if (result.isErr()) {
-      setFailed(true);
+      setFailure("packageRefused");
       return;
     }
     setPreview({
@@ -252,10 +312,13 @@ const History = ({ connection }: { connection: Connection }) => {
   const submit = (command: JobAction | File) => {
     detached(
       once.run(async () => {
-        setFailed(false);
+        setFailure(null);
         const result = await requestHistory(connection, command);
         if (result.isErr()) {
-          setFailed(true);
+          setFailure(result.error.failure);
+          if (result.error.failure === "jobChanged") {
+            await history.refetch();
+          }
           return;
         }
         if (command instanceof File) {
@@ -275,6 +338,7 @@ const History = ({ connection }: { connection: Connection }) => {
         emptyLabel={t("center.preview")}
         file={preview?.file ?? null}
         disabled={once.pending}
+        disabledReason={common("loading")}
         onFileChange={(file) =>
           detached(
             once.run(async () => await select(file)),
@@ -291,38 +355,122 @@ const History = ({ connection }: { connection: Connection }) => {
             })}
           </p>
           <Button
+            ref={queueButton}
             disabled={once.pending}
             disabledReason={common("loading")}
-            onClick={() => submit(preview.file)}
+            onClick={containedEventHandler(() => submit(preview.file))}
           >
             {t("center.submit")}
           </Button>
         </>
       )}
       <Button
+        ref={refresh}
         variant="outline"
-        onClick={() => detached(history.refetch(), "migration.refresh")}
+        onClick={containedEventHandler(() =>
+          detached(history.refetch(), "migration.refresh"),
+        )}
       >
         {t("center.refresh")}
       </Button>
-      {(failed || history.isError) && <p role="alert">{t("center.failure")}</p>}
+      {shownFailure && <p role="alert">{t(`center.${shownFailure}`)}</p>}
       {history.isPending && <p role="status">{common("loading")}</p>}
       {history.data?.length === 0 && <p>{t("center.empty")}</p>}
       {history.data?.map((job) => (
-        <Job
-          key={JSON.stringify([
-            job.id,
-            job.state,
-            job.pending,
-            job.rollback,
-            job.archived,
-          ])}
-          job={job}
-          submit={submit}
-          busy={once.pending}
-        />
+        <Job key={job.id} job={job} submit={submit} busy={once.pending} />
       ))}
     </DialogPanel>
+  );
+};
+
+const REVIEW_TEXT = {
+  matters: "reviewMatters",
+  client: "reviewClient",
+  account: "reviewAccount",
+  service: "reviewService",
+  uncertain: "uncertain",
+  expired: "reviewExpired",
+} as const satisfies Record<ReviewReason, string>;
+
+type JobStep =
+  | { type: "pause" }
+  | { type: "resume"; waiting: boolean }
+  | { type: "retry"; position: number }
+  | { type: "archive"; waiting: boolean };
+
+/** The one thing a person can do with a job now. */
+const nextStep = (job: JobSummary): JobStep | null => {
+  switch (job.state) {
+    case "queued":
+    case "running":
+      return { type: "pause" };
+    case "paused":
+      // The step in flight is recorded before the job can go on.
+      return { type: "resume", waiting: job.pending !== null };
+    case "review":
+      if (job.pending === null) {
+        return { type: "resume", waiting: false };
+      }
+      return job.reason === "expired"
+        ? null
+        : { type: "retry", position: job.pending };
+    case "complete":
+      return job.created > job.archived
+        ? {
+            type: "archive",
+            waiting: job.rollback === "queued" || job.rollback === "running",
+          }
+        : null;
+    default:
+      job.state satisfies never;
+      return panic("Unknown import state");
+  }
+};
+
+type ConfirmationProps = {
+  explanation: string | null;
+  labelledBy: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+const Confirmation = ({
+  explanation,
+  labelledBy,
+  busy,
+  onConfirm,
+  onCancel,
+}: ConfirmationProps) => {
+  const t = matterImportCatalog.useTranslations();
+  const common = useTranslations("common");
+  const text = useId();
+  const cancel = useRef<HTMLButtonElement | null>(null);
+  useMountEffect(() => cancel.current?.focus());
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelledBy}
+      aria-describedby={explanation === null ? undefined : text}
+      className="flex flex-col gap-2"
+    >
+      {explanation !== null && <p id={text}>{explanation}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          ref={cancel}
+          variant="outline"
+          onClick={containedEventHandler(onCancel)}
+        >
+          {common("cancel")}
+        </Button>
+        <Button
+          disabled={busy}
+          disabledReason={common("loading")}
+          onClick={onConfirm}
+        >
+          {t("center.confirm")}
+        </Button>
+      </div>
+    </div>
   );
 };
 
@@ -335,17 +483,44 @@ const Job = ({ job, busy, submit }: JobProps) => {
   const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
   const format = useFormatter();
-  const [confirm, setConfirm] = useState<"archive" | "retry" | null>(null);
-  const { id, state, rollback, pending } = job;
-  const canResume = state === "paused" || state === "review";
-  const canArchive =
-    state === "complete" &&
-    job.created > job.archived &&
-    (!rollback || rollback === "review");
-  const retry = state === "review" && pending !== null;
+  const { id, state, rollback, reason } = job;
+  const step = nextStep(job);
+  const stepKey = JSON.stringify(step);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const title = useId();
+  const trigger = useId();
+  const card = useRef<HTMLElement | null>(null);
+  // One button carries every step, so focus survives a state change. When no
+  // step is left, focus stays with the job.
+  const holdFocus = useFocusHandover(card);
+  const settle = () => {
+    // The step button is the first one in the card.
+    card.current?.querySelector("button")?.focus();
+    setConfirming(null);
+  };
+  const run = () => {
+    if (!step) {
+      return;
+    }
+    submit(
+      step.type === "retry"
+        ? { action: "retry", id, position: step.position }
+        : { action: step.type, id },
+    );
+  };
+  const waiting = step !== null && "waiting" in step && step.waiting;
+  const retryWarning = reason === "uncertain" ? null : t("center.uncertain");
+  const explanation =
+    step?.type === "archive" ? t("center.warning") : retryWarning;
+  const asks = step?.type === "retry" || step?.type === "archive";
   return (
-    <div className="flex flex-col gap-2 rounded-md border p-3">
-      <p>
+    <section
+      ref={card}
+      tabIndex={-1}
+      aria-labelledby={title}
+      className="flex flex-col gap-2 rounded-md border p-3"
+    >
+      <p id={title}>
         <bdi>{id.slice(0, 12)}</bdi>{" "}
         {job.submitted !== null &&
           format.dateTime(
@@ -353,76 +528,53 @@ const Job = ({ job, busy, submit }: JobProps) => {
             MEDIUM_DATE_SHORT_TIME_FORMAT,
           )}
       </p>
-      <p role="status">
-        {t(`center.${rollback ?? state}`)} ·{" "}
-        {format.number(rollback ? job.archived : job.completed)} /{" "}
-        {format.number(rollback ? job.created : job.total)}
-      </p>
-      {!busy && (
-        <>
-          {(state === "running" || state === "queued") && (
-            <Button
-              className="self-start"
-              variant="outline"
-              onClick={() => submit({ action: "pause", id })}
-            >
-              {t("center.pause")}
-            </Button>
-          )}
-          {canResume && pending === null && (
-            <Button
-              className="self-start"
-              onClick={() => submit({ action: "resume", id })}
-            >
-              {t("center.resume")}
-            </Button>
-          )}
-          {retry && !confirm && (
-            <Button className="self-start" onClick={() => setConfirm("retry")}>
-              {t("center.retry")} {format.number(pending + 1)}
-            </Button>
-          )}
-          {canArchive && !confirm && (
-            <Button
-              className="self-start"
-              variant="outline"
-              onClick={() => setConfirm("archive")}
-            >
-              {t("center.archive")}
-            </Button>
-          )}
-          {((confirm === "archive" && canArchive) ||
-            (confirm === "retry" && retry)) && (
-            <>
-              <p>
-                {confirm === "archive"
-                  ? t("center.warning")
-                  : t("center.uncertain")}
-              </p>
-              <Button
-                className="self-start"
-                onClick={() => {
-                  if (confirm === "archive") {
-                    submit({ action: "archive", id });
-                  } else if (pending !== null) {
-                    submit({ action: "retry", id, position: pending });
-                  }
-                  setConfirm(null);
-                }}
-              >
-                {t("center.confirm")}
-              </Button>
-              <Button
-                className="self-start"
-                variant="outline"
-                onClick={() => setConfirm(null)}
-              >
-                {common("cancel")}
-              </Button>
-            </>
-          )}
-        </>
+      <div role="status">
+        <p>
+          {t(`center.${rollback ?? state}`)} ·{" "}
+          {format.number(rollback ? job.archived : job.completed)} /{" "}
+          {format.number(rollback ? job.created : job.total)}
+        </p>
+        {reason && <p>{t(`center.${REVIEW_TEXT[reason]}`)}</p>}
+        {rollback === "review" && <p>{t("center.archiveIncomplete")}</p>}
+      </div>
+      {step && (
+        <Button
+          ref={holdFocus}
+          id={trigger}
+          className="self-start"
+          variant={
+            step.type === "pause" || step.type === "archive"
+              ? "outline"
+              : "default"
+          }
+          disabled={busy || waiting}
+          disabledReason={common("loading")}
+          aria-expanded={asks ? confirming === stepKey : undefined}
+          onClick={containedEventHandler(() => {
+            if (asks) {
+              setConfirming(stepKey);
+            } else {
+              run();
+            }
+          })}
+        >
+          {step.type === "retry"
+            ? t("center.retry", { step: step.position + 1 })
+            : t(`center.${step.type}`)}
+        </Button>
       )}
-    </div>
+      {step && asks && confirming === stepKey && (
+        <Confirmation
+          explanation={explanation}
+          labelledBy={trigger}
+          busy={busy}
+          onCancel={settle}
+          onConfirm={() => {
+            settle();
+            run();
+          }}
+        />
+      )}
+    </section>
   );
 };

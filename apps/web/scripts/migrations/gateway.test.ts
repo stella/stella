@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import * as v from "valibot";
 
 import { MAX_PACKAGE_BYTES } from "../../src/features/matter-import/migration-package";
@@ -7,12 +7,30 @@ import {
   MIGRATION_PATH,
 } from "../../src/features/matter-import/worker-contract";
 import { gateway, processArchives } from "./gateway";
-import { MigrationError, openQueue, type Queue } from "./queue";
+import {
+  type FailureKind,
+  MigrationError,
+  openQueue,
+  type Queue,
+} from "./queue";
 
 const owner = "import-owner";
 const origin = "https://app.example.test";
 const organizationId = "org";
 const code = Bun.randomUUIDv7();
+
+const uploadRequest = (url: string) =>
+  new Request(url, {
+    method: "POST",
+    body: new Uint8Array([1, 2]),
+    headers: {
+      Authorization: `Bearer ${code}`,
+      Origin: origin,
+      "X-Stella-Organization": organizationId,
+      "Content-Length": "2",
+      "Content-Type": "application/zip",
+    },
+  });
 
 const setup = (queue: Queue) => {
   const fetch = gateway({
@@ -139,6 +157,209 @@ test("the gateway refuses any request that is not an authorized, sized operator 
     ).toBe(413);
     expect(uploads).toBe(0);
   } finally {
+    queue.close();
+  }
+});
+
+test("a refused package, a busy worker and a failing service answer differently", async () => {
+  const queue = openQueue(":memory:");
+  try {
+    let outcome = async (): Promise<void> => {};
+    const handle = gateway({
+      origin,
+      organizationId,
+      code,
+      queue,
+      owner,
+      enqueue: async () => await outcome(),
+    });
+    const upload = async () =>
+      await handle(uploadRequest(new URL(MIGRATION_PATH, origin).href));
+    const refusedAs = async (kind?: FailureKind) => {
+      outcome = async () => {
+        throw new MigrationError({
+          message: "Matter of a named client",
+          ...(kind && { kind }),
+        });
+      };
+      const response = await upload();
+      expect(await response.text()).toBe("");
+      return response.status;
+    };
+    expect(await refusedAs("package")).toBe(422);
+    expect(await refusedAs("matters")).toBe(422);
+    expect(await refusedAs("client")).toBe(422);
+    expect(await refusedAs("account")).toBe(424);
+    expect(await refusedAs()).toBe(503);
+
+    const checking = Promise.withResolvers<undefined>();
+    const reached = Promise.withResolvers<undefined>();
+    outcome = async () => {
+      reached.resolve(undefined);
+      await checking.promise;
+    };
+    const first = upload();
+    await reached.promise;
+    expect((await upload()).status).toBe(409);
+    checking.resolve(undefined);
+    expect((await first).status).toBe(200);
+  } finally {
+    queue.close();
+  }
+});
+
+test("the idle limit is lifted only for an accepted ZIP, before its check", async () => {
+  const queue = openQueue(":memory:");
+  try {
+    const steps: string[] = [];
+    const lift = () => {
+      steps.push("lift");
+    };
+    const handle = gateway({
+      origin,
+      organizationId,
+      code,
+      queue,
+      owner,
+      enqueue: async () => {
+        steps.push("check");
+      },
+    });
+    const send = async (headers: Record<string, string>, body: string) =>
+      await handle(
+        new Request(new URL(MIGRATION_PATH, origin).href, {
+          method: "POST",
+          body,
+          headers: {
+            Authorization: `Bearer ${code}`,
+            Origin: origin,
+            "X-Stella-Organization": organizationId,
+            "Content-Length": String(body.length),
+            "Content-Type": "application/zip",
+            ...headers,
+          },
+        }),
+        lift,
+      );
+    const history = JSON.stringify({ action: "history" });
+    expect((await send({ Authorization: "" }, "zip")).status).toBe(403);
+    expect(
+      (await send({ "Content-Type": "application/json" }, history)).status,
+    ).toBe(200);
+    expect(steps).toEqual([]);
+    expect((await send({}, "zip")).status).toBe(200);
+    expect(steps).toEqual(["lift", "check"]);
+  } finally {
+    queue.close();
+  }
+});
+
+test("a ZIP that stops arriving is answered and frees the worker for the next one", async () => {
+  const queue = openQueue(":memory:");
+  try {
+    const checked: Uint8Array[] = [];
+    const steps: string[] = [];
+    const handle = gateway({
+      origin,
+      organizationId,
+      code,
+      queue,
+      owner,
+      receiveMs: 5,
+      enqueue: async (archive) => {
+        checked.push(archive);
+      },
+    });
+    let released = false;
+    const stalled = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(new Uint8Array([1]));
+      },
+      cancel: () => {
+        released = true;
+      },
+    });
+    const url = new URL(MIGRATION_PATH, origin).href;
+    const { headers } = uploadRequest(url);
+    const response = await handle(
+      new Request(url, { method: "POST", headers, body: stalled }),
+      () => {
+        steps.push("lift");
+      },
+    );
+    expect(response.status).toBe(408);
+    expect(released).toBe(true);
+    expect(steps).toEqual([]);
+    expect(checked).toEqual([]);
+
+    expect((await handle(uploadRequest(url))).status).toBe(200);
+    expect(checked).toEqual([new Uint8Array([1, 2])]);
+  } finally {
+    queue.close();
+  }
+});
+
+test("a job in review names a typed reason and never its stored message", async () => {
+  const queue = openQueue(":memory:");
+  try {
+    const call = setup(queue);
+    const id = queue.submit({
+      owner,
+      archive: new Uint8Array([1]),
+      total: 2,
+      clients: [null],
+    });
+    const message = "Matter of a named client";
+    const reasonNow = async () => {
+      const text = await (await call({ action: "history" })).text();
+      expect(text).not.toContain(message);
+      return v.parse(historySchema, JSON.parse(text)).at(0)?.reason;
+    };
+    expect(await reasonNow()).toBeNull();
+    for (const kind of ["matters", "client", "account"] as const) {
+      queue.hold(id, message, kind);
+      expect(await reasonNow()).toBe(kind);
+    }
+    queue.hold(id, message, "package");
+    expect(await reasonNow()).toBe("service");
+    queue.hold(id, message);
+    expect(await reasonNow()).toBe("service");
+    queue.hold(id, message, "client");
+    await call({ action: "resume", id });
+    expect(await reasonNow()).toBeNull();
+    queue.next(owner);
+    queue.begin(id, 0);
+    queue.recover();
+    expect(await reasonNow()).toBe("uncertain");
+  } finally {
+    queue.close();
+  }
+});
+
+test("a step past the replay window is expired and refuses a retry", async () => {
+  const queue = openQueue(":memory:");
+  try {
+    const call = setup(queue);
+    const id = queue.submit({
+      owner,
+      archive: new Uint8Array([1]),
+      total: 1,
+      clients: [null],
+    });
+    queue.next(owner);
+    queue.begin(id, 0);
+    queue.hold(id, "Reply unavailable");
+    const started = queue.status(id)?.started ?? 0;
+    const day = 24 * 60 * 60 * 1000;
+    expect(queue.history(owner, started + day - 1).at(0)?.reason).toBe(
+      "uncertain",
+    );
+    expect(queue.history(owner, started + day).at(0)?.reason).toBe("expired");
+    setSystemTime(started + day);
+    expect((await call({ action: "retry", id, position: 0 })).status).toBe(409);
+    expect(queue.status(id)?.state).toBe("review");
+  } finally {
+    setSystemTime();
     queue.close();
   }
 });
