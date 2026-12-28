@@ -1,6 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { QueryClient } from "@tanstack/react-query";
-import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -218,18 +217,49 @@ describe("a background read that came too early", () => {
     expect(notices).not.toHaveBeenCalled();
   });
 
-  for (const { name, first, next, options } of [
+  test("gives a refresh refused during the wait an ask of its own", async () => {
+    const answer = { recap: "Where we left off" };
+    const requested = answerInTurn(
+      () => Response.json({ ...BUSY, retryAfterMs: 90_000 }, { status: 429 }),
+      busy,
+      () => Response.json(answer),
+    );
+    const client = new Client();
+    const observer = new QueryObserver(client, recap);
+    const refused = Promise.withResolvers<undefined>();
+    const answered = Promise.withResolvers<undefined>();
+    const leave = observer.subscribe(({ data }) => {
+      if (data?.askAgainInMs === 90_000) {
+        refused.resolve(undefined);
+      }
+      if (data?.recap === answer.recap) {
+        answered.resolve(undefined);
+      }
+    });
+    await refused.promise;
+    await invalidateChatThread({
+      queryClient: client,
+      threadRef: generated.threadRef,
+    });
+    await answered.promise;
+    leave();
+    expect(requested).toHaveLength(3);
+  });
+
+  for (const { name, first, next, show } of [
     {
       name: "recap",
       first: { recap: "Where we left off" },
       next: { recap: "Where we are now" },
-      options: recap,
+      show: (client: QueryClient) =>
+        new QueryObserver(client, recap).subscribe(() => undefined),
     },
     {
       name: "suggested prompts",
       first: { prompts: ["Summarise the changes"] },
       next: { prompts: ["List the open points"] },
-      options: prompts,
+      show: (client: QueryClient) =>
+        new QueryObserver(client, prompts).subscribe(() => undefined),
     },
   ]) {
     test(`keeps the ${name} when a refresh of the chat is refused, and asks once more`, async () => {
@@ -253,10 +283,7 @@ describe("a background read that came too early", () => {
           refreshed.resolve(undefined);
         }
       });
-      const close = new QueryObserver<unknown>(client, {
-        ...options,
-        queryFn: options.queryFn,
-      }).subscribe(() => undefined);
+      const close = show(client);
       await answered.promise;
       await invalidateChatThread({
         queryClient: client,
@@ -271,11 +298,10 @@ describe("a background read that came too early", () => {
   }
 
   test("is not sent a third time when the second lost its connection", async () => {
-    const requested = answerInTurn(busy, () => panic("connection lost"));
-    const client = new Client({
-      defaultOptions: { queries: { retry: false } },
+    const requested = answerInTurn(busy, () => {
+      throw new TypeError("Failed to fetch");
     });
-    const observer = new QueryObserver(client, recap);
+    const observer = new QueryObserver(new Client(), recap);
     const settled = Promise.withResolvers<undefined>();
     const leave = observer.subscribe(({ isFetching }) => {
       if (requested.length === 2 && !isFetching) {
@@ -288,22 +314,16 @@ describe("a background read that came too early", () => {
     expect(requested).toHaveLength(2);
   });
 
-  const refusal = (
-    status: number,
-    value: Record<string, unknown>,
-    last?: ReturnType<typeof refusedRead>,
-  ) => refusedRead({ error: toAPIError({ status, value }), last, empty: {} });
+  const refusal = (status: number, value: Record<string, unknown>) =>
+    refusedRead({
+      error: toAPIError({ status, value }),
+      held: undefined,
+      empty: {},
+    });
 
-  test("waits as long as the server said, and only once", () => {
-    const busyAnswer = { ...BUSY, retryAfterMs: 90_000 };
-    const first = refusal(429, busyAnswer);
-    expect(askAgainOnce({ state: { data: first, status: "success" } })).toBe(
-      90_000,
-    );
-    const second = refusal(429, busyAnswer, first);
-    expect(askAgainOnce({ state: { data: second, status: "success" } })).toBe(
-      false,
-    );
+  test("waits as long as the server said", () => {
+    const data = refusal(429, { ...BUSY, retryAfterMs: 90_000 });
+    expect(askAgainOnce({ state: { data } })).toBe(90_000);
   });
 
   test("is not sent again when a later one could not be let in", () => {
@@ -316,7 +336,7 @@ describe("a background read that came too early", () => {
     ]) {
       const data = refusal(status, { ...value, retryAfterMs: 90_000 });
       expect(data).toEqual({});
-      expect(askAgainOnce({ state: { data, status: "success" } })).toBe(false);
+      expect(askAgainOnce({ state: { data } })).toBe(false);
     }
   });
 });

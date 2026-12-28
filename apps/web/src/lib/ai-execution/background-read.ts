@@ -32,23 +32,29 @@ export type AskAgain = {
 
 type RefusedReadArgs<TAnswer extends object> = {
   error: unknown;
-  /** What the read held before, if it was answered or refused already. */
-  last: (TAnswer & AskAgain) | undefined;
+  /** The query as it stands while the refused read is still under way. */
+  held:
+    Pick<QueryState<TAnswer & AskAgain>, "data" | "isInvalidated"> | undefined;
   empty: TAnswer;
 };
 
-/** A refused background read keeps the answer it had. */
+/**
+ * A refused background read keeps the answer it had. A refresh, which leaves
+ * the query invalidated until it is answered, may be asked again even when it
+ * came during the wait of an earlier refusal; the ask after a wait may not.
+ */
 export const refusedRead = <TAnswer extends object>({
   error,
-  last,
+  held,
   empty,
 }: RefusedReadArgs<TAnswer>): TAnswer & AskAgain => {
   const refusal = actionAdmissionOutcome(error);
-  const wasWaiting = last?.askAgainInMs !== undefined;
+  const isSecondAsk =
+    held?.data?.askAgainInMs !== undefined && !held.isInvalidated;
   return {
-    ...(last ?? empty),
+    ...(held?.data ?? empty),
     askAgainInMs:
-      refusal?.retryable && !wasWaiting ? refusal.retryAfterMs : undefined,
+      refusal?.retryable && !isSecondAsk ? refusal.retryAfterMs : undefined,
   };
 };
 
@@ -56,11 +62,10 @@ export const refusedRead = <TAnswer extends object>({
  * The `refetchInterval` of a background read: once more after a refusal, when
  * the server said it may. The read has settled by then, so nothing shows as
  * loading during the wait, and the timer runs only while the answer is on
- * screen. A read that threw left the data of the refusal before it.
+ * screen.
  */
 export const askAgainOnce = ({
   state,
 }: {
-  state: Pick<QueryState<AskAgain>, "data" | "status">;
-}) =>
-  state.status === "success" ? (state.data?.askAgainInMs ?? false) : false;
+  state: Pick<QueryState<AskAgain>, "data">;
+}) => state.data?.askAgainInMs ?? false;

@@ -5,6 +5,7 @@ import type {
   Query,
   QueryClient,
   QueryKey,
+  QueryState,
 } from "@tanstack/react-query";
 import { panic } from "better-result";
 import * as v from "valibot";
@@ -1363,7 +1364,7 @@ type ChatThreadRecapFetched = AskAgain & { recap: string | null };
 
 const fetchThreadRecap = async (
   threadRef: ChatThreadRef,
-  readLast: () => ChatThreadRecapFetched | undefined,
+  readHeld: () => QueryState<ChatThreadRecapFetched> | undefined,
 ): Promise<ChatThreadRecapFetched> => {
   const response = await api.chat
     .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
@@ -1382,7 +1383,7 @@ const fetchThreadRecap = async (
       fingerprintKey: "fetchThreadRecap:failure",
       scope: { type: "handler", handlerId: "fetchThreadRecap:failure" },
     });
-    return refusedRead({ error, last: readLast(), empty: { recap: null } });
+    return refusedRead({ error, held: readHeld(), empty: { recap: null } });
   }
 
   return { recap: response.data.recap };
@@ -1414,7 +1415,7 @@ export const chatThreadRecapOptions = ({
       queryFn: finishPaidRead(
         async ({ client }): Promise<ChatThreadRecapFetched> =>
           await fetchThreadRecap(threadRef, () =>
-            client.getQueryData(
+            client.getQueryState(
               chatThreadRecapOptions({
                 activeOrganizationId,
                 enabled,
@@ -1432,7 +1433,7 @@ type ChatThreadSuggestedPromptsFetched = AskAgain & { prompts: string[] };
 
 const fetchThreadSuggestedPrompts = async (
   threadRef: ChatThreadRef,
-  readLast: () => ChatThreadSuggestedPromptsFetched | undefined,
+  readHeld: () => QueryState<ChatThreadSuggestedPromptsFetched> | undefined,
 ): Promise<ChatThreadSuggestedPromptsFetched> => {
   const threadApi = api.chat.threads({
     threadId: toSafeId<"chatThread">(threadRef.threadId),
@@ -1454,7 +1455,7 @@ const fetchThreadSuggestedPrompts = async (
         handlerId: "fetchThreadSuggestedPrompts:failure",
       },
     });
-    return refusedRead({ error, last: readLast(), empty: { prompts: [] } });
+    return refusedRead({ error, held: readHeld(), empty: { prompts: [] } });
   }
 
   return { prompts: response.data.prompts };
@@ -1487,7 +1488,7 @@ export const chatThreadSuggestedPromptsOptions = ({
       queryFn: finishPaidRead(
         async ({ client }): Promise<ChatThreadSuggestedPromptsFetched> =>
           await fetchThreadSuggestedPrompts(threadRef, () =>
-            client.getQueryData(
+            client.getQueryState(
               chatThreadSuggestedPromptsOptions({
                 activeOrganizationId,
                 enabled,

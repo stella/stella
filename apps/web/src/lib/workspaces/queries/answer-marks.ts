@@ -86,7 +86,7 @@ export const answerMarksOptions = (
           });
           return refusedRead<AnswerMarksAsked>({
             error: requested.error,
-            last: client.getQueryData(
+            held: client.getQueryState(
               answerMarksOptions(workspaceId, justificationId).queryKey,
             ),
             empty: { type: "failed" },
