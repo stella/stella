@@ -12,6 +12,8 @@ import {
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { createTestClock } from "@stll/test-kit";
+
 import {
   oauthAccessToken,
   oauthConsent,
@@ -86,6 +88,7 @@ const connectionsSchema = v.looseObject({
     v.looseObject({
       id: v.string(),
       clientId: v.string(),
+      brand: v.nullable(v.string()),
       referenceId: v.nullable(v.string()),
     }),
   ),
@@ -575,6 +578,54 @@ describe("disconnecting a connected app", () => {
         })
       ).ok,
     ).toBe(true);
+  });
+
+  test("lists a verified product separately from a connection with the same display name", async () => {
+    const browser = await signInHuman(
+      `connection-brands-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const hosted = await registerOAuthClient(undefined, "none", {
+      clientName: "Claude",
+      redirectUri: "https://claude.ai/api/mcp/auth_callback",
+    });
+    const other = await registerOAuthClient(undefined, "none", {
+      clientName: "Claude",
+    });
+    const createdAt = new Date(createTestClock().now());
+    await testDb.insert(oauthConsent).values(
+      [hosted, other].map(({ clientId }) => ({
+        id: Bun.randomUUIDv7(),
+        clientId,
+        userId: browser.userId,
+        referenceId: null,
+        scopes: ["openid"],
+        createdAt,
+        updatedAt: createdAt,
+      })),
+    );
+
+    const connections = await listConnections(browser);
+    expect(connections).toHaveLength(2);
+    expect(connections).toContainEqual(
+      expect.objectContaining({ clientId: hosted.clientId, brand: "claude" }),
+    );
+    expect(connections).toContainEqual(
+      expect.objectContaining({ clientId: other.clientId, brand: null }),
+    );
+    for (const connection of connections) {
+      expect(Object.keys(connection).toSorted()).toEqual([
+        "brand",
+        "clientIcon",
+        "clientId",
+        "clientName",
+        "clientUri",
+        "createdAt",
+        "id",
+        "organizationName",
+        "referenceId",
+        "scopes",
+      ]);
+    }
   });
 
   test("records a disconnect without an organization in account history", async () => {
