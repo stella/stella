@@ -1,13 +1,25 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type {
+  APIRequestContext,
+  Page,
+  Request,
+  Response,
+} from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { PAGE_ORGANIZATION_HEADER } from "@stll/api-contract/page-member";
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+} from "@stll/api-contract/page-member";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
+import {
+  apiDownloadFileField,
+  apiUploadDocx,
+  E2E_API_ORIGIN,
+} from "../helpers/api";
 import {
   plainDocumentText,
   readDocumentHistory,
@@ -19,7 +31,7 @@ import { apiError, respond } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { signInWithEmailOtp } from "../helpers/sign-in";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
-import { expect } from "../helpers/test";
+import { type BrowserErrorCollector, expect } from "../helpers/test";
 import {
   activateOrganization,
   otherOrganizationNotice,
@@ -60,41 +72,138 @@ const openDocument = async (page: Page, request: APIRequestContext) => {
   await expect(
     page.locator('[aria-label="Document content"][contenteditable="true"]'),
   ).toBeVisible(ready);
-  return { line, url, workspaceId: matter.id, entityId };
+  return { line, url, workspaceId: matter.id, entityId, fieldId };
+};
+
+const watchSwitch = (
+  page: Page,
+  other: Page,
+  { workspaceId, entityId, fieldId }: Awaited<ReturnType<typeof openDocument>>,
+) => {
+  const entities = `entities/${workspaceId}`;
+  const workspace = `workspaces/${workspaceId}`;
+  const document = `${entities}/entity/${entityId}`;
+  const reads = new Set([
+    `GET ${workspace}/activity?limit=3`,
+    `GET docx-suggestions/${workspaceId}/entity/${entityId}?status=pending&limit=200`,
+    "GET inbox/count",
+    `GET files/${workspaceId}/url/${fieldId}?purpose=native-display`,
+    `GET ${entities}/summaries/count`,
+    `GET ${document}`,
+    `GET ${document}/versions`,
+    // readJustifications selects stored rows and readEntitiesWindow queries a page. Both use POST.
+    `POST ${workspace}/justifications/query`,
+    `POST ${entities}/query-window`,
+  ]);
+  let switches = 0;
+  other.on("response", (response) => {
+    if (
+      response.request().method() === "POST" &&
+      response.url() === `${E2E_API_ORIGIN}/api/auth/organization/set-active` &&
+      response.ok()
+    ) {
+      switches += 1;
+    }
+  });
+  const pending = new Set<Request>();
+  const refused: Response[] = [];
+  const unexpected: string[] = [];
+  const posted: string[] = [];
+  const writes: [string, number][] = [];
+  page.on("request", (request) => {
+    const prefix = `${E2E_API_ORIGIN}/v1/`;
+    const url = request.url();
+    if (request.method() === "POST" && url.endsWith("/checkpoint")) {
+      posted.push(url);
+    }
+    if (
+      switches === 1 &&
+      url.startsWith(prefix) &&
+      reads.has(`${request.method()} ${url.slice(prefix.length)}`)
+    ) {
+      pending.add(request);
+    }
+  });
+  page.on("response", (response) => {
+    const request = response.request();
+    const { pathname } = new URL(response.url());
+    if (
+      request.method() === "POST" &&
+      /^\/v1\/desktop-edit-sessions\/[^/]+\/(?:checkpoint|finalize)$/u.test(
+        pathname,
+      )
+    ) {
+      writes.push([pathname, response.status()]);
+    }
+    if (response.status() === 412) {
+      if (switches === 1 && pending.has(request)) {
+        refused.push(response);
+      } else {
+        unexpected.push(`${request.method()} ${pathname}`);
+      }
+    }
+  });
+  return {
+    posted,
+    checkReads: async (errors: BrowserErrorCollector) => {
+      expect(switches).toBe(2);
+      for (const response of refused) {
+        expect(await response.json()).toMatchObject({
+          code: PAGE_MEMBER_CHANGED_CODE,
+        });
+        const { origin, pathname } = new URL(response.url());
+        const url = (origin + pathname).replaceAll(
+          /[.*+?^${}()|[\]\\]/gu,
+          "\\$&",
+        );
+        const pattern = new RegExp(
+          String.raw`^console\.error: Failed to load resource: the server responded with a status of 412 \(Precondition Failed\) \(${url}\)$`,
+          "u",
+        );
+        if (errors.entries().some((entry) => pattern.test(entry))) {
+          errors.expectCaptured(pattern);
+        }
+      }
+      errors.assertEmpty("unexpected errors during the organization switch");
+    },
+    checkWrites: (checkpoint: string) => {
+      expect(unexpected).toEqual([]);
+      expect(writes).toEqual([
+        [checkpoint, 200],
+        [checkpoint, 200],
+        [checkpoint.replace(/checkpoint$/u, "finalize"), 200],
+      ]);
+    },
+  };
 };
 
 test("a document resumes saving when the other tab switches back", async ({
   page,
   request,
+  browserErrors,
   organizations: { first, second, email, outside },
 }) => {
-  const { line, workspaceId, entityId } = await openDocument(page, request);
+  const opened = await openDocument(page, request);
+  const { line, workspaceId, entityId } = opened;
   await page.evaluate(() => {
     document.documentElement.dataset["openEdit"] = "";
   });
   const other = await page.context().newPage();
   await other.goto("/chat", { waitUntil: "commit" });
+  browserErrors.assertEmpty("before switching organizations");
+  const watch = watchSwitch(page, other, opened);
   await switchOrganization(other, { email, name: second.name });
   const notice = otherOrganizationNotice(page, {
     shown: first.name,
     open: second.name,
   });
   await expect(notice.title).toBeVisible(ready);
-  const posted: string[] = [];
-  page.on("request", (r) => {
-    if (
-      r.method() === "POST" &&
-      new URL(r.url()).pathname.endsWith("/checkpoint")
-    ) {
-      posted.push(r.url());
-    }
-  });
   await line.click();
   await page.keyboard.type(typed);
   await expect(
     page.getByRole("alert").filter({ hasText: messages.common.notSaved }),
   ).toBeVisible(ready);
-  expect(posted).toHaveLength(0);
+  expect(watch.posted).toHaveLength(0);
   const [saved] = await Promise.all([
     page.waitForResponse(
       (r) =>
@@ -104,7 +213,8 @@ test("a document resumes saving when the other tab switches back", async ({
     ),
     switchOrganization(other, { email, name: first.name }),
   ]);
-  expect(saved.ok()).toBe(true);
+  await watch.checkReads(browserErrors);
+  expect(saved.status()).toBe(200);
   expect(saved.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(first.id);
   await expect(notice.title).toBeHidden(ready);
   await expect(page.locator("html[data-open-edit]")).toHaveCount(1);
@@ -133,6 +243,7 @@ test("a document resumes saving when the other tab switches back", async ({
   const file = (await history()).at(0)?.file ?? panic("Missing saved document");
   const bytes = await apiDownloadFileField(api, workspaceId, file.fieldId);
   expect(plainDocumentText(await readDocumentXml(bytes))).toContain(typed);
+  watch.checkWrites(new URL(saved.url()).pathname);
 });
 
 memberTest(
