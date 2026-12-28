@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@stll/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { useIsMobile } from "@stll/ui/use-mobile";
@@ -229,20 +230,19 @@ export const ClauseList = ({
               </Button>
             }
           />
-          <PopoverContent
-            className="max-h-[60dvh] w-auto overflow-y-auto"
-            padding="none"
-          >
-            <ClauseCategorySidebar
-              categories={categories}
-              labels={categoryLabels}
-              onSelect={(id) => {
-                onCategorySelect(id);
-                setFilterOpen(false);
-              }}
-              ops={categoryOps}
-              selectedId={selectedCategoryId}
-            />
+          <PopoverContent className="w-auto" padding="none">
+            <ScrollArea axis="vertical" className="max-h-[60dvh]">
+              <ClauseCategorySidebar
+                categories={categories}
+                labels={categoryLabels}
+                onSelect={(id) => {
+                  onCategorySelect(id);
+                  setFilterOpen(false);
+                }}
+                ops={categoryOps}
+                selectedId={selectedCategoryId}
+              />
+            </ScrollArea>
           </PopoverContent>
         </Popover>
       }
@@ -377,11 +377,11 @@ const ClauseRow = ({
             </TruncatedText>
           }
           preview={
-            clause.preview && (
+            clause.preview ? (
               <TruncatedText lines={2} dir="auto">
                 {clause.preview}
               </TruncatedText>
-            )
+            ) : null
           }
         />
       </Button>

@@ -190,9 +190,8 @@ export const CompanyRegistryPreview = ({
   return (
     <CompanyRegistryPreviewFrame
       className={cn(
-        placement === "page"
-          ? "overflow-y-auto overscroll-contain px-4 py-6 sm:p-10"
-          : "overflow-y-auto overscroll-contain",
+        "overflow-y-auto overscroll-contain",
+        placement === "page" && "px-4 py-6 sm:p-10",
       )}
     >
       <CompanyIdentity hit={hit} placement={placement} />

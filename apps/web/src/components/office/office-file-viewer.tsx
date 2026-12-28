@@ -247,7 +247,7 @@ export const OfficeFileViewer = ({
             </div>
           </div>
         )}
-        {details && activeSheet && (
+        {details && (
           <SpreadsheetRowDetails
             sheet={activeSheet}
             selected={spreadsheetSelection?.row}

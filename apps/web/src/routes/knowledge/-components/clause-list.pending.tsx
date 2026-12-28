@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import {
   ButtonFace,
@@ -58,7 +58,7 @@ export const ClauseRowBody = ({
   className?: string | undefined;
   meta: ReactNode;
   title: ReactNode;
-  preview: ReactNode;
+  preview: ReactElement | null;
 }) => (
   <span
     className={cn(
@@ -68,7 +68,7 @@ export const ClauseRowBody = ({
   >
     <span className="flex min-w-0 flex-1 flex-col gap-1">
       {title}
-      {preview && (
+      {preview !== null && (
         <span className="text-sm wrap-anywhere" dir="auto">
           {preview}
         </span>
