@@ -288,7 +288,7 @@ const GrantRow = ({
                 </ListItemStatus>
               </DottedDetail>
             )}
-            {!group.verified && targets && (
+            {group.brand === null && targets && (
               <bdi
                 className="text-muted-foreground max-w-full text-xs font-normal wrap-anywhere"
                 dir="ltr"
