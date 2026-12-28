@@ -347,15 +347,15 @@ describe("comparison sweep replay and runner capture", () => {
     });
 
     expect(failed).toEqual([keyOf(secondId), keyOf(firstId)]);
-    expect(outcome).toMatchObject({
-      error: {
-        cause: {
-          cause: firstCause,
-          summary: { failed: 3, scanned: 3, sweptUploads: 0 },
-        },
-      },
-      status: "error",
-    });
+    if (!outcome || Result.isOk(outcome)) {
+      panic("Expected task failure");
+    }
+    const failure = outcome.error.cause;
+    if (!FileComparisonSweepError.is(failure)) {
+      panic("Expected a sweep failure");
+    }
+    expect(failure.cause).toBe(firstCause);
+    expect(failure.summary).toEqual({ failed: 3, scanned: 3, sweptUploads: 0 });
     expect(await remainingIds()).toEqual(uploadIds.toSorted());
   });
 
