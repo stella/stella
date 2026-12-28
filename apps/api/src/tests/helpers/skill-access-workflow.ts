@@ -107,7 +107,7 @@ const seedAccess = async ({ holder, waiter, race }: ContendingWriters) => {
       ),
     );
     if (!("reviewId" in preview)) {
-      return panic("Expected a published skill");
+      panic("Expected a published skill");
     }
     const result = await shareSkill.handler(
       createTestHandlerContext<Parameters<typeof shareSkill.handler>[0]>({
@@ -128,7 +128,7 @@ const seedAccess = async ({ holder, waiter, race }: ContendingWriters) => {
       }),
     );
     if (!("success" in result)) {
-      return panic("Expected a reviewed grant");
+      panic("Expected a reviewed grant");
     }
   };
   const read = async () => ({

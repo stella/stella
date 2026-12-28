@@ -3,7 +3,10 @@ import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { reducesSkillAccess } from "@stll/api-contract/skill-access";
+import {
+  reducesSkillAccess,
+  SKILL_ACCESS_ERROR,
+} from "@stll/api-contract/skill-access";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -21,6 +24,7 @@ import {
 } from "@/components/skill-access-list";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { localizeStarterSkill } from "@/lib/knowledge/built-in-skills";
 import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
@@ -88,6 +92,24 @@ const fileEditor = (edit: AccessProps["edit"], close: () => void) =>
         edit(path);
       };
 
+const useShareFeedback = (
+  error: unknown,
+  needsReview: boolean | undefined,
+  failed: boolean,
+) => {
+  const t = useTranslations();
+  const draftMessage =
+    APIError.is(error) && error.code === SKILL_ACCESS_ERROR.draftFiles
+      ? t("errors.apiCodes.skillAccessDraftFiles")
+      : undefined;
+  const disabledReason =
+    draftMessage ??
+    (needsReview
+      ? t("knowledge.agentSkills.share.failed")
+      : t("knowledge.agentSkills.accessAdd"));
+  return { draftMessage, disabledReason, showFailure: failed && !draftMessage };
+};
+
 const ShareContent = ({
   skillId,
   name,
@@ -142,9 +164,11 @@ const ShareContent = ({
     preview.data?.files.some(
       (file) => file.status !== "clean" && !accepted.includes(file.path),
     );
-  const disabledReason = needsReview
-    ? t("knowledge.agentSkills.share.failed")
-    : t("knowledge.agentSkills.accessAdd");
+  const { draftMessage, disabledReason, showFailure } = useShareFeedback(
+    preview.error,
+    needsReview,
+    save.isError,
+  );
   const confirm = () => {
     if (!ready || reviewId === undefined || needsReview || !changes.length) {
       return;
@@ -179,7 +203,9 @@ const ShareContent = ({
         <SettledQueryViewFeedback view={view} />
         <SettledQueryViewFeedback view={organization} />
         <SettledQueryViewFeedback view={groups} />
-        {reviewing && <SettledQueryViewFeedback view={review} />}
+        {reviewing && (
+          <SettledQueryViewFeedback view={review} message={draftMessage} />
+        )}
         {[view, organization, groups, ...(reviewing ? [review] : [])].some(
           (item) => item.type === "pending",
         ) && <SkillAccessPending mode="skill" />}
@@ -296,7 +322,7 @@ const ShareContent = ({
         <p className="text-muted-foreground text-sm">
           {t("knowledge.agentSkills.accessWarning")}
         </p>
-        {save.isError && (
+        {showFailure && (
           <p role="alert">{t("knowledge.agentSkills.share.failed")}</p>
         )}
       </DialogPanel>
