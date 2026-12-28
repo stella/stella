@@ -1,16 +1,26 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import { readPdfPageAnchorText } from "@stll/api-contract/pdf-mark-placement";
+import {
+  DETACHED_REASON,
+  placeMark,
+  unpackPageGlyphs,
+} from "@stll/api-contract/pdf-mark-placement";
+import type { MarkAnchor } from "@stll/api-contract/pdf-mark-placement";
+import {
+  DARKLINE_OFFSET_VERSION,
+  PDF_OFFSET_VERSION,
+} from "@stll/api-contract/pdf-page-lines";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty } from "@stll/property-testing";
 
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import {
+  pdfPageTextSha256,
   readIsolatedMarkPages,
   readPdfGlyphPages,
-  verificationPage,
 } from "@/api/lib/files/pdf-page-text";
-import type { PdfLineBox } from "@/api/lib/files/pdf-page-text";
 import {
   readIsolatedPdfLayoutPages,
   readVerificationPages,
@@ -66,8 +76,8 @@ type Draw = {
 
 /**
  * A title across two columns whose lines are spaced differently, so their
- * baselines drift apart, and what a reader reads: the title, then each
- * column.
+ * baselines drift apart, a footnote and a page number, drawn in the order
+ * they are read.
  */
 const columnPageArb = fc
   .record({
@@ -78,9 +88,12 @@ const columnPageArb = fc
     rightOffset: fc.double({ min: -4, max: 4, noNaN: true }),
   })
   .map(({ left, right, leftPitch, rightPitch, rightOffset }) => {
-    const title = "REGULATION ON CROSS BORDER SERVICE OF DOCUMENTS";
     const draws: Draw[] = [
-      { text: title, x: 180, y: 740 },
+      {
+        text: "REGULATION ON CROSS BORDER SERVICE OF DOCUMENTS",
+        x: 180,
+        y: 740,
+      },
       ...left.map((text, row) => ({
         text,
         x: MARGIN,
@@ -91,8 +104,10 @@ const columnPageArb = fc
         x: MARGIN + COLUMN_WIDTH + 20,
         y: 700 + rightOffset - row * rightPitch,
       })),
+      { text: "1 Official Journal, page 12.", x: MARGIN, y: 500 },
+      { text: "7", x: 298, y: 40 },
     ];
-    return { draws, expected: [title, ...left, ...right].join("\n") };
+    return draws;
   });
 
 /** A one-page PDF drawing each text in the order given. */
@@ -110,160 +125,194 @@ const pdfOf = async (draws: readonly Draw[]) => {
   return pdf.bytes();
 };
 
-// Model the stored reader's glyphs directly, independent of the current
-// PDF engine. A rotated glyph's baseline falls outside the upright band.
-const historicalPage = (draws: readonly Draw[]) => {
-  // Extraction orders rows top to bottom, retaining the original drawing
-  // sequence separately on each glyph.
-  let sequenceIndex = 0;
-  const lines = draws
-    .map(({ text, x, y, angle, size = SIZE }) => {
-      const width = size / 2;
-      const bottom = y - size * 0.2;
-      const chars = Array.from(text, (char, index) => ({
-        char,
-        sequenceIndex: sequenceIndex++,
-        baseline: angle ? y + size : y,
-        fontSize: size,
-        bbox: { x: x + index * width, y: bottom, width, height: size },
-      }));
-      return {
-        text,
-        bbox: { x, y: bottom, width: text.length * width, height: size },
-        spans: [{ chars }],
-      };
-    })
-    .toSorted((a, b) => b.bbox.y - a.bbox.y || a.bbox.x - b.bbox.x);
-  return { lines, text: lines.map(({ text }) => text).join("\n") };
-};
-const pageOne = (extracted: ReturnType<typeof historicalPage>) => {
-  const { text, boxesByOffset } = readPdfPageAnchorText(extracted);
-  return verificationPage({
-    text,
-    boxes: boxesByOffset.flatMap((box) =>
-      box ? [box.x, box.y, box.width, box.height] : [0, 0, 0, 0],
-    ),
-  });
+/** The first page as the viewer indexes it: its text and a box per unit. */
+const viewerPageOf = async (draws: readonly Draw[]) => {
+  const pdf = (await openDarklineDocument(await pdfOf(draws))).unwrap();
+  try {
+    return pdf.glyphs(0).unwrap();
+  } finally {
+    pdf.close();
+  }
 };
 
-describe("historical PDF anchor coordinates", () => {
-  test("columns read in order whatever order the PDF draws its text in", async () => {
+/** Text turned on the page, drawn under or over the rest. */
+const turnedArb = fc.record({
+  under: fc.boolean(),
+  draws: fc.subarray([
+    { text: "DRAFT", x: 150, y: 450, angle: 45, size: 60 },
+    { text: "Page 3 of 12", x: 30, y: 600, angle: 90, size: 8 },
+  ]),
+});
+
+describe("the text a mark's offsets index", () => {
+  test("columns read as drawn, each letter once and boxed, whatever is turned beside them", async () => {
+    const letters = (text: string) =>
+      text.replaceAll(/\s/gu, "").split("").toSorted();
     await assertProperty(
-      "columns read in order whatever order the PDF draws its text in",
-      fc.property(
-        columnPageArb.chain(({ draws, expected }) =>
-          fc.record({
-            draws: fc.shuffledSubarray(draws, {
-              minLength: draws.length,
-              maxLength: draws.length,
-            }),
-            expected: fc.constant(expected),
-          }),
-        ),
-        ({ draws, expected }) => {
-          const page = pageOne(historicalPage(draws));
-          expect(page.text).toBe(expected);
-          expect(page.lineBoxes).toHaveLength(draws.length);
-        },
-      ),
-      { numRuns: 40 },
+      "columns read as drawn, each letter once and boxed, whatever is turned beside them",
+      fc.property(columnPageArb, turnedArb, async (level, turned) => {
+        const all = turned.under
+          ? [...turned.draws, ...level]
+          : [...level, ...turned.draws];
+        const { text, boxes } = await viewerPageOf(all);
+        const { boxesByOffset } = unpackPageGlyphs({ text, boxes });
+        const own = level.map((draw) => draw.text).join("\n");
+        // Nothing turned stands between two lines, where it would break a quote.
+        expect(text).toContain(own);
+        expect(letters(text)).toEqual(
+          letters(all.map((draw) => draw.text).join("")),
+        );
+        const unboxed = text
+          .split("")
+          .filter(
+            (letter, index) => /\S/u.test(letter) && !boxesByOffset[index],
+          );
+        expect(unboxed).toEqual([]);
+        let offset = text.indexOf(own);
+        for (const { text: line, x, y } of level) {
+          expect(boxesByOffset[offset]?.x).toBeCloseTo(x, 3);
+          let left = 0;
+          for (const [index, letter] of line.split("").entries()) {
+            if (letter === " ") {
+              continue;
+            }
+            const box =
+              boxesByOffset[offset + index] ?? panic("A letter has no box");
+            expect(box.x).toBeGreaterThan(left);
+            left = box.x;
+            // An underline along the box's bottom edge sits under the words.
+            expect(box.y).toBeLessThan(y - 0.15 * SIZE);
+            expect(box.y + box.height).toBeGreaterThan(y + 0.7 * SIZE);
+          }
+          offset += line.length + 1;
+        }
+      }),
     );
   });
 
-  describe("under a diagonal watermark and a note up the margin", () => {
-    const watermark: Draw = {
-      text: "DRAFT",
-      x: 150,
-      y: 600,
-      angle: 45,
-      size: 60,
-    };
-    const marginNote: Draw = {
-      text: "Page 3 of 12",
-      x: 30,
-      y: 600,
-      angle: 90,
-      size: 8,
-    };
-    const left = [
-      "The seller shall deliver the goods within",
-      "thirty days of the order and at the place",
-      "named in the contract, packed for carriage",
-      "by road and insured at the seller's cost.",
-      "Risk passes when the goods are delivered.",
-    ];
-    const right = [
-      "The buyer shall pay the price in full upon",
-      "delivery of the goods at the place named",
-      "in the contract, by transfer to the account",
-      "the seller names in writing before then.",
-      "Late payment bears interest at the rate.",
-    ];
-
-    test("columns read in columns, the turned text after them", () => {
-      const page = pageOne(
-        historicalPage([
-          ...left.map((text, row) => ({ text, x: MARGIN, y: 700 - row * 12 })),
-          ...right.map((text, row) => ({
-            text,
-            x: MARGIN + COLUMN_WIDTH + 20,
-            y: 700 - row * 12,
-          })),
-          watermark,
-          marginNote,
-        ]),
-      );
-      const lines = page.text.split("\n");
-      const columns = left.length + right.length;
-      expect(lines.slice(0, columns).map((line) => line.trim())).toEqual([
-        ...left,
-        ...right,
-      ]);
-      const turned = lines.slice(columns).join("").replace(/\s/gu, "");
-      const letters = (text: string) => text.split("").toSorted();
-      expect(letters(turned)).toEqual(
-        letters(`${watermark.text}${marginNote.text}`.replace(/\s/gu, "")),
-      );
-      expect(page.lineBoxes).toHaveLength(lines.length);
+  test("accents stay on their letters and columns set right to left read from the right", async () => {
+    const accents = "Příliš žluťoučký kůň úpěl ďábelské ódy";
+    const right = ["הקונה ישלם את", "המחיר במלואו"];
+    const left = ["הצד הראשון ימסור", "את הסחורה בזמן"];
+    // A PDF draws such a line from its left end: its last letter first.
+    const asDrawn = (text: string) => text.split("").toReversed().join("");
+    const columnAt = (x: number) => (text: string, row: number) => ({
+      text: asDrawn(text),
+      x,
+      y: 700 - row * 13,
     });
-
-    test("a page in one column reads exactly in the stored order", () => {
-      const extracted = historicalPage([
-        ...[...left, ...right].map((text, row) => ({
-          text,
-          x: MARGIN,
-          y: 700 - row * 12,
-        })),
-        watermark,
-        marginNote,
-      ]);
-
-      expect(pageOne(extracted).text).toBe(extracted.text);
-    });
+    expect((await viewerPageOf([{ text: accents, x: 50, y: 700 }])).text).toBe(
+      accents,
+    );
+    expect(
+      (
+        await viewerPageOf([
+          ...right.map(columnAt(320)),
+          ...left.map(columnAt(50)),
+        ])
+      ).text,
+    ).toBe([...right, ...left].join("\n"));
   });
+});
 
-  test("a page in one column reads in the stored order", () => {
-    const draws = [
-      { text: "Article 4", x: MARGIN, y: 700 },
-      {
-        text: "1. The authority shall notify the parties within",
-        x: MARGIN,
-        y: 680,
+describe("a mark on a page Darkline reads", () => {
+  const LINES = [
+    "The seller notifies the buyer in writing.",
+    "Within ten days the buyer pays the price.",
+  ];
+  const TEXT = LINES.join("\n");
+  const SECOND_BUYER = TEXT.lastIndexOf("the buyer");
+  const placeOn = async (stored: Partial<MarkAnchor>) => {
+    const glyphs = await viewerPageOf(
+      LINES.map((text, row) => ({ text, x: MARGIN, y: 700 - row * 14 })),
+    );
+    expect(glyphs.text).toBe(TEXT);
+    const quote = stored.quote ?? "the buyer";
+    const startOffset = stored.startOffset ?? SECOND_BUYER;
+    return placeMark({
+      anchor: {
+        fieldId: "this file",
+        pageNumber: 1,
+        startOffset,
+        endOffset: startOffset + quote.length,
+        quote,
+        pageTextSha256: pdfPageTextSha256(TEXT),
+        ...stored,
       },
-      { text: "thirty days of receipt of the request.", x: MARGIN, y: 668 },
-      { text: "Prague", x: MARGIN, y: 640 },
-      { text: "4 May 2023", x: 480, y: 640 },
-    ];
-    const extracted = historicalPage(draws);
-    const page = pageOne(extracted);
-    expect(page.text).toBe(extracted.text);
-    const rounded = (boxes: readonly PdfLineBox[]) =>
-      boxes.map(({ x, y, width, height }) =>
-        [x, y, width, height].map((value) => value.toFixed(6)),
-      );
-    expect(rounded(page.lineBoxes)).toEqual(
-      rounded(extracted.lines.map(({ bbox }) => bbox)),
-    );
+      page: {
+        ...unpackPageGlyphs(glyphs),
+        sha256: pdfPageTextSha256(glyphs.text),
+        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+      },
+      pagesRead: true,
+      viewedFieldId: "this file",
+    });
+  };
+  const readOtherwise = pdfPageTextSha256("the page as it was read before");
+
+  describe.each([
+    ["without a version", null],
+    ["of the earlier extractor", PDF_OFFSET_VERSION],
+  ])("made %s", (_label, pdfOffsetVersion) => {
+    test("keeps its offsets where the page reads the same, on any version of the file", async () => {
+      for (const fieldId of ["this file", "another version"]) {
+        const placement = await placeOn({ pdfOffsetVersion, fieldId });
+        // The words stand there twice; only the offset tells which.
+        expect(placement).toMatchObject({
+          type: "placed",
+          range: { start: SECOND_BUYER, end: SECOND_BUYER + 9 },
+          boxes: [{ y: expect.closeTo(700 - 14 - 0.22 * SIZE, 1) }],
+        });
+      }
+    });
+
+    test("follows words the page has once, and only those", async () => {
+      const changed = { pdfOffsetVersion, pageTextSha256: readOtherwise };
+      // Also where the page reads the same but other words stand at the offsets.
+      for (const pageTextSha256 of [readOtherwise, pdfPageTextSha256(TEXT)]) {
+        expect(
+          await placeOn({
+            pdfOffsetVersion,
+            pageTextSha256,
+            quote: "pays the price",
+            startOffset: 0,
+          }),
+        ).toMatchObject({
+          type: "placed",
+          range: { start: TEXT.indexOf("pays the price") },
+        });
+      }
+      for (const quote of ["the buyer", "the carrier"]) {
+        expect(await placeOn({ ...changed, quote })).toEqual({
+          type: "detached",
+          reason: DETACHED_REASON.textChanged,
+        });
+      }
+      expect(
+        await placeOn({
+          ...changed,
+          quote: "pays the price",
+          fieldId: "another version",
+        }),
+      ).toEqual({ type: "detached", reason: DETACHED_REASON.otherVersion });
+    });
+  });
+
+  test("made with Darkline follows repeated words to the nearest place", async () => {
+    expect(
+      await placeOn({
+        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+        pageTextSha256: readOtherwise,
+        startOffset: SECOND_BUYER + 3,
+      }),
+    ).toMatchObject({ type: "placed", range: { start: SECOND_BUYER } });
+  });
+
+  test("of a version nobody knows is detached, even where the page reads the same", async () => {
+    expect(await placeOn({ pdfOffsetVersion: "unknown" })).toEqual({
+      type: "detached",
+      reason: DETACHED_REASON.textChanged,
+    });
   });
 });
 

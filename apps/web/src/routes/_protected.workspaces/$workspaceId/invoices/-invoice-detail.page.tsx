@@ -1313,6 +1313,7 @@ const EditInvoiceForm = ({
                 labelledBy={`${id}-invoiceDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
+                yearlessDate="latest"
                 variant="field"
               />
               <FieldError />
@@ -1330,6 +1331,7 @@ const EditInvoiceForm = ({
                 labelledBy={`${id}-dueDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
+                yearlessDate="next"
                 variant="field"
               />
               <FieldError />

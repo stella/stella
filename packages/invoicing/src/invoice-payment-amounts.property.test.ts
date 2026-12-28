@@ -15,6 +15,7 @@ import {
   invoiceCreditPreview,
   invoicePaymentAmounts,
   invoicePaymentBreakdown,
+  invoicePaymentDays,
   invoicePaymentRemainder,
   invoicePaymentReversal,
   invoicePaymentState,
@@ -677,4 +678,33 @@ test("refund reversals require a whole positive amount within the recorded credi
   ]) {
     expect(invoiceRefundReversal({ ...valid, ...change })).toBeNull();
   }
+});
+
+test("payment days partition signed receipts and refunds in calendar order", () => {
+  assertProperty(
+    "payment days partition signed receipts and refunds in calendar order",
+    fc.property(
+      fc.array(
+        fc.record({
+          paidOn: fc.constantFrom("2024-02-29", "2024-02-01", "2024-02-20"),
+          method: fc.constantFrom(...INVOICE_PAYMENT_METHODS),
+          amount: fc.oneof(
+            fc.integer({ min: 1, max: 100_000_000 }),
+            fc.integer({ min: -100_000_000, max: -1 }),
+          ),
+        }),
+      ),
+      (rows) => {
+        const payments = rows.map((row, i) => ({ ...row, id: String(i) }));
+        const summary = invoicePaymentDays(payments);
+        expect(summary).toEqual(invoicePaymentDays(payments.toReversed()));
+        const dates = [...new Set(rows.map(({ paidOn }) => paidOn))].toSorted();
+        expect(summary?.days.map(({ paidOn }) => paidOn)).toEqual(dates);
+        for (const { paidOn, ...amounts } of summary?.days ?? []) {
+          const selected = payments.filter((row) => row.paidOn === paidOn);
+          expect(invoicePaymentBreakdown(selected)).toEqual(amounts);
+        }
+      },
+    ),
+  );
 });

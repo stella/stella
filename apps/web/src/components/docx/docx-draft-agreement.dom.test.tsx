@@ -3,7 +3,9 @@
  * the network do: a save names exactly the suggestions its bytes contain, the
  * version that ends a session accepts exactly the ones it contains, a
  * suggestion is rejected only while the stored draft is without its text, and
- * the review list ends where the server is.
+ * the review list ends where the server is. A text saved before its suggestion
+ * had a row goes unnamed: once the editor that wrote it is gone, the page takes
+ * it for the person's own, so its suggestion may be rejected with it in place.
  */
 
 import { useImperativeHandle, useRef, useState } from "react";
@@ -97,8 +99,9 @@ const TARGET = { workspaceId: "matter", entityId: ENTITY_ID };
 const DOWNLOAD_URL = "https://files.example.test/letter.docx";
 /** Longer than any wait of the page. */
 const LONG_WAIT_MS = 20_000;
-/** More than the longest chain of requests that wait for one another. */
-const SETTLE_ROUNDS = 24;
+/** Enough for every chain of requests seen to wait for one another. An order
+ *  with requests left after them fails. */
+const SETTLE_ROUNDS = 16;
 
 /** Each suggestion, by the text it writes into the document. */
 const SERVER_IDS = { term: uuid(11), notice: uuid(12), venue: uuid(13) };
@@ -164,6 +167,8 @@ type ServerSession = {
   draft: Written | null;
   /** The editor that may write to it. */
   editor: number;
+  /** The editor that wrote the draft. */
+  writer: number | null;
 };
 const REFUSED = {
   takenOver: () =>
@@ -213,7 +218,7 @@ const createServer = (gates: Gates) => {
       : suggestedIn(draft).filter(
           (text) =>
             places.get(text) === "rejected" &&
-            (draft.stored.includes(text) || session?.editor === editors),
+            (draft.stored.includes(text) || session?.writer === editors),
         );
   };
 
@@ -224,6 +229,7 @@ const createServer = (gates: Gates) => {
       token: mint(),
       draft: session?.draft ?? null,
       editor: editors,
+      writer: session?.writer ?? null,
     };
     return Response.json({
       sessionId: session.id,
@@ -267,7 +273,12 @@ const createServer = (gates: Gates) => {
         places.set(text, named.includes(text) ? "held" : "free");
       }
     }
-    session = { ...session, token: mint(), draft: written };
+    session = {
+      ...session,
+      token: mint(),
+      draft: written,
+      writer: session.editor,
+    };
     return Response.json({
       rotatedSessionToken: session.token,
       suggestions: {
@@ -1024,12 +1035,15 @@ const start = async () => {
     await flush();
   };
   /** Everything on its way arrives, and what waited for it runs. */
-  const settle = async () => {
+  const arriveAll = async () => {
     for (let round = 0; round < SETTLE_ROUNDS; round++) {
       gates.openAll();
       await flush();
       await step({ do: "wait" });
     }
+  };
+  const settle = async () => {
+    await arriveAll();
     expect(gates.waiting()).toBe(0);
   };
   useReviewStore.setState({ sessions: {} });
@@ -1054,6 +1068,7 @@ const start = async () => {
   return {
     server,
     step,
+    arriveAll,
     settle,
     expectAgreement: () =>
       expectAgreement(server, pageRef.current, openedEditors > 1),
@@ -1118,6 +1133,7 @@ const anyStep: fc.Arbitrary<Step> = fc.oneof(
 
 const runSteps = async (steps: readonly Step[]) => {
   const page = await start();
+  let isSettled = false;
   const expectRules = () => {
     expect(page.server.mismatches).toEqual([]);
     expect(page.server.rejectedInDraft()).toEqual([]);
@@ -1132,9 +1148,15 @@ const runSteps = async (steps: readonly Step[]) => {
     expectRules();
     await page.step({ do: "create row" });
     await page.settle();
+    isSettled = true;
     expectRules();
     page.expectAgreement();
   } finally {
+    if (!isSettled) {
+      // What a failed order leaves on its way would hold up the next one, which
+      // then fails for that alone while the failure is made shorter.
+      await page.arriveAll();
+    }
     page.end();
   }
 };
@@ -1189,17 +1211,50 @@ const REDONE_UNDER_ANOTHER_ID: Step[] = [
   { do: "save" },
 ];
 
-test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every order", async () => {
+/** The server gets its row while the version is made, and the acceptance that
+ *  follows is lost. */
+const LOST_AFTER_THE_VERSION_TOOK_THE_TEXT: Step[] = [
+  { do: "accept", text: "venue", mode: "direct", isLost: true },
+  { do: "finish" },
+  { do: "arrive", which: 0 },
+  { do: "arrive", which: 0 },
+  { do: "arrive", which: 0 },
+  { do: "create row" },
+];
+
+/** Another editor opens a draft whose text was saved before it had a row, and
+ *  its suggestion is rejected there. */
+const REJECTED_WHERE_ANOTHER_EDITOR_WROTE_IT: Step[] = [
+  { do: "accept", text: "venue", mode: "direct", isLost: false },
+  { do: "save" },
+  { do: "arrive", which: 0 },
+  { do: "arrive", which: 0 },
+  { do: "create row" },
+  { do: "replace" },
+  { do: "reject", text: "venue" },
+];
+
+test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every long order", async () => {
   await assertProperty(
-    "a save names the suggestions in its bytes, and a version accepts the ones in it, in every order",
-    fc.property(fc.array(anyStep, { minLength: 6, maxLength: 24 }), runSteps),
+    "a save names the suggestions in its bytes, and a version accepts the ones in it, in every long order",
+    fc.property(fc.array(anyStep, { minLength: 15, maxLength: 24 }), runSteps),
+    { numRuns: 250 },
+  );
+});
+
+test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every short order", async () => {
+  await assertProperty(
+    "a save names the suggestions in its bytes, and a version accepts the ones in it, in every short order",
+    fc.property(fc.array(anyStep, { minLength: 6, maxLength: 14 }), runSteps),
     {
-      numRuns: 500,
+      numRuns: 250,
       examples: [
         [REJECTED_WHILE_A_COPY_IS_WRITTEN],
         [LEFT_BEFORE_THE_ACCEPTANCE_IS_ANSWERED],
         [REJECTED_BEFORE_THE_DRAFT_IS_OPENED_AGAIN],
         [REDONE_UNDER_ANOTHER_ID],
+        [LOST_AFTER_THE_VERSION_TOOK_THE_TEXT],
+        [REJECTED_WHERE_ANOTHER_EDITOR_WROTE_IT],
       ],
     },
   );

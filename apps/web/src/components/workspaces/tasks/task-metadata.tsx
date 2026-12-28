@@ -176,7 +176,7 @@ export const WorkTypeSelect = ({ value, onChange }: WorkTypeSelectProps) => {
 // -- Date picker --
 
 type DatePickerPopoverProps = Omit<
-  DatePickerPopoverBaseProps,
+  Extract<DatePickerPopoverBaseProps, { variant: "field" }>,
   "locale" | "clearLabel" | "todayLabel" | "overdueLabel"
 >;
 

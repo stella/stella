@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { repositoryGitEnv } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   backlogFromDiagnostics,
   diffDesignBacklog,
@@ -10,6 +14,7 @@ import {
   isBacklogCurrent,
   serializeBacklog,
 } from "./design-lint-baseline.ts";
+import { installDesignLintFixture } from "./design-lint-fixture.ts";
 import {
   DESIGN_LINT_BACKLOG_RULES,
   DESIGN_LINT_RULE_BY_DIAGNOSTIC_CODE,
@@ -17,6 +22,7 @@ import {
   type DesignLintBacklog,
   designLintBacklogOverrides,
 } from "./design-lint-policy.ts";
+import { LINT_CONFIGS, lintCommand } from "./lint-command.ts";
 
 const backlog = (
   restyle: Record<string, number>,
@@ -259,4 +265,101 @@ test("a fall below the baseline fails the check like a rise does", () => {
     ),
   ).toBe(false);
   expect(isBacklogCurrent(diffDesignBacklog(baseline, baseline))).toBe(true);
+});
+
+test("checking and rewriting a clean design baseline leave identical bytes", async () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const cwd = await mkdtemp(path.join(tmpdir(), "design-[root]-"));
+  const write = async (file: string, text: string) =>
+    Bun.write(path.join(cwd, file), text);
+  const run = (cmd: string[]) => {
+    const result = Bun.spawnSync(cmd, { cwd, env: repositoryGitEnv() });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+  };
+  try {
+    // Use the real CLI and rules in a small tracked tree, without writing to
+    // the checkout or running the full repository scan in every unit test.
+    const script = "scripts/design-lint-baseline.ts";
+    await write(script, await Bun.file(path.join(root, script)).text());
+    await mkdir(path.join(cwd, "packages/scripts/src"), { recursive: true });
+    await installDesignLintFixture(cwd);
+    for (const file of [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/baseline-paths.ts",
+      "scripts/source-globs.ts",
+    ]) {
+      await symlink(path.join(root, file), path.join(cwd, file));
+    }
+    const raw =
+      'export const download = async () => fetch("https://example.org");';
+    await write(".claude/mcp/example.ts", "export {};");
+    await write("scripts/report.ts", raw);
+    await write("apps/api/scripts/report.ts", raw);
+    await write("packages/scripts/src/report.ts", raw);
+    await write(
+      "packages/legal-morphology/src/snowball/french.gen.ts",
+      `export function stem(n: number) { ${"if (n) n--;\n".repeat(210)} return n; }`,
+    );
+    const baseline = emptyBacklog();
+    baseline["require-polite-publisher-fetch/require-polite-publisher-fetch"][
+      "scripts/report.ts"
+    ] = 1;
+    const expected = serializeBacklog(baseline);
+    const file = "scripts/design-lint-baseline.json";
+    await write(file, expected);
+    run(["git", "init", "-q"]);
+    run([
+      "git",
+      "add",
+      ".claude",
+      "apps",
+      "scripts/report.ts",
+      "packages/scripts/src/report.ts",
+      "packages/legal-morphology",
+      file,
+    ]);
+    run(["bun", script, "--check"]);
+    run(["bun", script, "--write"]);
+    expect(await Bun.file(path.join(cwd, file)).text()).toBe(expected);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("the design pass finds a root script from a package in a linked checkout", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "design-link-"));
+  const root = path.join(dir, "checkout");
+  const link = path.join(dir, "linked");
+  try {
+    await installDesignLintFixture(root);
+    await mkdir(path.join(root, "apps/api"), { recursive: true });
+    await symlink(root, link);
+    await Bun.write(
+      path.join(root, "scripts/report.ts"),
+      'export const download = async () => fetch("https://example.org");',
+    );
+    const command = lintCommand({ config: "design" }, [
+      "--format=json",
+      "../../scripts/report.ts",
+    ]);
+    const result = Bun.spawnSync(
+      command.map((arg) =>
+        arg === LINT_CONFIGS.design ? `../../${arg}` : arg,
+      ),
+      {
+        cwd: path.join(link, "apps/api"),
+        env: repositoryGitEnv(),
+      },
+    );
+    expect(result.exitCode, result.stderr.toString()).toBe(1);
+    expect(JSON.parse(result.stdout.toString())).toMatchObject({
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: "require-polite-publisher-fetch(require-polite-publisher-fetch)",
+        }),
+      ]),
+    });
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
