@@ -2096,13 +2096,24 @@ jobs:
       agent-sandbox-docker: ${{ steps.install.outcome == 'success' && steps.protocol.outcome == 'success' && steps.pull.outcome == 'success' && steps.image.outcome == 'success' && steps.network.outcome == 'success' && steps.canary.outcome == 'success' && steps.isolation.outcome == 'success' && steps.assert-cleanup.outcome == 'success' && steps.cleanup.outcome == 'success' && 'success' || 'failure' }}
       api-image-deps: ${{ steps.api-deps.outcome }}
     steps:
-      - &checkout_input_sha
+      # Bound each attempt. Only the first may fail without failing the job.
+      - &timed_checkout
         name: Checkout
         id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: &timed_inputs
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      - &timed_checkout_retry
+        name: Retry checkout
+        id: checkout-retry
+        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *timed_inputs
 
       - &setup_bun_from_manifest
         name: Setup Bun
@@ -4298,7 +4309,13 @@ jobs:
       packages: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - &checkout_input_sha
+        name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
       - name: Download planned Postgres test durations
         if: needs.ci-plan.outputs.postgres_test_durations_hash != 'missing'
@@ -4738,9 +4755,19 @@ jobs:
 
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: &migration_inputs
           persist-credentials: false
+
+      - name: Retry checkout
+        id: checkout-retry
+        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *migration_inputs
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
@@ -5023,7 +5050,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -5143,11 +5171,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
-          persist-credentials: false
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -5248,7 +5273,8 @@ jobs:
       packages: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *ci_image_mirror_login
       - &setup_bun_cached
@@ -5329,7 +5355,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -5386,7 +5413,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -5430,7 +5458,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
       - *setup_bun_package_json
 
       - *ci_install_frozen_no_scripts
@@ -5887,7 +5916,8 @@ jobs:
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -5901,10 +5931,13 @@ jobs:
         with:
           browsers: firefox webkit
 
-      - *configure_flaky_quarantine
+      - &configure_quarantine_after_retry
+        name: Configure flaky-test quarantine
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
+        uses: ./.github/actions/flaky-test-quarantine
 
       - name: Test browser stack redaction
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
         timeout-minutes: 2
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-browser-stack-redaction.json
@@ -5943,7 +5976,8 @@ jobs:
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -6017,11 +6051,11 @@ jobs:
         if: steps.e2e-stack.outcome == 'success'
         uses: ./.github/actions/setup-playwright
 
-      - *configure_flaky_quarantine
+      - *configure_quarantine_after_retry
 
       - name: Run Vite dependency canary
         timeout-minutes: 3
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/run-vite-dependency-canary.json
           E2E_EXPECT_DEV_ROUTES: "true"
@@ -6033,7 +6067,7 @@ jobs:
 
       - name: Test anonymized PDF export
         timeout-minutes: 2
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-anonymized-pdf-export.json
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:anonymized-export
@@ -6044,7 +6078,7 @@ jobs:
       # are uploaded separately with their traces and videos.
       - name: Run lockless collaboration browser suite
         timeout-minutes: 3
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/run-lockless-collaboration-browser-suite.json
           E2E_EXPECT_DEV_ROUTES: "true"
@@ -6141,7 +6175,8 @@ jobs:
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -6285,7 +6320,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -6457,7 +6493,8 @@ jobs:
       packages: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *ci_image_mirror_login
       - name: Set up Docker Buildx
@@ -6519,11 +6556,22 @@ jobs:
       contents: read
       actions: write
     steps:
+      # The shared checkout limits downloads only on Linux. Bound each native attempt here.
       - name: Checkout
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: &windows_dry_run_inputs
           persist-credentials: false
           ref: ${{ inputs.heavy_only == true && inputs.sha || '' }}
+
+      - name: Retry checkout
+        id: checkout-retry
+        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *windows_dry_run_inputs
 
       - name: Setup Bun with install cache
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -6668,7 +6716,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -6686,10 +6735,10 @@ jobs:
 
       - *upload_failed_bun_install_logs
 
-      - *configure_flaky_quarantine
+      - *configure_quarantine_after_retry
 
       - name: Test dev runner and process tree cleanup
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
         shell: pwsh
         run: ./scripts/ci/test-windows-scripts.ps1
 
@@ -6710,7 +6759,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_from_manifest
 
@@ -6862,12 +6912,8 @@ jobs:
       STELLA_SIGNING_FIXTURE_PREFIX: stella-ci-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
-      - &desktop_rust_checkout
-        name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - &desktop_rust_toolchain
         name: Setup Rust
@@ -7049,7 +7095,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *desktop_rust_checkout
+      - *timed_checkout
+      - *timed_checkout_retry
       - *desktop_rust_toolchain
       - *desktop_rust_cache
       - *desktop_rust_fetch
@@ -7378,7 +7425,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
       # No dependency cache: Safe Chain must inspect every registry download.
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2

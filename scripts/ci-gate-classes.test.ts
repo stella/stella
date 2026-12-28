@@ -104,3 +104,41 @@ test("correctness guards are never classed or softened in any job", () => {
     ).toBe(true);
   }
 });
+
+test("native checkout retries use the same inputs and fail the job on a second failure", () => {
+  for (const [job, gate] of Object.entries(CI_GATES)) {
+    if (!gate.steps?.["Checkout"]) {
+      continue;
+    }
+    const [first, retry, ...rest] = v.parse(
+      v.array(v.looseObject({})),
+      parsed.jobs[job]?.steps,
+    );
+    expect(first, job).toMatchObject({
+      id: "checkout",
+      uses: expect.stringMatching(/^actions\/checkout@/u),
+      "timeout-minutes": 3,
+      "continue-on-error": true,
+      with: { "persist-credentials": false },
+    });
+    expect(retry, job).toEqual({
+      name: "Retry checkout",
+      id: "checkout-retry",
+      if: `\${{ !cancelled() && steps.checkout.outcome != 'success' }}`,
+      "timeout-minutes": 3,
+      uses: first?.["uses"],
+      with: first?.["with"],
+    });
+    for (const step of rest) {
+      const condition = step["if"];
+      if (
+        typeof condition === "string" &&
+        condition.includes("steps.checkout.outcome")
+      ) {
+        expect(condition, job).toContain(
+          "(steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success')",
+        );
+      }
+    }
+  }
+});
