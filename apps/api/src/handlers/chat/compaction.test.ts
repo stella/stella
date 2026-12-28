@@ -1136,6 +1136,7 @@ Continue drafting the termination analysis.
           }),
         excludedCanonicals: Promise.resolve([]),
         gazetteerEntries: Promise.resolve([]),
+        keeping: { type: "request" },
         historicalRedactionMap: new Map(),
         literalPlaceholderAliases: new Map(),
         organizationId,

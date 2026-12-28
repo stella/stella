@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
+import { diffArrays } from "diff";
 import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import { pushEach } from "@stll/collections";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -60,6 +62,7 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { EditConflict } from "@/components/edit-conflict";
 import { InlineEdit } from "@/components/inline-edit";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -77,7 +80,10 @@ import { clauseDetailOptions } from "@/lib/knowledge/queries";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import type { ClauseEditorReviewStatus } from "@/routes/knowledge/-components/clause-ai-tracked-changes";
+import {
+  bodyKey,
+  type ClauseEditorReviewStatus,
+} from "@/routes/knowledge/-components/clause-ai-tracked-changes";
 import { ClauseBody } from "@/routes/knowledge/-components/clause-body";
 import { diffClauseBodies } from "@/routes/knowledge/-components/clause-diff";
 import type { ParagraphDiff } from "@/routes/knowledge/-components/clause-diff";
@@ -99,6 +105,41 @@ import { useTextFieldSave } from "@/routes/knowledge/-components/use-text-field-
 import { useClauseNavStore } from "@/stores/knowledge/clause-nav-store";
 
 // ── Types ────────────────────────────────────────────
+
+// Match complete paragraphs so inserting a line does not flag the entire
+// remainder of the clause. A replacement has a removed and an added part.
+const otherClauseText = (
+  mine: ClauseParagraph[],
+  saved: ClauseParagraph[],
+  removed: string,
+  empty: string,
+) => {
+  const keys = (body: ClauseParagraph[]) => body.map((p) => bodyKey([p]));
+  const parts = diffArrays(keys(mine), keys(saved));
+  const changed: string[] = [];
+  let offset = 0;
+  for (const [index, part] of parts.entries()) {
+    if (part.removed) {
+      const replacement = parts[index + 1];
+      const missing =
+        part.value.length - (replacement?.added ? replacement.value.length : 0);
+      if (missing > 0) {
+        changed.push(removed);
+      }
+      continue;
+    }
+    if (part.added) {
+      pushEach(
+        changed,
+        saved
+          .slice(offset, offset + part.value.length)
+          .map((p) => p.text.trim() || empty),
+      );
+    }
+    offset += part.value.length;
+  }
+  return changed.join("\n");
+};
 
 /** Narrows JSONB `unknown` to ClauseParagraph[].
  *  Validates the first element only (sample check);
@@ -516,24 +557,28 @@ export const DetailContent = ({
       />
 
       {bodySave.conflict.status === "choice" && (
-        <div className="mt-4 rounded-lg border p-4" role="alert">
-          <p className="font-medium">{t("clauses.saveConflictTitle")}</p>
-          <p className="text-muted-foreground text-sm">
-            {t("clauses.saveConflictDescription")}
-          </p>
-          <div className="mt-3 flex gap-2">
-            <Button
-              onClick={() => {
-                detached(bodySave.keepMine(), "clause-detail.keep-mine");
-              }}
-            >
-              {t("clauses.keepMyText")}
-            </Button>
-            <Button onClick={bodySave.takeTheirs} variant="outline">
-              {t("clauses.takeTheirText")}
-            </Button>
-          </div>
-        </div>
+        <EditConflict
+          key={bodySave.conflict.head.updatedAt}
+          title={t("clauses.saveConflictTitle")}
+          text={
+            otherClauseText(
+              bodySave.body,
+              bodySave.conflict.head.body,
+              t("clauses.paragraphRemoved"),
+              t("common.empty"),
+            ) || t("clauses.noChanges")
+          }
+
+          canKeep={canEdit}
+          busy={bodySave.conflict.busy === true}
+          onKeep={() => {
+            if (!canEdit) {
+              return;
+            }
+            detached(bodySave.keepMine(), "clause-detail.keep-mine");
+          }}
+          onTake={bodySave.takeTheirs}
+        />
       )}
 
       <p className="text-muted-foreground mt-2 text-sm">
@@ -915,30 +960,31 @@ const ClauseHeader = ({
   };
 
   return (
-    <div className="flex items-center gap-2">
-      {editingTitle && canEdit ? (
-        <InlineEdit
-          inputAriaLabel={t("common.name")}
-          className="min-w-0 flex-1 text-lg font-semibold"
-          maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-          onCancel={() => setEditingTitle(false)}
-          onChange={setTitleDraft}
-          onCommit={() => {
-            detached(saveTitle(), "clause-detail.save-title");
-          }}
-          value={titleDraft}
-        />
-      ) : (
-        <ClauseTitleText
-          canEdit={canEdit}
-          onEdit={() => {
-            setTitleDraft(title);
-            setEditingTitle(true);
-          }}
-          title={title}
-        />
-      )}
-
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 basis-full sm:flex-1">
+        {editingTitle && canEdit ? (
+          <InlineEdit
+            inputAriaLabel={t("common.name")}
+            className="min-w-0 flex-1 text-lg font-semibold"
+            maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+            onCancel={() => setEditingTitle(false)}
+            onChange={setTitleDraft}
+            onCommit={() => {
+              detached(saveTitle(), "clause-detail.save-title");
+            }}
+            value={titleDraft}
+          />
+        ) : (
+          <ClauseTitleText
+            canEdit={canEdit}
+            onEdit={() => {
+              setTitleDraft(title);
+              setEditingTitle(true);
+            }}
+            title={title}
+          />
+        )}
+      </div>
       {canEdit && (
         <Select
           disabled={!canEdit}
@@ -949,7 +995,7 @@ const ClauseHeader = ({
         >
           <SelectTrigger
             aria-label={t("common.category")}
-            className="h-8 w-40 text-sm"
+            className="h-8 w-40 min-w-32 flex-1 text-sm sm:flex-none"
           >
             <SelectValue placeholder={t("common.uncategorized")} />
           </SelectTrigger>

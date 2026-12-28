@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Non proposée dans les conversations. Elle nécessite un outil qui n'y est pas disponible : {tools}",
     "toolDescriptions": {
-      "anonymize": "Masque les noms de clients, les numéros de compte et les adresses avant tout envoi à un fournisseur d’IA, puis les rétablit pour vous.",
+      "anonymize": "Remplace les noms, les numéros de compte et les adresses avant tout envoi à un fournisseur d’IA, puis les rétablit dans la réponse. Vérifiez votre texte avant de l’envoyer : la précision n’est pas de 100 %.",
       "ares": "Recherche une entreprise tchèque par nom ou numéro (IČO) dans le registre officiel.",
       "boe": "Trouve dans le journal officiel espagnol les lois en vigueur, les éditions quotidiennes et les annonces relatives aux sociétés.",
       "brreg": "Recherche une entreprise norvégienne par nom ou numéro (organisasjonsnummer) dans le registre officiel.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Résumez les principales obligations de ce contrat",
         "steps": {
           "anonymize": {
-            "body": "Masque les données personnelles avant l’envoi, puis les réaffiche dans la réponse.",
+            "body": "Remplace les données personnelles avant l’envoi, puis les rétablit dans la réponse. Vérifiez d’abord votre texte : la précision n’est pas de 100 %.",
             "title": "Envoyer en mode anonymisé",
             "when": "Activez-le quand le texte contient des données personnelles et que la question ne dépend pas de l'identité des parties. Laissez-le désactivé quand l'identité est précisément l'objet, par exemple un contrôle de conflits d'intérêts : les marqueurs retirent exactement ce sur quoi vous interrogez."
           },

@@ -20,10 +20,12 @@ import type {
 } from "@stll/anonymize-chat";
 import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { createTurns } from "@stll/concurrency/turns";
+import type { RunInTurn } from "@stll/concurrency/turns";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { isUuid } from "@stll/uuid-codec";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import {
   refuseAnonymizedCrossing,
   TOOL_REQUIRES_ANONYMIZATION_CODE,
@@ -70,12 +72,40 @@ import {
   mappedValuesReplacer,
   replaceExactValues,
 } from "@/api/lib/chat/exact-values";
+import {
+  PLACEHOLDER_LABEL_LENGTH_MAX,
+  storedOriginalOf,
+  storeThreadPlaceholders,
+} from "@/api/lib/chat/thread-placeholders";
+import type { ThreadPlaceholder } from "@/api/lib/chat/thread-placeholders";
 import { parseDataUrl, toDataUrl } from "@/api/lib/data-url";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 import { isRecord } from "@/api/lib/type-guards";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
 import { protectValuesForAnonymization } from "@/api/mcp/field-markers";
+
+/**
+ * How long the names of a boundary are kept: for its one request, or for as
+ * long as the thread lives. A thread stores each before the text that shows it
+ * leaves.
+ */
+type PlaceholderKeeping =
+  | { type: "request" }
+  | {
+      type: "thread";
+      safeDb: SafeDb;
+      /** The values the thread has, stored or listed, under any label and as
+       *  the thread stores them. */
+      held: Set<string>;
+      threadId: SafeId<"chatThread">;
+      /** Names the values of one batch at a time. */
+      inTurn: RunInTurn;
+      /** Placeholder → original of those not stored yet. */
+      unstored: Map<string, string>;
+    };
 
 export type ChatThirdPartyBoundary =
   | { type: "raw" }
@@ -92,6 +122,7 @@ export type ChatThirdPartyBoundary =
        * shape.
        */
       excludedCanonicals: Promise<string[]>;
+      keeping: PlaceholderKeeping;
       organizationId: SafeId<"organization">;
       /**
        * Shared pipeline context for every anonymization call on
@@ -109,7 +140,8 @@ export type ChatThirdPartyBoundary =
       literalPlaceholderAliases: Map<string, string>;
       /** Prior requests' identities; only current provider input is restorable. */
       historicalRedactionMap: Map<string, string>;
-      /** Indexed placeholder tokens present literally in provider-bound source text. */
+      /** Indexed placeholders present literally in provider-bound source text,
+       *  and those written there without their brackets, without them. */
       sourcePlaceholders: Set<string>;
       /**
        * Cumulative placeholder → original map across every
@@ -123,16 +155,34 @@ export type ChatThirdPartyBoundary =
       type: "anonymized";
     };
 
-/**
- * The restorations stored on `messages`, oldest first: the placeholders
- * earlier requests sent for the history a request reads.
- */
-export const storedRestorationsOf = (
+/** One entry of a message's list of placeholders; nulls where it is no pair. */
+type ListedPlaceholder = {
+  original: string | null;
+  placeholder: string | null;
+};
+
+const UNREADABLE: ListedPlaceholder = { original: null, placeholder: null };
+
+/** The placeholders `messages` list, oldest first: those earlier requests sent
+ *  for the history a request reads. */
+export const listedPlaceholdersOf = (
   messages: readonly Parameters<typeof chatMessageFromPersisted>[0][],
-): ChatAnonRestoration[] =>
-  messages.flatMap(({ content }) =>
-    arrayOrEmpty(content.metadata?.anonRestorations?.pairs),
-  );
+): ListedPlaceholder[] =>
+  messages.flatMap(({ content }) => {
+    const pairs: unknown = content.metadata?.anonRestorations?.pairs;
+    if (pairs === undefined) {
+      return [];
+    }
+    return Array.isArray(pairs)
+      ? pairs.map((pair: unknown) =>
+          isRecord(pair) &&
+          typeof pair["original"] === "string" &&
+          typeof pair["placeholder"] === "string"
+            ? { original: pair["original"], placeholder: pair["placeholder"] }
+            : UNREADABLE,
+        )
+      : [UNREADABLE];
+  });
 
 /** The next number under `label` that is not taken, which `offsets` then
  *  counts from. */
@@ -165,7 +215,8 @@ const nextFreePlaceholder = (
  * original an index none of them used, so one placeholder spelling never
  * names two values across that history (or in a message a continuation
  * finishes). Where stored turns already disagree, the earliest value keeps the
- * placeholder and each other one gets the next number nothing has.
+ * placeholder and each other one gets the next number nothing has; so does a
+ * value under a placeholder without a number.
  */
 const threadPlaceholderMaps = (
   restorations: readonly ChatAnonRestoration[],
@@ -176,12 +227,14 @@ const threadPlaceholderMaps = (
   for (const restoration of restorations) {
     const { original, placeholder } = restoration;
     const parsed = parseIndexedPlaceholder(placeholder);
-    if (parsed !== null) {
-      placeholderOffsets.set(
-        parsed.label,
-        Math.max(placeholderOffsets.get(parsed.label) ?? 0, parsed.index),
-      );
+    if (parsed === null) {
+      displaced.push(restoration);
+      continue;
     }
+    placeholderOffsets.set(
+      parsed.label,
+      Math.max(placeholderOffsets.get(parsed.label) ?? 0, parsed.index),
+    );
     const named = historicalRedactionMap.get(placeholder);
     if (named === undefined) {
       historicalRedactionMap.set(placeholder, original);
@@ -201,13 +254,62 @@ const threadPlaceholderMaps = (
     });
     historicalRedactionMap.set(next, original);
   }
-  return { historicalRedactionMap, placeholderOffsets };
+  return { historicalRedactionMap, originals, placeholderOffsets };
+};
+
+/** Where a new boundary keeps its names: nowhere, or with the thread, which
+ *  has the `stored` ones. */
+export type PlaceholderStore =
+  | { type: "none" }
+  | {
+      type: "thread";
+      safeDb: SafeDb;
+      stored: readonly ThreadPlaceholder[];
+      threadId: SafeId<"chatThread">;
+    };
+
+const placeholderNameOf = ({
+  label,
+  number,
+}: Pick<ThreadPlaceholder, "label" | "number">): string =>
+  `[${label}_${String(number)}]`;
+
+/** The maps of a boundary: what its thread stored first, which keeps its
+ *  names, then what the history adds, which is still to be stored. */
+const startingPlaceholdersOf = (
+  store: PlaceholderStore,
+  threadRestorations: readonly ChatAnonRestoration[],
+) => {
+  const stored = store.type === "thread" ? store.stored : [];
+  const { originals, ...maps } = threadPlaceholderMaps([
+    ...stored.map((row) => ({
+      original: row.original,
+      placeholder: placeholderNameOf(row),
+    })),
+    ...threadRestorations,
+  ]);
+  if (store.type === "none") {
+    return { ...maps, keeping: { type: "request" } as const };
+  }
+  const unstored = new Map(
+    maps.historicalRedactionMap.entries().drop(stored.length),
+  );
+  const keeping: PlaceholderKeeping = {
+    type: "thread",
+    safeDb: store.safeDb,
+    held: originals,
+    threadId: store.threadId,
+    inTurn: createTurns(),
+    unstored,
+  };
+  return { ...maps, keeping };
 };
 
 export const createChatThirdPartyBoundary = ({
   anonymizeFields,
   anonymizationScopeId,
   organizationId,
+  placeholderStore,
   scopedDb,
   sendMode,
   threadRestorations,
@@ -216,10 +318,11 @@ export const createChatThirdPartyBoundary = ({
   anonymizeFields?: typeof anonymizeTextFields | undefined;
   anonymizationScopeId: string;
   organizationId: SafeId<"organization">;
+  placeholderStore: PlaceholderStore;
   scopedDb: ScopedDb;
   sendMode: ChatSendMode;
   /** The restorations the history this request reads holds, oldest first
-   *  (`storedRestorationsOf`). */
+   *  (`listedPlaceholdersOf`). */
   threadRestorations: readonly ChatAnonRestoration[];
   /**
    * When the chat is workspace-scoped, the validated workspace
@@ -254,7 +357,7 @@ export const createChatThirdPartyBoundary = ({
             }),
         organizationId,
         pipelineContext: createPipelineContext(),
-        ...threadPlaceholderMaps(threadRestorations),
+        ...startingPlaceholdersOf(placeholderStore, threadRestorations),
         redactionMap: new Map<string, string>(),
         literalPlaceholderAliases: new Map<string, string>(),
         sourcePlaceholders: new Set<string>(),
@@ -267,21 +370,30 @@ type AnonymizedTextFieldsResult = {
   redactionMap: Map<string, string>;
 };
 
-const INDEXED_PLACEHOLDER = /^\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>\d+)\]$/u;
-const INDEXED_PLACEHOLDER_OCCURRENCE =
-  /\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>\d+)\]/gu;
+const INDEXED_PLACEHOLDER =
+  /^\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>[1-9]\d*)\]$/u;
+/** An indexed placeholder in a text, or its name as a word of its own, which
+ *  Markdown writes with escaped underscores. */
+const PLACEHOLDER_OR_NAME =
+  /\[[A-Z][A-Z0-9_]*_\d+\]|(?<!\w)[A-Z](?:[A-Z0-9_]|\\_)*\\?_\d+(?!\w)/gu;
 
+/** The label and number of `placeholder`; none where a thread could not store
+ *  the label. */
 const parseIndexedPlaceholder = (
   placeholder: string,
 ): { label: string; index: number } | null => {
   const match = INDEXED_PLACEHOLDER.exec(placeholder);
   const label = match?.groups?.["label"];
   const indexText = match?.groups?.["index"];
-  if (label === undefined || indexText === undefined) {
+  if (
+    label === undefined ||
+    indexText === undefined ||
+    label.length > PLACEHOLDER_LABEL_LENGTH_MAX
+  ) {
     return null;
   }
   const index = Number.parseInt(indexText, 10);
-  return Number.isSafeInteger(index) && index > 0 ? { label, index } : null;
+  return Number.isSafeInteger(index) ? { label, index } : null;
 };
 
 type ExistingPlaceholder = { original: string; placeholder: string };
@@ -384,8 +496,8 @@ const reserveSourcePlaceholders = (
   fields: string[],
 ) => {
   for (const field of fields) {
-    for (const match of field.matchAll(INDEXED_PLACEHOLDER_OCCURRENCE)) {
-      boundary.sourcePlaceholders.add(match[0]);
+    for (const [written] of field.matchAll(PLACEHOLDER_OR_NAME)) {
+      boundary.sourcePlaceholders.add(written.replaceAll("\\", ""));
     }
   }
 };
@@ -417,7 +529,7 @@ const encodeLateLiteralPlaceholders = (
     let index = boundary.literalPlaceholderAliases.size + 1;
     let alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
     while (
-      text.includes(alias) ||
+      bracketed.has(alias) ||
       boundary.redactionMap.has(alias) ||
       boundary.literalPlaceholderAliases.has(alias) ||
       boundary.sourcePlaceholders.has(alias)
@@ -546,7 +658,7 @@ const protectBoundaryPlaceholders = (
   });
 
 /** The next number under `label` that names nothing yet: no value of this
- *  thread or batch, and no text of its sources. */
+ *  thread or batch, and no text of its sources, with brackets or without. */
 const allocatePlaceholder = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   { batch, label }: { batch: ReadonlyMap<string, unknown>; label: string },
@@ -554,6 +666,7 @@ const allocatePlaceholder = (
   nextFreePlaceholder(boundary.placeholderOffsets, {
     isTaken: (placeholder) =>
       boundary.sourcePlaceholders.has(placeholder) ||
+      boundary.sourcePlaceholders.has(placeholder.slice(1, -1)) ||
       boundary.redactionMap.has(placeholder) ||
       boundary.historicalRedactionMap.has(placeholder) ||
       batch.has(placeholder),
@@ -568,13 +681,8 @@ const rewriteBoundaryPlaceholders = (
   const redactionMap = new Map<string, string>();
 
   for (const [placeholder, original] of result.redactionMap) {
-    const parsed = parseIndexedPlaceholder(placeholder);
-    if (parsed === null) {
-      redactionMap.set(placeholder, original);
-      continue;
-    }
-
-    const existing = findExistingPlaceholder(boundary, parsed.label, original);
+    const label = parseIndexedPlaceholder(placeholder)?.label ?? PERSON_LABEL;
+    const existing = findExistingPlaceholder(boundary, label, original);
     if (existing !== null) {
       replacements.set(placeholder, existing.placeholder);
       redactionMap.set(existing.placeholder, existing.original);
@@ -583,7 +691,7 @@ const rewriteBoundaryPlaceholders = (
 
     const nextPlaceholder = allocatePlaceholder(boundary, {
       batch: redactionMap,
-      label: parsed.label,
+      label,
     });
     replacements.set(placeholder, nextPlaceholder);
     redactionMap.set(nextPlaceholder, original);
@@ -596,18 +704,98 @@ const rewriteBoundaryPlaceholders = (
   };
 };
 
-const mergeRedactionMap = (
-  target: Map<string, string>,
-  source: Map<string, string> | undefined,
+/** Adds what this request sends to what it can restore. The one place that
+ *  does, so no name leaves that the thread does not come to store. */
+const addRedactions = (
+  {
+    historicalRedactionMap,
+    keeping,
+    redactionMap,
+  }: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  added: Iterable<readonly [placeholder: string, original: string]>,
 ) => {
-  if (!source) {
-    return;
-  }
-  for (const [placeholder, original] of source) {
-    if (!target.has(placeholder)) {
-      target.set(placeholder, original);
+  for (const [placeholder, original] of added) {
+    if (redactionMap.has(placeholder)) {
+      continue;
+    }
+    redactionMap.set(placeholder, original);
+    if (keeping.type === "thread" && !historicalRedactionMap.has(placeholder)) {
+      keeping.unstored.set(placeholder, original);
     }
   }
+};
+
+/**
+ * Takes over what other requests of the thread stored since. A value that lost
+ * its number to theirs is sent under the one they gave it, or under the next
+ * free one. Only names that no text shows yet are taken back, and the maps are
+ * new ones, since what is read into them counts on them to grow only.
+ */
+const adoptThreadPlaceholders = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  keeping: Extract<PlaceholderKeeping, { type: "thread" }>,
+  thread: readonly ThreadPlaceholder[],
+) => {
+  const stored = new Map(
+    thread.map((row) => [placeholderNameOf(row), row.original] as const),
+  );
+  const named = new Set(
+    thread.map(({ label, original }) => `${label}:${original}`),
+  );
+  const isNamed = (label: string, original: string) =>
+    named.has(`${label}:${storedOriginalOf(original)}`);
+  const displaced = [...keeping.unstored].flatMap(([placeholder, original]) => {
+    const kept = stored.get(placeholder);
+    const label = parseIndexedPlaceholder(placeholder)?.label ?? PERSON_LABEL;
+    const isLost =
+      kept === undefined
+        ? isNamed(label, original)
+        : kept !== storedOriginalOf(original);
+    return isLost ? [{ label, original, placeholder }] : [];
+  });
+  const lost = new Set(displaced.map(({ placeholder }) => placeholder));
+  boundary.redactionMap = new Map(
+    boundary.redactionMap.entries().filter(([name]) => !lost.has(name)),
+  );
+  const historical = new Map([
+    ...stored,
+    ...boundary.historicalRedactionMap
+      .entries()
+      .filter(([name]) => !lost.has(name)),
+  ]);
+  boundary.historicalRedactionMap = historical;
+  for (const { original } of thread) {
+    keeping.held.add(original);
+  }
+  keeping.unstored = new Map(
+    keeping.unstored
+      .entries()
+      .filter(([name]) => !stored.has(name) && !lost.has(name)),
+  );
+  // Counted again from the names that are left. A number the thread skipped
+  // could go to a value it has, which another request then finds free.
+  boundary.placeholderOffsets.clear();
+  for (const name of historical.keys()) {
+    const parsed = parseIndexedPlaceholder(name);
+    if (parsed !== null) {
+      boundary.placeholderOffsets.set(
+        parsed.label,
+        Math.max(
+          boundary.placeholderOffsets.get(parsed.label) ?? 0,
+          parsed.index,
+        ),
+      );
+    }
+  }
+  for (const { label, original } of displaced) {
+    if (isNamed(label, original)) {
+      continue;
+    }
+    const next = allocatePlaceholder(boundary, { batch: historical, label });
+    historical.set(next, original);
+    keeping.unstored.set(next, original);
+  }
+  return { renamed: displaced.length > 0 };
 };
 
 type RestorationMode = "lenient" | "strict";
@@ -626,13 +814,13 @@ type PlaceholderReplacer = {
   lookup: ReadonlyMap<string, RestorableToken>;
 };
 
-const PLACEHOLDER_INNER_RE = /^[A-Z][A-Z0-9_]*$/u;
 const WORD_UNIT = /^\w$/u;
 
 /**
  * Reads the text a placeholder is restored as, with the pair that lists it.
  * The replacer writes `original` and an answer stores the pair, so the text
- * written and the text listed are the same one.
+ * written and the text listed are the same one. The literal aliases are read
+ * when the reader is made: one made later knows those added since.
  */
 export const boundaryRestorationReader = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
@@ -656,12 +844,11 @@ const buildPlaceholderReplacer = (
     if (!lookup.has(placeholder)) {
       lookup.set(placeholder, token);
     }
+    if (mode === "strict" || !INDEXED_PLACEHOLDER.test(placeholder)) {
+      return;
+    }
     const inner = placeholder.slice(1, -1);
-    if (
-      mode === "lenient" &&
-      PLACEHOLDER_INNER_RE.test(inner) &&
-      !lookup.has(inner)
-    ) {
+    if (!lookup.has(inner)) {
       lookup.set(inner, token);
       bare.add(inner);
     }
@@ -868,12 +1055,12 @@ const withRestoredKeys = (
     clashes = false;
     const holders = new Map<string, number>();
     for (const [index, [key]] of entries.entries()) {
-      if (names[index] === key) {
+      if (names.at(index) === key) {
         holders.set(key, index);
       }
     }
     for (const [index, [key]] of entries.entries()) {
-      const name = names[index] ?? key;
+      const name = names.at(index) ?? key;
       const holder = holders.get(name) ?? index;
       holders.set(name, holder);
       if (holder !== index) {
@@ -883,7 +1070,7 @@ const withRestoredKeys = (
     }
   }
   return Object.fromEntries(
-    entries.map(([key, value], index) => [names[index] ?? key, value]),
+    entries.map(([key, value], index) => [names.at(index) ?? key, value]),
   );
 };
 
@@ -914,10 +1101,11 @@ type BoundaryRefusal = AnonymizationRefusalError;
 /**
  * Nothing reaches the provider when anonymization did not complete: the
  * anonymizer failed (`pipeline_error`), or the field structure it was given
- * did not survive it (`field_boundary`).
+ * did not survive it (`field_boundary`), or the thread did not store the names
+ * it gave (`placeholder_store`).
  */
 const anonymizationFailure = (
-  reason: "field_boundary" | "pipeline_error",
+  reason: "field_boundary" | "pipeline_error" | "placeholder_store",
   cause: unknown,
 ): BoundaryRefusal =>
   refuseAnonymizedCrossing({
@@ -928,6 +1116,109 @@ const anonymizationFailure = (
     site: "text_batch",
     status: 500,
   });
+
+/** A thread that has as many values as it can keep takes no new one. */
+export const threadPlaceholderLimitRefusal = (): BoundaryRefusal =>
+  refuseAnonymizedCrossing({
+    message:
+      "This chat has reached the limit of names and details it can keep anonymous.",
+    code: CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached,
+    reason: "value_limit",
+    site: "text_batch",
+    status: 422,
+  });
+
+const UNREADABLE_PLACEHOLDERS_SINK = failureSink({
+  event: "chat.anonymization_unreadable_placeholders",
+  expected: [],
+});
+
+/** A thread whose list of placeholders does not read cannot say which it has
+ *  given. */
+export const unreadablePlaceholdersRefusal = (): BoundaryRefusal => {
+  const refusal = anonymizationFailure(
+    "placeholder_store",
+    "A message lists placeholders that do not read",
+  );
+  observeFailure(refusal, { sink: UNREADABLE_PLACEHOLDERS_SINK });
+  return refusal;
+};
+
+/** How often one batch names its values again because other requests of the
+ *  thread took the numbers first. */
+const NAMING_ATTEMPTS_MAX = 5;
+
+/**
+ * Writes a batch and stores the names it gives, before anything it wrote is
+ * handed on: a text shows only what the thread stored. `write` runs again
+ * after a number was lost, and then finds each value under the name it has.
+ */
+const writeAndKeep = async (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  keeping: Extract<PlaceholderKeeping, { type: "thread" }>,
+  write: () => Result<void, BoundaryRefusal>,
+): Promise<Result<void, BoundaryRefusal>> => {
+  for (let attempt = 0; attempt < NAMING_ATTEMPTS_MAX; attempt += 1) {
+    const written = write();
+    if (Result.isError(written) || keeping.unstored.size === 0) {
+      return written;
+    }
+    const kept = await storeThreadPlaceholders({
+      addsValues: keeping.unstored
+        .values()
+        .some((original) => !keeping.held.has(storedOriginalOf(original))),
+      placeholders: [...keeping.unstored].map(([placeholder, original]) => {
+        const { index, label } =
+          parseIndexedPlaceholder(placeholder) ??
+          panic("A placeholder to store has no number");
+        return { label, number: index, original };
+      }),
+      safeDb: keeping.safeDb,
+      threadId: keeping.threadId,
+    });
+    if (Result.isError(kept)) {
+      return Result.err(anonymizationFailure("placeholder_store", kept.error));
+    }
+    if (kept.value.type === "stored") {
+      for (const original of keeping.unstored.values()) {
+        keeping.held.add(storedOriginalOf(original));
+      }
+      keeping.unstored.clear();
+      return written;
+    }
+    if (kept.value.type === "limit") {
+      return Result.err(threadPlaceholderLimitRefusal());
+    }
+    const { thread } = kept.value;
+    if (thread.type === "overflow") {
+      return Result.err(threadPlaceholderLimitRefusal());
+    }
+    const { renamed } = adoptThreadPlaceholders(boundary, keeping, thread.rows);
+    if (!renamed && keeping.unstored.size === 0) {
+      return written;
+    }
+  }
+  return Result.err(
+    anonymizationFailure(
+      "placeholder_store",
+      "Other requests of the thread took every number this one tried",
+    ),
+  );
+};
+
+/** One batch at a time: the next names its values once this one's are kept. */
+const inPlaceholderTurn = async (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  write: () => Result<void, BoundaryRefusal>,
+): Promise<Result<void, BoundaryRefusal>> => {
+  const { keeping } = boundary;
+  if (keeping.type === "request") {
+    return write();
+  }
+  return await keeping.inTurn(
+    async () => await writeAndKeep(boundary, keeping, write),
+  );
+};
 
 type TextReplacement =
   | {
@@ -949,15 +1240,22 @@ type TextReplacement =
     };
 
 /** A replacement only puts a text in its place. What is read from a whole
- *  value (its JSON) is read by its finish step, which runs once, after every
- *  replacement of the batch. */
+ *  value (its JSON) is read by its finish step, which runs after every
+ *  replacement of the batch. A batch whose names changed runs its steps
+ *  again, so each writes the whole of what it writes. */
 type BatchStep = TextReplacement | { type: "finish"; finish: () => void };
+
+type DetectedFields = {
+  /** The fields with the boundary's names for what was found in them. The
+   *  caller adds the returned `redactionMap` once it accepts the fields. */
+  name: () => Result<AnonymizedTextFieldsResult, BoundaryRefusal>;
+};
 
 /**
  * Anonymize already-encoded fields in one call with the boundary's issued
- * placeholders protected, then renumber and restore them. The caller merges
- * the returned `redactionMap` once it accepts the fields. Any failure, a
- * damaged field structure included, is a refusal: nothing is forwarded.
+ * placeholders protected; naming them renumbers and restores them. Any
+ * failure, a damaged field structure included, is a refusal: nothing is
+ * forwarded.
  */
 const anonymizeBoundaryFields = async ({
   boundary,
@@ -967,7 +1265,7 @@ const anonymizeBoundaryFields = async ({
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   encodedFields: string[];
   sourceFields: string[];
-}): Promise<Result<AnonymizedTextFieldsResult, BoundaryRefusal>> => {
+}): Promise<Result<DetectedFields, BoundaryRefusal>> => {
   const anonymizeFields = boundary.anonymizeFields ?? anonymizeTextFields;
   const protectedInput = protectBoundaryPlaceholders(boundary, encodedFields);
   if (Result.isError(protectedInput)) {
@@ -1003,15 +1301,16 @@ const anonymizeBoundaryFields = async ({
     );
   }
 
-  const rewritten = rewriteBoundaryPlaceholders(
-    boundary,
-    anonymized.value.value,
-  );
-  const restored = protectedInput.value.restore(rewritten.fields);
-  if (Result.isError(restored)) {
-    return Result.err(anonymizationFailure("field_boundary", restored.error));
-  }
-  return Result.ok({ ...rewritten, fields: restored.value });
+  const detected = anonymized.value.value;
+  return Result.ok({
+    name: () => {
+      const rewritten = rewriteBoundaryPlaceholders(boundary, detected);
+      const restored = protectedInput.value.restore(rewritten.fields);
+      return Result.isError(restored)
+        ? Result.err(anonymizationFailure("field_boundary", restored.error))
+        : Result.ok({ ...rewritten, fields: restored.value });
+    },
+  });
 };
 
 export const prepareTextForThirdParty = async ({
@@ -1054,7 +1353,7 @@ type EarlierMapping = { personOrder: number | undefined } & (
 /** The label the detector gives people's names. */
 const PERSON_LABEL = "PERSON";
 
-const PLACEHOLDER_TOKEN_SPLIT = /(\[[A-Z][A-Z0-9_]*\])/u;
+const PLACEHOLDER_TOKEN_SPLIT = /(\[[A-Z][A-Z0-9_]*_[1-9]\d*\])/u;
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 /**
@@ -1353,28 +1652,38 @@ const prepareTextBatchForThirdParty = async ({
   steps,
   ...options
 }: TextBatchOptions): Promise<Result<void, BoundaryRefusal>> => {
-  const replaced = await applyReplacements({
+  const read = await readReplacements({
     ...options,
     replacements: steps.filter((step) => step.type !== "finish"),
   });
-  if (Result.isError(replaced)) {
-    return replaced;
+  if (Result.isError(read)) {
+    return Result.err(read.error);
   }
-  for (const step of steps) {
-    if (step.type === "finish") {
-      step.finish();
+  return await inPlaceholderTurn(options.boundary, () => {
+    const replaced = read.value.replace();
+    if (Result.isError(replaced)) {
+      return replaced;
     }
-  }
-  return replaced;
+    for (const step of steps) {
+      if (step.type === "finish") {
+        step.finish();
+      }
+    }
+    return replaced;
+  });
 };
 
-const applyReplacements = async ({
+/** Reads the texts of `replacements`; what comes back puts them in their
+ *  places, under the names the boundary has by then. */
+const readReplacements = async ({
   boundary,
   sourceAlreadyEncoded = false,
   replacements,
 }: Omit<TextBatchOptions, "steps"> & {
   replacements: readonly TextReplacement[];
-}): Promise<Result<void, BoundaryRefusal>> => {
+}): Promise<
+  Result<{ replace: () => Result<void, BoundaryRefusal> }, BoundaryRefusal>
+> => {
   const listedIds = await listedIdsOf(boundary);
   if (Result.isError(listedIds)) {
     return Result.err(listedIds.error);
@@ -1386,11 +1695,11 @@ const applyReplacements = async ({
   });
   const isRead = detected.some((field) => field.length > 0);
   if (!isRead && recordIds.length === 0) {
-    return Result.ok(undefined);
+    return Result.ok({ replace: () => Result.ok(undefined) });
   }
 
   reserveSourcePlaceholders(boundary, detected);
-  const anonymized = isRead
+  const read = isRead
     ? await anonymizeBoundaryFields({
         boundary,
         encodedFields: sourceAlreadyEncoded
@@ -1401,14 +1710,34 @@ const applyReplacements = async ({
         sourceFields: detected,
       })
     : Result.ok({
-        entityCount: 0,
-        fields: detected,
-        redactionMap: new Map<string, string>(),
+        name: () =>
+          Result.ok({
+            entityCount: 0,
+            fields: detected,
+            redactionMap: new Map<string, string>(),
+          }),
       });
-  if (Result.isError(anonymized)) {
-    return Result.err(anonymized.error);
-  }
-  const rewritten = anonymized.value;
+  return read.map(({ name }) => ({
+    replace: () =>
+      name().andThen((rewritten) =>
+        replaceTexts({ boundary, indexes, recordIds, replacements, rewritten }),
+      ),
+  }));
+};
+
+type ReplaceTextsOptions = Pick<BatchFields, "indexes" | "recordIds"> & {
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  replacements: readonly TextReplacement[];
+  rewritten: AnonymizedTextFieldsResult;
+};
+
+const replaceTexts = ({
+  boundary,
+  indexes,
+  recordIds,
+  replacements,
+  rewritten,
+}: ReplaceTextsOptions): Result<void, BoundaryRefusal> => {
   const forced = applyEarlierMappings(boundary, {
     batchRedactionMap: rewritten.redactionMap,
     fields: rewritten.fields,
@@ -1436,8 +1765,8 @@ const applyReplacements = async ({
     }
   }
 
-  mergeRedactionMap(boundary.redactionMap, rewritten.redactionMap);
-  mergeRedactionMap(boundary.redactionMap, forced.used);
+  addRedactions(boundary, rewritten.redactionMap);
+  addRedactions(boundary, forced.used);
   for (const [index, replacement] of replacements.entries()) {
     if (replacement.type !== "reject-if-changed") {
       replacement.apply(restoredFieldOf(index));
@@ -2008,7 +2337,7 @@ const ownPlaceholder = ({
     existing?.original !== source || taken.has(existing.placeholder)
       ? allocatePlaceholder(boundary, { batch: taken, label })
       : existing.placeholder;
-  boundary.redactionMap.set(placeholder, source);
+  addRedactions(boundary, [[placeholder, source]]);
   return placeholder;
 };
 
@@ -2078,7 +2407,6 @@ const anonymizeUnknownStrings = ({
   return Result.gen(function* () {
     const output = {};
     const entries: PreparedEntry[] = [];
-    const openKeys = new Set<PreparedEntry>();
 
     for (const [nestedKey, nestedValue] of Object.entries(value)) {
       const property = propertyAt(places, nestedKey);
@@ -2093,25 +2421,17 @@ const anonymizeUnknownStrings = ({
       entries.push(entry);
       preparedEntries?.push(entry);
       if (!property.declared && nestedKey.length > 0) {
-        openKeys.add(entry);
         steps.push({
           type: "replace-key",
           text: entry.key,
           apply: (next) => {
             entry.key = next;
-            openKeys.delete(entry);
-            if (openKeys.size === 0) {
-              writeEntries({ boundary, entries, output });
-            }
           },
         });
       }
       entry.value = yield* anonymizeUnknownStrings({
         setText: (text) => {
           entry.value = text;
-          if (openKeys.size === 0) {
-            setOwnProperty(output, entry.key, text);
-          }
         },
         boundary,
         encodeClaimedPlaceholders,
@@ -2122,7 +2442,12 @@ const anonymizeUnknownStrings = ({
       });
     }
 
-    writeEntries({ boundary, entries, output });
+    steps.push({
+      type: "finish",
+      finish: () => {
+        writeEntries({ boundary, entries, output });
+      },
+    });
     return Result.ok(output);
   });
 };

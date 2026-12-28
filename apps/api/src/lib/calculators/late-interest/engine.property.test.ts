@@ -5,16 +5,16 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
+import {
+  formatMinorUnits,
+  parseMinorUnits,
+} from "@/api/lib/calculators/amounts";
 import type {
   LateInterestAnswer,
   LateInterestRates,
   LateInterestRequest,
 } from "@/api/lib/calculators/late-interest/engine";
-import {
-  calculateLateInterest,
-  formatMinorUnits,
-  parseMinorUnits,
-} from "@/api/lib/calculators/late-interest/engine";
+import { calculateLateInterest } from "@/api/lib/calculators/late-interest/engine";
 import {
   LATE_INTEREST_JURISDICTIONS,
   LATE_INTEREST_RELATIONSHIPS,

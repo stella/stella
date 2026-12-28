@@ -82,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>María José Núñez</person1> puede reclamar a <person2>Íñigo Ibáñez</person2> la deuda más los intereses de demora.",
       "off": "El modo de IA anonimizado está desactivado: la IA recibe el texto tal como lo escribiste, con los datos personales.",
-      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta.",
+      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta. La precisión no es del 100 %.",
       "prompt": "Redacta una respuesta a <person1>María José Núñez</person1> (DNI <nationalId>48291736Q</nationalId>, <address>Calle Mayor 14, Sevilla</address>) sobre la deuda de <person2>Íñigo Ibáñez</person2>.",
       "steps": {
         "answered": "La IA responde",
@@ -913,6 +913,7 @@
     "sendErrorAgentRunsDisabled": "Las ejecuciones del agente no están disponibles aquí. Contacta con el administrador del espacio de trabajo.",
     "sendErrorAnonymizationBlocked": "stella no pudo anonimizar un archivo adjunto, así que no se envió nada. Quita el archivo o envía este mensaje sin anonimización.",
     "sendErrorAnonymizationFailed": "stella no pudo anonimizar este mensaje, así que no se envió nada. Inténtelo de nuevo en un momento.",
+    "sendErrorAnonymizationLimit": "Este chat ya no puede anonimizar más nombres ni datos. Continúe en un chat nuevo.",
     "sendErrorAnonymizedToolMedia": "Este chat contiene una imagen o un archivo de una herramienta que stella no puede anonimizar, así que no se envió nada. Inicie un chat nuevo o envíe este mensaje sin anonimización.",
     "sendErrorAttachmentNoText": "Un archivo adjunto no tiene texto que stella pueda leer. Quítalo o adjunta otro archivo.",
     "sendErrorAttachmentUnreadable": "No se pudo leer un archivo adjunto. Es posible que el archivo se haya movido o modificado después de adjuntarlo. Quita el archivo, vuelve a adjuntarlo y luego envía el mensaje.",

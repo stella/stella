@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Niedostępna w czacie. Wymaga narzędzia, które nie jest tam dostępne: {tools}",
     "toolDescriptions": {
-      "anonymize": "Ukrywa nazwiska klientów, numery rachunków i adresy, zanim cokolwiek trafi do dostawcy AI, a w odpowiedzi przywraca je dla Ciebie.",
+      "anonymize": "Zastępuje imiona i nazwiska, nazwy, numery rachunków i adresy, zanim cokolwiek trafi do dostawcy AI, a w odpowiedzi je przywraca. Sprawdź tekst przed wysłaniem: dokładność nie wynosi 100%.",
       "ares": "Wyszukaj czeską firmę po nazwie lub numerze (IČO) w państwowym rejestrze.",
       "boe": "Znajdź w hiszpańskim dzienniku urzędowym obowiązujące przepisy, codzienne wydania i ogłoszenia o spółkach.",
       "brreg": "Wyszukaj norweską firmę po nazwie lub numerze (organisasjonsnummer) w państwowym rejestrze.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Podsumuj najważniejsze obowiązki wynikające z tej umowy",
         "steps": {
           "anonymize": {
-            "body": "Ukrywa dane osobowe przed wysłaniem, a następnie przywraca je w odpowiedzi.",
+            "body": "Zastępuje dane osobowe przed wysłaniem, a następnie przywraca je w odpowiedzi. Najpierw sprawdź tekst: dokładność nie wynosi 100%.",
             "title": "Wyślij anonimowo",
             "when": "Włącz, gdy tekst zawiera dane osobowe, a pytanie nie zależy od tego, kim są strony. Zostaw wyłączone, gdy chodzi właśnie o tożsamość, na przykład przy badaniu konfliktu interesów: symbole zastępcze zabierają dokładnie to, o co pytasz."
           },

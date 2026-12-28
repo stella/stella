@@ -336,3 +336,257 @@ test("an emptied comment offers Delete instead of Save", async () => {
   expect(requests.at(0)).toMatchObject({ method: "DELETE", path: ownPath });
   await waitFor(() => expect(screen.queryByText(own.body) === null).toBe(true));
 });
+
+test("a comment stays open for a choice again after a third edit", async () => {
+  mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "Local text" } });
+  const refuse = (body: string, updatedAt: string) => {
+    answers.push(
+      Response.json(
+        { code: "version_conflict", message: "changed" },
+        { status: 409 },
+      ),
+      page([{ ...own, body, updatedAt }]),
+    );
+  };
+  const second = "2026-09-01T10:05:00.000Z";
+  refuse("Saved elsewhere", second);
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  await screen.findByText("Saved elsewhere");
+  expect(editor()).toHaveProperty("value", "Local text");
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  expect(requests).toHaveLength(2);
+  refuse("Third text", "2026-09-01T10:06:00.000Z");
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.keepMyText }),
+  );
+  await screen.findByText("Third text");
+  expect(requests.at(2)).toMatchObject({
+    method: "PATCH",
+    body: { body: "Local text", expectedUpdatedAt: second },
+  });
+  expect(editor()).toHaveProperty("value", "Local text");
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.takeTheirs }),
+  );
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getByText("Third text")).toBeTruthy();
+  expect(requests).toHaveLength(4);
+});
+
+test("Escape cannot discard a comment while the choice is open", async () => {
+  mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "Local text" } });
+  answers.push(
+    Response.json(
+      { code: "version_conflict", message: "Changed" },
+      { status: 409 },
+    ),
+    page([
+      {
+        ...own,
+        body: "Saved elsewhere",
+        updatedAt: "2026-09-01T10:05:00.000Z",
+      },
+    ]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  await screen.findByText("Saved elsewhere");
+  fireEvent.keyDown(editor(), { key: "Escape" });
+  expect(editor()).toHaveProperty("value", "Local text");
+  expect(
+    screen.getByRole("button", { name: messages.clauses.keepMyText }),
+  ).toBeTruthy();
+  expect(requests).toHaveLength(2);
+});
+
+test.each([
+  ["private", "private"],
+  ["shared", "private"],
+  ["shared", "shared"],
+  ["private", "shared"],
+] as const)(
+  "Keep changes only the body for a %s draft on a %s comment",
+  async (before, after) => {
+    mount([{ ...own, visibility: before }]);
+    fireEvent.click(screen.getByRole("button", { name: EDIT }));
+    fireEvent.change(editor(), { target: { value: "My text" } });
+    const remote = {
+      ...own,
+      body: "Changed elsewhere",
+      visibility: after,
+      updatedAt: "2026-09-01T10:05:00.000Z",
+    };
+    answers.push(
+      Response.json(
+        { code: "version_conflict", message: "Changed" },
+        { status: 409 },
+      ),
+      page([remote]),
+    );
+    fireEvent.keyDown(editor(), { key: "Enter" });
+    await screen.findByText("Changed elsewhere");
+    const share = before === "private" && after === "shared";
+    if (share) {
+      expect(
+        screen.queryByRole("button", { name: messages.clauses.keepMyText }),
+      ).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain(
+        "This comment is now shared with your organization",
+      );
+      const actions = screen.getByRole("alert").querySelectorAll("button");
+      expect([...actions].map((button) => button.textContent)).toEqual([
+        messages.clauses.takeTheirs,
+        messages.clauses.keepAndShare,
+        messages.clauses.savePrivateComment,
+      ]);
+      const shareButton = screen.getByRole("button", {
+        name: messages.clauses.keepAndShare,
+      });
+      expect(shareButton.ownerDocument.activeElement === shareButton).toBe(
+        false,
+      );
+      fireEvent.keyDown(editor(), { key: "Enter" });
+      expect(shareButton.tabIndex).toBe(0);
+      shareButton.focus();
+      for (const key of ["Enter", " "]) {
+        expect(fireEvent.keyDown(shareButton, { key })).toBe(true);
+        fireEvent.keyUp(shareButton, { key });
+      }
+      expect(requests).toHaveLength(2);
+    }
+    if (before === "shared" && after === "private") {
+      expect(screen.getByRole("alert").textContent).toContain(
+        "This comment is now private",
+      );
+    }
+    const keep = screen.getByRole("button", {
+      name: share ? "Keep my text and share it" : messages.clauses.keepMyText,
+    });
+    answers.push(
+      Response.json({ ok: true }),
+      page([{ ...remote, body: "My text" }]),
+    );
+    fireEvent.click(keep);
+    await screen.findByText("My text");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(
+      requests.filter((row) => row.method === "PATCH").map((row) => row.body),
+    ).toEqual([
+      { change: "body", expectedUpdatedAt: own.updatedAt, body: "My text" },
+      { change: "body", expectedUpdatedAt: remote.updatedAt, body: "My text" },
+    ]);
+  },
+);
+test("choosing shared before a conflict still needs an explicit sharing decision", async () => {
+  mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "Private at first" } });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.knowledge.agentSkills.scopePrivate,
+    }),
+  );
+  const remote = {
+    ...own,
+    body: "New",
+    visibility: "shared" as const,
+    updatedAt: "2026-09-01T10:05:00.000Z",
+  };
+  answers.push(
+    Response.json(
+      { code: "version_conflict", message: "Changed" },
+      { status: 409 },
+    ),
+    page([remote]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  await screen.findByText("New");
+  expect(
+    screen.queryByRole("button", { name: messages.clauses.keepMyText }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("button", { name: messages.clauses.keepAndShare }),
+  ).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain(
+    messages.clauses.commentNowOrganization,
+  );
+  expect(requests).toHaveLength(2);
+});
+test("A private copy makes a new comment on the same passage without touching shared text", async () => {
+  mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "My private text" } });
+  const remote = {
+    ...own,
+    visibility: "shared" as const,
+    updatedAt: "2026-09-01T10:05:00.000Z",
+  };
+  answers.push(
+    Response.json(
+      { code: "version_conflict", message: "Changed" },
+      { status: 409 },
+    ),
+    page([remote]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  const keepPrivate = await screen.findByRole("button", {
+    name: "Save as private comment",
+  });
+  const copy = comment({ id: "copy", body: "My private text", mine: true });
+  answers.push(Response.json({ ids: [copy.id] }), page([remote, copy]));
+  fireEvent.click(keepPrivate);
+  await screen.findByText("My private text");
+  expect(requests.map((r) => r.method)).toEqual([
+    "PATCH",
+    "GET",
+    "POST",
+    "GET",
+  ]);
+  expect(requests.at(2)?.body).toMatchObject({
+    kind: "comment",
+    visibility: "private",
+    body: "My private text",
+    spans: [
+      {
+        blockAnchorId: own.blockAnchorId,
+        quote: own.quote,
+        startOffset: 3,
+        endOffset: 24,
+      },
+    ],
+  });
+});
+
+test("an identical revision is settled before a new local visibility edit", async () => {
+  const client = mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "Same words" } });
+  const latest = {
+    ...own,
+    body: "Same words",
+    updatedAt: "2026-09-01T10:05:00.000Z",
+  };
+  answers.push(
+    Response.json(
+      { code: "version_conflict", message: "Changed" },
+      { status: 409 },
+    ),
+    page([latest]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  await waitFor(() => expect(client.getQueryData(queryKey)).toEqual([latest]));
+  const toggle = await screen.findByRole("button", {
+    name: messages.knowledge.agentSkills.scopePrivate,
+  });
+  fireEvent.click(toggle);
+  expect(screen.queryByText(messages.clauses.commentConflictTitle)).toBeNull();
+  expect(
+    screen.getByRole("button", {
+      name: messages.legalReader.annotations.visibilityShared,
+    }),
+  ).toBeTruthy();
+  expect(requests).toHaveLength(2);
+});

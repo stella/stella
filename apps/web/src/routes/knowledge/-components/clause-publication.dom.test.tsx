@@ -763,6 +763,50 @@ describe("clause detail with the real editor", () => {
     expect(save.departures()).toBe(1);
   });
 
+  test("the choice shows the changed paragraphs without the identical opening", async () => {
+    const save = mountDetail();
+    const second = "2026-01-01T00:01:00Z";
+    await save.edit([...A, ...B]);
+    save.setRemote([...A, ...REMOTE], second);
+    await save.rerenderBody([...A, ...REMOTE], second);
+    const alert = save.view.getByRole("alert");
+    expect(alert.textContent).toContain("Another writer");
+    expect(alert.textContent).not.toContain("Initial clause");
+  });
+
+  test("taking a clause asks again before replacing local work with a later revision", async () => {
+    const save = mountDetail();
+    const second = "2026-01-01T00:01:00Z";
+    const third = "2026-01-01T00:02:00Z";
+    await save.edit(B);
+    await save.rerenderBody(REMOTE, second);
+    await save.rerenderBody(C, third);
+    const take = async () =>
+      await save.click(
+        save.view.getByRole("button", {
+          name: englishMessages.clauses.takeTheirs,
+        }),
+      );
+    expect(save.view.getByRole("alert").textContent).toContain(
+      "Another writer",
+    );
+    await take();
+    expect(save.editor().getText()).toBe("Edited clause");
+    expect(save.view.getByRole("alert").textContent).toContain("Later edit");
+    await take();
+    expect(save.editor().getText()).toBe("Later edit");
+    await save.tick();
+    expect(save.requests).toHaveLength(0);
+  });
+
+  test("a blank replacement is distinct from an identical clause", async () => {
+    const save = mountDetail();
+    await save.edit(B);
+    await save.rerenderBody([{ text: "" }], "2026-01-01T00:01:00Z");
+    expect(save.view.getByRole("alert").textContent).toContain(
+      englishMessages.common.empty,
+    );
+  });
   test("Keep my text uses the revision that raised the alert and asks again after a third edit", async () => {
     const save = mountDetail();
     const second = "2026-01-01T00:01:00Z";
@@ -808,7 +852,7 @@ describe("clause detail with the real editor", () => {
     ).toBeNull();
   });
 
-  test.each(["keepMyText", "takeTheirText"])(
+  test.each(["keepMyText", "takeTheirs"])(
     "an external delivery preserves local text until %s",
     async (choice) => {
       const save = mountDetail();
@@ -824,7 +868,7 @@ describe("clause detail with the real editor", () => {
           name: englishMessages.clauses[choice],
         }),
       );
-      if (choice === "takeTheirText") {
+      if (choice === "takeTheirs") {
         expect(save.editor().getText()).toBe("Another writer");
         expect(save.saveButton().getAttribute("aria-disabled")).toBe("true");
         await save.tick();

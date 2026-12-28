@@ -82,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zoë Hartley</person1> può richiedere a <person2>Renée Okafor</person2> l’affitto non pagato, con gli interessi dalla data di scadenza.",
       "off": "La modalità AI anonimizzata è disattivata: l’AI vede il tuo testo così come l’hai scritto, dati personali inclusi.",
-      "on": "La modalità AI anonimizzata è attiva: i dati personali vengono sostituiti da segnaposto prima che l’AI li veda e ripristinati nella risposta.",
+      "on": "La modalità AI anonimizzata è attiva: i dati personali vengono sostituiti da segnaposto prima che l’AI li veda e ripristinati nella risposta. La precisione non è del 100%.",
       "prompt": "Redigi una risposta a <person1>Zoë Hartley</person1> (numero di previdenza sociale <nationalId>QQ 12 34 56 C</nationalId>, <address>14 Elm Row, Leeds</address>) sull’affitto che <person2>Renée Okafor</person2> le deve.",
       "steps": {
         "answered": "L’AI risponde",
@@ -913,6 +913,7 @@
     "sendErrorAgentRunsDisabled": "Le esecuzioni dell’agente non sono disponibili qui. Contatta l’amministratore dello spazio di lavoro.",
     "sendErrorAnonymizationBlocked": "stella non è riuscita ad anonimizzare un allegato, quindi non è stato inviato nulla. Rimuovi il file o invia il messaggio senza anonimizzazione.",
     "sendErrorAnonymizationFailed": "stella non è riuscita ad anonimizzare questo messaggio, quindi non è stato inviato nulla. Riprova tra poco.",
+    "sendErrorAnonymizationLimit": "Questa chat non può anonimizzare altri nomi e dati. Continua in una nuova chat.",
     "sendErrorAnonymizedToolMedia": "Questa chat contiene un’immagine o un file di uno strumento che stella non può anonimizzare, quindi non è stato inviato nulla. Inizia una nuova chat o invia questo messaggio senza anonimizzazione.",
     "sendErrorAttachmentNoText": "Un file allegato non contiene testo leggibile da stella. Rimuovilo o allega un altro file.",
     "sendErrorAttachmentUnreadable": "Non è stato possibile leggere un allegato. Il file potrebbe essere stato spostato o modificato dopo che l’hai allegato. Rimuovi il file, allegalo di nuovo, poi invia.",

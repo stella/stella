@@ -82,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Herr Weiß</person1> kann von <person2>Frau Schäfer</person2> die rückständige Miete samt Verzugszinsen verlangen.",
       "off": "Anonymisierter KI-Modus ist aus: Die KI erhält Ihren Text so, wie Sie ihn geschrieben haben, samt personenbezogener Daten.",
-      "on": "Anonymisierter KI-Modus ist an: Personenbezogene Daten werden vor dem Senden durch Platzhalter ersetzt und in der Antwort wiederhergestellt.",
+      "on": "Anonymisierter KI-Modus ist an: Personenbezogene Daten werden vor dem Senden durch Platzhalter ersetzt und in der Antwort wiederhergestellt. Die Genauigkeit liegt nicht bei 100 %.",
       "prompt": "Entwirf eine Antwort an <person1>Herrn Jürgen Weiß</person1> (Steuer-ID <nationalId>65 438 129 074</nationalId>, <address>Lindenstraße 14, Köln</address>) zu <person2>Monika Schäfers</person2> Mietrückstand.",
       "steps": {
         "answered": "Die KI antwortet",
@@ -913,6 +913,7 @@
     "sendErrorAgentRunsDisabled": "Agent-Läufe sind hier nicht verfügbar. Wenden Sie sich an Ihren Arbeitsbereichs-Admin.",
     "sendErrorAnonymizationBlocked": "stella konnte einen Anhang nicht anonymisieren, daher wurde nichts gesendet. Entfernen Sie die Datei oder senden Sie diese Nachricht ohne Anonymisierung.",
     "sendErrorAnonymizationFailed": "stella konnte diese Nachricht nicht anonymisieren, daher wurde nichts gesendet. Versuchen Sie es in Kürze erneut.",
+    "sendErrorAnonymizationLimit": "Dieser Chat kann keine weiteren Namen und Angaben anonymisieren. Bitte fahren Sie in einem neuen Chat fort.",
     "sendErrorAnonymizedToolMedia": "Dieser Chat enthält ein Bild oder eine Datei aus einem Tool, die stella nicht anonymisieren kann, daher wurde nichts gesendet. Beginnen Sie einen neuen Chat oder senden Sie diese Nachricht ohne Anonymisierung.",
     "sendErrorAttachmentNoText": "Eine angehängte Datei enthält keinen Text, den stella lesen kann. Entfernen Sie sie oder hängen Sie eine andere Datei an.",
     "sendErrorAttachmentUnreadable": "Ein Anhang konnte nicht gelesen werden. Die Datei wurde nach dem Anhängen möglicherweise verschoben oder geändert. Entfernen Sie die Datei, hängen Sie sie erneut an und senden Sie die Nachricht dann.",
