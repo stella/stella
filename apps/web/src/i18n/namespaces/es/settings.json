@@ -1092,6 +1092,8 @@
         "description": "stella clasifica los documentos en estos tipos y los playbooks se aplican a ellos.",
         "empty": "Aún no hay tipos de documento",
         "labelAria": "Nombre del tipo de documento",
+        "orderChanged": "La lista cambió. No se guardó el cambio de posición.",
+        "orderFailed": "No se guardó el cambio de posición.",
         "reorder": "Reordenar tipo de documento",
         "title": "Tipos de documentos"
       },

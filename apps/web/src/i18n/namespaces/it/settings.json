@@ -1092,6 +1092,8 @@
         "description": "stella ordina i documenti in questi tipi e i playbook si applicano a essi.",
         "empty": "Nessun tipo di documento finora",
         "labelAria": "Nome del tipo di documento",
+        "orderChanged": "L’elenco è cambiato. Lo spostamento non è stato salvato.",
+        "orderFailed": "Lo spostamento non è stato salvato.",
         "reorder": "Riordina il tipo di documento",
         "title": "Tipi di documento"
       },

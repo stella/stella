@@ -140,6 +140,7 @@
     },
     "./inline-overflow": "./src/lib/inline-overflow.ts",
     "./inline-rename": "./src/components/inline-rename.tsx",
+    "./reorder-handle": "./src/components/reorder-handle.tsx",
     "./inline-reorder": "./src/lib/inline-reorder.ts",
     "./inline-drop-indicator": "./src/components/inline-drop-indicator.tsx",
     "./input-group": "./src/components/input-group.tsx",
