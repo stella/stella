@@ -332,6 +332,23 @@ describe("a provider stop reason", () => {
     }
   });
 
+  test("that a Chat Completions server never sent ends the turn and stays marked", async () => {
+    for (const [steps, ending] of [
+      [[started, delta], "finished:stop"],
+      [[started, delta, toolCall], "finished:tool_calls"],
+    ] as const) {
+      const decided = await decide(CHAT_COMPLETIONS_STOP_REASONS, [
+        ...steps,
+        finishedWith(null, { trace: "kept" }),
+      ]);
+      expect(endingOf(decided)).toBe(ending);
+      expect(decided.at(-1)?.metadata).toEqual({
+        trace: "kept",
+        providerStopReason: null,
+      });
+    }
+  });
+
   test("that ends the turn reads as tool_calls when the model called a tool", async () => {
     expect(
       endingOf(

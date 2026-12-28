@@ -32,11 +32,13 @@ import {
   spentOutputCeiling,
 } from "@/api/lib/chat/output-ceiling";
 import {
+  endsWithoutStopReason,
   recordedStopReasonOf,
   refuseTurnPausingRequest,
   unfinishedStopMessage,
   UNRECOGNIZED_STOP_REASON,
   withDecidedStopReasons,
+  withoutStopReasonMark,
 } from "@/api/lib/chat/provider-stop-reasons";
 import type { StopReasonSource } from "@/api/lib/chat/provider-stop-reasons";
 import { reasoningProvenanceForSignature } from "@/api/lib/chat/reasoning-provenance";
@@ -159,14 +161,17 @@ type RunFinishReason = RunFinishedChunk["finishReason"];
  * answer ended, a tool call is a turn the engine continues, and a filtered
  * response is the provider's decision about the content, which spent usage
  * cannot overrule. Only a finish that says nothing about where the answer
- * ended (none reported, or a reason no table lists, which an answered step
- * also finishes as `stop`) is read as the ceiling that cut it.
+ * ended (none reported, or a reason no table lists, either of which may also
+ * finish as `stop`) is read as the ceiling that cut it.
  */
 const finishStandsAgainstCeiling = (chunk: RunFinishedChunk): boolean => {
   const reason: RunFinishReason = chunk.finishReason;
   switch (reason) {
     case "stop":
-      return recordedStopReasonOf(chunk) !== UNRECOGNIZED_STOP_REASON;
+      return (
+        !endsWithoutStopReason(chunk) &&
+        recordedStopReasonOf(chunk) !== UNRECOGNIZED_STOP_REASON
+      );
     case "tool_calls":
     case "length":
     case "content_filter":
@@ -275,14 +280,12 @@ export const readOutputCeilingStopAsLength = async function* (
       }
       case EventType.RUN_FINISHED: {
         if (held === undefined) {
-          if (
-            !finishStandsAgainstCeiling(chunk) &&
-            spentOutputCeiling(chunk, ceiling)
-          ) {
-            yield { ...chunk, finishReason: "length" };
-            continue;
-          }
-          break;
+          const finish = withoutStopReasonMark(chunk);
+          yield !finishStandsAgainstCeiling(chunk) &&
+          spentOutputCeiling(chunk, ceiling)
+            ? { ...finish, finishReason: "length" }
+            : finish;
+          continue;
         }
         if (held.usage === undefined && chunk.usage !== undefined) {
           held = { ...held, usage: chunk.usage };
