@@ -4338,6 +4338,16 @@ export const holdsDecisionNeighbourRows = (
   decisionId: SafeId<"caseLawDecision">,
 ): boolean => decisionsHeldWithNeighbours.get(tx)?.has(decisionId) === true;
 
+/** Hold both row types stable from the catalog check through restore. */
+export const lockCaseLawOutgoingFormat = async (tx: ExecuteTransaction) => {
+  await tx.execute(
+    sql`LOCK TABLE case_law_citations, case_law_decision_reviews IN ACCESS SHARE MODE`,
+  );
+};
+
+export const caseLawPolarityRuleLock = () =>
+  sql`ORDER BY r.id FOR NO KEY UPDATE`;
+
 /**
  * Lock the citation a pass is about to label, then the polarity rule its label
  * names.
@@ -9012,14 +9022,27 @@ export const lockDocxSuggestions = async (
 export const lockRereadRunTx = async (
   tx: Pick<Transaction, "select">,
   runId: SafeId<"caseLawRereadRun">,
-) =>
-  (
+) => {
+  const [owner] = await tx
+    .select({ sourceId: caseLawRereadRuns.sourceId })
+    .from(caseLawRereadRuns)
+    .where(eq(caseLawRereadRuns.id, runId));
+  if (!owner) {
+    return undefined;
+  }
+  await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [owner.sourceId],
+    strength: "update",
+  });
+  return (
     await tx
       .select()
       .from(caseLawRereadRuns)
       .where(eq(caseLawRereadRuns.id, runId))
       .for("update")
   ).at(0);
+};
 
 /** Lock after the decision, in the same order as removal and withdrawal. */
 export const lockPendingReplacementTx = async (

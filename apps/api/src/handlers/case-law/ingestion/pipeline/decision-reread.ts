@@ -1,4 +1,4 @@
-import { and, eq, getColumns, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -12,16 +12,19 @@ import type { Transaction } from "@/api/db/types";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { describeRowUpdateTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import type { ProtectedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { Stream } from "@/api/lib/case-law/reread-original-extract";
-import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
-import { decisionStateSql } from "@/api/lib/case-law/saved-decision-state";
+import {
+  rereadRefusal,
+  settleRereadItemTx,
+} from "@/api/lib/case-law/reread-store";
 import { lockPendingReplacementTx } from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 import { rawDocumentPayloadKey } from "@/api/lib/legal-search/raw-source-storage";
+
+import { state } from "../reread-proof";
 
 export const readerContextColumns = {
   sourceUrl: decisions.sourceUrl,
@@ -254,6 +257,8 @@ const matchesWrittenPayload = (
   );
 };
 
+const MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024;
+
 /** describeRowUpdateTx already owns this decision FOR UPDATE and read its identifiers. */
 export const admitReplacementTx = async (
   tx: Transaction,
@@ -275,21 +280,14 @@ export const admitReplacementTx = async (
   ) {
     return null;
   }
-  // The main assignment, review extraction, mirror settlement and database
-  // triggers all update this row. Bind every assignment to its schema column
-  // and keep the whole preimage so later writes need no parallel field list.
-  const columns = getColumns(decisions) satisfies Record<
-    keyof typeof set,
-    unknown
-  >;
   const [row] = await tx
     .select({
-      decisionState: sql<string>`${decisionStateSql(columns)}`,
+      decisionState: sql<string>`${state}`,
       source: caseLawSources.adapterKey,
       sourceHash: decisions.sourceHash,
       reader: readerContextColumns,
       observationOrder: decisions.sourceObservationOrder,
-      loadable: loadableDecisionSql(),
+      reason: rereadRefusal,
       identity: replacementIdentity,
     })
     .from(decisions)
@@ -321,9 +319,7 @@ export const admitReplacementTx = async (
     !textS3Key ||
     !normalizedS3Key ||
     !astS3Key ||
-    identity.redactedAt !== null ||
-    identity.withdrawnAt !== null ||
-    !row.loadable
+    row.reason !== null
   ) {
     return null;
   }
@@ -342,6 +338,13 @@ export const admitReplacementTx = async (
         return null;
       }
       break;
+  }
+  if (Buffer.byteLength(row.decisionState) > MAX_SNAPSHOT_BYTES) {
+    await settleReplacementTx(tx, item, {
+      state: "refused",
+      refusalReason: "snapshot_too_large",
+    });
+    return null;
   }
   return {
     decisionState: row.decisionState,

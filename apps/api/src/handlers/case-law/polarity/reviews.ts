@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] only reread restore supplies a saved revision. Ingestion still uses the stored decision.
 import { and, inArray, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
@@ -15,6 +16,7 @@ type ReviewTextEligibility = {
   origin: SQLWrapper;
   citingDecisionId: SQLWrapper;
   textRevisionSha256: SQLWrapper;
+  revision?: SQLWrapper | undefined;
 };
 
 /** Only a review eligible for the current text can supply a label or claim precedence. */
@@ -22,6 +24,7 @@ export const reviewTextEligibleSql = ({
   origin,
   citingDecisionId,
   textRevisionSha256,
+  revision,
 }: ReviewTextEligibility): SQL =>
   // sql-perf-allow: bounded by the indexed citing decision and citation key of the current page or input batch
   sql`(${origin} = ${CITATION_REVIEW_ORIGIN.HUMAN_REVIEW}
@@ -29,17 +32,22 @@ export const reviewTextEligibleSql = ({
     AND EXISTS (
       SELECT 1 FROM ${caseLawDecisions} AS review_text_revision
        WHERE review_text_revision.id = ${citingDecisionId}
-         AND ${textRevisionSha256} = ${citationTextRevisionFingerprintSql({
-           contentHash: sql`review_text_revision.content_hash`,
-           sections: sql`review_text_revision.sections`,
-         })}
+         AND ${textRevisionSha256} = ${
+           revision ??
+           citationTextRevisionFingerprintSql({
+             contentHash: sql`review_text_revision.content_hash`,
+             sections: sql`review_text_revision.sections`,
+           })
+         }
     )))`;
 
-const storedReviewTextEligibleSql = reviewTextEligibleSql({
-  origin: caseLawCitationReviews.origin,
-  citingDecisionId: caseLawCitationReviews.citingDecisionId,
-  textRevisionSha256: caseLawCitationReviews.textRevisionSha256,
-});
+const storedReviewTextEligibleSql = (revision?: SQLWrapper) =>
+  reviewTextEligibleSql({
+    revision,
+    origin: caseLawCitationReviews.origin,
+    citingDecisionId: caseLawCitationReviews.citingDecisionId,
+    textRevisionSha256: caseLawCitationReviews.textRevisionSha256,
+  });
 
 type CitationInsert = typeof caseLawCitations.$inferInsert;
 
@@ -59,7 +67,7 @@ export const unreviewedCitationSql = ({
   SELECT 1 FROM ${caseLawCitationReviews}
    WHERE ${caseLawCitationReviews.citingDecisionId} = ${citingDecisionId}
      AND ${caseLawCitationReviews.citationKey} = ${citationKey}
-     AND ${storedReviewTextEligibleSql}
+     AND ${storedReviewTextEligibleSql()}
 )`;
 
 const identityOf = (citingDecisionId: string, citationKey: string): string =>
@@ -72,6 +80,7 @@ const identityOf = (citingDecisionId: string, citationKey: string): string =>
 export const applyCitationReviews = async (
   tx: Transaction,
   rows: readonly CitationInsert[],
+  revision?: SQLWrapper,
 ): Promise<readonly CitationInsert[]> => {
   const decisionIds = [...new Set(rows.map((row) => row.citingDecisionId))];
   const keys = [
@@ -95,7 +104,7 @@ export const applyCitationReviews = async (
       and(
         inArray(caseLawCitationReviews.citingDecisionId, decisionIds),
         inArray(caseLawCitationReviews.citationKey, keys),
-        storedReviewTextEligibleSql,
+        storedReviewTextEligibleSql(revision),
       ),
     );
   if (reviews.length === 0) {
@@ -130,6 +139,7 @@ export const applyCitationReviews = async (
 export const applyDoctrineReviews = async (
   tx: Transaction,
   rows: readonly CitationInsert[],
+  revision?: SQLWrapper,
 ): Promise<readonly CitationInsert[]> => {
   const decisionIds = [...new Set(rows.map((row) => row.citingDecisionId))];
   const keys = [
@@ -154,6 +164,7 @@ export const applyDoctrineReviews = async (
         inArray(caseLawCitationDoctrineReviews.citingDecisionId, decisionIds),
         inArray(caseLawCitationDoctrineReviews.citationKey, keys),
         reviewTextEligibleSql({
+          revision,
           origin: caseLawCitationDoctrineReviews.origin,
           citingDecisionId: caseLawCitationDoctrineReviews.citingDecisionId,
           textRevisionSha256: caseLawCitationDoctrineReviews.textRevisionSha256,

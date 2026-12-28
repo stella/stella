@@ -332,11 +332,11 @@ const classifyCanaryBuild = (
 };
 
 type HistoricalPresenceStamp = {
-  candidate: CanaryCandidate;
+  candidate: Pick<CanaryCandidate, "id" | "sourceRaw" | "sourceRawS3Key">;
   presence: SourceRawPartPresence;
 };
 
-const stampHistoricalPartPresence = async ({
+export const stampHistoricalPartPresence = async ({
   scopedDb,
   sourceId,
   leaseToken,
