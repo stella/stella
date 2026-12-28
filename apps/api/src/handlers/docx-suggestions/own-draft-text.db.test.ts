@@ -345,6 +345,24 @@ test("rejecting all answers once, for the clauses among them", async () => {
   ).toMatchObject({ refused: [], ownDraftText: "possible" });
 });
 
+test("rejecting all goes by the clause suggested first, an hour included", async () => {
+  const entityId = await createDocument();
+  await draft(entityId, ids.userA1);
+  const suggestedAfter = (hours: number) =>
+    new Date(SAVED_AT.getTime() + hours * 60 * 60_000);
+  const suggestionIds = [
+    await suggest(entityId, ADDED, suggestedAfter(2)),
+    await suggest(entityId, ADDED, suggestedAfter(1)),
+  ];
+  expect(
+    await REJECTIONS["all pending"]({
+      entityId,
+      suggestionIds,
+      userId: ids.userA1,
+    }),
+  ).toMatchObject({ refused: [], ownDraftText: "possible" });
+});
+
 test("a refused rejection says nothing of the draft", async () => {
   const entityId = await createDocument();
   await draft(entityId, ids.userA1);

@@ -37,6 +37,7 @@ const { useDocxDraftStore } =
 const { openTestDraft } =
   await import("@/components/docx/docx-draft-suggestions.test-fixtures");
 const { useActiveDocxStore } = await import("./active-docx-store");
+const { notifyReviewFeedback } = await import("./review-feedback");
 const { rejectPendingReview } = await import("./reject-pending-review");
 const { replayResolvedSuggestions } =
   await import("./review-change-resolution.logic");
@@ -62,8 +63,13 @@ afterAll(async () => {
 });
 
 const ENTITY_ID = "019a0000-0000-7000-8000-000000000002";
-const { blockedReadOnly, draftMayContainText, openDraft, staleResolution } =
-  messages.docxReview;
+const {
+  blockedReadOnly,
+  draftMayContainText,
+  openDraft,
+  persistFailed,
+  staleResolution,
+} = messages.docxReview;
 const USER = {
   activeOrganizationId: "organization",
   id: "reader",
@@ -317,18 +323,17 @@ test("ten rejections one by one are one notice", async () => {
   expect(shown()).toEqual([{ title: draftMayContainText, action: openDraft }]);
 });
 
-test("a notice that a failure took the place of is said with the next rejection", async () => {
+test("a rejection that failed does not hide what is said of another", () => {
   registerDocument({ type: "editing" });
-  answerWith(({ url }) =>
-    url.includes(suggestion(0).id)
-      ? MAYBE
-      : Response.json({ message: "Unavailable" }, { status: 500 }),
-  );
-  await rejectMembers(2);
-  expect(titles()).not.toContain(draftMayContainText);
-  useReviewStore.setState({ sessions: {} });
-  await rejectMembers(1);
-  expect(titles().at(-1)).toBe(draftMayContainText);
+  const options = {
+    entityId: ENTITY_ID,
+    t: createTranslator({ locale: "en", messages }),
+  };
+  notifyReviewFeedback(["maybe-in-draft", "failed"], options);
+  expect(titles()).toEqual([persistFailed, draftMayContainText]);
+  // What was said once is not said again beside a failure either.
+  notifyReviewFeedback(["maybe-in-draft", "failed"], options);
+  expect(titles()).toEqual([persistFailed, draftMayContainText, persistFailed]);
 });
 
 test("the notice comes again once the document or its draft was opened anew", async () => {

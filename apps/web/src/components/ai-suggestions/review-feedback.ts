@@ -28,6 +28,7 @@ type Translate = ReturnType<typeof useTranslations<never>>;
 
 /** One toast for a batch: the one with the lowest rank. */
 type ReviewNotice = { rank: number; show: () => void };
+const DRAFT_NOTICE_RANK = 3;
 
 type NotifyReviewFeedbackOptions = {
   /** The document the results are about. */
@@ -102,7 +103,10 @@ const noticeFor = (
     case "still-there":
       return { rank: 2, show: warn(t("docxReview.standingClauseStays")) };
     case "maybe-in-draft":
-      return { rank: 3, show: () => showDraftNotice(options) };
+      return {
+        rank: DRAFT_NOTICE_RANK,
+        show: () => showDraftNotice(options),
+      };
     case "outdated":
       return { rank: 4, show: warn(t("docxReview.suggestionOutOfDate")) };
     case "not-applied":
@@ -131,15 +135,20 @@ const noticeFor = (
   }
 };
 
-/** Shows at most one toast for a batch of results, a failed write first. */
+/** Shows one toast for a batch of results, a failed write first. A failure says
+ *  nothing of the draft of another suggestion, whose rejection is stored: that
+ *  one is told of beside it. */
 export const notifyReviewFeedback = (
   results: readonly ReviewFeedback[],
   options: NotifyReviewFeedbackOptions,
 ) => {
-  results
+  const notices = results
     .map((result) => noticeFor(result, options))
     .filter((notice) => notice !== null)
-    .toSorted((a, b) => a.rank - b.rank)
-    .at(0)
+    .toSorted((a, b) => a.rank - b.rank);
+  const first = notices.at(0);
+  first?.show();
+  notices
+    .find((notice) => notice !== first && notice.rank === DRAFT_NOTICE_RANK)
     ?.show();
 };
