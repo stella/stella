@@ -269,9 +269,10 @@ test("an edit the room refuses is reported undone only when its text is gone", a
     act(() => room.collaboration.onEvent?.({ ...refusal, textReturned: true }));
     expect(shown).not.toHaveBeenCalled();
     act(() => room.collaboration.onEvent?.(refusal));
-    expect(shown.mock.calls.map(([toast]) => toast.title)).toEqual([
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(shown.mock.calls.at(0)?.[0].title).toBe(
       messages.folio.collaborationEditRefused,
-    ]);
+    );
   } finally {
     shown.mockRestore();
   }
