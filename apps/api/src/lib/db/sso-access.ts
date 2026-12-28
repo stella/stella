@@ -219,6 +219,8 @@ export type SsoRequestLookup = Omit<
   organizationSlugs: readonly string[];
   /** Named through an invitation the request answers or cancels. */
   invitationIds: readonly string[];
+  /** Resolve indirect targets against a bound session before checking the firm's SSO policy. */
+  onlyOrganizationId?: SafeId<"organization">;
 };
 
 /**
@@ -234,6 +236,7 @@ export const ssoRefusesSessionInAny = async (
     organizationIds,
     organizationSlugs,
     invitationIds,
+    onlyOrganizationId,
     userId,
     sessionId,
   }: SsoRequestLookup,
@@ -258,7 +261,9 @@ export const ssoRefusesSessionInAny = async (
     select exists (
       select 1
       from requested
-      where ${organizationRequiresSso(requested)}
+      where ${
+        onlyOrganizationId === undefined
+          ? sql`${organizationRequiresSso(requested)}
         and exists (
           select 1 from ${member}
           where ${member.organizationId} = ${requested}
@@ -270,7 +275,9 @@ export const ssoRefusesSessionInAny = async (
             and ${session.userId} = ${userId}
             and ${liveSessionPredicate(new Date(), session)}
             and ${providerOfOrganization(session.ssoProviderId, requested)}
-        )
+        )`
+          : sql`${requested} <> ${onlyOrganizationId}`
+      }
     ) as refused
   `);
   return rows.at(0)?.refused ?? panic("The SSO decision returned no row");

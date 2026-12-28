@@ -18,6 +18,11 @@ import type { Transaction } from "@/api/db/types";
 import type { getAuth } from "@/api/lib/auth";
 import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
 import { recordTwoFactorRefusal } from "@/api/lib/auth/organization-refusal-audit";
+import {
+  admitsOrganization,
+  ORGANIZATION_SCOPE_REFUSAL,
+  type SessionScope,
+} from "@/api/lib/auth/session-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   readSessionSsoAccess,
@@ -40,6 +45,28 @@ import { isRecord } from "@/api/lib/type-guards";
  */
 
 const ORGANIZATION_PATH_PREFIX = "/organization/";
+
+// The request (or the headers of an internal call) is shared by the
+// liveness hook, the target check and the list response.
+type OrganizationCall = {
+  path: string;
+  request?: Request | undefined;
+  headers?: Headers | undefined;
+  context: object;
+};
+const origins = new WeakMap<object, SessionScope>();
+const callKey = (ctx: OrganizationCall) =>
+  ctx.request ?? ctx.headers ?? ctx.context;
+export const rememberOrganizationSession = (
+  ctx: OrganizationCall,
+  scope: SessionScope,
+) => {
+  if (ctx.path.startsWith(ORGANIZATION_PATH_PREFIX)) {
+    origins.set(callKey(ctx), scope);
+  }
+};
+const organizationSession = (ctx: OrganizationCall) =>
+  origins.get(callKey(ctx)) ?? panic("Organization session was not resolved");
 
 const SSO_SIGN_IN_REQUIRED_MESSAGE =
   "This organization requires signing in with its SSO provider.";
@@ -197,18 +224,39 @@ export const createSsoOrganizationGuardPlugin = () =>
             ctx.path?.startsWith(ORGANIZATION_PATH_PREFIX) ?? false,
           handler: createAuthMiddleware(async (ctx) => {
             const endpoint = ENDPOINT_SSO_BY_PATH.get(ctx.path);
-            if (endpoint === "recovery") {
-              return;
-            }
             const current = await getSessionFromCtx(ctx);
             if (current === null) {
               return;
             }
+            const scope = organizationSession(ctx);
+            if (
+              endpoint === "recovery" &&
+              (scope.kind === "independent" ||
+                ctx.path === "/organization/list" ||
+                ctx.path === "/organization/list-user-invitations" ||
+                ctx.path === "/organization/check-slug" ||
+                ctx.path === "/organization/create" ||
+                (ctx.path === "/organization/set-active" &&
+                  isRecord(ctx.body) &&
+                  ctx.body["organizationId"] === null))
+            ) {
+              return;
+            }
+            if (scope.kind === "unavailable") {
+              throw new APIError("FORBIDDEN", ORGANIZATION_SCOPE_REFUSAL);
+            }
             const active: unknown = current.session["activeOrganizationId"];
+            const invitationId =
+              ctx.path === "/organization/get-invitation"
+                ? stringField(ctx.query, "id")
+                : undefined;
             const lookup = {
               ...decidedOrganizations(
-                endpoint,
-                { body: ctx.body, query: ctx.query },
+                endpoint === "recovery" ? "body" : endpoint,
+                {
+                  body: invitationId ? { invitationId } : ctx.body,
+                  query: ctx.query,
+                },
                 typeof active === "string" && active !== ""
                   ? active
                   : undefined,
@@ -216,6 +264,25 @@ export const createSsoOrganizationGuardPlugin = () =>
               userId: brandPersistedUserId(current.user.id),
               sessionId: current.session.id,
             };
+            if (
+              lookup.organizationIds.some(
+                (id) => !admitsOrganization(scope, id),
+              ) ||
+              (scope.kind !== "independent" &&
+                (lookup.organizationSlugs.length ||
+                  lookup.invitationIds.length) &&
+                (await readOrganizationRequestSsoRefusal({
+                  ...lookup,
+                  onlyOrganizationId: brandPersistedOrganizationId(
+                    scope.organizationId,
+                  ),
+                })))
+            ) {
+              throw new APIError("FORBIDDEN", ORGANIZATION_SCOPE_REFUSAL);
+            }
+            if (endpoint === "recovery") {
+              return;
+            }
             if (await readOrganizationRequestSsoRefusal(lookup)) {
               throw new APIError("FORBIDDEN", {
                 code: SSO_SIGN_IN_REQUIRED_CODE,
@@ -240,6 +307,37 @@ export const createSsoOrganizationGuardPlugin = () =>
                 message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
               });
             }
+          }),
+        },
+      ],
+      after: [
+        {
+          matcher: (ctx) =>
+            ctx.path === "/organization/list" ||
+            ctx.path === "/organization/list-user-invitations",
+          handler: createAuthMiddleware(async (ctx) => {
+            const result: unknown = ctx.context.returned;
+            if (
+              !Array.isArray(result) ||
+              (!ctx.request && !ctx.context.session)
+            ) {
+              return;
+            }
+            const scope = organizationSession(ctx);
+            if (scope.kind === "independent") {
+              return;
+            }
+            if (scope.kind === "unavailable") {
+              throw new APIError("FORBIDDEN", ORGANIZATION_SCOPE_REFUSAL);
+            }
+            const key =
+              ctx.path === "/organization/list" ? "id" : "organizationId";
+            return ctx.json(
+              result.filter(
+                (row: unknown) =>
+                  stringField(row, key) === scope.organizationId,
+              ),
+            );
           }),
         },
       ],

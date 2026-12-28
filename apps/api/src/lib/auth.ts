@@ -385,6 +385,7 @@ import {
   refuseConsentUnlessSsoAdmits,
   refuseSignedAccessTokenUnlessSsoAdmits,
   refuseTokenUnlessSsoAdmits,
+  rememberOrganizationSession,
 } from "@/api/lib/auth/sso-organization-guard";
 import {
   createSsoSignInPlugin,
@@ -3843,7 +3844,14 @@ export const createAuth = (
             ctx,
             hasLiveSession: consent
               ? checkSessionForConsent(consent)
-              : async (lookup) => (await readLiveSessionScope(lookup)) !== null,
+              : async (lookup) => {
+                  const scope = await readLiveSessionScope(lookup);
+                  if (!scope) {
+                    return false;
+                  }
+                  rememberOrganizationSession(ctx, scope);
+                  return true;
+                },
           }),
         );
         valueOrThrow(await requirePageMember(ctx));
