@@ -4747,7 +4747,7 @@
   {
     "access": "write",
     "command": ["capability", "views", "update"],
-    "description": "Rename one view of a matter or change parts of its layout. Send the layout's current type and the parts to change, each whole; a part left out keeps its value and null clears an optional one. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
+    "description": "Send removeUnknownFilters alone to discard only filters this version cannot apply. Rename one view of a matter or change parts of its layout. Send the layout's current type and the parts to change, each whole; a part left out keeps its value and null clears an optional one. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
     "name": "capability:views.update",
     "title": "views.update"
   },
