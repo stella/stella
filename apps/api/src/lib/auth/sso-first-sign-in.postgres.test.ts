@@ -1,25 +1,44 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
+import * as v from "valibot";
 
 import {
   account,
   member,
   oauthClient,
   oauthConsent,
-  organization as firms,
   session,
   ssoProvider,
 } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
+import { workspaceMembers, workspaces } from "@/api/db/schema";
+import { env } from "@/api/env";
+import { workspaceEventsRoute } from "@/api/handlers/workspaces/events";
+import { workspacesRoute } from "@/api/handlers/workspaces/routes";
+import { createHttpApp } from "@/api/http/app";
+import { getAuth, realtimeAuthorizers } from "@/api/lib/auth";
+import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { sessionScope } from "@/api/lib/auth/session-scope";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   sessionScopeAllowsOrganization,
   sessionScopeColumns,
-  ssoAdmitsSession,
 } from "@/api/lib/db/sso-access";
+import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { startSse, stopSse } from "@/api/lib/sse";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
+import {
+  authorizeOAuthClient,
+  consentOAuthClient,
+  continueOAuthClient,
+  OAUTH_ORGANIZATION_PAGE_PATH,
+  readSignedQuery,
+  registerOAuthClient,
+  requestOAuthCodeExchange,
+} from "@/api/tests/helpers/oauth-grant";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   createIdentityProvider,
@@ -28,10 +47,12 @@ import {
   holdVerifiedDomain,
   IDP_ORIGIN,
   sessionOf,
+  signedInBrowser,
   signInWithSso,
   unique,
   verifiedClaims,
 } from "@/api/tests/helpers/sso-identity-provider";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 
 // timeout: one email-code sign-in and one SSO sign-in through the real auth
 // stack against Postgres.
@@ -83,29 +104,130 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           .onConflictDoNothing();
         const returning = await signInWithSso(issuer, providerId, claims);
         expect(returning.userId).toBe(person);
-        const choices = async (browser: { cookieHeader: () => string }) => {
-          const current =
-            (await sessionOf(browser.cookieHeader())) ??
-            panic("Expected live session");
-          return await rootDb
-            .select({ id: firms.id })
-            .from(session)
-            .innerJoin(member, eq(member.userId, session.userId))
-            .innerJoin(firms, eq(firms.id, member.organizationId))
-            .where(
-              and(
-                eq(session.id, current.session.id),
-                inArray(firms.id, ids),
-                ssoAdmitsSession(firms.id),
-                sessionScopeAllowsOrganization(firms.id),
-              ),
-            )
-            .orderBy(firms.id);
+        const choices = async (browser: { headers: () => Headers }) => {
+          const response = await sendAuthRequest(
+            getAuth(),
+            new Request(getAuthEndpointUrl("organization/list"), {
+              headers: browser.headers(),
+            }),
+          );
+          expect(response.status).toBe(200);
+          return v
+            .parse(v.array(v.object({ id: v.string() })), await response.json())
+            .map(({ id }) => id)
+            .toSorted();
         };
-        expect(await choices(independent)).toEqual(
-          ids.toSorted().map((id) => ({ id })),
+        const activate = async (organizationId: string) =>
+          await returning.send(
+            new Request(getAuthEndpointUrl("organization/set-active"), {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                origin: new URL(env.FRONTEND_URL).origin,
+              },
+              body: JSON.stringify({ organizationId }),
+            }),
+          );
+        await independent.setActiveOrganization(second.id);
+        expect(await choices(independent)).toEqual(ids.toSorted());
+        expect((await activate(first.id)).status).toBe(200);
+        const listed = await choices(returning);
+        const switched = await activate(second.id);
+        const current =
+          (await sessionOf(returning.cookieHeader())) ??
+          panic("Expected company session");
+        const stored = await rootDb
+          .select({ active: session.activeOrganizationId })
+          .from(session)
+          .where(eq(session.id, current.session.id));
+
+        // A returning browser can have a selection saved before the change.
+        await rootDb
+          .update(session)
+          .set({ activeOrganizationId: second.id })
+          .where(eq(session.id, current.session.id));
+        const workspaceId = createSafeId<"workspace">();
+        await rootDb.insert(workspaces).values({
+          id: workspaceId,
+          organizationId: brandPersistedOrganizationId(second.id),
+          name: "Birch matter",
+          reference: "B-1",
+          status: "active",
+        });
+        await rootDb.insert(workspaceMembers).values({
+          id: createSafeId<"workspaceMember">(),
+          workspaceId,
+          userId: person,
+        });
+        startSse(realtimeAuthorizers);
+        const server = serveForTest(
+          createHttpApp({
+            routes: [...workspaceEventsRoute, ...workspacesRoute],
+            middleware: [errorBoundary],
+          }),
         );
-        expect(await choices(returning)).toEqual([{ id: first.id }]);
+        try {
+          const read = async (cookie: string) => {
+            const url = `http://localhost/workspaces/${workspaceId}`;
+            const headers = { cookie };
+            const matter = await server.fetch(url, { headers });
+            const events = await server.fetch(`${url}/events`, { headers });
+            await events.body?.cancel();
+            return { matter: matter.status, stream: events.status };
+          };
+          expect(await read(independent.cookieHeader())).toEqual({
+            matter: 200,
+            stream: 200,
+          });
+          const company = await read(
+            returning
+              .cookieHeader()
+              .split("; ")
+              .filter((pair) => !pair.includes("session_data"))
+              .join("; "),
+          );
+          await returning.setActiveOrganization(first.id);
+          const client = await registerOAuthClient();
+          const browser = signedInBrowser(returning);
+          const { redirect, codeVerifier } = await authorizeOAuthClient(
+            browser,
+            client,
+          );
+          const code = await consentOAuthClient({
+            browser,
+            consentPage:
+              redirect.pathname === OAUTH_ORGANIZATION_PAGE_PATH
+                ? await continueOAuthClient({
+                    browser,
+                    signedQuery: readSignedQuery(redirect),
+                  })
+                : redirect,
+          });
+          await rootDb
+            .delete(ssoProvider)
+            .where(eq(ssoProvider.providerId, providerId));
+          const grant = await requestOAuthCodeExchange({
+            client,
+            codeVerifier,
+            redirect: code,
+          });
+          expect({
+            listed,
+            switchStatus: switched.status,
+            stored,
+            company,
+            grant: grant.status,
+          }).toEqual({
+            listed: [first.id],
+            switchStatus: 403,
+            stored: [{ active: first.id }],
+            company: { matter: 403, stream: 403 },
+            grant: 400,
+          });
+        } finally {
+          await server.stop();
+          stopSse();
+        }
       } finally {
         await deleteOrganizationsForTest(rootDb, ids);
       }
