@@ -15,9 +15,6 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import {
   accountDeletionEffectChunks,
   accountDeletionRequests,
-  bufferObjectCleanupIntents,
-  entities,
-  legalHolds,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import type { AccountDeletionEffectDb } from "@/api/lib/account-deletion-effect-store";
@@ -29,6 +26,7 @@ import {
   type OrganizationFileDeletionDb,
 } from "@/api/lib/files/organization-file-deletion-db";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { holdFile } from "@/api/tests/helpers/held-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { holdFreeFileDeletionDb } from "@/api/tests/hold-free-file-deletion-db";
@@ -165,45 +163,6 @@ const recordOf = async (requestId: SafeId<"accountDeletionRequest">) => {
 const GONE = { status: "completed", named: 0 } as const;
 const ERASED = { ...GONE, chunks: [GONE, GONE] };
 
-/** A hold on a document of the matter, whose matter still names the file. */
-const holdFile = async (objectKey: string) => {
-  const entityId = createSafeId<"entity">();
-  const holdId = createSafeId<"legalHold">();
-  await database.insert(entities).values({
-    id: entityId,
-    workspaceId: ids.wsA1,
-    kind: "document",
-    name: "Held",
-  });
-  await database.insert(bufferObjectCleanupIntents).values({
-    id: createSafeId<"pendingUpload">(),
-    organizationId: ids.orgA,
-    workspaceId: ids.wsA1,
-    objectKey,
-    status: "orphaned",
-  });
-  await database.insert(legalHolds).values({
-    id: holdId,
-    organizationId: ids.orgA,
-    scopeType: "entity",
-    entityId,
-    placedBy: ids.userA1,
-    reason: "Preserve matter evidence",
-  });
-  return {
-    release: async () => {
-      await database
-        .update(legalHolds)
-        .set({
-          releasedAt: PAST,
-          releasedBy: ids.userA1,
-          releaseReason: "The matter is closed",
-        })
-        .where(eq(legalHolds.id, holdId));
-    },
-  };
-};
-
 test("a deleted account's files are erased, and then their names too", async () => {
   const keys = storeFiles();
   const requestId = await deleteAccount(keys);
@@ -217,7 +176,7 @@ test("a deleted account's files are erased, and then their names too", async () 
 test("a held file stays until the hold ends; every other file goes now", async () => {
   const keys = storeFiles();
   const held = keys.at(0) ?? panic("Files are stored");
-  const hold = await holdFile(held);
+  const hold = await holdFile({ database, ids, objectKey: held });
   const requestId = await deleteAccount(keys);
 
   await cleanUp(requestId);
