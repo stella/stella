@@ -553,10 +553,11 @@ const MemoryListBody = ({
 
   const bulkMutation = useMutation({
     mutationFn: runBulkMutation,
-    onSuccess: (failedIds, { action }) => {
+    onSuccess: (failedIds, { action, ids }) => {
       setSelectedIds(failedIds);
       if (action === "delete" && failedIds.length > 0) {
-        setDeleteIds(failedIds);
+        // A late result must not reopen or replace another confirmation.
+        setDeleteIds((current) => (current === ids ? failedIds : current));
       }
       if (failedIds.length > 0 && action !== "delete") {
         notifyUserProblem("memory", tErrors("actionFailed"));
