@@ -249,6 +249,8 @@ local-file-guard-probe = []
 
 [dev-dependencies]
 dhat = "=0.3.3"
+# The version tokio uses: the allocation tests prepare the table it shares.
+parking_lot = "0.13"
 tokio = { version = "1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 ts-rs = "12.0.1"
