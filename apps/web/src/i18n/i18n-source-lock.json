@@ -852,6 +852,7 @@
   "billing.invoices.deduction.advanceMeta": "Issued {date} · paid {paid} · deducted elsewhere {deducted}",
   "billing.invoices.deduction.amountDue": "Due after advances: {amount}",
   "billing.invoices.deduction.amountTooHigh": "At most {amount} can be deducted",
+  "billing.invoices.deduction.checkOnVoid": "This view cannot show all deductions. The server will check them before voiding the payment.",
   "billing.invoices.deduction.deduct": "Deduct",
   "billing.invoices.deduction.deductAdvance": "Deduct advance",
   "billing.invoices.deduction.deductedAdvances": "Deducted advances",

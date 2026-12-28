@@ -274,6 +274,7 @@
         "advanceMeta": "Vystavené {date} · uhradené {paid} · odpočítané inde {deducted}",
         "amountDue": "Na úhradu po odpočte záloh: {amount}",
         "amountTooHigh": "Odpočítať možno najviac {amount}",
+        "checkOnVoid": "V tomto prehľade sa nedajú zobraziť všetky odpočty. Server ich pred stornovaním platby skontroluje.",
         "deduct": "Odpočítať",
         "deductAdvance": "Odpočítať zálohu",
         "deductedAdvances": "Odpočítané zálohy",

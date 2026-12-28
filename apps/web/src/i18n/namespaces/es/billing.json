@@ -274,6 +274,7 @@
         "advanceMeta": "Emitido el {date} · pagado {paid} · descontado en otras facturas {deducted}",
         "amountDue": "Pendiente tras los anticipos: {amount}",
         "amountTooHigh": "Se puede descontar como máximo {amount}",
+        "checkOnVoid": "Esta vista no puede mostrar todas las deducciones. El servidor las comprobará antes de anular el pago.",
         "deduct": "Descontar",
         "deductAdvance": "Descontar anticipo",
         "deductedAdvances": "Anticipos descontados",
