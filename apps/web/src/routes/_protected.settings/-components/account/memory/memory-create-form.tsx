@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
@@ -28,6 +28,7 @@ import {
   createFirmMemory,
   createMemory as createMemoryRequest,
 } from "@/lib/memory-api";
+import { useMemoryDraft } from "@/routes/_protected.settings/-components/account/memory/memory-drafts";
 import { invalidateMemories } from "@/routes/_protected.settings/-queries/memories";
 import type { MemoryScope } from "@/routes/_protected.settings/-queries/memories";
 
@@ -66,8 +67,12 @@ export const MemoryCreateForm = (
   });
 
   const kinds = KINDS_BY_SCOPE[scope];
-  const [kind, setKind] = useState<MemoryKind>(kinds[0]);
-  const [content, setContent] = useState("");
+  const { draft, write, clear } = useMemoryDraft(
+    `create:${scope}:${props.workspaceId ?? ""}`,
+  );
+  const kind = draft?.kind ?? kinds[0];
+  const content = draft?.content ?? "";
+  const setContent = (value: string) => write({ content: value, kind });
 
   const createMemory = useMutation({
     mutationFn: async () => {
@@ -93,8 +98,7 @@ export const MemoryCreateForm = (
           });
     },
     onSuccess: async (result) => {
-      setContent("");
-      setKind(kinds[0]);
+      clear();
       await invalidateMemories(queryClient, activeOrganizationId);
       let toastKey: MemoryToastKey = "createdToast";
       if (result.type === "existing") {
@@ -204,7 +208,7 @@ export const MemoryCreateForm = (
                     disabled={createMemory.isPending}
                     onValueChange={(value) => {
                       if (isMemoryKind(value)) {
-                        setKind(value);
+                        write({ content, kind: value });
                       }
                     }}
                     value={kind}
@@ -228,10 +232,7 @@ export const MemoryCreateForm = (
                       size="sm"
                       disabled={createMemory.isPending}
                       disabledReason={commonT("saving")}
-                      onClick={() => {
-                        setContent("");
-                        setKind(kinds[0]);
-                      }}
+                      onClick={clear}
                     >
                       {commonT("cancel")}
                     </Button>

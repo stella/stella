@@ -1333,7 +1333,7 @@
     "matterPicker": {
       "empty": "Sélectionnez un dossier pour afficher sa mémoire."
     },
-    "off": "Seules les consignes du cabinet s’appliquent. Le chat ne mémorise rien et ne propose rien à mémoriser.",
+    "off": "Seules les consignes du cabinet s’appliquent. La conversation ne mémorise rien et ne propose rien à mémoriser.",
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Uniquement dans : {matters}",

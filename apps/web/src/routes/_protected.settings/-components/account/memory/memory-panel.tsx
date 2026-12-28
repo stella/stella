@@ -48,6 +48,10 @@ import { bulkMutateMemories } from "@/lib/memory-api";
 import type { BulkMemoryAction } from "@/lib/memory-api";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { MemoryCreateForm } from "@/routes/_protected.settings/-components/account/memory/memory-create-form";
+import {
+  MemoryDrafts,
+  useMemoryDrafts,
+} from "@/routes/_protected.settings/-components/account/memory/memory-drafts";
 import { canManageMatterMemory } from "@/routes/_protected.settings/-components/account/memory/memory-panel.logic";
 import {
   MEMORY_TAB_CONTENT_CLASS,
@@ -86,6 +90,16 @@ const TAB_TO_SCOPE = {
 } as const satisfies Record<MemoryTab, MemoryScope>;
 
 export const MemoryPanel = () => {
+  const { id } = useAuthenticatedUser();
+  const organizationId = useActiveOrganizationId();
+  return (
+    <MemoryDrafts key={`${organizationId}:${id}`}>
+      <MemoryTabs />
+    </MemoryDrafts>
+  );
+};
+
+const MemoryTabs = () => {
   const t = useTranslations();
   const [tab, setTab] = useState<MemoryTab>(MEMORY_TABS[0].key);
   const [visited, setVisited] = useState<readonly MemoryTab[]>([tab]);
@@ -492,9 +506,14 @@ const MemoryListBody = ({
   const [selectedIds, setSelectedIds] = useState<
     readonly MemoryListItem["id"][]
   >([]);
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteIds, setDeleteIds] = useState<readonly MemoryListItem["id"][]>(
+    [],
+  );
+  const [drafts] = useMemoryDrafts();
 
-  const visibleIds = items.map((item) => item.id);
+  const visibleIds = items
+    .filter((item) => view === "archived" || !drafts.has(item.id))
+    .map((item) => item.id);
   const visibleIdSet = new Set(visibleIds);
   const activeSelectedIds = selectedIds.filter((id) => visibleIdSet.has(id));
   const activeSelectedSet = new Set(activeSelectedIds);
@@ -507,17 +526,20 @@ const MemoryListBody = ({
     mutation: "bulkMutateMemories",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (action: BulkMemoryAction) => {
+    mutationFn: async ({
+      action,
+      ids,
+    }: {
+      action: BulkMemoryAction;
+      ids: readonly MemoryListItem["id"][];
+    }) => {
       const failedIds: MemoryListItem["id"][] = [];
       for (
         let offset = 0;
-        offset < activeSelectedIds.length;
+        offset < ids.length;
         offset += BULK_MEMORY_BATCH_SIZE
       ) {
-        const batch = activeSelectedIds.slice(
-          offset,
-          offset + BULK_MEMORY_BATCH_SIZE,
-        );
+        const batch = ids.slice(offset, offset + BULK_MEMORY_BATCH_SIZE);
         const { results } = await bulkMutateMemories({ action, ids: batch });
         for (const entry of results) {
           if (entry.outcome !== "updated" && entry.outcome !== "deleted") {
@@ -531,13 +553,16 @@ const MemoryListBody = ({
 
   const bulkMutation = useMutation({
     mutationFn: runBulkMutation,
-    onSuccess: (failedIds, action) => {
+    onSuccess: (failedIds, { action }) => {
       setSelectedIds(failedIds);
+      if (action === "delete" && failedIds.length > 0) {
+        setDeleteIds(failedIds);
+      }
       if (failedIds.length > 0 && action !== "delete") {
         notifyUserProblem("memory", tErrors("actionFailed"));
       }
     },
-    onError: (error, action) => {
+    onError: (error, { action }) => {
       analytics.captureError(error, {
         fingerprintKey: "MemoryListBody:bulk",
         scope: { type: "handler", handlerId: "MemoryListBody:bulk" },
@@ -611,7 +636,12 @@ const MemoryListBody = ({
                   <Button
                     disabled={bulkMutation.isPending}
                     disabledReason={commonT("loading")}
-                    onClick={() => bulkMutation.mutate("archive")}
+                    onClick={() =>
+                      bulkMutation.mutate({
+                        action: "archive",
+                        ids: activeSelectedIds,
+                      })
+                    }
                     size="sm"
                     variant="outline"
                   >
@@ -621,7 +651,7 @@ const MemoryListBody = ({
                 <Button
                   disabled={bulkMutation.isPending}
                   disabledReason={commonT("loading")}
-                  onClick={() => setConfirmDeleteOpen(true)}
+                  onClick={() => setDeleteIds(activeSelectedIds)}
                   size="sm"
                   variant="destructive-outline"
                 >
@@ -662,15 +692,22 @@ const MemoryListBody = ({
         })}
         loading={bulkMutation.isPending}
         onConfirm={async () => {
-          const failedIds = await bulkMutation.mutateAsync("delete");
+          const failedIds = await bulkMutation.mutateAsync({
+            action: "delete",
+            ids: deleteIds,
+          });
           if (failedIds.length === 0) {
             return "done";
           }
           reportActionFailure("memory");
           return { type: "failed", message: tErrors("actionFailed") };
         }}
-        onOpenChange={setConfirmDeleteOpen}
-        open={canManage && confirmDeleteOpen && activeSelectedIds.length > 0}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteIds([]);
+          }
+        }}
+        open={canManage && deleteIds.length > 0}
         title={t("deleteTitle")}
       />
     </>

@@ -22,6 +22,7 @@ const { act, cleanup, fireEvent, render, waitFor, within } =
 const { IntlProvider } = await import("use-intl");
 const { RowsSection } = await import("@stll/ui/rows");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { MemoryDrafts } = await import("./memory-drafts");
 const { MemoryRow } = await import("./memory-row");
 
 const queryClient = new QueryClient();
@@ -59,27 +60,60 @@ const confinedMemory = {
   sourceMatters: [{ id: matterId, name: "Lease renewal" }],
 } satisfies MemoryListItem;
 
-const mount = (
+const rowTree = (
   canManage: boolean,
   onSelectedChange?: (selected: boolean) => void,
   shown: MemoryListItem = memory,
-) =>
-  render(
-    <QueryClientProvider client={queryClient}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
+  selected = false,
+) => (
+  <QueryClientProvider client={queryClient}>
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <MemoryDrafts>
           <RowsSection>
             <MemoryRow
               activeOrganizationId="organization"
+              key={shown.id}
+              selected={selected}
               memory={shown}
               canManage={canManage}
               onSelectedChange={onSelectedChange}
             />
           </RowsSection>
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
+        </MemoryDrafts>
+      </FormattingProvider>
+    </IntlProvider>
+  </QueryClientProvider>
+);
+
+const mount = (...args: Parameters<typeof rowTree>) => render(rowTree(...args));
+
+test("an inline edit leaves bulk selection and survives a different search result", async () => {
+  const changes: boolean[] = [];
+  const view = mount(
+    true,
+    (selected) => {
+      changes.push(selected);
+    },
+    memory,
+    true,
   );
+  fireEvent.click(view.getByRole("button", { name: memory.content }));
+  expect(changes).toEqual([false]);
+  const editor = await view.findByRole("textbox", {
+    name: messages.common.edit,
+  });
+  fireEvent.change(editor, { target: { value: "A draft about headings." } });
+  const other = {
+    ...memory,
+    id: toSafeId<"aiMemory">("memory-2"),
+    content: "Use short paragraphs.",
+  };
+  view.rerender(rowTree(true, undefined, other));
+  expect(view.queryByRole("textbox")).toBeNull();
+  view.rerender(rowTree(true));
+  expect(view.getByDisplayValue("A draft about headings.")).toBeDefined();
+});
 
 test("read-only memories show their text without management controls", () => {
   const view = mount(false, () => expect.unreachable());

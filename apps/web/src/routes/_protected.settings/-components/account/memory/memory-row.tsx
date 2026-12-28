@@ -42,6 +42,7 @@ import {
 } from "@/lib/memory-api";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { useMemoryDraft } from "@/routes/_protected.settings/-components/account/memory/memory-drafts";
 import { invalidateMemories } from "@/routes/_protected.settings/-queries/memories";
 import type { MemoryListItem } from "@/routes/_protected.settings/-queries/memories";
 
@@ -75,8 +76,9 @@ export const MemoryRow = ({
   const format = useFormatter();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const [isEditing, setIsEditing] = useState(false);
-  const [draft, setDraft] = useState(memory.content);
+  const { draft: editDraft, write, clear } = useMemoryDraft(memory.id);
+  const draft = editDraft?.content ?? memory.content;
+  const setDraft = (content: string) => write({ content, kind: memory.kind });
   const [isWidening, setIsWidening] = useState(false);
   // The text as shown when the dialog opened. A change that arrives meanwhile
   // must be refused, not confirmed unread.
@@ -102,6 +104,9 @@ export const MemoryRow = ({
   const updateMemory = useMutation({
     mutationFn: runUpdateMemory,
     onSuccess: async (_data, variables) => {
+      if (variables.content !== undefined) {
+        clear();
+      }
       await invalidateMemories(queryClient, activeOrganizationId);
       if (variables.status === "archived") {
         stellaToast.add({ title: t("archivedToast"), type: "success" });
@@ -171,10 +176,7 @@ export const MemoryRow = ({
     if (trimmed.length === 0) {
       return;
     }
-    updateMemory.mutate(
-      { content: trimmed },
-      { onSuccess: () => setIsEditing(false) },
-    );
+    updateMemory.mutate({ content: trimmed });
   };
 
   const [removing, setRemoving] = useState(false);
@@ -183,7 +185,9 @@ export const MemoryRow = ({
   const archived = memory.status === "archived";
   const edit = () => {
     setDraft(memory.content);
-    setIsEditing(true);
+    if (selected) {
+      onSelectedChange?.(false);
+    }
   };
   const kind = tRoot(MEMORY_KIND_KEYS[memory.kind]);
   const describe = () => {
@@ -203,14 +207,14 @@ export const MemoryRow = ({
 
   return (
     <li data-slot="memory-row" className="flex min-w-0 flex-col py-3">
-      {isEditing && canManage && !archived ? (
+      {editDraft && canManage && !archived ? (
         <MemoryEditor
           busy={busy}
           kind={kind}
           draft={draft}
           setDraft={setDraft}
           saveEdit={saveEdit}
-          cancel={() => setIsEditing(false)}
+          cancel={clear}
         />
       ) : (
         <div className="flex min-w-0 items-center gap-2">

@@ -104,8 +104,11 @@ test(
 
     await page.reload({ waitUntil: "commit" });
     await expect(
-      page.getByText("No memory yet.", { exact: true }),
-      "the reloaded list has nothing left to show",
+      page.getByRole("button", {
+        name: "Start client emails with the answer.",
+        exact: true,
+      }),
+      "the reloaded empty list offers an example again",
     ).toBeVisible(ready);
     await expect(page.getByText(MEMORY_TEXT, { exact: true })).toHaveCount(0);
     const afterDelete = await apiGet<MemoriesList>(request, "/memories");
