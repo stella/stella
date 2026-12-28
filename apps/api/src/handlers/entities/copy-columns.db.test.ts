@@ -87,9 +87,10 @@ const fileUsageDb: FileUsageDb = {
 };
 
 /** What reached the queues once a copy was stored. */
-const queued: { runs: string[]; searched: string[] } = {
+const queued: { runs: string[]; searched: string[]; previews: string[] } = {
   runs: [],
   searched: [],
+  previews: [],
 };
 
 const handler = createCopyToWorkspace({
@@ -102,7 +103,10 @@ const handler = createCopyToWorkspace({
     await Promise.resolve();
   },
   enqueueEntitySearchRepairs,
-  enqueueImageThumbnailOrMarkFailed: async () => undefined,
+  enqueueImageThumbnailOrMarkFailed: async ({ fieldId }) => {
+    queued.previews.push(fieldId);
+    await Promise.resolve();
+  },
   enqueuePdfDerivativeOrMarkFailed: async () => undefined,
   enqueueWorkspaceSearchRepairs,
   flushEntitySearchRepairs: async (entityIds) => {
@@ -262,6 +266,8 @@ type TransferOptions = {
   to: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   into?: SafeId<"entity">;
+  /** The value whose copy the answer names. */
+  sourceFieldId?: SafeId<"field"> | undefined;
   move?: boolean;
   wrapDb?: (safeDb: SafeDb) => SafeDb;
 };
@@ -271,11 +277,13 @@ const transfer = async ({
   to,
   entityId,
   into,
+  sourceFieldId,
   move = false,
   wrapDb = (safeDb) => safeDb,
 }: TransferOptions) => {
   queued.runs.length = 0;
   queued.searched.length = 0;
+  queued.previews.length = 0;
   const recordAuditEvent = async () => undefined;
   return await handler.handler(
     asTestRaw<Parameters<typeof handler.handler>[0]>({
@@ -288,6 +296,7 @@ const transfer = async ({
         targetWorkspaceId: to,
         targetParentId: into ?? null,
         deleteSource: move,
+        sourceFieldId,
       },
       request: new Request("https://api.example.test/v1/entities"),
       route:
@@ -305,12 +314,21 @@ const transfer = async ({
 };
 
 /** The values the documents of a matter hold, by the name of their column. */
-const valuesIn = async (workspaceId: SafeId<"workspace">) =>
+const valuesIn = async (workspaceId: SafeId<"workspace">, column?: string) =>
   await database
-    .select({ column: properties.name, content: fields.content })
+    .select({
+      id: fields.id,
+      column: properties.name,
+      content: fields.content,
+    })
     .from(fields)
     .innerJoin(properties, eq(properties.id, fields.propertyId))
-    .where(eq(fields.workspaceId, workspaceId));
+    .where(
+      and(
+        eq(fields.workspaceId, workspaceId),
+        column === undefined ? undefined : eq(properties.name, column),
+      ),
+    );
 
 const itemsIn = async (workspaceId: SafeId<"workspace">) =>
   await database
@@ -325,8 +343,10 @@ const itemsIn = async (workspaceId: SafeId<"workspace">) =>
 
 const storeKeys = () => [...store.objects.keys()].toSorted();
 
-const requested = (method: "COPY" | "DELETE") =>
-  store.requests.filter((request) => request.method === method);
+const requested = (method: "COPY" | "DELETE" | "GET") =>
+  store.requests
+    .filter((request) => request.method === method)
+    .map(({ key }) => key);
 
 type ColumnCase = {
   rule: string;
@@ -398,15 +418,21 @@ describe("the values of a document copied into another matter", () => {
 
     expect(
       await transfer({ from: from.workspaceId, to: to.workspaceId, entityId }),
-    ).toMatchObject({ entityIds: [expect.any(String)] });
+    ).toEqual({
+      entityId: expect.any(String),
+      entityIds: [expect.any(String)],
+      field: null,
+    });
 
-    expect(await valuesIn(to.workspaceId)).toEqual(arrives);
+    expect(await valuesIn(to.workspaceId)).toEqual(
+      arrives.map((value) => ({ id: expect.any(String), ...value })),
+    );
     expect(await valuesIn(from.workspaceId)).toHaveLength(source.length);
   });
 });
 
 describe("the files of a document copied into another matter", () => {
-  test("only a file with a column there is copied, and its text is read again", async () => {
+  test("only a file with a column there is copied, and its text is queued to be read again", async () => {
     const from = await newMatter([plain("Attachment", "file")]);
     const to = await newMatter();
     const [attachment = panic("Seeded no attachment column")] =
@@ -429,39 +455,59 @@ describe("the files of a document copied into another matter", () => {
       ],
     });
     const before = storeKeys();
+    const [sourceField] = await valuesIn(from.workspaceId, DOCUMENTS);
 
-    await transfer({ from: from.workspaceId, to: to.workspaceId, entityId });
+    const answer = await transfer({
+      from: from.workspaceId,
+      to: to.workspaceId,
+      entityId,
+      sourceFieldId: sourceField?.id,
+    });
 
     const values = await valuesIn(to.workspaceId);
-    expect(values).toMatchObject([
-      { column: DOCUMENTS, content: { type: "file", fileName: "Agreement" } },
-    ]);
-    expect(requested("COPY")).toHaveLength(1);
-    const added = storeKeys().filter((key) => !before.includes(key));
-    expect(
-      added.map((key) =>
-        new TextDecoder().decode(store.objects.get(key)?.bytes),
-      ),
-    ).toEqual(["agreement"]);
-
+    expect(values).toHaveLength(1);
+    const [value] = await valuesIn(to.workspaceId, DOCUMENTS);
     const [copy] = await itemsIn(to.workspaceId);
+    expect(answer).toMatchObject({
+      field: {
+        sourceEntityId: entityId,
+        sourceFieldId: sourceField?.id,
+        entityId: copy?.id,
+        fieldId: value?.id,
+      },
+    });
+
+    const fileId = value?.content.type === "file" ? value.content.id : "";
+    const key = `${envBase.S3_BUCKET}/${createFileKey({
+      organizationId: ids.orgA,
+      workspaceId: to.workspaceId,
+      fileId,
+      mimeType: PDF_MIME_TYPE,
+    })}`;
+    expect(storeKeys()).toEqual([...before, key].toSorted());
+    const object = store.objects.get(key);
+    expect(new TextDecoder().decode(object?.bytes)).toBe("agreement");
+    expect(object?.contentType).toBe(PDF_MIME_TYPE);
+    // The store copies the bytes; they never travel through the API.
+    expect(requested("GET")).toEqual([]);
+
     const runs = await database
-      .select({ id: documentProcessingRuns.id })
+      .select({
+        id: documentProcessingRuns.id,
+        entityId: documentProcessingRuns.entityId,
+        sourceFileId: documentProcessingRuns.sourceFileId,
+      })
       .from(documentProcessingRuns)
-      .where(
-        and(
-          eq(documentProcessingRuns.workspaceId, to.workspaceId),
-          eq(documentProcessingRuns.entityId, copy?.id ?? entityId),
-        ),
-      );
+      .where(eq(documentProcessingRuns.workspaceId, to.workspaceId));
     expect(runs).toHaveLength(1);
-    expect(queued).toEqual({
+    expect(runs).toMatchObject([{ entityId: copy?.id, sourceFileId: fileId }]);
+    expect(queued).toMatchObject({
       runs: runs.map(({ id }) => id),
-      searched: [copy?.id ?? ""],
+      searched: [copy?.id],
     });
   });
 
-  test("a copied picture gets its own preview", async () => {
+  test("a copied picture asks for a preview of its own", async () => {
     const from = await newMatter();
     const to = await newMatter();
     const picture = storedFile(from.workspaceId, {
@@ -488,11 +534,13 @@ describe("the files of a document copied into another matter", () => {
     const [copied] = await valuesIn(to.workspaceId);
     expect(copied?.content).toMatchObject({
       type: "file",
+      id: expect.any(String),
       thumbnailFileId: null,
       thumbnailDerivative: { status: "pending" },
     });
     expect(copied?.content).not.toHaveProperty("placeholder");
     expect(copied?.content).not.toHaveProperty("id", picture.id);
+    expect(queued.previews).toEqual([copied?.id ?? ""]);
   });
 
   test("a refused copy takes its files back and leaves nothing behind", async () => {
@@ -529,11 +577,12 @@ describe("the files of a document copied into another matter", () => {
     });
 
     expect(requested("COPY")).toHaveLength(1);
+    expect(requested("DELETE")).toEqual(requested("COPY"));
     expect(storeKeys()).toEqual(before);
     expect((await itemsIn(to.workspaceId)).map(({ id }) => id)).toEqual([
       notAFolder,
     ]);
-    expect(queued).toEqual({ runs: [], searched: [] });
+    expect(queued).toEqual({ runs: [], searched: [], previews: [] });
   });
 
   test("a move stands when its old files cannot be cleaned up, and that is reported", async () => {
@@ -580,6 +629,7 @@ describe("the files of a document copied into another matter", () => {
       analytics.exceptions().map(({ properties: reported }) => reported),
     ).toMatchObject([
       {
+        "error.cause.class": "TypeError",
         operation: "move-cleanup",
         sourceEntityId: entityId,
         sourceWorkspaceId: from.workspaceId,
@@ -615,6 +665,14 @@ test("a copied folder keeps its documents inside, in the folder that was chosen"
     name: "Agreement",
     parentId: copiedFolder?.id,
   });
+  // Both can be found by name at once; there is no text to read.
+  expect(queued.searched.toSorted()).toEqual(
+    items
+      .filter(({ id }) => id !== into)
+      .map(({ id }): string => id)
+      .toSorted(),
+  );
+  expect(queued.runs).toEqual([]);
 });
 
 test("a copy into the same matter is refused", async () => {
