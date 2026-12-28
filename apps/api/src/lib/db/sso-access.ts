@@ -3,8 +3,10 @@ import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import {
+  account,
   invitation,
   member,
+  oauthConsent,
   organization,
   organizationSsoPolicy,
   session,
@@ -67,6 +69,38 @@ export const providerOfOrganization = (
     where ${ssoProvider.id} = ${sessionProviderId}
       and ${ssoProvider.organizationId} = ${organizationId}
   )`;
+
+/** Resolve the origin in the session read. A missing binding leaves the source id intact. */
+export const sessionScopeColumns = {
+  ssoProviderId: session.ssoProviderId,
+  originConsentId: session.originConsentId,
+  scopeOrganizationId: sql<string | null>`case
+    when ${session.ssoProviderId} is not null and ${session.originConsentId} is null then (
+      select ${ssoProvider.organizationId} from ${ssoProvider}
+      where ${ssoProvider.id} = ${session.ssoProviderId}
+        and exists (
+          select 1 from ${account}
+          where ${account.userId} = ${session.userId}
+            and ${account.ssoProviderId} = ${ssoProvider.id}
+            and ${account.providerId} = ${ssoProvider.providerId}
+        )
+    )
+    when ${session.originConsentId} is not null and ${session.ssoProviderId} is null then (
+      select ${oauthConsent.referenceId} from ${oauthConsent}
+      where ${oauthConsent.id} = ${session.originConsentId}
+        and ${oauthConsent.userId} = ${session.userId}
+    )
+  end`,
+};
+
+/** Intersect with membership, liveness and the target's sign-in requirements. */
+export const sessionScopeAllowsOrganization = (
+  organizationId: SQLWrapper | SafeId<"organization">,
+) =>
+  sql<boolean>`case
+    when ${session.ssoProviderId} is null and ${session.originConsentId} is null then true
+    else coalesce((${sessionScopeColumns.scopeOrganizationId}) = ${organizationId}, false)
+  end`;
 
 /**
  * A boolean condition on a joined `session` row: the organization admits it.
