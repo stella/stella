@@ -391,7 +391,7 @@ function MemoryEditor({
   return (
     <div
       data-memory-edit=""
-      className="bg-card flex flex-col gap-3 rounded-xl border p-3"
+      className="bg-card has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring/24 flex flex-col gap-3 rounded-xl border p-3 has-[textarea:focus-visible]:ring-3"
     >
       <Textarea
         autoFocus
@@ -400,7 +400,7 @@ function MemoryEditor({
         onChange={(event) => setDraft(event.target.value)}
         maxLength={MEMORY_CONTENT_MAX_CHARS}
         rows={1}
-        inline
+        appearance="composer"
         maxRows={12}
         onKeyDown={(event) => {
           if (
@@ -512,22 +512,12 @@ function MemoryMetadata({
   describe: () => string;
 }) {
   const tRoot = useTranslations();
-  return (
-    <>
-      {" "}
-      {(memory.pinned || memory.scope !== "user") && (
-        <p className="text-muted-foreground text-sm">
-          {[
-            memory.pinned ? tRoot("navigation.pinned") : null,
-            memory.scope !== "user" ? kind : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
-      {(!canManage || isConfined) && (
-        <p className="text-muted-foreground text-sm">{describe()}</p>
-      )}
-    </>
-  );
+  const details = [
+    memory.pinned ? tRoot("navigation.pinned") : null,
+    memory.scope !== "user" ? kind : null,
+    !canManage || isConfined ? describe() : null,
+  ].filter(Boolean);
+  return details.length > 0 ? (
+    <p className="text-muted-foreground text-sm">{details.join(" · ")}</p>
+  ) : null;
 }
