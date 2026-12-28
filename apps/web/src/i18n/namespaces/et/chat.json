@@ -198,7 +198,7 @@
       "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
       "memory": {
         "noMatter": "Ei salvestata: sellel vestlusel pole toimikut",
-        "onlyYou": "Minu märkused, nähtavad ainult teile",
+        "onlyYou": "Teie mälu, nähtav ainult teile",
         "replaces": "Asendab",
         "savedIn": "Salvestuskoht"
       },
@@ -1299,7 +1299,7 @@
     "workedFor": "Töötlusaeg: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Lisage märkus, mille assistent peaks meelde jätma…",
+    "addPlaceholder": "Lisa mällu",
     "alreadyExistsToast": "See mälu on juba salvestatud",
     "archivedEmpty": "Arhiveeritud mälu puudub.",
     "archivedToast": "Mälu arhiveeritud",
@@ -1312,11 +1312,11 @@
     "enterMemory": "Sisestage tekst, mille soovite mällu salvestada.",
     "everywhere": {
       "action": "Kasuta kõigis minu toimikutes",
-      "alreadySaved": "Sama märkus on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
-      "changed": "See märkus on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
-      "description": "Assistent saab seda märkust kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
-      "doneToast": "Märkus kehtib nüüd kõigis teie toimikutes",
-      "title": "Kas kasutada seda märkust kõigis teie toimikutes?"
+      "alreadySaved": "Sama teave on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
+      "changed": "See teave on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
+      "description": "Assistent saab seda teavet kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
+      "doneToast": "Teave kehtib nüüd kõigis teie toimikutes",
+      "title": "Kas kasutada seda teavet kõigis teie toimikutes?"
     },
     "kinds": {
       "decision": "Otsus",
@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Soovitused",
     "tabs": {
       "firm": "Meeskonna teek",
-      "matter": "See toimik",
-      "mine": "Minu märkused"
+      "matter": "See toimik"
     },
     "useInAnswers": "Kasuta vastustes mälu",
     "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",

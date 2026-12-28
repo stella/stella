@@ -198,7 +198,7 @@
       "externalMcpToolQuestion": "Môže stella spustiť nástroj „{tool}“ v {provider}?",
       "memory": {
         "noMatter": "Neuloží sa: tento chat nemá spis",
-        "onlyYou": "Moje poznámky, vidíte ich len vy",
+        "onlyYou": "Vaša pamäť, vidíte ju len vy",
         "replaces": "Nahrádza",
         "savedIn": "Uloží sa do"
       },
@@ -1299,7 +1299,7 @@
     "workedFor": "Čas spracovania: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Pridajte poznámku, ktorú si má asistent zapamätať…",
+    "addPlaceholder": "Pridať do pamäte",
     "alreadyExistsToast": "Táto pamäť je už uložená",
     "archivedEmpty": "Žiadne archivované pamäte.",
     "archivedToast": "Pamäť bola archivovaná",
@@ -1312,11 +1312,11 @@
     "enterMemory": "Zadajte text, ktorý chcete uložiť do pamäte.",
     "everywhere": {
       "action": "Používať vo všetkých mojich spisoch",
-      "alreadySaved": "Rovnaká poznámka je už uložená pre všetky vaše spisy. Vymažte túto kópiu alebo obnovte tú druhú, ak je archivovaná.",
-      "changed": "Poznámka sa medzitým zmenila. Skontrolujte ju a skúste to znova.",
-      "description": "Asistent bude môcť túto poznámku použiť vo všetkých spisoch, na ktorých pracujete. Uvidíte ju len vy. Skontrolujte, že neobsahuje nič dôverné z jedného spisu.",
-      "doneToast": "Poznámka teraz platí vo všetkých vašich spisoch",
-      "title": "Používať túto poznámku vo všetkých vašich spisoch?"
+      "alreadySaved": "Rovnaká informácia je už uložená pre všetky vaše spisy. Vymažte túto kópiu alebo obnovte tú druhú, ak je archivovaná.",
+      "changed": "Informácia sa medzitým zmenila. Skontrolujte ju a skúste to znova.",
+      "description": "Asistent bude môcť túto informáciu použiť vo všetkých spisoch, na ktorých pracujete. Uvidíte ju len vy. Skontrolujte, že neobsahuje nič dôverné z jedného spisu.",
+      "doneToast": "Informácia teraz platí vo všetkých vašich spisoch",
+      "title": "Používať túto informáciu vo všetkých vašich spisoch?"
     },
     "kinds": {
       "decision": "Rozhodnutie",
@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Návrhy",
     "tabs": {
       "firm": "Knižnica tímu",
-      "matter": "Tento spis",
-      "mine": "Moje poznámky"
+      "matter": "Tento spis"
     },
     "useInAnswers": "Používať pamäť v odpovediach",
     "useInAnswersDescription": "Asistent vychádza z uloženej pamäte a môže ukladať alebo navrhovať nové položky. Po vypnutí nerobí ani jedno, pokyny vašej kancelárie však dodržiava ďalej.",

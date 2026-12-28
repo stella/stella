@@ -198,7 +198,7 @@
       "externalMcpToolQuestion": "Ar stella gali paleisti įrankį „{tool}“ teikėjo {provider} sistemoje?",
       "memory": {
         "noMatter": "Nebus išsaugota: šis pokalbis neturi bylos",
-        "onlyYou": "Mano pastabos, matomos tik jums",
+        "onlyYou": "Jūsų atmintis, matoma tik jums",
         "replaces": "Pakeičia",
         "savedIn": "Išsaugoma skiltyje"
       },
@@ -1299,7 +1299,7 @@
     "workedFor": "Apdorojimo trukmė: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Pridėkite pastabą, kurią asistentas turėtų įsiminti…",
+    "addPlaceholder": "Pridėti į atmintį",
     "alreadyExistsToast": "Ši atmintis jau išsaugota",
     "archivedEmpty": "Nėra archyvuotų įrašų.",
     "archivedToast": "Atmintis suarchyvuota",
@@ -1312,11 +1312,11 @@
     "enterMemory": "Įveskite tekstą, kurį norite išsaugoti atmintyje.",
     "everywhere": {
       "action": "Naudoti visose mano bylose",
-      "alreadySaved": "Ta pati pastaba jau išsaugota visoms jūsų byloms. Ištrinkite šią kopiją arba atkurkite kitą, jei ji suarchyvuota.",
-      "changed": "Ši pastaba tuo metu pasikeitė. Patikrinkite ją ir bandykite dar kartą.",
-      "description": "Asistentas galės naudoti šią pastabą kiekvienoje byloje, su kuria dirbate. Ją matote tik jūs. Patikrinkite, ar joje nėra konfidencialios vienos bylos informacijos.",
-      "doneToast": "Pastaba dabar taikoma visose jūsų bylose",
-      "title": "Naudoti šią pastabą visose jūsų bylose?"
+      "alreadySaved": "Ta pati informacija jau išsaugota visoms jūsų byloms. Ištrinkite šią kopiją arba atkurkite kitą, jei ji suarchyvuota.",
+      "changed": "Ši informacija tuo metu pasikeitė. Patikrinkite ją ir bandykite dar kartą.",
+      "description": "Asistentas galės naudoti šią informaciją kiekvienoje byloje, su kuria dirbate. Ją matote tik jūs. Patikrinkite, ar joje nėra konfidencialios vienos bylos informacijos.",
+      "doneToast": "Informacija dabar taikoma visose jūsų bylose",
+      "title": "Naudoti šią informaciją visose jūsų bylose?"
     },
     "kinds": {
       "decision": "Sprendimas",
@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Pasiūlymai",
     "tabs": {
       "firm": "Komandos biblioteka",
-      "matter": "Ši byla",
-      "mine": "Mano pastabos"
+      "matter": "Ši byla"
     },
     "useInAnswers": "Naudoti atmintį atsakymuose",
     "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų, bet toliau laikosi jūsų kontoros nurodymų.",

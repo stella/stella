@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# arquivo} other {# arquivos} many {# arquivos}}",
       "matchingFileCount": "{count, plural, one {# arquivo correspondente} other {# arquivos correspondentes} many {# arquivos correspondentes}}",
       "moveToRoot": "Solte aqui para passar para o nível raiz",
-      "newSubfolder": "Nova subpasta"
+      "newSubfolder": "Nova subpasta",
+      "sharedColumns": "Todos que usam esta visualização veem as alterações.",
+      "standardColumns": "Usar colunas padrão"
     },
     "filters": {
       "chips": {

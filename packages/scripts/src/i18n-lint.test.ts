@@ -1041,6 +1041,35 @@ const realRules = buildForbiddenRules(
   parseGlossary(await Bun.file(realGlossaryPath).text()),
 );
 
+describe("terminology: Memory", () => {
+  const banned = (key: string, source: string) =>
+    findForbiddenTerms({
+      key,
+      source,
+      target: source,
+      locale: "en",
+      rules: realRules,
+    });
+  test("the page and chat controls use Memory even when the title is absent", () => {
+    expect(banned("memory.tabs.mine", "My notes")).toContain("note");
+    expect(banned("chat.approval.memory.onlyYou", "Private note")).toContain(
+      "note",
+    );
+    expect(banned("chat.memoryAttribution.title", "Memory notes")).toContain(
+      "note",
+    );
+    expect(banned("memory.addPlaceholder", "Add to memory")).toEqual([]);
+  });
+  test("other features can mention notes alongside memory", () => {
+    expect(
+      banned(
+        "chat.shared.personalContextOff",
+        "Personal memory and website notes",
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("terminology: real glossary covers migrated Team-scope keys", () => {
   // Each migrated key, with its English source as shipped and a regression that
   // reintroduces org/firm wording while dropping the word "team" (so only the

@@ -198,7 +198,7 @@
       "externalMcpToolQuestion": "Vai stella drīkst palaist rīku “{tool}” pakalpojumā {provider}?",
       "memory": {
         "noMatter": "Netiks saglabāts: šai tērzēšanai nav lietas",
-        "onlyYou": "Manas piezīmes, redzamas tikai jums",
+        "onlyYou": "Jūsu atmiņa, redzama tikai jums",
         "replaces": "Aizstāj",
         "savedIn": "Saglabāšanas vieta"
       },
@@ -1299,7 +1299,7 @@
     "workedFor": "Apstrādes laiks: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Pievienojiet piezīmi, kas asistentam jāatceras…",
+    "addPlaceholder": "Pievienot atmiņai",
     "alreadyExistsToast": "Šī atmiņa jau ir saglabāta",
     "archivedEmpty": "Nav arhivētu atmiņu.",
     "archivedToast": "Atmiņa arhivēta",
@@ -1312,11 +1312,11 @@
     "enterMemory": "Ievadiet tekstu, ko vēlaties saglabāt atmiņā.",
     "everywhere": {
       "action": "Izmantot visās manās lietās",
-      "alreadySaved": "Tāda pati piezīme jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
-      "changed": "Šī piezīme pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
-      "description": "Asistents varēs izmantot šo piezīmi katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
-      "doneToast": "Piezīme tagad attiecas uz visām jūsu lietām",
-      "title": "Vai izmantot šo piezīmi visās jūsu lietās?"
+      "alreadySaved": "Tāda pati informācija jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
+      "changed": "Šī informācija pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
+      "description": "Asistents varēs izmantot šo informāciju katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
+      "doneToast": "Informācija tagad attiecas uz visām jūsu lietām",
+      "title": "Vai izmantot šo informāciju visās jūsu lietās?"
     },
     "kinds": {
       "decision": "Lēmums",
@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Ieteikumi",
     "tabs": {
       "firm": "Komandas bibliotēka",
-      "matter": "Šī lieta",
-      "mine": "Manas piezīmes"
+      "matter": "Šī lieta"
     },
     "useInAnswers": "Izmantot atmiņu atbildēs",
     "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru, bet joprojām ievēro jūsu biroja norādījumus.",

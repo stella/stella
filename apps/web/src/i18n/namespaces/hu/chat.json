@@ -198,7 +198,7 @@
       "externalMcpToolQuestion": "Futtathatja a stella a(z) „{tool}” eszközt itt: {provider}?",
       "memory": {
         "noMatter": "Nem lesz mentve: ehhez a csevegéshez nem tartozik ügy",
-        "onlyYou": "Saját megjegyzések, csak Ön látja",
+        "onlyYou": "Saját memória, csak Ön láthatja",
         "replaces": "Ezt váltja fel",
         "savedIn": "Mentés helye"
       },
@@ -1299,7 +1299,7 @@
     "workedFor": "Feldolgozási idő: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Adjon hozzá egy megjegyzést, amelyet az asszisztensnek meg kell jegyeznie…",
+    "addPlaceholder": "Hozzáadás a memóriához",
     "alreadyExistsToast": "Ez az emlék már el van mentve",
     "archivedEmpty": "Nincs archivált emlék.",
     "archivedToast": "Emlék archiválva",
@@ -1312,11 +1312,11 @@
     "enterMemory": "Adja meg a memóriába menteni kívánt szöveget.",
     "everywhere": {
       "action": "Használat az összes ügyemben",
-      "alreadySaved": "Ugyanez a megjegyzés már mentve van az összes ügyéhez. Törölje ezt a másolatot, vagy állítsa vissza a másikat, ha archiválva van.",
-      "changed": "Ez a megjegyzés időközben megváltozott. Ellenőrizze, majd próbálja újra.",
-      "description": "Az asszisztens ezt a megjegyzést minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
-      "doneToast": "A megjegyzés mostantól az összes ügyében érvényes",
-      "title": "Használja ezt a megjegyzést az összes ügyében?"
+      "alreadySaved": "Ugyanez az információ már mentve van az összes ügyéhez. Törölje ezt a másolatot, vagy állítsa vissza a másikat, ha archiválva van.",
+      "changed": "Ez az információ időközben megváltozott. Ellenőrizze, majd próbálja újra.",
+      "description": "Az asszisztens ezt az információt minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
+      "doneToast": "Az információ mostantól az összes ügyében érvényes",
+      "title": "Használja ezt az információt az összes ügyében?"
     },
     "kinds": {
       "decision": "Döntés",
@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Javaslatok",
     "tabs": {
       "firm": "Csapat könyvtára",
-      "matter": "Ez az ügy",
-      "mine": "Saját megjegyzések"
+      "matter": "Ez az ügy"
     },
     "useInAnswers": "Memória használata a válaszokban",
     "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",
