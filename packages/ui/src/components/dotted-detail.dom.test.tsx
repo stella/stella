@@ -99,7 +99,8 @@ describe("DottedDetail", () => {
     });
     const card = await page.findByRole("dialog", { name: TITLE });
     expect(card.hasAttribute("aria-describedby")).toBe(false);
-    expect(within(card).getByRole("listitem").textContent).toBe(DETAIL);
+    const list = within(card).getByRole("list");
+    expect(within(list).getByRole("listitem").textContent).toBe(DETAIL);
   });
 
   test("the card's text can be selected, unlike a tooltip's", async () => {
