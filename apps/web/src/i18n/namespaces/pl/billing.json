@@ -260,6 +260,10 @@
         "chooseLine": "Wybierz co najmniej jedną pozycję do korekty",
         "create": "Utwórz fakturę korygującą",
         "description": "Pozycja skorygowana w całości po wystawieniu faktury korygującej znów może zostać zafakturowana. Przy kwocie częściowej praca pozostaje zafakturowana.",
+        "exceedsOriginal": "Faktury korygujące razem przekroczyłyby kwotę pierwotnej faktury.",
+        "exceedsOriginalChangedLine": "Ta pozycja może wynosić najwyżej {amount} netto. Przy wyższej kwocie faktury korygujące przekroczyłyby pierwotną fakturę.",
+        "exceedsOriginalLastLine": "Ostatnia korygowana pozycja może wynosić najwyżej {amount} netto. Przy wyższej kwocie faktury korygujące przekroczyłyby pierwotną fakturę.",
+        "exceedsOriginalNothingLeft": "Faktury korygujące wyczerpują już kwotę pierwotnej faktury, więc nic więcej nie można skorygować.",
         "full": "W całości",
         "none": "Bez korekty"
       },

@@ -260,6 +260,10 @@
         "chooseLine": "Choose at least one line to credit",
         "create": "Create credit note",
         "description": "A line credited in full becomes billable again once the credit note is issued. A partial amount leaves its work billed.",
+        "exceedsOriginal": "Together, the credit notes would come to more than the original invoice.",
+        "exceedsOriginalChangedLine": "This line can be at most {amount} before tax. With more, the credit notes would exceed the original invoice.",
+        "exceedsOriginalLastLine": "The last credited line can be at most {amount} before tax. With more, the credit notes would exceed the original invoice.",
+        "exceedsOriginalNothingLeft": "The credit notes already use up the total of the original invoice, so nothing more can be credited.",
         "full": "In full",
         "none": "Not credited"
       },

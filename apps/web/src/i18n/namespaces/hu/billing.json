@@ -260,6 +260,10 @@
         "chooseLine": "Válasszon legalább egy jóváírandó tételt",
         "create": "Jóváírás létrehozása",
         "description": "A teljes összegben jóváírt tétel a jóváírás kiállítása után újra számlázható. Részösszeg esetén a munka számlázva marad.",
+        "exceedsOriginal": "A jóváírások együtt meghaladnák az eredeti számla összegét.",
+        "exceedsOriginalChangedLine": "Ez a tétel adó nélkül legfeljebb {amount} lehet. Nagyobb összeggel a jóváírások meghaladnák az eredeti számlát.",
+        "exceedsOriginalLastLine": "Az utolsó jóváírt tétel adó nélkül legfeljebb {amount} lehet. Nagyobb összeggel a jóváírások meghaladnák az eredeti számlát.",
+        "exceedsOriginalNothingLeft": "A jóváírások már kimerítik az eredeti számla összegét, ezért több nem írható jóvá.",
         "full": "Teljes összegben",
         "none": "Nincs jóváírás"
       },

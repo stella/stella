@@ -260,6 +260,10 @@
         "chooseLine": "Scegli almeno una riga da stornare",
         "create": "Crea nota di credito",
         "description": "Una riga stornata per intero torna fatturabile dopo l’emissione della nota di credito. Un importo parziale lascia fatturato il lavoro corrispondente.",
+        "exceedsOriginal": "Nel complesso le note di credito supererebbero l’importo della fattura originale.",
+        "exceedsOriginalChangedLine": "Questa riga può essere al massimo di {amount} al netto delle imposte. Con un importo maggiore le note di credito supererebbero la fattura originale.",
+        "exceedsOriginalLastLine": "L’ultima riga stornata può essere al massimo di {amount} al netto delle imposte. Con un importo maggiore le note di credito supererebbero la fattura originale.",
+        "exceedsOriginalNothingLeft": "Le note di credito esauriscono già l’importo della fattura originale: non si può stornare altro.",
         "full": "Per intero",
         "none": "Non stornata"
       },
