@@ -195,7 +195,7 @@ const SettingsRow = (props: SettingsRowProps) => {
   const text = (
     <>
       <span
-        className="text-foreground max-w-full self-start text-sm font-medium text-pretty wrap-break-word"
+        className="text-foreground max-w-full self-start text-sm font-medium text-pretty wrap-break-word [&_[data-slot=dotted-detail]]:text-inherit"
         data-slot="settings-row-title"
         dir="auto"
         id={ids?.label}
