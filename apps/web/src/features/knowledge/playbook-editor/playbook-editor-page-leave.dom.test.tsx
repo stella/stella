@@ -23,6 +23,7 @@ const LIST_TEXT = "The playbook list";
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
 const savedAt = "2026-10-08T08:01:00.000Z";
+let creations = 0;
 let creation: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
 let stored: PlaybookDetailData | null = null;
 const originalFetch = globalThis.fetch;
@@ -35,6 +36,7 @@ globalThis.fetch = Object.assign(
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
     if (creation && method === "POST" && url.pathname.endsWith("/playbooks")) {
+      creations += 1;
       return creation.promise;
     }
     if (url.pathname.endsWith(`/playbooks/${PLAYBOOK_ID}`) && stored) {
@@ -179,6 +181,7 @@ afterEach(() => {
   cleanup();
   stored = null;
   creation = null;
+  creations = 0;
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -198,6 +201,7 @@ test("a new playbook accepts no more edits between creation and leaving", async 
     creation?.resolve(Response.json({ id: PLAYBOOK_ID, outcome: "created" }));
   });
   expect(busy).toBe(true);
+  expect(creations).toBe(1);
   expect(await view.findByText(LIST_TEXT)).toBeDefined();
   client.clear();
 });
@@ -206,7 +210,10 @@ test("a refused creation leaves the same editable draft and selection", async ()
   const pending = Promise.withResolvers<Response>();
   creation = pending;
   const { view, client } = await mountPage({ creating: true });
-  const name = view.getByLabelText<HTMLInputElement>(messages.common.name);
+  const name = view.getByLabelText(messages.common.name);
+  if (!(name instanceof HTMLInputElement)) {
+    throw new TypeError("Expected name input");
+  }
   const button = view.getByRole("button", { name: messages.common.save });
   name.focus();
   name.setSelectionRange(3, 6);
