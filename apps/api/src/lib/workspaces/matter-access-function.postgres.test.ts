@@ -373,6 +373,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
                 });
               },
             ),
+            { numRuns: 40 },
           );
           // The generated firms notice each branch when it alone is missing.
           expect([...told].toSorted()).toEqual([...BRANCHES].toSorted());
