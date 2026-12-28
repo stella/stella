@@ -274,6 +274,7 @@
         "advanceMeta": "Izrakstīts {date} · samaksāts {paid} · ieskaitīts citur {deducted}",
         "amountDue": "Maksājams pēc avansiem: {amount}",
         "amountTooHigh": "Var ieskaitīt ne vairāk kā {amount}",
+        "checkOnVoid": "Šeit nevar parādīt visus atskaitījumus. Pirms maksājuma anulēšanas serveris tos pārbaudīs.",
         "deduct": "Ieskaitīt",
         "deductAdvance": "Ieskaitīt avansu",
         "deductedAdvances": "Ieskaitītie avansi",

@@ -692,49 +692,163 @@ test("a payment still being recorded cannot be recorded again from a reopened di
 const paymentRow = (reference: string) =>
   screen.getByText(reference).closest("li") ?? panic(`No payment ${reference}`);
 
+type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
+const deposit = {
+  id: toSafeId<"invoicePayment">("deposit"),
+  invoiceId: toSafeId<"invoice">(INVOICE),
+  amount: cents(3500),
+  reference: "Deposit",
+  paidOn: "2026-01-05",
+  method: "bank_transfer",
+  note: null,
+  recordedBy: toSafeId<"user">("recorder"),
+  createdAt: "2026-01-05T09:00:00.000Z",
+  voidedAt: null,
+  voidedBy: null,
+} satisfies Detail["payments"][number];
+const settlement = {
+  ...deposit,
+  id: toSafeId<"invoicePayment">("settlement"),
+  reference: "Settlement",
+  amount: cents(10_000),
+  paidOn: "2026-01-06",
+  createdAt: "2026-01-06T09:00:00.000Z",
+};
+const paid = {
+  status: "paid",
+  currency: "USD",
+  paidAmount: cents(13_500),
+  outstandingAmount: cents(0),
+  documentType: "invoice",
+  refundedAmount: cents(0),
+  deductedBy: { type: "complete", rows: [] },
+  refundLimit: null,
+  payments: [deposit, settlement],
+} satisfies Detail;
+
+const renderReceipts = (invoice: Detail, canUpdate = true) => {
+  const client = new QueryClient();
+  clients.push(client);
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-GB" timeZone="UTC">
+          <InvoicePaymentsSection
+            workspaceId={WORKSPACE}
+            invoiceId={INVOICE}
+            invoice={invoice}
+            canUpdate={canUpdate}
+            onRecord={null}
+          />
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+};
+
+test("a refund keeps the original receipts in place", () => {
+  renderReceipts({ ...paid, refundedAmount: cents(1500) });
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+  expect(screen.getAllByText(messages.billing.refunds.voidFirst)).toHaveLength(
+    2,
+  );
+});
+
+test("recorded credit note refunds retain their own reversal", () => {
+  renderReceipts({ ...paid, documentType: "credit_note" });
+  expect(
+    screen.getAllByRole("button", { name: messages.billing.refunds.void }),
+  ).toHaveLength(2);
+});
+
+test("read-only access offers no reversal or instructions", () => {
+  renderReceipts({ ...paid, refundedAmount: cents(1500) }, false);
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+  expect(screen.queryByText(messages.billing.refunds.voidFirst)).toBeNull();
+});
+
+test("partial advance reversal can leave exactly the live deductions including drafts, excluding void invoices", () => {
+  renderReceipts({
+    ...paid,
+    documentType: "advance",
+    deductedBy: {
+      type: "complete",
+      rows: [
+        {
+          invoiceId: toSafeId<"invoice">("draft"),
+          invoiceNumber: null,
+          status: "draft",
+          amount: cents(7000),
+        },
+        {
+          invoiceId: toSafeId<"invoice">("issued"),
+          invoiceNumber: "2026-1",
+          status: "sent",
+          amount: cents(3000),
+        },
+        {
+          invoiceId: toSafeId<"invoice">("void"),
+          invoiceNumber: "2026-2",
+          status: "void",
+          amount: cents(1),
+        },
+      ],
+    },
+  });
+  expect(
+    within(paymentRow("Deposit")).getByRole("button", {
+      name: messages.billing.invoices.payments.void,
+    }),
+  ).toBeTruthy();
+  const blocked = within(paymentRow("Settlement"));
+  expect(blocked.queryByRole("button")).toBeNull();
+  expect(
+    blocked.getByText(messages.billing.invoices.deduction.advanceDeducted),
+  ).toBeTruthy();
+});
+
+test("incomplete advance history defers the decision and confirms the selected one of two equal payments", async () => {
+  renderReceipts({
+    ...paid,
+    documentType: "advance",
+    paidAmount: cents(7000),
+    payments: [
+      deposit,
+      { ...deposit, id: settlement.id, reference: "Second deposit" },
+    ],
+    deductedBy: { type: "overflow", cap: 20 },
+  });
+  fireEvent.click(
+    within(paymentRow("Second deposit")).getByRole("button", {
+      name: messages.billing.invoices.payments.void,
+    }),
+  );
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog.textContent).toContain(
+    messages.billing.invoices.deduction.checkOnVoid,
+  );
+  expect(dialog.textContent).toContain("#2");
+  expect(dialog.textContent).toContain(
+    messages.billing.invoices.payments.methods.bank_transfer,
+  );
+  expect(within(dialog).getByText("Second deposit")).toBeTruthy();
+  expect(within(dialog).queryByText("Deposit")).toBeNull();
+});
+
 const checkPaymentCorrection = async (reply: "received" | "lost") => {
-  type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
-  const deposit = {
-    id: toSafeId<"invoicePayment">("deposit"),
-    invoiceId: toSafeId<"invoice">(INVOICE),
-    amount: cents(3500),
-    reference: "Deposit",
-    paidOn: "2026-01-05",
-    method: "bank_transfer",
-    note: null,
-    recordedBy: toSafeId<"user">("recorder"),
-    createdAt: "2026-01-05T09:00:00.000Z",
-    voidedAt: null,
-    voidedBy: null,
-  } satisfies Detail["payments"][number];
-  const settlement = {
-    ...deposit,
-    id: toSafeId<"invoicePayment">("settlement"),
-    reference: "Settlement",
-    amount: cents(10_000),
-    paidOn: "2026-01-06",
-    createdAt: "2026-01-06T09:00:00.000Z",
-  };
   const receipt = {
     ...settlement,
     voidedAt: "2026-01-07T09:00:00.000Z",
     voidedBy: toSafeId<"user">("owner"),
   };
-  const paid = {
-    status: "paid",
-    currency: "USD",
-    paidAmount: cents(13_500),
-    outstandingAmount: cents(0),
-    documentType: "invoice",
-    refundLimit: null,
-    payments: [deposit, settlement],
-  } satisfies Detail;
   const reopened = {
     status: "sent",
     currency: "USD",
     paidAmount: deposit.amount,
     outstandingAmount: settlement.amount,
     documentType: "invoice",
+    refundedAmount: cents(0),
+    deductedBy: { type: "complete", rows: [] },
     refundLimit: null,
     payments: [deposit, receipt],
   } satisfies Detail;
