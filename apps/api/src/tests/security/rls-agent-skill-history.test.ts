@@ -3,6 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 
 import {
   agentSkillComments,
+  agentSkillGrants,
   agentSkillProposals,
   agentSkillRevisions,
   agentSkills,
@@ -215,6 +216,15 @@ describe("agent skill history RLS", () => {
     }
     await insertProposal({ skillId, baseRevisionId: revision.id });
     await insertComment({ skillId, revisionId: revision.id });
+
+    await testDb.insert(agentSkillGrants).values({
+      organizationId: ids.orgA,
+      skillId,
+      granteeType: "user",
+      granteeUserId: ids.userA1,
+      tier: "edit",
+      createdBy: ids.userAdmin,
+    });
 
     for (const table of [
       agentSkillRevisions,
