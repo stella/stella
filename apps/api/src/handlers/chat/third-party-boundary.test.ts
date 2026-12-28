@@ -1310,6 +1310,37 @@ describe("chat third-party anonymization boundary", () => {
     expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
   });
 
+  test("keeps a tool result's link that writes a placeholder's name", async () => {
+    const boundary = createThreadBoundary([
+      { placeholder: "[PERSON_1]", original: "Alice" },
+    ]);
+    const parts = [
+      {
+        type: "tool-result",
+        toolCallId: "call_1",
+        content: [
+          {
+            type: "image",
+            source: {
+              type: "url",
+              value: String.raw`https://example.test/?q=\[PERSON\_1\]`,
+              mimeType: "image/png",
+            },
+          },
+        ],
+        state: "complete",
+      },
+    ] satisfies ChatMessage["parts"];
+
+    const prepared = await prepareMessagesForThirdParty({
+      tools: {},
+      boundary,
+      messages: [{ id: "msg_1", role: "assistant", parts }],
+    });
+
+    expect(prepared.unwrap().at(0)?.parts).toEqual(parts);
+  });
+
   test("refuses a tool result's link that anonymizing would change as tool media", async () => {
     const prepared = await prepareMessagesForThirdParty({
       tools: {},
@@ -2755,6 +2786,21 @@ describe("a text that is spelled like a placeholder", () => {
     expect(prepared.unwrap()).toBe("[[PERSON_1]]");
   });
 
+  test("is read whole where one name begins another", async () => {
+    const boundary = createThreadBoundary([]);
+    const text = String.raw`PERSON\_1 PERSON_2\_3 Alice`;
+
+    const prepared = await prepareTextForThirdParty({ boundary, text });
+
+    expect(
+      deanonymizeUnknownStringsFromBoundary(
+        boundary,
+        prepared.unwrap(),
+        "lenient",
+      ),
+    ).toBe(text);
+  });
+
   test.each(["PERSON_10", "XPERSON_1", "PERSON_1A", "person_1"])(
     "takes no number where a source writes %s",
     async (written) => {
@@ -2764,6 +2810,29 @@ describe("a text that is spelled like a placeholder", () => {
       });
 
       expect(prepared.unwrap()).toBe(`Field ${written} holds [PERSON_1]`);
+    },
+  );
+
+  test.each([
+    String.raw`\[PERSON\_1\]`,
+    String.raw`[PERSON\_1]`,
+    String.raw`\[PERSON_1\]`,
+  ])(
+    "is told from the value of that number where a source writes %s",
+    async (written) => {
+      const boundary = createThreadBoundary([
+        { placeholder: "[PERSON_1]", original: "Alice" },
+      ]);
+      const text = `Keep ${written} and [PERSON_1] for Alice`;
+
+      const prepared = await prepareTextForThirdParty({ boundary, text });
+
+      expect(prepared.unwrap()).toBe(
+        "Keep [LITERAL_PLACEHOLDER_2] and [LITERAL_PLACEHOLDER_1] for [PERSON_1]",
+      );
+      expect(
+        deanonymizeFromBoundary({ boundary, text: prepared.unwrap() }),
+      ).toBe(text);
     },
   );
 
@@ -2782,8 +2851,14 @@ describe("a text that is spelled like a placeholder", () => {
             "PERSON_1",
             String.raw`PERSON\_2`,
             "[PERSON_2]",
+            String.raw`\[PERSON\_1\]`,
+            String.raw`[CUSTOM\_1]`,
+            String.raw`\[LITERAL\_PLACEHOLDER\_1\]`,
             "CUSTOM_1",
             "CUSTOM_2",
+            String.raw`PERSON_2\_3`,
+            String.raw`CUSTOM_1\_2`,
+            String.raw`CUSTOM\_1\_PERSON_2`,
             "[SMLOUVA]",
           ),
           { minLength: 1, maxLength: 10 },
@@ -2810,7 +2885,9 @@ describe("a text that is spelled like a placeholder", () => {
               prepared,
               "lenient",
             ),
-          ).toBe(text.replaceAll(/\bCUSTOM_1\b(?!\])/gu, () => bareValue));
+          ).toBe(
+            text.replaceAll(/\bCUSTOM_1\b(?!\]|\\_\d)/gu, () => bareValue),
+          );
         },
       ),
       { numRuns: 100 },

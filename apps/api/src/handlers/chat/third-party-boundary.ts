@@ -271,7 +271,8 @@ type AnonymizedTextFieldsResult = {
 const INDEXED_PLACEHOLDER =
   /^\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>[1-9]\d*)\]$/u;
 /** An indexed placeholder in a text, or its name as a word of its own, which
- *  Markdown writes with escaped underscores. */
+ *  Markdown writes with escaped underscores. What a source keeps from new
+ *  values and what is restored without brackets are both read with it. */
 const PLACEHOLDER_OR_NAME =
   /\[[A-Z][A-Z0-9_]*_\d+\]|(?<!\w)[A-Z](?:[A-Z0-9_]|\\_)*\\?_\d+(?!\w)/gu;
 
@@ -396,6 +397,9 @@ const reserveSourcePlaceholders = (
 
 const BRACKETED = /\[[^[\]]*\]/gu;
 const IS_BRACKETED = /^\[[^[\]]*\]$/u;
+/** An indexed placeholder as a text may write it: Markdown escapes brackets and
+ *  underscores. */
+const PLACEHOLDER_SPELLING = /\\?\[[A-Z](?:[A-Z0-9_]|\\_)*\\?_[1-9]\d*\\?\]/gu;
 
 const encodeLateLiteralPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
@@ -413,18 +417,24 @@ const encodeLateLiteralPlaceholders = (
   const bracketed = new Set(text.match(BRACKETED));
   const isWritten = (token: string): boolean =>
     IS_BRACKETED.test(token) ? bracketed.has(token) : text.includes(token);
-  for (const token of restorableTokens) {
-    if (!isWritten(token)) {
-      continue;
-    }
-
+  const isRestorable = (token: string): boolean =>
+    boundary.redactionMap.has(token) ||
+    boundary.historicalRedactionMap.has(token) ||
+    boundary.literalPlaceholderAliases.has(token);
+  // Each spelling has an alias of its own, so it comes back as it was written.
+  const escaped = [...new Set(text.match(PLACEHOLDER_SPELLING))].filter(
+    (spelling) =>
+      spelling.includes("\\") && isRestorable(spelling.replaceAll("\\", "")),
+  );
+  for (const token of [...restorableTokens.filter(isWritten), ...escaped]) {
     let index = boundary.literalPlaceholderAliases.size + 1;
     let alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
     while (
       bracketed.has(alias) ||
       boundary.redactionMap.has(alias) ||
       boundary.literalPlaceholderAliases.has(alias) ||
-      boundary.sourcePlaceholders.has(alias)
+      boundary.sourcePlaceholders.has(alias) ||
+      boundary.sourcePlaceholders.has(alias.slice(1, -1))
     ) {
       index += 1;
       alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
@@ -631,8 +641,6 @@ type PlaceholderReplacer = {
   lookup: ReadonlyMap<string, RestorableToken>;
 };
 
-const WORD_UNIT = /^\w$/u;
-
 /**
  * Reads the text a placeholder is restored as, with the pair that lists it.
  * The replacer writes `original` and an answer stores the pair, so the text
@@ -726,12 +734,15 @@ const restorePlaceholders = (
   onRestored: RestorationListener | undefined,
 ): string => {
   // Brackets are token boundaries already. The bare form is one only as a whole
-  // word, so `PERSON_10` is not read as `PERSON_1` and a `0`.
+  // name, so `PERSON_10` is not read as `PERSON_1` and a `0`.
+  const nameEnds = new Map<number, number>();
+  if (bare.size > 0) {
+    for (const { 0: name, index } of text.matchAll(PLACEHOLDER_OR_NAME)) {
+      nameEnds.set(index, index + name.length);
+    }
+  }
   const fits = (value: string, start: number, end: number): boolean =>
-    !bare.has(value) ||
-    !(
-      WORD_UNIT.test(text.charAt(start - 1)) || WORD_UNIT.test(text.charAt(end))
-    );
+    !bare.has(value) || nameEnds.get(start) === end;
   const replace = (match: string): string => {
     const token = lookup.get(match);
     if (token === undefined) {
