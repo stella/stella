@@ -1,6 +1,6 @@
 import { panic, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -157,6 +157,7 @@ const planNodeSchema = v.looseObject({
   "Node Type": v.string(),
   "Relation Name": v.optional(v.string()),
   "CTE Name": v.optional(v.string()),
+  "Index Cond": v.optional(v.string(), ""),
   "Actual Loops": v.number(),
   "Actual Rows": v.number(),
   "Rows Removed by Filter": v.optional(v.number(), 0),
@@ -169,9 +170,22 @@ const planNodes = (node: unknown): PlanNode[] => {
   return [plan, ...plan.Plans.flatMap(planNodes)];
 };
 
+const rowsRead = (nodes: readonly PlanNode[], relation: string) =>
+  nodes
+    .filter((node) => node["Relation Name"] === relation)
+    .reduce(
+      (sum, node) =>
+        sum +
+        node["Actual Loops"] *
+          (node["Actual Rows"] + node["Rows Removed by Filter"]),
+      0,
+    );
+
 /**
- * How often a plan scans the assignments, and how many matters its assignment
- * branch reads: null when no branch starts from the member's assignments.
+ * How many assignments a plan reads, in one scan or many, how many matters its
+ * assignment branch reads, and the index conditions of that branch that name
+ * the firm: null when no branch starts from the member's assignments. Rows a
+ * scan reads and filters out count.
  */
 const planWork = (root: unknown) => {
   const nodes = planNodes(root);
@@ -182,36 +196,34 @@ const planWork = (root: unknown) => {
       inBranch.some((node) => node["CTE Name"] === "assigned"),
     );
   return {
-    assignmentScans: nodes
-      .filter((node) => node["Relation Name"] === "workspace_members")
-      .reduce((sum, node) => sum + node["Actual Loops"], 0),
-    assignedMattersRead:
-      branch
-        ?.filter((node) => node["Relation Name"] === "workspaces")
-        .reduce(
-          (sum, node) =>
-            sum +
-            node["Actual Loops"] *
-              (node["Actual Rows"] + node["Rows Removed by Filter"]),
-          0,
-        ) ?? null,
+    assignmentsRead: rowsRead(nodes, "workspace_members"),
+    assignedMatters:
+      branch === undefined
+        ? null
+        : {
+            read: rowsRead(branch, "workspaces"),
+            scansByFirm: branch
+              .map((node) => node["Index Cond"])
+              .filter((condition) => condition.includes("organization_id")),
+          },
   };
 };
 
 /**
- * With nested loops priced out, a plan that may join the matters reads them
- * all, whatever the size of the tables; one that must read each by its key
- * still does.
+ * The assignment branch reads the same matters whichever way the server is
+ * told to join and to read an index.
  */
-const PLANNER_SETTINGS = [
-  { mode: "force_generic_plan", nestedLoops: "on" },
-  { mode: "force_generic_plan", nestedLoops: "off" },
-  { mode: "force_custom_plan", nestedLoops: "on" },
-  { mode: "force_custom_plan", nestedLoops: "off" },
-] as const;
+const PLANNER_SETTINGS = (
+  ["force_generic_plan", "force_custom_plan"] as const
+).flatMap((mode) => [
+  { mode, nestedLoops: "on", indexScans: "on" },
+  { mode, nestedLoops: "off", indexScans: "on" },
+  { mode, nestedLoops: "on", indexScans: "off" },
+]);
 
 /** Matters each person of the plan fixture is assigned to. */
 const ASSIGNED = 2000;
+const SMALL_FIRMS = 3000;
 
 const requireDatabaseUrl = () =>
   process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
@@ -231,7 +243,8 @@ describe.skipIf(!enabled)("the matter access function", () => {
             fc.asyncProperty(
               seatsArbitrary,
               fc.array(matterArbitrary, { minLength: 1, maxLength: 10 }),
-              async (seats, matters) => {
+              fc.nat(PEOPLE - 1),
+              async (seats, matters, leaver) => {
                 await inRolledBackTransaction(db, async (tx) => {
                   const firms = Array.from({ length: FIRMS }, () => ({
                     id: mintAuthProviderId<"organization">(),
@@ -332,12 +345,18 @@ describe.skipIf(!enabled)("the matter access function", () => {
                   const askedFirms = [
                     ...firms.map(({ id }) => id),
                     mintAuthProviderId<"organization">(),
+                    null,
                   ];
-                  const askedPeople = [...people, mintAuthProviderId<"user">()];
-                  const answers = v.parse(
-                    v.array(answerSchema),
-                    executedRows(
-                      await tx.execute(sql`
+                  const askedPeople = [
+                    ...people,
+                    mintAuthProviderId<"user">(),
+                    null,
+                  ];
+                  const compare = async () => {
+                    const answers = v.parse(
+                      v.array(answerSchema),
+                      executedRows(
+                        await tx.execute(sql`
                       SELECT ${rowsOf("public.stella_authorized_workspace_ids")} AS answer,
                         ${rowsOf("pg_temp.rule")} AS rule,
                         ${rowsOf("pg_temp.without_assignment")} AS without_assignment,
@@ -352,24 +371,76 @@ describe.skipIf(!enabled)("the matter access function", () => {
                         sql`, `,
                       )}) asked (organization_id, user_id)
                     `),
-                    ),
-                  );
-                  expect(answers).toHaveLength(
-                    askedFirms.length * askedPeople.length,
-                  );
-                  for (const row of answers) {
-                    expect(row.answer).toEqual(row.rule);
-                    const partial = {
-                      assignment: row.without_assignment,
-                      managementRole: row.without_management_role,
-                      internalRole: row.without_internal_role,
-                    } satisfies Record<RuleBranch, string[]>;
-                    for (const branch of BRANCHES) {
-                      if (partial[branch].length !== row.rule.length) {
-                        told.add(branch);
+                      ),
+                    );
+                    expect(answers).toHaveLength(
+                      askedFirms.length * askedPeople.length,
+                    );
+                    for (const row of answers) {
+                      expect(row.answer).toEqual(row.rule);
+                      const partial = {
+                        assignment: row.without_assignment,
+                        managementRole: row.without_management_role,
+                        internalRole: row.without_internal_role,
+                      } satisfies Record<RuleBranch, string[]>;
+                      for (const branch of BRANCHES) {
+                        if (partial[branch].length !== row.rule.length) {
+                          told.add(branch);
+                        }
                       }
                     }
+                  };
+                  await compare();
+
+                  // One person leaves the first firm. The schema takes their
+                  // assignments along, so none can outlive the membership. An
+                  // owner stays, as a firm's last owner has to, and a matter for
+                  // assigned people alone opens first, as it needs someone.
+                  const { id: left } = firmAt(0);
+                  const person = personAt(leaver);
+                  if (seats[leaver]?.[0] === "owner") {
+                    return;
                   }
+                  await tx
+                    .update(workspaces)
+                    .set({ visibility: "all_members" })
+                    .where(
+                      and(
+                        eq(workspaces.organizationId, left),
+                        inArray(
+                          workspaces.id,
+                          tx
+                            .select({ id: workspaceMembers.workspaceId })
+                            .from(workspaceMembers)
+                            .where(eq(workspaceMembers.userId, person)),
+                        ),
+                      ),
+                    );
+                  await tx
+                    .delete(member)
+                    .where(
+                      and(
+                        eq(member.organizationId, left),
+                        eq(member.userId, person),
+                      ),
+                    );
+                  expect(
+                    await tx
+                      .select({ id: workspaceMembers.id })
+                      .from(workspaceMembers)
+                      .innerJoin(
+                        workspaces,
+                        eq(workspaces.id, workspaceMembers.workspaceId),
+                      )
+                      .where(
+                        and(
+                          eq(workspaces.organizationId, left),
+                          eq(workspaceMembers.userId, person),
+                        ),
+                      )
+                      .limit(1),
+                  ).toEqual([]);
+                  await compare();
                 });
               },
             ),
@@ -383,17 +454,18 @@ describe.skipIf(!enabled)("the matter access function", () => {
     PROPERTY_TIMEOUT_MS,
   );
 
-  test("reads the member's assignments once and their matters alone, under a stored and a fresh plan", async () => {
+  test("reads the member's assignments and their matters alone, under a stored and a fresh plan", async () => {
     await withGatedTestClients(requireDatabaseUrl(), async ({ openClient }) => {
       const { db } = openClient({ max: 1 });
       await inRolledBackTransaction(db, async (tx) => {
         const firm = mintAuthProviderId<"organization">();
-        // Many small firms beside one with many matters and long assignment
-        // lists: the averages then favour asking matter by matter.
+        // Firms of one matter each beside one with many matters and long
+        // assignment lists: on average a firm then has fewer matters than any
+        // list of keys, which favours reading by the firm.
         await tx.execute(sql`
           INSERT INTO organization (id, name, slug, created_at)
           SELECT ${firm} || suffix, 'Access fixture', ${firm} || suffix, ${CREATED_AT.toISOString()}::timestamptz
-          FROM (SELECT '' AS suffix UNION ALL SELECT '-' || n FROM generate_series(1, 200) n) firms
+          FROM (SELECT '' AS suffix UNION ALL SELECT '-' || n FROM generate_series(1, ${SMALL_FIRMS}) n) firms
         `);
         await recordNewOrganizationAccessState(tx, {
           organizationId: firm,
@@ -411,9 +483,9 @@ describe.skipIf(!enabled)("the matter access function", () => {
         `);
         await tx.execute(sql`
           INSERT INTO workspaces (id, organization_id, name, reference, visibility)
-          SELECT md5(${firm} || '-w' || n)::uuid, ${firm} || CASE WHEN n > 3000 THEN '-' || (1 + n % 200) ELSE '' END,
+          SELECT md5(${firm} || '-w' || n)::uuid, ${firm} || CASE WHEN n > 3000 THEN '-' || (n - 3000) ELSE '' END,
             'Access matter', 'r' || n, 'admins_and_assigned'
-          FROM generate_series(1, 6000) n
+          FROM generate_series(1, ${3000 + SMALL_FIRMS}) n
         `);
         await tx.execute(sql`
           INSERT INTO workspace_members (id, workspace_id, user_id)
@@ -431,18 +503,19 @@ describe.skipIf(!enabled)("the matter access function", () => {
             `),
           ),
         )[0].source;
-        await tx.execute(
-          sql.raw(
-            `PREPARE member_matters (text, text) AS ${source
-              .replaceAll("p_organization_id", () => "$1")
-              .replaceAll("p_user_id", () => "$2")}`,
-          ),
-        );
         const work: ReturnType<typeof planWork>[] = [];
-        for (const { mode, nestedLoops } of PLANNER_SETTINGS) {
+        for (const { mode, nestedLoops, indexScans } of PLANNER_SETTINGS) {
           // db-await-in-loop: one planner setting after the other on the one connection.
           await tx.execute(
-            sql`SELECT set_config('plan_cache_mode', ${mode}, true), set_config('enable_nestloop', ${nestedLoops}, true)`,
+            sql`SELECT set_config('plan_cache_mode', ${mode}, true), set_config('enable_nestloop', ${nestedLoops}, true), set_config('enable_indexscan', ${indexScans}, true)`,
+          );
+          // db-await-in-loop: prepared anew, so no setting reuses the plan of the one before.
+          await tx.execute(
+            sql.raw(
+              `PREPARE member_matters (text, text) AS ${source
+                .replaceAll("p_organization_id", () => "$1")
+                .replaceAll("p_user_id", () => "$2")}`,
+            ),
           );
           const [explained] = v.parse(
             v.tuple([
@@ -460,12 +533,13 @@ describe.skipIf(!enabled)("the matter access function", () => {
             ),
           );
           work.push(planWork(explained["QUERY PLAN"][0].Plan));
+          // db-await-in-loop: the name is free for the next setting.
+          await tx.execute(sql`DEALLOCATE member_matters`);
         }
-        await tx.execute(sql`DEALLOCATE member_matters`);
         expect(work).toEqual(
           PLANNER_SETTINGS.map(() => ({
-            assignmentScans: 1,
-            assignedMattersRead: ASSIGNED,
+            assignmentsRead: ASSIGNED,
+            assignedMatters: { read: ASSIGNED, scansByFirm: [] },
           })),
         );
       });
