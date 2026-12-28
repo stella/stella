@@ -5,7 +5,12 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
-import { DownloadIcon, ExternalLinkIcon, LinkIcon } from "@stll/ui/icons";
+import {
+  DownloadIcon,
+  ExternalLinkIcon,
+  LinkIcon,
+  MonitorIcon,
+} from "@stll/ui/icons";
 import { ItemRow, type RowAction, type RowState } from "@stll/ui/rows";
 import { SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
@@ -269,6 +274,7 @@ export const DesktopConnectionGroup = ({
   // A challenge or recovery action must be in sight immediately. A record
   // from a different computer never takes away this computer's installers.
   const requiresAttention =
+    card.type === "outdated" ||
     card.type === "approve" ||
     card.type === "opening" ||
     card.type === "verifying" ||
@@ -282,8 +288,8 @@ export const DesktopConnectionGroup = ({
       ) : (
         <SettingsFold
           label={t("settings.account.security.desktopApp")}
+          icon={MonitorIcon}
           status={localLink ? t("common.connected") : setupLabel}
-          defaultOpen={card.type === "outdated"}
         >
           <ul>{content()}</ul>
           {localLink && (

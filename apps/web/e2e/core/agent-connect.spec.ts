@@ -282,7 +282,7 @@ test(
         .getByRole("button", { name: "Remove access", exact: true })
         .click(ready);
       const confirmDialog = page.getByRole("dialog", {
-        name: `Disconnect ${fullClientName}?`,
+        name: `Remove this connection to ${fullClientName}?`,
         exact: true,
       });
       await expect(confirmDialog).toBeVisible(ready);

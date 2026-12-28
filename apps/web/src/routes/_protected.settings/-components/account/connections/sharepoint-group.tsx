@@ -126,7 +126,7 @@ const SHAREPOINT_MEDIA = { type: "mark", icon: MicrosoftIcon } as const;
 
 const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
   const t = useTranslations();
-  const title = t("sharepoint.title");
+  const title = "Microsoft 365";
   switch (state.type) {
     case "failed":
       return (
@@ -148,11 +148,9 @@ const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
         <ItemRow
           title={title}
           media={SHAREPOINT_MEDIA}
-          description={t("sharepoint.askAdmin")}
-          status={{
-            tone: "inactive",
-            label: t("settings.connections.turnedOff"),
-          }}
+          description={[t("sharepoint.title"), t("sharepoint.askAdmin")].join(
+            " · ",
+          )}
         />
       );
     case SHAREPOINT_ACCESS.enabled:
@@ -200,13 +198,13 @@ const SharepointConnectionRowContent = ({
     label: t("common.disconnect"),
     onPress: () => setOpen(true),
   } as const satisfies RowAction;
-  const title = t("sharepoint.title");
+  const title = "Microsoft 365";
   if (connection === null) {
     return (
       <ItemRow
         media={SHAREPOINT_MEDIA}
         title={title}
-        description={t("sharepoint.description")}
+        description={t("sharepoint.title")}
         actions={[connectAction]}
       />
     );
@@ -227,9 +225,10 @@ const SharepointConnectionRowContent = ({
       <ItemRow
         media={SHAREPOINT_MEDIA}
         title={title}
-        description={
-          writeGrantMissing ? t("sharepoint.write.notGranted") : account
-        }
+        description={[
+          t("sharepoint.title"),
+          writeGrantMissing ? t("sharepoint.write.notGranted") : account,
+        ].join(" · ")}
         status={
           reconnect
             ? { tone: "attention", label: t("sharepoint.reconnectRequired") }

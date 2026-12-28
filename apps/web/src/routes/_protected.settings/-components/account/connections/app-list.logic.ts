@@ -21,12 +21,18 @@ export const assistantName = (brand: Assistant) =>
   VERIFIED_CLIENT_IDENTITY[brand].name;
 
 // Keep the pre-brand wire format readable during a rolling update.
-export type AppGrant = Omit<ConnectedApp, "brand"> & {
+export type AppGrant = Omit<
+  ConnectedApp,
+  "brand" | "verification" | "returnTargets"
+> & {
   brand?: VerifiedOAuthClientBrand | null;
+  verification?: "verified" | "unverified";
+  returnTargets?: string[];
 };
 type AppGroup = {
   brand: VerifiedOAuthClientBrand | null;
   name: string;
+  verified: boolean;
   grants: AppGrant[];
 };
 
@@ -37,7 +43,8 @@ export const appList = (connections: readonly AppGrant[], query: string) => {
   for (const grant of connections) {
     const brand =
       VERIFIED_OAUTH_CLIENT_BRANDS.find(
-        (candidate) => "brand" in grant && grant.brand === candidate,
+        (candidate) =>
+          grant.verification !== "unverified" && grant.brand === candidate,
       ) ?? null;
     const key = brand ?? `grant:${grant.id}`;
     const group = groups.get(key);
@@ -46,9 +53,10 @@ export const appList = (connections: readonly AppGrant[], query: string) => {
     } else {
       groups.set(key, {
         brand,
+        verified: brand !== null || grant.verification === "verified",
         name: brand
           ? VERIFIED_CLIENT_IDENTITY[brand].name
-          : stripDirectionalControls(grant.clientName ?? grant.clientId),
+          : stripDirectionalControls(grant.clientName ?? "").trim(),
         grants: [grant],
       });
     }
@@ -60,6 +68,7 @@ export const appList = (connections: readonly AppGrant[], query: string) => {
         group.name,
         grant.clientName,
         grant.organizationName,
+        ...(grant.returnTargets ?? []),
       ]),
     ),
   );
@@ -78,3 +87,10 @@ export const appList = (connections: readonly AppGrant[], query: string) => {
     ),
   };
 };
+
+export const assistantFor = (brand: VerifiedOAuthClientBrand | null) =>
+  ASSISTANTS.find((item) => item === brand);
+export const needsSetup = (
+  grants: readonly AppGrant[],
+  organizationId: string,
+) => !grants.some((grant) => grant.referenceId === organizationId);

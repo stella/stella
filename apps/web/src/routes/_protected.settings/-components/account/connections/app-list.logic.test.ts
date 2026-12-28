@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { appList } from "./app-list.logic";
+import { appList, needsSetup } from "./app-list.logic";
 
 const grant = {
   id: "a",
@@ -45,4 +45,41 @@ test("developer products are searchable and an existing grant moves to the main 
   const linked = appList([product], "Codex");
   expect(linked.connected.map(([, group]) => group.name)).toEqual(["Codex"]);
   expect(linked.developer).toEqual([]);
+});
+
+test("an unbranded verified platform and an unverified namesake remain distinct", () => {
+  const platform = {
+    ...grant,
+    id: "shared",
+    verification: "verified",
+    brand: null,
+  } as const;
+  const namesake = {
+    ...grant,
+    id: "unknown",
+    verification: "unverified",
+    brand: "claude",
+    returnTargets: ["claude.ai.example.com"],
+  } as const;
+  const list = appList(
+    [
+      platform,
+      { ...namesake, returnTargets: [...namesake.returnTargets] },
+      grant,
+    ],
+    "",
+  );
+  expect(
+    list.connected.map(([, group]) => [group.brand, group.verified]),
+  ).toEqual([
+    [null, true],
+    [null, false],
+    [null, false],
+  ]);
+  expect(list.standard).toContain("claude");
+});
+test("a connection in another organization leaves setup available here", () => {
+  const existing = { ...grant, referenceId: "oak" };
+  expect(needsSetup([existing], "elm")).toBe(true);
+  expect(needsSetup([existing], "oak")).toBe(false);
 });

@@ -20,6 +20,7 @@ import {
 } from "@stll/ui/dialog";
 import { AppWindowIcon } from "@stll/ui/icons";
 import { ItemRow, type RowMedia } from "@stll/ui/rows";
+import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 import { VerifiedClientMark } from "@/components/oauth-consent/verified-client-mark";
@@ -37,16 +38,21 @@ export const appMedia = (brand: VerifiedOAuthClientBrand | null): RowMedia =>
     : {
         type: "mark",
         icon: ({ className }) => (
-          <VerifiedClientMark brand={brand} className={className} />
+          <VerifiedClientMark
+            brand={brand}
+            className={cn("size-4", className)}
+          />
         ),
       };
 
 export const AssistantRow = ({
   brand,
   restricted,
+  actionOnly = false,
 }: {
   brand: Assistant;
   restricted: boolean;
+  actionOnly?: boolean;
 }) => {
   const t = useTranslations();
   const [open, setOpen] = useState(false);
@@ -57,21 +63,27 @@ export const AssistantRow = ({
   const guide = developer ? GUIDE_ANCHOR.agent : manual;
   const mcpUrl = `${externalApiOrigin().replace(/\/$/u, "")}${MCP_HTTP_PATH}`;
   if (restricted) {
-    return <ItemRow title={name} media={appMedia(brand)} />;
+    return actionOnly ? null : <ItemRow title={name} media={appMedia(brand)} />;
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <ItemRow
-        title={name}
-        media={appMedia(brand)}
-        actions={[
-          {
-            kind: "button",
-            label: t("common.connect"),
-            onPress: () => setOpen(true),
-          },
-        ]}
-      />
+      {actionOnly ? (
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          {t("common.connect")}
+        </Button>
+      ) : (
+        <ItemRow
+          title={name}
+          media={appMedia(brand)}
+          actions={[
+            {
+              kind: "button",
+              label: t("common.connect"),
+              onPress: () => setOpen(true),
+            },
+          ]}
+        />
+      )}
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{name}</DialogTitle>

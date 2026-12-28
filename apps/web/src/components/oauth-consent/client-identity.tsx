@@ -53,7 +53,12 @@ const ClientVouch = ({ identity }: { identity: ConsentClientIdentity }) => {
     case "verified":
       return <p>{t("verifiedPublisher", { publisher: identity.publisher })}</p>;
     case "unverified":
-      return <p className="font-medium">{t("unverifiedNamed")}</p>;
+      return (
+        <>
+          <p className="font-medium">{t("unverifiedNamed")}</p>
+          <p className="text-muted-foreground">{t("unverifiedExplanation")}</p>
+        </>
+      );
     case "unknown":
     case "verified_unbranded":
       // The location is known, but it does not identify the publisher, so

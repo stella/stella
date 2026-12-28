@@ -187,7 +187,13 @@ test.each(
     // The bridge keeps a captured challenge per page; this case has none.
     spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
     const view = mountCard(PRESENCE_FIXTURES[presence]);
-    await openDesktop(view);
+    if (presence !== "outdated") {
+      await openDesktop(view);
+    } else {
+      expect(
+        view.getByText(messages.settings.account.desktopCardOutdatedTitle),
+      ).toBeDefined();
+    }
     const connect = view.getByRole("button", {
       name: messages.settings.account.desktopConnectInstalled,
     });

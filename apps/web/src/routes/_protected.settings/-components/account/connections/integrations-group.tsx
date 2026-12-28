@@ -176,9 +176,7 @@ export const IntegrationsGroup = ({
   ).length;
   return (
     <RowsSection
-      title={
-        visible.length ? t("settings.connections.integrationsTitle") : undefined
-      }
+      title={t("settings.connections.integrationsTitle")}
       description={
         connectedCount > MCP_GATEWAY_CONNECTORS_MAX
           ? t("settings.connections.integrationsOverLimit", {

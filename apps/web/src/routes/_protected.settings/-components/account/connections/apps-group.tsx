@@ -21,6 +21,7 @@ import {
 } from "@stll/ui/dialog";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { AppWindowIcon } from "@stll/ui/icons";
+import { ListItemStatus } from "@stll/ui/list";
 import { ItemRow } from "@stll/ui/rows";
 import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
@@ -42,7 +43,12 @@ import {
   connectedAppsOptions,
 } from "@/routes/_protected.settings/-queries/connections";
 
-import { type AppGrant, appList } from "./app-list.logic";
+import {
+  type AppGrant,
+  appList,
+  assistantFor,
+  needsSetup,
+} from "./app-list.logic";
 import { appMedia, AssistantRow } from "./assistant-row";
 
 export const useConnectedApps = (query: string) => {
@@ -78,12 +84,12 @@ export const AppsGroup = ({
       }
       description={
         restricted
-          ? t("consent.aiClientNotAllowed")
+          ? t("settings.connections.restricted")
           : t("settings.connections.connectedAppsDescription")
       }
     >
       {connected.map(([key, group]) => (
-        <ConnectedAppRow key={key} group={group} />
+        <ConnectedAppRow key={key} group={group} restricted={restricted} />
       ))}
       {standard.map((brand) => (
         <AssistantRow key={brand} brand={brand} restricted={restricted} />
@@ -95,7 +101,19 @@ export const AppsGroup = ({
 
 type Group = ReturnType<typeof appList>["connected"][number][1];
 
-const ConnectedAppRow = ({ group }: { group: Group }) => {
+const ConnectedAppRow = ({
+  group,
+  restricted,
+}: {
+  group: Group;
+  restricted: boolean;
+}) => {
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const brand = assistantFor(group.brand);
+  const setup =
+    brand && needsSetup(group.grants, activeOrganizationId) && !restricted ? (
+      <AssistantRow brand={brand} actionOnly restricted={restricted} />
+    ) : null;
   const t = useTranslations();
   const [expanded, setExpanded] = useState(false);
   const [first] = group.grants;
@@ -103,14 +121,14 @@ const ConnectedAppRow = ({ group }: { group: Group }) => {
     return null;
   }
   if (group.grants.length === 1) {
-    return <GrantRow connection={first} group={group} />;
+    return <GrantRow connection={first} group={group} setup={setup} />;
   }
   return (
     <>
       <ItemRow
         title={group.name}
         media={appMedia(group.brand)}
-        badge={t("settings.connections.hasAccess")}
+        status={{ tone: "ok", label: t("settings.connections.hasAccess") }}
         actions={[
           {
             kind: "button",
@@ -122,7 +140,12 @@ const ConnectedAppRow = ({ group }: { group: Group }) => {
       />
       {expanded &&
         group.grants.map((connection) => (
-          <GrantRow key={connection.id} connection={connection} group={group} />
+          <GrantRow
+            key={connection.id}
+            connection={connection}
+            group={group}
+            setup={connection === first ? setup : null}
+          />
         ))}
     </>
   );
@@ -131,14 +154,17 @@ const ConnectedAppRow = ({ group }: { group: Group }) => {
 const GrantRow = ({
   connection,
   group,
+  setup,
 }: {
+  setup: ReactNode;
   connection: AppGrant;
   group: Group;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
   const relativeTime = useRelativeTime();
-  const clientName = group.name;
+  const clientName = group.name || t("consent.defaultClientName");
+  const targets = format.list(connection.returnTargets ?? []);
   const labels = toOAuthScopeDisplayEntries(connection.scopes).map((entry) =>
     translateOAuthScopeEntry(t, entry),
   );
@@ -206,25 +232,59 @@ const GrantRow = ({
           ) : undefined
         }
         title={
-          <DottedDetail
-            title={t("settings.connections.accessTitle", { clientName })}
-            detail={
-              <>
-                {format.list(labels)}
-                <br />
+          <span className="flex min-w-0 flex-col items-start gap-0.5">
+            <DottedDetail
+              title={t("settings.connections.accessTitle", { clientName })}
+              detail={
+                <>
+                  {format.list(labels)}
+                  <br />
+                  {details}
+                  {targets && (
+                    <>
+                      <br />
+                      <bdi dir="ltr">{targets}</bdi>
+                    </>
+                  )}
+                </>
+              }
+            >
+              <bdi>{clientName}</bdi>
+            </DottedDetail>
+            {group.verified ? (
+              <ListItemStatus tone="success">
+                {t("settings.connections.hasAccess")}
+              </ListItemStatus>
+            ) : (
+              <DottedDetail
+                title={t("consent.unverifiedNamed")}
+                detail={t("consent.unverifiedExplanation")}
+              >
+                <ListItemStatus
+                  tone="warning"
+                  className="text-start whitespace-normal"
+                >
+                  {t("consent.unverifiedNamed")}
+                </ListItemStatus>
+              </DottedDetail>
+            )}
+            {!group.verified && targets && (
+              <bdi
+                className="text-muted-foreground max-w-full text-xs font-normal wrap-anywhere"
+                dir="ltr"
+              >
+                {targets}
+              </bdi>
+            )}
+            {(group.grants.length > 1 || setup) && (
+              <span className="text-muted-foreground text-xs font-normal">
                 {details}
-              </>
-            }
-          >
-            {clientName}
-          </DottedDetail>
-        }
-        description={
-          group.grants.length === 1
-            ? t("settings.connections.hasAccess")
-            : details
+              </span>
+            )}
+          </span>
         }
       >
+        {setup}
         <Button size="sm" variant="ghost" onClick={() => setIsOpen(true)}>
           {t("search.registryCredentialRemove")}
         </Button>
@@ -235,10 +295,8 @@ const GrantRow = ({
             {t("settings.connections.disconnectConfirmTitle", { clientName })}
           </DialogTitle>
           <DialogDescription>
-            {details}{" "}
-            {t("settings.connections.disconnectConfirmDescription", {
-              clientName,
-            })}
+            {details} {targets && <bdi dir="ltr">{targets} </bdi>}
+            {t("settings.connections.disconnectConfirmDescription")}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

@@ -18,9 +18,18 @@ import {
   ServerIcon,
 } from "@stll/ui/icons";
 import { ItemRow } from "@stll/ui/rows";
+import { SettingsRow } from "@stll/ui/settings";
 
-import { useCopyControl, useCopyControlLabel } from "@/components/copy-control";
+import {
+  CopyControl,
+  useCopyControl,
+  useCopyControlLabel,
+} from "@/components/copy-control";
 import { detached } from "@/lib/detached";
+import {
+  GUIDE_ANCHOR,
+  GUIDE_URL,
+} from "@/routes/_protected.settings/-components/assistant-setup";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 
 type SetupRow = {
@@ -89,10 +98,19 @@ export const ClientSetupGroups = ({
     <SettingsFold label={t("settings.connections.developerTitle")}>
       <ul>
         {children}
-        <ItemRow
+        <SettingsRow
           title={t("settings.connections.mcpTitle")}
           description={t("settings.connections.mcpSetupHint")}
-        />
+        >
+          <CopyControl
+            label={t("agentSetup.copy")}
+            text={t("agentSetup.instructions", {
+              guideUrl: `${GUIDE_URL}${GUIDE_ANCHOR.agent}`,
+              mcpUrl: `${baseUrl}${MCP_HTTP_PATH}`,
+            })}
+            size="sm"
+          />
+        </SettingsRow>
         {mcpRows.map((row) => (
           <SetupItem key={row.id} row={row} />
         ))}
