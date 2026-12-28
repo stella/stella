@@ -1406,6 +1406,7 @@
         "keepChange": "Zmeniť na „{level}“",
         "noDirect": "Bez priameho prístupu",
         "notes": "{count, plural, one {# poznámka} few {# poznámky} many {# poznámky} other {# poznámok}}",
+        "parallelAccess": "Tu sa mení len priamy prístup. Cez „{source}“ platí aj úroveň „{level}“.",
         "properties": "vlastnosti dokumentu",
         "reviewAgain": "Niečo sa zmenilo. Skontrolujte súbory znova.",
         "reviewCount": "Najprv skontrolujte {count, plural, one {# súbor} few {# súbory} other {# súborov}}",

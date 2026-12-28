@@ -1406,6 +1406,7 @@
         "keepChange": "Muuda tasemeks „{level}”",
         "noDirect": "Otsene juurdepääs puudub",
         "notes": "{count, plural, one {# märkus} other {# märkust}}",
+        "parallelAccess": "Siin muutub ainult otsene juurdepääs. Allika „{source}” kaudu kehtib ka „{level}”.",
         "properties": "dokumendi atribuudid",
         "reviewAgain": "Midagi on muutunud. Kontrollige faile uuesti.",
         "reviewCount": "Kontrollige esmalt {count, plural, one {# fail} other {# faili}}",

@@ -1406,6 +1406,7 @@
         "keepChange": "„{level}” választása",
         "noDirect": "Nincs közvetlen hozzáférés",
         "notes": "{count, plural, one {# jegyzet} other {# jegyzet}}",
+        "parallelAccess": "Itt csak a közvetlen hozzáférés változik. A(z) „{source}” révén a(z) „{level}” szint is érvényes.",
         "properties": "dokumentumtulajdonságok",
         "reviewAgain": "Valami megváltozott. Ellenőrizze újra a fájlokat.",
         "reviewCount": "Előbb ellenőrizzen {count, plural, one {# fájlt} other {# fájlt}}",

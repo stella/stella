@@ -1406,6 +1406,7 @@
         "keepChange": "Alterar para “{level}”",
         "noDirect": "Sem acesso direto",
         "notes": "{count, plural, one {# nota} many {# notas} other {# notas}}",
+        "parallelAccess": "Aqui só muda o acesso direto. “{level}” também se aplica por meio de “{source}”.",
         "properties": "propriedades do documento",
         "reviewAgain": "Algo mudou. Revise os arquivos novamente.",
         "reviewCount": "Revise primeiro {count, plural, one {# arquivo} other {# arquivos}}",

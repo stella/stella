@@ -1406,6 +1406,7 @@
         "keepChange": "Passer à « {level} »",
         "noDirect": "Aucun accès direct",
         "notes": "{count, plural, one {# note} many {# notes} other {# notes}}",
+        "parallelAccess": "Seul l’accès direct change ici. « {level} » s’applique aussi via « {source} ».",
         "properties": "propriétés du document",
         "reviewAgain": "Une modification a eu lieu. Vérifiez à nouveau les fichiers.",
         "reviewCount": "Vérifiez d’abord {count, plural, one {# fichier} other {# fichiers}}",

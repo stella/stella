@@ -52,7 +52,7 @@ test("another admin changes the direct level without replacing the staged choice
   }
   expect(planned.at(0)?.previous).toBe("view");
   expect(reconcileSkillAccess(planned, conflict, "mine")).toEqual([
-    { ...planned[0], previous: "edit" },
+    { ...conflict.change, previous: "edit" },
   ]);
   expect(reconcileSkillAccess(planned, conflict, "current")).toEqual([]);
   expect(changedSkillAccess(planned, [direct, inherited])).toEqual([]);
@@ -94,7 +94,7 @@ test("a removed direct grant needs a new review even with an inherited level", (
     throw new Error("Expected a removed grant");
   }
   expect(reconcileSkillAccess(planned, conflict, "mine")).toEqual([
-    { ...planned[0], previous: null },
+    { ...conflict.change, previous: null },
   ]);
 });
 

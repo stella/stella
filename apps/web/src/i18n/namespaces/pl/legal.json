@@ -1406,6 +1406,7 @@
         "keepChange": "Zmień na „{level}”",
         "noDirect": "Brak bezpośredniego dostępu",
         "notes": "{count, plural, one {# notatka} few {# notatki} many {# notatek} other {# notatki}}",
+        "parallelAccess": "Tutaj zmienia się tylko dostęp bezpośredni. „{source}” zapewnia też poziom „{level}”.",
         "properties": "właściwości dokumentu",
         "reviewAgain": "Coś się zmieniło. Sprawdź pliki ponownie.",
         "reviewCount": "Najpierw sprawdź {count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",

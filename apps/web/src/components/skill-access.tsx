@@ -309,7 +309,8 @@ const useShareState = ({
           if (!needsFreshReview(error)) {
             notifyUserError(error, t("knowledge.agentSkills.accessNotChanged"));
           }
-          setConsent(undefined);
+          // Retain the reviewed version when the grant decision clears the error.
+          setConsent(reviewId ? { reviewId, paths: [] } : undefined);
           if (reviewing) {
             detached(preview.refetch(), "skill-share.review");
           }
@@ -325,6 +326,7 @@ const useShareState = ({
     access.isSuccess
       ? {
           conflicts,
+          saved: view.type === "items" ? view.items.grants : [],
           choose: (
             item: (typeof conflicts)[number],
             choice: "mine" | "current",

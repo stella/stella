@@ -244,6 +244,7 @@ test("each changed recipient has separate choices, including removal", () => {
   mount({
     grants: [],
     resolution: {
+      saved: [{ ...all, tier: "admin" }],
       conflicts: [
         {
           change: { ...person, previous: "view", tier: null },
@@ -256,11 +257,19 @@ test("each changed recipient has separate choices, including removal", () => {
           name: null,
         },
       ],
-      choose: (item, choice) =>
-        choices.push(`${item.change.granteeType} ${choice}`),
+      choose: (item, choice) => {
+        choices.push(`${item.change.granteeType} ${choice}`);
+      },
     },
   });
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByText("lucie@advokati.example")).toBeDefined();
+  expect(
+    screen.getByText(/Admin also applies through All skills/u),
+  ).toBeDefined();
+  expect(
+    screen.getByText(/Admin also applies through Litigation committee/u),
+  ).toBeDefined();
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.removeAccess }),
   );

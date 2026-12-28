@@ -1406,6 +1406,7 @@
         "keepChange": "Mainīt uz „{level}”",
         "noDirect": "Nav tiešas piekļuves",
         "notes": "{count, plural, zero {# piezīmju} one {# piezīme} other {# piezīmes}}",
+        "parallelAccess": "Šeit mainās tikai tiešā piekļuve. Izmantojot „{source}”, ir spēkā arī „{level}”.",
         "properties": "dokumenta rekvizīti",
         "reviewAgain": "Kaut kas ir mainījies. Pārbaudiet failus vēlreiz.",
         "reviewCount": "Vispirms pārbaudiet {count, plural, zero {# failus} one {# failu} other {# failus}}",

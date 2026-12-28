@@ -389,6 +389,7 @@ export const SkillAccessPending = ({ mode }: { mode: Mode }) => {
 
 type Resolution = {
   conflicts: AccessConflict[];
+  saved: readonly SkillGrant[];
   choose: (item: AccessConflict, choice: "mine" | "current") => void;
 };
 
@@ -396,7 +397,11 @@ const AccessDecision = ({
   conflict,
   choose,
   name,
+  detail,
+  inherited,
 }: {
+  detail: string | undefined;
+  inherited: string | null;
   conflict: AccessConflict;
   choose: Resolution["choose"];
   name: string;
@@ -419,6 +424,14 @@ const AccessDecision = ({
           choice,
         })}
       </p>
+      {detail && (
+        <bdi className="text-muted-foreground text-xs wrap-anywhere">
+          {detail}
+        </bdi>
+      )}
+      {inherited && (
+        <p className="text-muted-foreground text-sm">{inherited}</p>
+      )}
       <div className="flex flex-wrap justify-end gap-2">
         <Button
           size="sm"
@@ -463,20 +476,45 @@ export const SkillAccessList = ({
     options.map((option) => [optionKey(option.target, mode), option]),
   );
   if (resolution) {
+    // Include a parallel Can see grant even when it equals the lowest level.
+    const display = skillGrantLabels(resolution.saved, groups);
     return (
       <SharingRows>
         {resolution.conflicts.map((conflict) => {
-          const key = optionKey({ ...conflict.change, skillId: null }, mode);
+          const target = { ...conflict.change, skillId: null };
+          const key = optionKey(target, mode);
+          const option = candidates.get(key);
+          const other = display({ ...target, tier: "view" }, true);
+          const source = other.source;
+          let via = null;
+          if (option?.implicitAdmin) {
+            via = t("knowledge.agentSkills.accessOwners");
+          } else if (source?.kind === "group") {
+            via = source.name;
+          } else if (source?.kind === "allSkills") {
+            via = t("knowledge.agentSkills.accessAll");
+          } else if (source?.kind === "organization") {
+            via = t("knowledge.skills.form.scopeTeam");
+          }
           return (
             <AccessDecision
               key={key}
               conflict={conflict}
               choose={resolution.choose}
-              name={
-                candidates.get(key)?.name ??
-                conflict.name ??
-                t("common.unknownUser")
+              detail={option?.description}
+              inherited={
+                via
+                  ? t("knowledge.agentSkills.share.parallelAccess", {
+                      source: via,
+                      level: t(
+                        TIER_LABELS[
+                          option?.implicitAdmin ? "admin" : other.tier
+                        ],
+                      ),
+                    })
+                  : null
               }
+              name={option?.name ?? conflict.name ?? t("common.unknownUser")}
             />
           );
         })}

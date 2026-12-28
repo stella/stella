@@ -1406,6 +1406,7 @@
         "keepChange": "Keisti į „{level}“",
         "noDirect": "Nėra tiesioginės prieigos",
         "notes": "{count, plural, one {# pastaba} few {# pastabos} many {# pastabos} other {# pastabų}}",
+        "parallelAccess": "Čia keičiama tik tiesioginė prieiga. Per „{source}“ taip pat taikoma „{level}“.",
         "properties": "dokumento ypatybės",
         "reviewAgain": "Kažkas pasikeitė. Dar kartą patikrinkite failus.",
         "reviewCount": "Pirmiausia patikrinkite {count, plural, one {# failą} few {# failus} other {# failų}}",
