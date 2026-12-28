@@ -44,14 +44,6 @@ import {
   ColumnCalculation,
 } from "@stll/workspace-ui/calculations";
 
-import { KanbanCard } from "@/components/workspaces/kanban/kanban-card";
-import { KanbanCardsPending } from "@/components/workspaces/kanban/kanban-card.pending";
-import type { KanbanSelection } from "@/components/workspaces/kanban/kanban-selection";
-import type { KanbanDraggedCard } from "@/components/workspaces/kanban/kanban-selection.logic";
-import {
-  useKanbanColumnDrag,
-  useKanbanEntityDropTarget,
-} from "@/components/workspaces/kanban/use-kanban-drop-targets";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -60,11 +52,19 @@ import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
 import { toCalculationValue } from "@/lib/workspaces/calculations";
 import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
+import { KanbanCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card";
+import { KanbanCardsPending } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.pending";
+import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
+import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 import {
   KANBAN_COLUMN_BODY_CLASS,
   KANBAN_COLUMN_CLASS,
   KANBAN_COLUMN_PLAIN_CLASS,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending";
+import {
+  useKanbanColumnDrag,
+  useKanbanEntityDropTarget,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/use-kanban-drop-targets";
 import { useWorkspaceCalculationLabels } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-workspace-calculation-labels";
 
 const KANBAN_CARD_ESTIMATE_PX = 128;

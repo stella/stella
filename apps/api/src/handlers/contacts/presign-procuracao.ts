@@ -44,7 +44,7 @@ const presignProcuracao = createSafeRootHandler(
     const sanitizedName = sanitizeFilenamePreservingExtension(body.name);
     const mimeType = resolveUploadMime({
       declaredMime: body.mimeType,
-      fileName: sanitizedName,
+      statedName: body.name,
     });
     if (mimeType !== DOCX_MIME_TYPE) {
       return Result.err(

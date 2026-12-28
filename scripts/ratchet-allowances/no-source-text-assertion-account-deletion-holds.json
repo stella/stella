@@ -1,5 +1,0 @@
-{
-  "metric": "no-source-text-assertion-suppressions",
-  "delta": 1,
-  "reason": "A hold rule that a deletion step uses without a test row for the sweep shows only in the step's text; the type of the governed tables covers deletes, not updates."
-}

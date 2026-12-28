@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Pirms adreses izveides konfigurējiet ienākošo korespondenci.",
     "addressTitle": "Lietas e-pasta adrese",
+    "allMessages": "Visi ziņojumi",
     "attachmentCountMismatch": "Pielikumi sākotnējā ziņojumā: {expected, number}. Šeit saglabāti: {linked, number}. Pārbaudiet sākotnējo ziņojumu.",
     "authResults": {
       "fail": "Neizdevās",
@@ -300,7 +301,29 @@
       "model": "AI",
       "source": "Ārējs avots"
     },
-    "proposalView": "Ieteikumi: {view}",
+    "personal": {
+      "asks": "Lūdz {name}",
+      "bringBack": "Atgriezt",
+      "empty": "Pašlaik nekas nav jādara.",
+      "finished": "Pēdējo 30 dienu laikā nekas nav pabeigts.",
+      "later": "Vēlāk",
+      "markSeen": "Atzīmēt kā skatītu",
+      "needsYou": "Jūsu kārta",
+      "newHearing": "Jauns paziņojums par tiesas sēdi",
+      "nextDays": "Nākamās 7 dienas",
+      "noDate": "Bez datuma",
+      "openTask": "Atvērt uzdevumu",
+      "optionalDate": "Termiņš (nav obligāts)",
+      "passOn": "Nodot",
+      "passedBy": "Nodeva {name}",
+      "taskChanged": "Kopš pēdējās skatīšanas uzdevums ir mainījies.",
+      "updateFailed": "Neizdevās atjaunināt iesūtnes ierakstu. Mēģiniet vēlreiz.",
+      "waiting": "No citiem nekas netiek gaidīts.",
+      "withOthers": "Pie citiem",
+      "yesterday": "Vakar",
+      "yourDeadline": "Jūsu termiņš",
+      "yourTask": "Jūsu uzdevums"
+    },
     "scout": {
       "documentDeadlines": "Dokumenta termiņi",
       "documentReview": "Pārbaude pēc playbook",
@@ -325,9 +348,7 @@
       "safe": "Droši"
     },
     "view": {
-      "new": "Jauni",
-      "resolved": "Atrisināti",
-      "snoozed": "Atlikti"
+      "new": "Jauni"
     }
   },
   "lists": {
@@ -851,8 +872,10 @@
       },
       "emptyFile": "Fails ir tukšs.",
       "fileTooLarge": "Fails ir lielāks par {limit, number} MB.",
+      "firstRow": "Pirmā rinda",
       "includeReferenceNumber": "Iekļaut atsauces numuru",
       "itemLimitReached": "Šajā lietā ir sasniegts vienumu ierobežojums.",
+      "lastRow": "Pēdējā rinda",
       "ocrAlreadyProcessed": "Teksta atpazīšana jau ir pabeigta",
       "ocrBatchHelp": "Rindā esošie dokumenti tiek apstrādāti nākamajā OCR pakotnē.",
       "ocrQueueFailed": "Neizdevās ievietot teksta atpazīšanu rindā",
@@ -925,7 +948,10 @@
       "removeMetadata": "Noņemt dokumenta metadatus",
       "renamedToAvoidConflicts": "{count, plural, zero {# failu pārdēvēti, lai izvairītos no konfliktiem} one {# fails pārdēvēts, lai izvairītos no konfliktiem} other {# faili pārdēvēti, lai izvairītos no konfliktiem}}",
       "retryFailed": "Mēģināt vēlreiz {count, plural, zero {# failu} one {# failu} other {# failus}}",
+      "rowDetails": "Rindas dati",
+      "rowNumber": "{number}. rinda",
       "scrubFailed": "Neizdevās noņemt šī faila metadatus, tāpēc nekas netika lejupielādēts",
+      "sheet": "Lapa",
       "unscannedContent": {
         "encrypted": "Daži iekšā esošie faili ir aizsargāti ar paroli, tāpēc tie netika pārbaudīti, vai tajos nav apdraudējumu.",
         "unsupportedCompression": "Daži iekšā esošie faili ir saspiesti formātā, ko stella nevar nolasīt, tāpēc tie netika pārbaudīti, vai tajos nav apdraudējumu."
@@ -1659,7 +1685,6 @@
         "table": "Tabula",
         "timeline": "Laika skala"
       },
-      "newView": "{layoutType, select, table {Jauna {layout}} timeline {Jauna {layout}} other {Jauns {layout}}}",
       "noFilterResults": "Neviena vienība neatbilst šiem filtriem",
       "noFilterResultsHint": "Pēc dažu filtru noņemšanas tie tiktu parādīti šeit.",
       "noFindResultsHint": "Mēģiniet īsāku vaicājumu vai meklējiet vairākās kolonnās.",
@@ -1682,6 +1707,7 @@
           "exportAgain": "Eksportējiet to no lietas vēlreiz.",
           "failed": "Pārskatu neizdevās izveidot",
           "gone": "Šis pārskats vairs nav pieejams",
+          "matterReport": "Lietas pārskats",
           "preparing": "Tiek gatavots jūsu pārskats",
           "preparingDetail": "Varat pamest šo lapu. Pārskats tiek veidots fonā.",
           "title": "Pārskata eksports"

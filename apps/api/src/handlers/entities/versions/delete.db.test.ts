@@ -447,14 +447,16 @@ describe("withdrawing a document version", () => {
 
   test("a withdrawn version's number is not given to the next version", async () => {
     const seeded = await seedDocument();
-    const allocate = async () =>
+    const allocate = async (entityId = seeded.entityId) =>
       await db.transaction(
         async (tx) =>
           await nextEntityVersionNumber(testTransaction(tx), {
-            entityId: seeded.entityId,
+            entityId,
             workspaceId: seeded.workspaceId,
           }),
       );
+    // A document without versions starts at 1.
+    expect(await allocate(createSafeId<"entity">())).toBe(1);
     expect(await allocate()).toBe(5);
 
     expect(Result.isOk(await seeded.withdraw(seeded.current.id))).toBe(true);

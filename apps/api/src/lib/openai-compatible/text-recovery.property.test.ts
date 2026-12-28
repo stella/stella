@@ -719,7 +719,8 @@ describe("text recovery (properties)", () => {
         renderedUnofferedCall,
         tagFreeText,
         tagFreeText,
-        offeredTools,
+        // With none, no call is recognised and a tag inside one is a tag.
+        fc.subarray([...TOOLS], { minLength: 1 }),
         (call, before, after, tools) => {
           const input = before + call + after;
           expect(
@@ -732,6 +733,19 @@ describe("text recovery (properties)", () => {
       ),
       { numRuns: 200 },
     );
+  });
+
+  test("with no tools offered a reasoning tag inside a call is read as one", () => {
+    expect(
+      recoverText(
+        '<function=send.email>{"subject": "<think>which</think>"}</function>',
+        { initialMode: TEXT_RECOVERY_MODE.text, offeredTools: [] },
+      ),
+    ).toEqual([
+      { type: "text", text: '<function=send.email>{"subject": "' },
+      { type: "reasoning", text: "which" },
+      { type: "text", text: '"}</function>' },
+    ]);
   });
 
   test("text without recognised tags comes back unchanged", () => {
@@ -763,7 +777,8 @@ describe("text recovery (properties)", () => {
     assertProperty(
       "with no tools offered only reasoning tags change the text",
       fc.property(tagHeavyText, (input) => {
-        fc.pre(!input.includes("<think>") && !input.includes("</think>"));
+        // A closing tag that nothing opened is text.
+        fc.pre(!input.includes("<think>"));
         expect(
           recoverText(input, {
             initialMode: TEXT_RECOVERY_MODE.text,

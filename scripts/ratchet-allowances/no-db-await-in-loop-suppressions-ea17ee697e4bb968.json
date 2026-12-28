@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/withdraw-document.ts",
+  "delta": 5,
+  "reason": "Process locked members in decision order. Each member has its own fingerprint, object pointers, upload reservation, packed denial and projection fence. The group commits together under the same address locks."
+}

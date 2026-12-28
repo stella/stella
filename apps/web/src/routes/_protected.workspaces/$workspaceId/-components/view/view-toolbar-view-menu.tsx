@@ -31,15 +31,10 @@ import { sortDirectionOf } from "@stll/workspace-ui/column-sort";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
 import { getInternalPropertyId } from "@/components/workspaces/entity-utils";
-import { isGroupableProperty } from "@/components/workspaces/kanban/kanban-view.logic";
 import { sortDirectionLabels } from "@/components/workspaces/properties/sort-property.logic";
 import { ColumnToggleItems } from "@/components/workspaces/table/column-toggle";
 import type { ColumnToggleGroup } from "@/components/workspaces/table/column-toggle";
 import { resolveDocumentTypeClassifier } from "@/components/workspaces/table/group-columns";
-import {
-  GROUP_BY_NONE_VALUE,
-  groupByChoiceLabelKey,
-} from "@/components/workspaces/view-grouping-controls.pending";
 import type { ViewLayoutPatch } from "@/lib/api-contract";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import {
@@ -54,7 +49,12 @@ import {
 import { useTableStore } from "@/lib/workspaces/table-store";
 import type { TableViewRef } from "@/lib/workspaces/table-store";
 import { isTableView } from "@/lib/workspaces/view-layout";
+import { isGroupableProperty } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
 import { isGroupedTableView } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
+import {
+  GROUP_BY_NONE_VALUE,
+  groupByChoiceLabelKey,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls.pending";
 import { useSortableProperties } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-sorts";
 import {
   PHONE_LAYOUT_OPTIONS,

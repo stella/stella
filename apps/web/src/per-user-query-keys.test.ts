@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { INBOX_ITEM_TYPE, INBOX_LISTS } from "@stll/api-contract/inbox";
 import { repoRelativePath } from "@stll/portable-path";
 import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
@@ -48,7 +49,11 @@ import {
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { professionalUseOptions } from "@/lib/auth-queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
-import { inboxCountOptions } from "@/lib/inbox/queries";
+import {
+  inboxCountOptions,
+  inboxPageOptions,
+  inboxRecipientOptions,
+} from "@/lib/inbox/queries";
 import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
   chatUnavailableSkillsOptions,
@@ -1015,15 +1020,32 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       "read fresh by run id, never cached; a run answers only the member who started it",
   },
   "inbox/count.ts": {
-    kind: "no-web-caller",
-    calls: ["api.inbox.count.get"],
-  },
-  "inbox/list.ts": { kind: "no-web-caller", calls: ["api.inbox.get"] },
-  "signals/count.ts": {
     kind: "keyed",
-    calls: ["api.signals.count.get"],
+    calls: ["api.inbox.count.get"],
     files: ["lib/inbox/queries.ts"],
     keys: () => [inboxCountOptions(ORG, USER).queryKey],
+  },
+  "inbox/recipients.ts": {
+    kind: "keyed",
+    calls: ["api.inbox.recipients.get"],
+    files: ["lib/inbox/queries.ts"],
+    keys: () => [
+      inboxRecipientOptions(ORG, USER, {
+        id: "task-probe",
+        type: INBOX_ITEM_TYPE.TASK,
+      }).queryKey,
+    ],
+  },
+  "inbox/list.ts": {
+    kind: "keyed",
+    calls: ["api.inbox.get"],
+    files: ["lib/inbox/queries.ts"],
+    keys: () =>
+      INBOX_LISTS.map((view) => inboxPageOptions(ORG, USER, view).queryKey),
+  },
+  "signals/count.ts": {
+    kind: "no-web-caller",
+    calls: ["api.signals.count.get"],
   },
   "signals/list.ts": { kind: "no-web-caller", calls: ["api.signals.get"] },
   "skill-blind-tests/get.ts": {

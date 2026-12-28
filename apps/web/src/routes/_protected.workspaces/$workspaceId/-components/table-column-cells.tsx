@@ -25,15 +25,9 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import type { ReviewVerdict } from "@/components/ai-suggestions/document-review-queries";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import Tooltip from "@/components/tooltip";
-import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
 import { AiCell } from "@/components/workspaces/ai-cell";
 import { propertyAiCellState } from "@/components/workspaces/ai-cell-state.logic";
-import {
-  CellMetadataFlags,
-  useCellMetadataFlags,
-} from "@/components/workspaces/cell-metadata-flags";
 import { EditableField } from "@/components/workspaces/editable-field";
-import { useRetryCell } from "@/components/workspaces/hooks/use-retry-cell";
 import {
   type ColorVariants,
   emptyColor,
@@ -53,8 +47,14 @@ import {
   selectJustificationByFieldId,
   useWorkspaceStore,
 } from "@/lib/workspaces/store";
+import { ActiveEditBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/active-edit-badge";
 import { AICellSourceCard } from "@/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card";
+import {
+  CellMetadataFlags,
+  useCellMetadataFlags,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags";
 import { CellOverrideCard } from "@/routes/_protected.workspaces/$workspaceId/-components/cell-override-card";
+import { useRetryCell } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-retry-cell";
 import {
   type AIExtractionTarget,
   isAIExtractionProperty,

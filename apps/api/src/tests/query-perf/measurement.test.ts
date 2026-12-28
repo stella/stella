@@ -28,10 +28,12 @@ import {
   analyzePlan,
   discardedRows,
   exceedsScaledTimeAllowance,
+  planPath,
   relationRowsVisited,
   scaledTimeViolations,
   wholeTableReads,
 } from "./plan-analyzer";
+import type { PlanViolation } from "./plan-analyzer";
 import { PLAN_EXCEPTIONS } from "./plan-exceptions";
 import {
   confirmedExecutionTimes,
@@ -731,6 +733,20 @@ test("the cold warmup plan shapes findings but is not a timing sample", () => {
     "small",
   );
   expect(slow.planViolations.map(({ kind }) => kind)).toEqual(["scaled-time"]);
+});
+
+test("two runs share a path whatever the runner's clock says, and not when a plan differs", () => {
+  const run = (...kinds: PlanViolation["kind"][]) =>
+    planPath([
+      {
+        statement: "select 1",
+        planViolations: kinds.map((kind) => ({ kind })),
+      },
+    ]);
+  expect(run("spill", "scaled-time")).toEqual(run("spill"));
+  expect(run("scaled-time")).toEqual(run());
+  expect(run("large-scan")).not.toEqual(run());
+  expect(run("spill")).not.toEqual(run("large-scan"));
 });
 
 test("an owner without a statement deadline yields a typed finding", () => {

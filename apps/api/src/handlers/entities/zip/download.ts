@@ -29,7 +29,10 @@ import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { getS3 } from "@/api/lib/s3";
 import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  fileNameWithExtension,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -260,7 +263,10 @@ const downloadZipHandler = async function* ({
     nodes: descendants,
   });
   const rootPath = paths.get(rootId) ?? sanitizeFilename(folder.name);
-  const zipFileName = sanitizeFilename(`${rootPath.slice(0, 251)}.zip`);
+  const zipFileName = fileNameWithExtension({
+    name: folder.name,
+    extension: ".zip",
+  });
 
   // Every folder becomes a directory entry, so empty folders survive.
   const folderPaths = [rootPath];
@@ -295,7 +301,8 @@ const downloadZipHandler = async function* ({
       compareCodeUnit(a.fileId, b.fileId),
   );
 
-  const seenPaths = new Set<string>();
+  // A file and a folder of one name cannot be unpacked side by side.
+  const seenPaths = new Set(folderPaths);
   const files: ArchiveFile[] = rawFiles.map((file) => ({
     path: uniquePath(seenPaths, file.rawPath),
     fileId: file.fileId,

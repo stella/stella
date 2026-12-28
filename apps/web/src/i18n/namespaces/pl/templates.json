@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Dodaj wariant",
     "aiStructureChanged": "Edycja z AI zmieniła strukturę klauzuli i nie można jej wyświetlić jako zmian w tekście. Dostosuj instrukcję i spróbuj ponownie.",
+    "allCategories": "Wszystkie kategorie",
     "allClauses": "Wszystkie klauzule",
     "backToList": "Wróć do listy klauzul",
     "body": "Treść",
@@ -402,6 +403,7 @@
     "compose": {
       "addHint": "Prześlij pionowy plik DOCX z jedną sekcją. Używane są wyłącznie nagłówki, stopki i ustawienia strony.",
       "addLetterhead": "Dodaj papier firmowy",
+      "addStyle": "Dodaj styl",
       "agreement": "Umowa",
       "annex": "Załącznik",
       "annexHeading": "Tytuł załącznika",
@@ -427,6 +429,7 @@
       "none": "Bez papieru firmowego",
       "organizationDefault": "Użyj jako domyślnego dla nowych dokumentów w tej organizacji",
       "outline": "Numerowany konspekt",
+      "paired": "Style z papierem firmowym",
       "paragraph": "Wpisz tekst tutaj.",
       "parties": "Strony umowy",
       "removeDesign": "Usunąć ten zapisany układ? Istniejące dokumenty zachowają swoje formatowanie.",
@@ -435,6 +438,8 @@
       "saveHint": "Udostępniane są tylko formatowanie i wybrane sekcje.",
       "saved": "Zapisane układy",
       "signature": "Podpisy",
+      "standardFormatting": "Standardowe formatowanie pism prawnych",
+      "styleLabel": "Styl · <value>{name}</value>",
       "subheading": "Podtytuł",
       "terms": "Postanowienia",
       "withoutDesign": "Rozpocznij bez układu"

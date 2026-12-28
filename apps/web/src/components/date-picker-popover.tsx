@@ -18,9 +18,25 @@ import { useOrganizationToday } from "@/lib/organization/organization-today";
  */
 type PickerDay = "organization" | "personal" | DayReading;
 
-type DatePickerPopoverProps = Omit<UIDatePickerPopoverProps, "getToday"> & {
+// Every field that accepts a partial date declares what a missing year means.
+type DatePickerPopoverProps = Omit<
+  UIDatePickerPopoverProps,
+  "getToday" | "editable" | "variant" | "yearlessDate"
+> & {
   day: PickerDay;
-};
+} & (
+    | {
+        variant: "field";
+        yearlessDate: NonNullable<UIDatePickerPopoverProps["yearlessDate"]>;
+      }
+    | {
+        variant?: Exclude<
+          UIDatePickerPopoverProps["variant"],
+          "field" | undefined
+        >;
+        yearlessDate?: never;
+      }
+  );
 
 export const getPickerToday = () =>
   todayFor(Temporal.Now.timeZoneId()).toString();
@@ -47,7 +63,6 @@ const LocalizedDatePicker = ({
   return (
     <UIDatePickerPopover
       {...props}
-      editable={props.variant === "field"}
       fieldLabels={{
         language,
         hint: t("common.datePicker.hint"),
@@ -109,11 +124,18 @@ const DatePickerPopover = ({ day, ...props }: DatePickerPopoverProps) => {
   if (day === "organization") {
     // The person's own day stands in only while the picker is closed for want
     // of the organization's.
-    return <OrganizationDatePicker {...props} getToday={getPickerToday} />;
+    return (
+      <OrganizationDatePicker
+        {...props}
+        editable={props.variant === "field"}
+        getToday={getPickerToday}
+      />
+    );
   }
   return (
     <LocalizedDatePicker
       {...props}
+      editable={props.variant === "field"}
       getToday={day === "personal" ? getPickerToday : () => day.today}
     />
   );

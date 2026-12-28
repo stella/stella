@@ -887,10 +887,11 @@
     "starts_with": "začína na"
   },
   "guidance": {
-    "notCaseLaw": "Metodický dokument vydaný regulátorom. Nejde o súdne rozhodnutie.",
+    "notCaseLaw": "Usmernenie regulátora, nie súdne rozhodnutie",
     "openAtPublisher": "Otvoriť u vydavateľa",
     "source": "Zdroj: {attribution}",
-    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa."
+    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa.",
+    "title": "Usmernenie"
   },
   "navigation": {
     "chat": "Chat",
@@ -1000,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
       "actingClause": "Spôsob konania",
+      "companiesHouseStatus": {
+        "administration": "Pod správou insolvenčného správcu",
+        "closed": "Uzavretá",
+        "convertedClosed": "Premenená alebo uzavretá",
+        "dissolved": "Zaniknutá",
+        "insolvencyProceedings": "V insolvenčnom konaní",
+        "liquidation": "V likvidácii",
+        "receivership": "Pod nútenou správou",
+        "registered": "Zapísaná",
+        "removed": "Vymazaná z registra",
+        "unknown": "Neznámy stav",
+        "voluntaryArrangement": "Dobrovoľné vyrovnanie"
+      },
+      "companyDetails": "Údaje o spoločnosti",
+      "copyWording": "Kopírovať znenie",
       "courtFile": "Spisová značka",
       "dissolved": "Dátum zániku",
+      "editFormat": "Upraviť formát",
       "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
       "entered": "Dátum zápisu",
       "established": "Dátum vzniku",

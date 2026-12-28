@@ -7,7 +7,6 @@ import {
   resolveKanbanGroupBy,
   toISODate,
 } from "@/components/workspaces/entity-utils";
-import { windowIncludesAssignees } from "@/components/workspaces/kanban/kanban-view.logic";
 import { resolveEntityFind } from "@/components/workspaces/table/entity-find.logic";
 import { UNRESTRICTED_FIND } from "@/components/workspaces/table/table-find.logic";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
@@ -55,6 +54,7 @@ import {
   routeSearchSchema,
 } from "@/route-search-params";
 import { VIEW_SWITCH_PENDING } from "@/routes/-pending-view.logic";
+import { windowIncludesAssignees } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
 import { includesListItems } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 
 import { ViewPage } from "./-$viewId.route.page";

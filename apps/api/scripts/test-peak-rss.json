@@ -3465,14 +3465,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/audit-logs/read.test.ts": {
-      "peakMb": 233,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/audit-logs/resource-resolvers.test.ts": {
       "peakMb": 231,
       "baselineMb": 231,
@@ -10177,14 +10169,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/chat/tool-grants/create.test.ts": {
-      "peakMb": 348,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/chat/tool-grants/grants.db.test.ts": {
       "peakMb": 1074,
       "baselineMb": 231,
@@ -12121,14 +12105,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/entities/copy.test.ts": {
-      "peakMb": 358,
-      "baselineMb": 218,
-      "source": {
-        "runId": "52145452589",
-        "job": "measure-outdated"
-      }
-    },
     "src/handlers/entities/create-from-buffer.test.ts": {
       "peakMb": 934,
       "baselineMb": 231,
@@ -13921,22 +13897,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/mcp-connectors/approve-authorization.test.ts": {
-      "peakMb": 346,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
-    },
-    "src/handlers/mcp-connectors/connect.test.ts": {
-      "peakMb": 383,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/mcp-connectors/connection-lifecycle-audit.test.ts": {
       "peakMb": 380,
       "baselineMb": 231,
@@ -15681,14 +15641,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/style-sets/storage-integrity.test.ts": {
-      "peakMb": 347,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/style-sets/storage.db.test.ts": {
       "peakMb": 808,
       "baselineMb": 218,
@@ -16199,14 +16151,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-2"
-      }
-    },
-    "src/handlers/uploads/desktop-transcript-audio.test.ts": {
-      "peakMb": 361,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
       }
     },
     "src/handlers/uploads/import-provenance.postgres.test.ts": {
@@ -17023,14 +16967,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-2"
-      }
-    },
-    "src/lib/account-deletion-steps.test.ts": {
-      "peakMb": 305,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
       }
     },
     "src/lib/account-deletion-stored-objects.integration.test.ts": {
@@ -18287,14 +18223,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-3"
-      }
-    },
-    "src/lib/auth/organization-create.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
       }
     },
     "src/lib/auth/organization-grant-guard.test.ts": {
@@ -25839,14 +25767,6 @@
       "source": {
         "runId": "52145452589",
         "job": "measure-outdated"
-      }
-    },
-    "src/lib/folio-collab-service-room.test.ts": {
-      "peakMb": 229,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
       }
     },
     "src/lib/folio-operation-validation.test.ts": {
@@ -33665,14 +33585,6 @@
         "job": "measure-1"
       }
     },
-    "src/lib/uploads/file-comparison/sweep.test.ts": {
-      "peakMb": 229,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
-    },
     "src/lib/uploads/held-upload-work.integration.test.ts": {
       "peakMb": 1144,
       "baselineMb": 218,
@@ -34159,14 +34071,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-2"
-      }
-    },
-    "src/lib/work-obligations/create-work-obligation.test.ts": {
-      "peakMb": 233,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
       }
     },
     "src/lib/work-obligations/eligibility.test.ts": {
@@ -34703,14 +34607,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-1"
-      }
-    },
-    "src/lib/workspaces/matter-access-proof.test.ts": {
-      "peakMb": 229,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
       }
     },
     "src/lib/workspaces/matter-name.test.ts": {

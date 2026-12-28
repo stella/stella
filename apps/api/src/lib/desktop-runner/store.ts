@@ -58,6 +58,7 @@ import {
   takesDesktopRunnerNetwork,
 } from "@stll/api-contract/desktop-runner";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   chatBrowserSiteGrants,
@@ -1938,7 +1939,7 @@ export const cancelRunsNoOneReads = async (
             isNotNull(runs.chatThreadId),
             or(
               isNull(runs.chatTurnId),
-              inArray(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
+              lifecycleIn(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
             ),
           ),
           and(

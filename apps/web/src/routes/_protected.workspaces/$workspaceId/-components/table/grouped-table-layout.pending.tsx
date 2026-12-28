@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
-import { TableGroupHeaderPending } from "@/components/workspaces/table/group-header.pending";
 import type { WorkspaceGridStyle } from "@/components/workspaces/table/workspace-table/internals";
 import type { GridColumnsInput } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import {
@@ -12,6 +11,7 @@ import {
 } from "@/components/workspaces/table/workspace-table/skeleton-rows";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { storedColumnSizing } from "@/lib/workspaces/stored-column-sizing.logic";
+import { TableGroupHeaderPending } from "@/routes/_protected.workspaces/$workspaceId/-components/table/group-header.pending";
 import {
   getGroupSkeletonLayout,
   pendingGroupedSections,

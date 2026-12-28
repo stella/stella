@@ -11,7 +11,7 @@ const config = {
     "newest first with cursor pagination; with q they are matched on the " +
     "title as a substring or on the clause text as a prefix search, ordered " +
     "by title, and no cursor is returned. Filter by categoryId. Items carry " +
-    "title, category, language, description, and current version but not the " +
+    "title, category, language, description, a short preview, and current version but not the " +
     "body: read that with clauses.get.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

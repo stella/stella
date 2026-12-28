@@ -378,6 +378,7 @@ describe("chat third-party anonymization boundary", () => {
       organizationId.toUpperCase(),
       `ref_${organizationId}`,
       `scope:${scopeId}`,
+      "doc_123",
       "organizationId",
       "legacyId",
       "id",

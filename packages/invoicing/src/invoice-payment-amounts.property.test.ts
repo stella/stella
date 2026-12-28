@@ -10,13 +10,17 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   amountDueCents,
+  invoiceAllocationBalance,
   invoiceAmountDue,
   invoiceCreditPreview,
   invoicePaymentAmounts,
   invoicePaymentBreakdown,
+  invoicePaymentDays,
   invoicePaymentRemainder,
+  invoicePaymentReversal,
   invoicePaymentState,
   invoiceReceivableTotals,
+  invoiceRefundReversal,
   invoiceSettlement,
   isInvoiceSettled,
   paidAmountOf,
@@ -281,6 +285,87 @@ test("a draft credit reduces the original balance before adding to its excess", 
   );
 });
 
+test("a refund uses up excess without restoring credit capacity", () => {
+  assertProperty(
+    "a refund uses up excess without restoring credit capacity",
+    fc.property(
+      fc.integer({ min: 1, max: 10_000_000 }),
+      fc.integer({ min: 1, max: 10_000_000 }),
+      nonNegativeCentsArb,
+      nonNegativeCentsArb,
+      nonNegativeCentsArb,
+      (refund, draft, unpaid, unreturned, rest) => {
+        const gross = unpaid + refund + unreturned;
+        const totalAmount = gross + draft + rest;
+        const paidAmount = totalAmount - unpaid;
+        const original = {
+          status: "paid",
+          totalAmount,
+          paidAmount,
+          creditedAmount: gross - refund,
+          refundedAmount: refund,
+          grossCreditedAmount: gross,
+        } as const;
+        const preview = invoiceCreditPreview({
+          original,
+          creditAmount: -draft,
+        });
+        expect(preview?.current.settlement).toEqual(
+          unreturned === 0
+            ? { kind: "paid" }
+            : { kind: "overpaid", refundAmount: cents(unreturned) },
+        );
+        expect(preview?.projected.settlement).toEqual({
+          kind: "overpaid",
+          refundAmount: cents(unreturned + draft),
+        });
+        expect(preview?.projected.paidAmount).toBe(cents(paidAmount));
+        expect(
+          invoiceCreditPreview({
+            original,
+            creditAmount: -(draft + rest + 1),
+          }),
+        ).toBeNull();
+      },
+    ),
+  );
+});
+
+test("refunds require matching gross credits and actual receipts", () => {
+  const original = {
+    totalAmount: 100,
+    paidAmount: 90,
+    creditedAmount: 10,
+    refundedAmount: 20,
+    grossCreditedAmount: 30,
+    status: "sent",
+  } as const;
+  expect(
+    invoiceCreditPreview({ original, creditAmount: -70 })?.projected.settlement,
+  ).toEqual({
+    kind: "overpaid",
+    refundAmount: cents(70),
+  });
+  for (const unsupported of [
+    { grossCreditedAmount: null },
+    { grossCreditedAmount: 29 },
+    { grossCreditedAmount: 30.1 },
+    { grossCreditedAmount: 101 },
+    { paidAmount: 89 },
+    { paidAmount: 101 },
+    { creditedAmount: 11 },
+    { refundedAmount: 20.5, grossCreditedAmount: 30.5 },
+    { refundedAmount: -1, grossCreditedAmount: 9 },
+  ]) {
+    expect(
+      invoiceCreditPreview({
+        original: { ...original, ...unsupported },
+        creditAmount: -1,
+      }),
+    ).toBeNull();
+  }
+});
+
 test("a credit preview requires an issued, evidenced original and a bounded negative credit", () => {
   const original = {
     totalAmount: Number.MAX_SAFE_INTEGER,
@@ -406,4 +491,220 @@ test("a preview requires positive whole minor units within a safe allowance", ()
       }),
     ).toBeNull();
   }
+});
+
+test("an allocation conserves the available amount regardless of entry order", () => {
+  assertProperty(
+    "an allocation conserves the available amount regardless of entry order",
+    fc.property(
+      fc.integer({ min: 0, max: 1_000_000 }),
+      fc.array(fc.integer({ min: 1, max: 100_000 }), { maxLength: 40 }),
+      (available, amounts) => {
+        const shares = amounts.map((amount, index) => ({
+          id: String(index),
+          amount,
+        }));
+        const difference =
+          BigInt(available) -
+          amounts.reduce((sum, value) => sum + BigInt(value), 0n);
+        const expected = {
+          kind: difference < 0n ? "excess" : "remaining",
+          amount: cents(Math.abs(Number(difference))),
+        } as const;
+        expect(invoiceAllocationBalance({ available, shares })).toEqual(
+          expected,
+        );
+        expect(
+          invoiceAllocationBalance({ available, shares: shares.toReversed() }),
+        ).toEqual(expected);
+        expect(
+          invoiceAllocationBalance({
+            available,
+            replacing: shares,
+            shares: shares.toReversed(),
+          }),
+        ).toEqual({ kind: "remaining", amount: cents(available) });
+        const first = shares.at(0);
+        if (first) {
+          expect(
+            invoiceAllocationBalance({ available, shares: [...shares, first] }),
+          ).toBeNull();
+        }
+      },
+    ),
+  );
+});
+
+test("incomplete or inexact shares never produce a balance", () => {
+  const available = Number.MAX_SAFE_INTEGER;
+  for (const amount of [0, -1, 0.5, Number.NaN, available + 1]) {
+    expect(
+      invoiceAllocationBalance({ available, shares: [{ id: "a", amount }] }),
+    ).toBeNull();
+  }
+  expect(
+    invoiceAllocationBalance({
+      available,
+      replacing: [{ id: "a", amount: 1 }],
+      shares: [],
+    }),
+  ).toBeNull();
+  expect(
+    invoiceAllocationBalance({ available, shares: [{ id: " ", amount: 1 }] }),
+  ).toBeNull();
+  expect(
+    invoiceAllocationBalance({
+      available,
+      shares: [
+        { id: "a", amount: available },
+        { id: "b", amount: 1 },
+      ],
+    }),
+  ).toBeNull();
+  expect(
+    invoiceAllocationBalance({
+      available,
+      shares: [{ id: "a", amount: available }],
+    }),
+  ).toEqual({ kind: "remaining", amount: cents(0) });
+});
+
+test("removing one receipt agrees with settlement from the remaining receipts and issued credits", () => {
+  assertProperty(
+    "removing one receipt agrees with settlement from the remaining receipts and issued credits",
+    fc.property(
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      (total, received, credited, selected) => {
+        const paidAmount = received;
+        const amount = Math.min(selected, paidAmount);
+        const invoice = {
+          status: "sent",
+          totalAmount: total,
+          creditedAmount: Math.min(total, credited),
+        } as const;
+        const before = invoicePaymentAmounts({ ...invoice, paidAmount });
+        const expected = invoicePaymentAmounts({
+          ...invoice,
+          paidAmount: paidAmount - amount,
+        });
+        expect(invoicePaymentReversal({ ...before, amount })).toEqual({
+          paidAmount: expected.paidAmount,
+          outstandingAmount: expected.outstandingAmount,
+          excessAmount:
+            expected.settlement.kind === "overpaid"
+              ? expected.settlement.refundAmount
+              : cents(0),
+        });
+      },
+    ),
+  );
+});
+
+test("void previews require a coherent receipt and balance in safe minor units", () => {
+  const paid = {
+    paidAmount: 100,
+    amount: 50,
+    outstandingAmount: 0,
+    settlement: { kind: "paid" },
+  } as const;
+  for (const amount of [
+    0,
+    -1,
+    0.5,
+    101,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+  ]) {
+    expect(invoicePaymentReversal({ ...paid, amount })).toBeNull();
+  }
+  for (const snapshot of [
+    { ...paid, settlement: { kind: "open" } },
+    { ...paid, settlement: { kind: "credited" } },
+    { ...paid, settlement: { kind: "overpaid", refundAmount: cents(101) } },
+    { ...paid, settlement: { kind: "overpaid", refundAmount: cents(0) } },
+    { ...paid, outstandingAmount: 1 },
+    { ...paid, outstandingAmount: -1, settlement: { kind: "open" } },
+    {
+      ...paid,
+      outstandingAmount: Number.MAX_SAFE_INTEGER,
+      settlement: { kind: "open" },
+    },
+  ] as const) {
+    expect(invoicePaymentReversal(snapshot)).toBeNull();
+  }
+});
+
+test("a refund void keeps the other recorded amounts and the full credit reconciled", () => {
+  assertProperty(
+    "a refund void keeps the other recorded amounts and the full credit reconciled",
+    fc.property(
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      (totalAmount, recorded, selected) => {
+        const recordedAmount = Math.min(totalAmount, recorded);
+        const amount = Math.min(recordedAmount, selected);
+        const projected = invoiceRefundReversal({
+          totalAmount,
+          recordedAmount,
+          amount,
+        });
+        const expected = invoicePaymentAmounts({
+          totalAmount: -totalAmount,
+          paidAmount: recordedAmount - amount,
+          status: "sent",
+          creditedAmount: 0,
+        });
+        expect(projected).toEqual({
+          recordedAmount: expected.paidAmount,
+          unrecordedAmount: expected.outstandingAmount,
+        });
+      },
+    ),
+  );
+});
+
+test("refund reversals require a whole positive amount within the recorded credit", () => {
+  const valid = { totalAmount: 1500, recordedAmount: 700, amount: 350 };
+  for (const change of [
+    { totalAmount: 699 },
+    { totalAmount: Number.MAX_SAFE_INTEGER + 1 },
+    { recordedAmount: 700.1 },
+    { amount: 0 },
+    { amount: 701 },
+  ]) {
+    expect(invoiceRefundReversal({ ...valid, ...change })).toBeNull();
+  }
+});
+
+test("payment days partition signed receipts and refunds in calendar order", () => {
+  assertProperty(
+    "payment days partition signed receipts and refunds in calendar order",
+    fc.property(
+      fc.array(
+        fc.record({
+          paidOn: fc.constantFrom("2024-02-29", "2024-02-01", "2024-02-20"),
+          method: fc.constantFrom(...INVOICE_PAYMENT_METHODS),
+          amount: fc.oneof(
+            fc.integer({ min: 1, max: 100_000_000 }),
+            fc.integer({ min: -100_000_000, max: -1 }),
+          ),
+        }),
+      ),
+      (rows) => {
+        const payments = rows.map((row, i) => ({ ...row, id: String(i) }));
+        const summary = invoicePaymentDays(payments);
+        expect(summary).toEqual(invoicePaymentDays(payments.toReversed()));
+        const dates = [...new Set(rows.map(({ paidOn }) => paidOn))].toSorted();
+        expect(summary?.days.map(({ paidOn }) => paidOn)).toEqual(dates);
+        for (const { paidOn, ...amounts } of summary?.days ?? []) {
+          const selected = payments.filter((row) => row.paidOn === paidOn);
+          expect(invoicePaymentBreakdown(selected)).toEqual(amounts);
+        }
+      },
+    ),
+  );
 });

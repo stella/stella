@@ -1,22 +1,119 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { AuditEvent } from "@/api/lib/audit-log";
+import type { Transaction } from "@/api/db/root";
+import { auditLogs } from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   getContentDeliveryReceiptError,
   markContentDeliveryIntent,
   runWithContentDeliveryScope,
 } from "@/api/lib/files/content-delivery";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const DELIVERY_ERROR = "Could not complete content delivery.";
-const FIXTURE_LINK = {
+const ids = createTestIds();
+const LINK = {
   url: "https://example.test/fixture",
   expiresAt: Temporal.Instant.from("2031-04-02T08:15:00Z"),
+};
+
+let database: TestDatabase;
+
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  await setupRlsTestData(database, ids);
+}, 30_000);
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+const recorderFor = (organizationId: SafeId<"organization">) =>
+  createAuditRecorder({
+    organizationId,
+    workspaceId: null,
+    userId: ids.userA1,
+    request: new Request("https://api.example.test/v1/user-files"),
+    server: null,
+  });
+
+type RequestLinkOptions = {
+  fileName?: string;
+  recordAuditEvent?: AuditRecorder;
+  signDownload?: Parameters<typeof auditedPresignDownload>[0]["signDownload"];
+};
+
+/** Ask for a link to one stored file, in the transaction of the request. */
+const requestLink = async ({
+  fileName,
+  recordAuditEvent = recorderFor(ids.orgA),
+  signDownload,
+}: RequestLinkOptions) => {
+  const fileId = createSafeId<"userFile">();
+  const signedFor: unknown[] = [];
+  const link = async (tx: Transaction) =>
+    await auditedPresignDownload({
+      readSessionAuthority: async () => null,
+      userId: ids.userA1,
+      source: { kind: "request", sessionId: "fixture-session" },
+      tx,
+      recordAuditEvent,
+      resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
+      resourceId: fileId,
+      s3Key: "fixture-key",
+      expiresInSeconds: 60,
+      ...(fileName === undefined ? {} : { fileName }),
+      signDownload:
+        signDownload ??
+        (async (key, { source, fileName: savedAs }) => {
+          signedFor.push({ key, source, savedAs });
+          return await Promise.resolve(LINK);
+        }),
+    });
+  const scopedDb = driverScopedDb(
+    createScopedDb(database, [], ids.orgA, ids.userA1),
+  );
+  const outcome = await runWithContentDeliveryScope(
+    { type: "audited" },
+    async () => {
+      markContentDeliveryIntent();
+      const answered = await scopedDb(link).then(
+        (url) => ({ url }),
+        (error: unknown) => ({ error }),
+      );
+      return { ...answered, unrecorded: getContentDeliveryReceiptError() };
+    },
+  );
+  const history = await database
+    .select({
+      action: auditLogs.action,
+      userId: auditLogs.userId,
+      metadata: auditLogs.metadata,
+    })
+    .from(auditLogs)
+    .where(eq(auditLogs.resourceId, fileId));
+  return { outcome, history, signedFor };
 };
 
 describe("signed content delivery", () => {
@@ -38,111 +135,63 @@ describe("signed content delivery", () => {
   });
 
   test.each([
-    { fileName: undefined, action: AUDIT_ACTION.ACCESS },
-    { fileName: "fixture.pdf", action: AUDIT_ACTION.DOWNLOAD },
-  ])("a completed $action row permits a URL", async ({ fileName, action }) => {
-    const events: (AuditEvent | AuditEvent[])[] = [];
-    const signedSourceSessionIds: (string | null)[] = [];
-    const url = await runWithContentDeliveryScope(
-      { type: "audited" },
-      async () => {
-        const result = await auditedPresignDownload({
-          readSessionAuthority: async () => null,
-          userId: null,
-          source: { kind: "request", sessionId: "fixture-session" },
-          tx: transactionDouble({}),
-          recordAuditEvent: async (_tx, event) => {
-            events.push(event);
-          },
-          resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
-          resourceId: "fixture-user-file",
-          s3Key: "fixture-key",
-          expiresInSeconds: 60,
-          ...(fileName === undefined ? {} : { fileName }),
-          signDownload: async (_key, options) => {
-            if (options.source.kind === "request") {
-              signedSourceSessionIds.push(options.source.sessionId);
-            }
-            markContentDeliveryIntent();
-            return FIXTURE_LINK;
-          },
-        });
-        expect(getContentDeliveryReceiptError()).toBeUndefined();
-        return result;
-      },
-    );
-    expect(url).toBe("https://example.test/fixture");
-    expect(signedSourceSessionIds).toEqual(["fixture-session"]);
-    expect(events).toHaveLength(1);
-    expect(events.at(0)).toMatchObject({
-      action,
-      resourceId: "fixture-user-file",
-    });
-  });
-
-  test("a failed audit writes no receipt and issues no signed URL", async () => {
-    const failure = new Error("fixture audit unavailable");
-    let signingCalls = 0;
-    await runWithContentDeliveryScope({ type: "audited" }, async () => {
-      markContentDeliveryIntent();
-      const result = await rejectionOf(
-        auditedPresignDownload({
-          readSessionAuthority: async () => null,
-          userId: null,
-          source: { kind: "request", sessionId: "fixture-session" },
-          tx: transactionDouble({}),
-          recordAuditEvent: async () => await Promise.reject(failure),
-          resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
-          resourceId: "fixture-user-file",
-          s3Key: "fixture-key",
-          expiresInSeconds: 60,
-          signDownload: async () => {
-            signingCalls += 1;
-            return FIXTURE_LINK;
-          },
-        }),
+    { fileName: undefined, action: AUDIT_ACTION.ACCESS, opened: "inline" },
+    {
+      fileName: "fixture.pdf",
+      action: AUDIT_ACTION.DOWNLOAD,
+      opened: "attachment",
+    },
+  ])(
+    "a link that opens as $opened is recorded as $action for the person who asked",
+    async ({ fileName, action, opened }) => {
+      const { outcome, history, signedFor } = await requestLink(
+        fileName === undefined ? {} : { fileName },
       );
-      expect(result).toBe(failure);
-      expect(getContentDeliveryReceiptError()).toMatchObject({
-        message: DELIVERY_ERROR,
-      });
+
+      expect(outcome).toEqual({ url: LINK.url, unrecorded: undefined });
+      // Only a named file is saved; without a name it opens in the browser.
+      expect(signedFor).toEqual([
+        {
+          key: "fixture-key",
+          source: { kind: "request", sessionId: "fixture-session" },
+          savedAs: fileName,
+        },
+      ]);
+      expect(history).toEqual([
+        {
+          action,
+          userId: ids.userA1,
+          metadata: expect.objectContaining({
+            disposition: opened,
+            s3Key: "fixture-key",
+          }),
+        },
+      ]);
+    },
+  );
+
+  test("no link is signed when the history cannot be written", async () => {
+    const { outcome, history, signedFor } = await requestLink({
+      // The database refuses an entry for a firm the request is not made in.
+      recordAuditEvent: recorderFor(ids.orgB),
     });
-    expect(signingCalls).toBe(0);
+
+    expect(outcome).toMatchObject({
+      error: { message: expect.stringContaining("audit_logs") },
+      unrecorded: { message: "Could not complete content delivery." },
+    });
+    expect(signedFor).toEqual([]);
+    expect(history).toEqual([]);
   });
 
-  test("a pending audit produces a receipt only after its awaited insert succeeds", async () => {
-    const insert = Promise.withResolvers<undefined>();
-    const started = Promise.withResolvers<undefined>();
-    let signingCalls = 0;
-    await runWithContentDeliveryScope({ type: "audited" }, async () => {
-      markContentDeliveryIntent();
-      const delivery = auditedPresignDownload({
-        readSessionAuthority: async () => null,
-        userId: null,
-        source: { kind: "request", sessionId: "fixture-session" },
-        tx: transactionDouble({}),
-        recordAuditEvent: async () => {
-          started.resolve(undefined);
-          await insert.promise;
-        },
-        resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
-        resourceId: "fixture-user-file",
-        s3Key: "fixture-key",
-        expiresInSeconds: 60,
-        signDownload: async () => {
-          signingCalls += 1;
-          return FIXTURE_LINK;
-        },
-      });
-      await started.promise;
-      expect(signingCalls).toBe(0);
-      expect(getContentDeliveryReceiptError()).toMatchObject({
-        message: DELIVERY_ERROR,
-      });
-      insert.resolve(undefined);
-      expect(await delivery).toBe("https://example.test/fixture");
-      expect(getContentDeliveryReceiptError()).toBeUndefined();
-      expect(signingCalls).toBe(1);
+  test("the history holds nothing when the link cannot be signed", async () => {
+    const failure = new TypeError("Signing unavailable");
+
+    const { outcome, history } = await requestLink({
+      signDownload: async () => await Promise.reject(failure),
     });
+
+    expect(outcome).toMatchObject({ error: failure });
+    expect(history).toEqual([]);
   });
 });

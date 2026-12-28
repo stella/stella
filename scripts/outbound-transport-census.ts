@@ -750,7 +750,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/web/src/components/workspaces/row-actions.tsx",
+    path: "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
     class: "operator-configured-infrastructure",
     reason:
       "Downloads entity archives and OCR exports from the configured API.",

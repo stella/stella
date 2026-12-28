@@ -212,9 +212,10 @@ export type DecisionRecoveryFence = {
   sourceRawS3Key: string | null;
   sourceObservationOrder: bigint | null;
   rowFingerprint: string;
-  /** Match this quarantined listing instead of a published decision. */
-  quarantineCaseNumber?: string;
-};
+} & (
+  | { scope?: "published" | "formex"; quarantineCaseNumber?: never }
+  | { scope?: never; quarantineCaseNumber: string }
+);
 
 export type ProtectedReplacement = {
   readonly mode: "reread";

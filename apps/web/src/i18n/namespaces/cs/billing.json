@@ -282,11 +282,14 @@
         "description": "Uhrazené zálohy vystavené tomuto klientovi stejným dodavatelem v měně {currency}. Každý odpočet odečte DPH uvedenou na záloze.",
         "exportUnsupported": "Tento formát odpočty záloh neumí zapsat. Vyexportujte fakturu jako ISDOC nebo UBL, nebo stáhněte PDF.",
         "none": "Žádná uhrazená záloha už k odečtení nezbývá.",
+        "overTotal": "Odpočty převyšují částku faktury o {amount}.",
+        "projected": "K úhradě po schválení odpočtů: {amount}",
         "refused": "Odpočet zálohy byl odmítnut. Zkontrolujte částky, dodavatele a měnu faktury.",
         "save": "Uložit odpočty",
         "skip": "Neodečítat",
         "title": "Odečíst uhrazené zálohy",
-        "tooMany": "Uhrazených záloh je více, než tento dialog zobrazí."
+        "tooMany": "Uhrazených záloh je více, než tento dialog zobrazí.",
+        "unlisted": "Uložením odeberete stávající odpočty, které v tomto seznamu chybí."
       },
       "deleteDraftTitle": "Smazat tento koncept faktury?",
       "dueDate": "Datum splatnosti",
@@ -324,6 +327,12 @@
       "noNumberYet": "Zatím bez čísla",
       "nothingOutstanding": "Nic k úhradě",
       "overdue": "Po splatnosti",
+      "overdueByAge": {
+        "over90": "Více než 90 dní po splatnosti",
+        "through30": "1 až 30 dní po splatnosti",
+        "through60": "31 až 60 dní po splatnosti",
+        "through90": "61 až 90 dní po splatnosti"
+      },
       "overdueCount": "{count, plural, one {# faktura po splatnosti} few {# faktury po splatnosti} many {# faktury po splatnosti} other {# faktur po splatnosti}}",
       "paidAt": "Zaplaceno dne",
       "payments": {
@@ -349,6 +358,7 @@
         "title": "Platby",
         "unconfirmed": "Platba už může být zaevidovaná. Než ji zadáte znovu, zkontrolujte platby u této faktury.",
         "void": "Stornovat platbu",
+        "voidPreview": "Po stornování této platby · {balance}.",
         "voidTitle": "Stornovat platbu {amount}?",
         "voided": "Stornováno"
       },
@@ -564,8 +574,9 @@
       "tableNamePlaceholder": "např. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Částka bude opět vedena jako nevrácená.",
+      "confirmVoid": "Vratka zůstane v evidenci jako stornovaná. Peníze se nepřevedou.",
       "date": "Datum vrácení",
+      "historical": "U dřívějšího data závisí limit vratky na tehdejším zůstatku a na všech později zaznamenaných vratkách.",
       "record": "Zaznamenat vratku",
       "remainingAfter": "Po této vratce by bylo možné vrátit ještě nejvýše {amount}.",
       "summary": "Vráceno {amount}",
@@ -574,6 +585,7 @@
       "unconfirmed": "Před dalším pokusem zkontrolujte historii vratek. Vratka už může být zaznamenaná.",
       "void": "Stornovat vratku",
       "voidFirst": "Před stornováním platby stornujte související záznamy o vratkách.",
+      "voidPreview": "Po stornu bude na tomto dobropisu evidováno celkem {amount} ve vratkách.",
       "voidTitle": "Stornovat vratku {amount}?"
     },
     "revertToDraft": "Vrátit do konceptu",

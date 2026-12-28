@@ -3780,25 +3780,25 @@ describe("MCP template tools", () => {
       yield* [];
       return Result.ok({
         id: "tmpl_new",
-        name: "NDA",
+        name: "Alfa s.r.o.",
         fieldCount: 3,
       });
     });
     describeStoredTemplateMock.mockResolvedValue(
-      describedTemplate({ name: "NDA" }),
+      describedTemplate({ name: "Alfa s.r.o." }),
     );
 
     const docxBase64 = await makeValidDocxBase64();
     const result = await handleMcpToolCall({
-      args: { name: "NDA", docx_base64: docxBase64 },
+      args: { name: "Alfa s.r.o.", docx_base64: docxBase64 },
       context: createContext(),
       toolName: "create_template",
     });
 
     expect(createStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: "NDA",
-        fileName: "NDA.docx",
+        name: "Alfa s.r.o.",
+        fileName: "Alfa s.r.o.docx",
         organizationId: toSafeId<"organization">("org_1"),
       }),
     );
@@ -3808,7 +3808,7 @@ describe("MCP template tools", () => {
     expect(parseToolPayload(result)).toEqual({
       templateId: "tmpl_new",
       fieldCount: 3,
-      name: "NDA",
+      name: "Alfa s.r.o.",
       fields: [],
       conditions: [],
       computed: [],

@@ -887,10 +887,11 @@
     "starts_with": "sākas ar"
   },
   "guidance": {
-    "notCaseLaw": "Regulatora izdotas vadlīnijas. Tas nav tiesas nolēmums.",
+    "notCaseLaw": "Regulatora vadlīnijas, nevis tiesas nolēmums",
     "openAtPublisher": "Atvērt izdevēja vietnē",
     "source": "Avots: {attribution}",
-    "textUnavailable": "Šī dokumenta teksts šeit nav pieejams. Izlasiet to izdevēja vietnē."
+    "textUnavailable": "Šī dokumenta teksts šeit nav pieejams. Izlasiet to izdevēja vietnē.",
+    "title": "Vadlīnijas"
   },
   "navigation": {
     "chat": "Tērzēšana",
@@ -1000,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
       "actingClause": "Pārstāvības kārtība",
+      "companiesHouseStatus": {
+        "administration": "Administratora pārvaldībā",
+        "closed": "Slēgta",
+        "convertedClosed": "Pārveidota vai slēgta",
+        "dissolved": "Likvidēta",
+        "insolvencyProceedings": "Maksātnespējas procesā",
+        "liquidation": "Likvidācijas procesā",
+        "receivership": "Kreditora iecelta pārvaldnieka pārvaldībā",
+        "registered": "Reģistrēta",
+        "removed": "Izslēgta no reģistra",
+        "unknown": "Statuss nav zināms",
+        "voluntaryArrangement": "Brīvprātīga vienošanās"
+      },
+      "companyDetails": "Uzņēmuma dati",
+      "copyWording": "Kopēt tekstu",
       "courtFile": "Lietas numurs",
       "dissolved": "Izbeigšanas datums",
+      "editFormat": "Rediģēt formātu",
       "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
       "entered": "Reģistrācijas datums",
       "established": "Dibināšanas datums",
