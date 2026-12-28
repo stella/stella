@@ -16,6 +16,12 @@
 export const SSO_SIGN_IN_REQUIRED_CODE = "sso_sign_in_required";
 
 /**
+ * Disconnecting the only sign-in an organization that requires SSO admits
+ * this member through.
+ */
+export const SSO_SIGN_IN_METHOD_REQUIRED_CODE = "sso_sign_in_method_required";
+
+/**
  * Every refusal the organization's SSO settings answer with. Each one names
  * its own case, so the page can say what happened and what to do next.
  */
@@ -53,6 +59,10 @@ export const SSO_SETTINGS_REFUSAL_CODE = {
   samlMetadataFetchFailed: "sso_saml_metadata_fetch_failed",
   pendingNotFound: "pending_not_found",
   seatLimitReached: "seat_limit_reached",
+  /** The plan's member bound, or the most members any organization has. */
+  memberLimitReached: "member_limit_reached",
+  /** The provider the person asked to join through no longer exists. */
+  requestProviderRemoved: "sso_request_provider_removed",
   /** Another administrator already approved or declined the request. */
   alreadyReviewed: "already_reviewed",
   scimTokenNotFound: "scim_token_not_found",

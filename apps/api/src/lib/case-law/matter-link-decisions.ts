@@ -10,6 +10,7 @@ import {
   publisherKeywordsMetadataSql,
 } from "./publisher-summary";
 import { redistributableCaseLawSource } from "./redistribution";
+import { withdrawnReferenceSql } from "./withdrawn-copies";
 
 export const readMatterLinkDecisions = async (
   caseLawDb: CaseLawPublicReadDb,
@@ -18,8 +19,13 @@ export const readMatterLinkDecisions = async (
   if (ids.length === 0) {
     return [];
   }
-  return await caseLawDb((tx) =>
-    tx
+  return await caseLawDb((tx) => {
+    const showSummary = and(
+      redistributableCaseLawSource,
+      decisionTextShownSql(publishedCaseLawDecisions),
+      sql`NOT ${withdrawnReferenceSql(tx, publishedCaseLawDecisions.id)}`,
+    );
+    return tx
       .select({
         decisionId: publishedCaseLawDecisions.id,
         caseNumber: publishedCaseLawDecisions.caseNumber,
@@ -37,12 +43,10 @@ export const readMatterLinkDecisions = async (
         // hit does: a source that withholds redistribution contributes the
         // row's own facts and no borrowed prose.
         // Read from the decision's text as well: none while it is not shown.
-        headnote: sql<string | null>`CASE WHEN ${redistributableCaseLawSource}
-          AND ${decisionTextShownSql(publishedCaseLawDecisions)}
+        headnote: sql<string | null>`CASE WHEN ${showSummary}
           THEN ${publisherHeadnoteMetadataSql(publishedCaseLawDecisions.metadata)}
         END`,
-        keywords: sql<string[] | null>`CASE WHEN ${redistributableCaseLawSource}
-          AND ${decisionTextShownSql(publishedCaseLawDecisions)}
+        keywords: sql<string[] | null>`CASE WHEN ${showSummary}
           THEN ${publisherKeywordsMetadataSql(publishedCaseLawDecisions.metadata)}
         END`,
       })
@@ -52,6 +56,6 @@ export const readMatterLinkDecisions = async (
         eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
       )
       .where(and(inArray(publishedCaseLawDecisions.id, [...ids])))
-      .limit(ids.length),
-  );
+      .limit(ids.length);
+  });
 };

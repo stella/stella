@@ -1,3 +1,4 @@
+// parser-output-unchanged: Used anchors only accumulate, so resuming at the first untried suffix yields the same first free anchor.
 // parser-output-unchanged: Without further editions the same ordered blocks claim the same anchors and links.
 // parser-output-unchanged: passes on the statute text gap, an inline no decision parser writes; every other inline is read as before.
 /**
@@ -257,11 +258,15 @@ export const withStableBlockAnchors = (ast: DocumentAst): DocumentAst => {
     [...groupSizes].flatMap(([group, size]) => (size > 1 ? [group] : [])),
   );
   const renamed = new Map<string, string>();
+  const nextSuffix = new Map<string, number>();
   const claim = (base: string): string => {
     let candidate = base;
-    for (let repeat = 2; used.has(candidate); repeat += 1) {
+    let repeat = nextSuffix.get(base) ?? 2;
+    while (used.has(candidate)) {
       candidate = `${base}-${String(repeat)}`;
+      repeat++;
     }
+    nextSuffix.set(base, repeat);
     used.add(candidate);
     return candidate;
   };

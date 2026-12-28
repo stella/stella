@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * Checking one sentence against the decision it cites.
  *
@@ -18,8 +19,6 @@
  * route). A deployment or organization without a decision model is refused
  * before any corpus read.
  */
-
-import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
@@ -80,6 +79,7 @@ import {
 } from "@/api/lib/legal-search/legal-answer-basis";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { SYSTEM_ONE_SOURCE_BUDGET_CHARS } from "@/api/lib/workflow/decisions/answer-questions";
 import type { AnswerSource } from "@/api/lib/workflow/decisions/answer-questions";
 import { hasCustomerDecisionModel } from "@/api/lib/workflow/decisions/decision-model";
@@ -546,7 +546,7 @@ export const createCheckCitation = ({
           serviceTier: "standard",
           organizationId: session.activeOrganizationId,
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("public_corpus"),
           safeDb,
           callId: Bun.randomUUIDv7(),
         },

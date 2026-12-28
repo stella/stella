@@ -10,6 +10,7 @@ import {
 import type { SafeId } from "@stll/api-contract/safe-id";
 import { Temporal } from "@stll/time";
 
+import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import type {
   DesktopRunnerControl,
@@ -24,6 +25,10 @@ import {
 } from "@/api/lib/desktop-runner/store";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import {
+  desktopUsageFromMessage,
+  recordDesktopUsage,
+} from "@/api/lib/usage/desktop-usage";
 
 import type {
   ConsultEvidenceSnapshot,
@@ -50,6 +55,7 @@ const createIncrementalTextReader = () => {
   const texts = new Map<string, string>();
   let lastMessageId: string | null = null;
   let afterSeq = 0;
+  let usage: ReturnType<typeof desktopUsageFromMessage>;
 
   const consumeMessage = (message: unknown): boolean => {
     const parsed = v.safeParse(textChunkSchema, message);
@@ -92,6 +98,7 @@ const createIncrementalTextReader = () => {
       for (const item of page.value.items) {
         if (item.seq > afterSeq) {
           afterSeq = item.seq;
+          usage = desktopUsageFromMessage(item.message) ?? usage;
           if (consumeMessage(item.message)) {
             changed = true;
           }
@@ -109,7 +116,7 @@ const createIncrementalTextReader = () => {
     }
   };
 
-  return { drain };
+  return { drain, usage: () => usage };
 };
 
 export type LocalConsultAuditRecord = {
@@ -132,6 +139,7 @@ export type LocalConsultToolRunConfig = {
 };
 
 export type LocalConsultDeps = {
+  metering?: AIUsageMetering;
   control: Pick<
     DesktopRunnerControl,
     | "readMemberRunners"
@@ -190,11 +198,13 @@ const toCompletionMessages = (
 };
 
 export const createDefaultLocalConsultDeps = ({
+  metering,
   owner,
   attachments,
   toolRun,
   recordAudit,
 }: {
+  metering: AIUsageMetering;
   owner: RunOwner;
   attachments?: readonly MessageFileAttachment[] | undefined;
   toolRun?: LocalConsultToolRunConfig | undefined;
@@ -204,6 +214,7 @@ export const createDefaultLocalConsultDeps = ({
   return {
     control,
     runBell,
+    metering,
     owner,
     ...(attachments === undefined ? {} : { attachments }),
     ...(toolRun === undefined ? {} : { toolRun }),
@@ -430,6 +441,16 @@ const finalizeFinishedLocalRun = async ({
       desktopId,
       runId,
     };
+  }
+  if (deps.metering) {
+    recordDesktopUsage({
+      metering: deps.metering,
+      modelTask: "chat",
+      model: target.modelId,
+      runId,
+      traceId: runId,
+      usage: reader.usage(),
+    });
   }
   await emitAudit("completed", desktopId, runId);
   return {

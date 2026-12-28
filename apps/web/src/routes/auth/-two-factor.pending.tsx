@@ -26,7 +26,6 @@ export const TwoFactorShell = ({
 }) => (
   <CodeStepLayout
     {...step}
-    level={1}
     choices={
       <>
         {address}

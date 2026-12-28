@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accessi che otterrà",
-    "accessReadSearch": "Accesso in lettura e ricerca",
     "approve": "Approva",
     "codeLabel": "Inserisci il codice mostrato dal tuo agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lettura e ricerca",
     "connectedDescription": "Torna al tuo agente per continuare.",
     "connectedTitle": "Il tuo agente è connesso",
-    "description": "Un agente AI sta richiedendo l’accesso al tuo spazio di lavoro stella per tuo conto. Approva solo se sei stato tu ad avviare la richiesta.",
+    "description": "stella non conosce il nome di questa app. Approva solo un codice che hai richiesto tu.",
     "error": "Si è verificato un problema. Riprova.",
     "errorExpired": "Questa richiesta è scaduta. Avvia di nuovo la connessione dal tuo agente.",
     "errorInvalid": "Il codice non sembra corretto. Controllalo e riprova.",
@@ -84,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zoë Hartley</person1> può richiedere a <person2>Renée Okafor</person2> l’affitto non pagato, con gli interessi dalla data di scadenza.",
       "off": "La modalità AI anonimizzata è disattivata: l’AI vede il tuo testo così come l’hai scritto, dati personali inclusi.",
-      "on": "La modalità AI anonimizzata è attiva: i dati personali vengono sostituiti da segnaposto prima che l’AI li veda e ripristinati nella risposta.",
+      "on": "La modalità AI anonimizzata è attiva: i dati personali vengono sostituiti da segnaposto prima che l’AI li veda e ripristinati nella risposta. La precisione non è del 100%.",
       "prompt": "Redigi una risposta a <person1>Zoë Hartley</person1> (numero di previdenza sociale <nationalId>QQ 12 34 56 C</nationalId>, <address>14 Elm Row, Leeds</address>) sull’affitto che <person2>Renée Okafor</person2> le deve.",
       "steps": {
         "answered": "L’AI risponde",
@@ -282,7 +280,7 @@
       "cannotOpenYet": "{names}: ancora nessun accesso a questa chat.",
       "earlierVersion": "Commenti su una versione precedente della risposta",
       "notSharedYet": "Non ancora condivisa",
-      "onlyPeople": "Lo vedono solo le persone.",
+      "onlyPeople": "Chiunque abbia accesso a questa chat può leggere il tuo commento. Il commento non viene inviato all’AI.",
       "shareAndComment": "Condividi in lettura e commenta",
       "shareExplained": "La condivisione mostra tutta la chat, anche i messaggi successivi. L’AI smette quindi di usare qui la tua memoria personale e i tuoi connettori."
     },
@@ -1097,6 +1095,8 @@
     "threadFiles": {
       "title": "File in questa chat"
     },
+    "threadGreeting": "Che cosa vuoi chiedere?",
+    "threadPlaceholder": "Scrivi la tua domanda",
     "tool": {
       "add_comment": "Aggiunta del commento",
       "add_matter_member": "Aggiungi membro alla pratica",

@@ -67,7 +67,7 @@
     "changeInSettings": "Sign in to stella to change your email settings.",
     "confirmAction": "Turn off these emails",
     "confirmAllAction": "Turn off all emails",
-    "confirmBody": "Turn off emails for this kind of notification, or turn off all notification emails from stella. You can turn them on again in your settings.",
+    "confirmBody": "Emails for this kind of notification will stop. You can turn them on again in your settings.",
     "confirmTitle": "Stop these emails?",
     "doneAllBody": "You will no longer get notification emails from stella. You can turn them on again in your settings.",
     "doneKindBody": "You will no longer get emails for: {kind}. You can turn them on again in your stella settings.",
@@ -90,13 +90,14 @@
       "chatComment": "<bdi>{actorName}</bdi> commented in a chat",
       "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
       "comment": "<bdi>{actorName}</bdi> commented on a task",
-      "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
-      "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> finished",
-      "flowRunFailed": "Workflow <bdi>{flowName}</bdi> failed",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
       "localRunLimitReset": "The coding agent on your computer can continue your chat",
       "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
       "reportExportFailed": "Your report export failed",
       "reportExportSucceeded": "Your report is ready",
+      "requestAccepted": "<bdi>{actorName}</bdi> accepted your request",
+      "requestDeclined": "<bdi>{actorName}</bdi> declined your request",
+      "requestReopened": "<bdi>{actorName}</bdi> reopened your request",
       "taskAssigned": "<bdi>{actorName}</bdi> assigned you a task"
     },
     "loadOlder": "Load older",
@@ -129,17 +130,9 @@
           "description": "When someone comments on your task or on one you commented on.",
           "title": "Task comments"
         },
-        "flowRunAwaitingApproval": {
-          "description": "When a workflow is waiting for your approval.",
-          "title": "Approvals"
-        },
-        "flowRunCompleted": {
-          "description": "When a workflow you started finishes.",
-          "title": "Finished workflows"
-        },
-        "flowRunFailed": {
-          "description": "When a workflow you started fails.",
-          "title": "Failed workflows"
+        "inboxItemPassedOn": {
+          "description": "When someone passes an item on to you.",
+          "title": "Items passed on to you"
         },
         "localRunLimitReset": {
           "description": "When the coding agent on your computer can continue a chat you asked about.",
@@ -156,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "When a report export you started is ready.",
           "title": "Report exports ready"
+        },
+        "requestAccepted": {
+          "description": "When someone accepts a request you made.",
+          "title": "Accepted requests"
+        },
+        "requestDeclined": {
+          "description": "When someone declines a request you made.",
+          "title": "Declined requests"
+        },
+        "requestReopened": {
+          "description": "When someone reopens a request you made.",
+          "title": "Reopened requests"
         },
         "taskAssigned": {
           "description": "When someone assigns a task to you.",
@@ -472,7 +477,7 @@
       "confirmDelete": "Confirm delete account",
       "dangerZone": "Danger zone",
       "deleteAccount": "Delete account",
-      "deleteAccountConfirmDescription": "Are you sure you want to delete your account? You will lose access permanently.",
+      "deleteAccountConfirmDescription": "You will lose access permanently. Unsaved changes to documents are deleted too, unless a legal hold applies. Download what you want to keep first.",
       "deleteAccountConfirmationLabel": "Type this phrase to continue",
       "deleteAccountConfirmationPhrase": "Deletion is irreversible.",
       "deleteAccountOtpDescription": "We sent a 6-digit verification code to your email. Enter it below to confirm deletion.",
@@ -677,7 +682,7 @@
       "integrationsOverLimit": "Too many services are connected. The AI uses the tools of only the first {max}; disconnect one you do not need to make room for another.",
       "integrationsTitle": "Connected services",
       "mcpAnonymizedLabel": "Anonymized endpoint",
-      "mcpAnonymizedShortNote": "The same tools, with personal data masked.",
+      "mcpAnonymizedShortNote": "The same tools, with personal data masked. Accuracy is not 100%.",
       "mcpFullNote": "Full access to your matters and documents.",
       "mcpLawLabel": "Legal corpus endpoint",
       "mcpLawShortNote": "Public case law and legislation only, no matter data.",
@@ -716,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "All members",
       "aiClientsAllMembersHint": "Members you allow in the AI assistants column of the table above keep their connections when you limit access.",
+      "aiClientsAllMembersMenuHint": "Choose “Can connect AI assistants” in a member’s … menu above. Selected members keep their connections when you limit access.",
       "aiClientsAllowedMembers": "Only members you allow",
       "aiClientsAllowedMembersHint": "Allow members in the AI assistants column of the table above. Members who are not allowed lose the AI assistants they connected.",
+      "aiClientsAllowedMembersMenuHint": "Choose “Can connect AI assistants” in a member’s … menu above. Clearing the tick disconnects that member’s assistants.",
+      "aiClientsCanConnect": "Can connect AI assistants",
       "aiClientsDisconnected": "{count, plural, one {Disconnected # AI assistant connection.} other {Disconnected # AI assistant connections.}}",
       "aiClientsLimitConfirm": "Limit access",
       "aiClientsLimitDescription": "{count, plural, =0 {No member loses an AI assistant connection.} one {# member who is not allowed loses the AI assistants they connected.} other {# members who are not allowed lose the AI assistants they connected.}} New members are not allowed until you allow them.",
@@ -1084,6 +1092,8 @@
         "description": "stella sorts documents into these types, and playbooks apply to them.",
         "empty": "No document types yet",
         "labelAria": "Document type name",
+        "orderChanged": "The list changed. Your move was not saved.",
+        "orderFailed": "Your move was not saved.",
         "reorder": "Reorder document type",
         "title": "Document types"
       },

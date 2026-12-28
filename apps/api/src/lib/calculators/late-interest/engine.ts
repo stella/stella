@@ -2,6 +2,12 @@ import { panic, Result } from "better-result";
 
 import { Temporal } from "@stll/time";
 
+import {
+  divideHalfUp,
+  formatMinorUnits,
+  parseMinorUnits,
+  plainDate,
+} from "@/api/lib/calculators/amounts";
 import type {
   CalculatorIssue,
   CalculatorProvision,
@@ -165,25 +171,6 @@ const LATE_INTEREST_LIMITS = {
 
 const PERCENT_SCALE = 10_000n;
 
-const MONEY = /^(?<whole>\d{1,15})(?:\.(?<fraction>\d{1,2}))?$/u;
-
-/** Minor units of a plain decimal amount with at most two decimals. */
-export const parseMinorUnits = (text: string): bigint | null => {
-  const groups = MONEY.exec(text.trim())?.groups;
-  if (groups === undefined) {
-    return null;
-  }
-  const fraction = (groups["fraction"] ?? "").padEnd(2, "0");
-  return BigInt(groups["whole"] ?? "0") * 100n + BigInt(fraction);
-};
-
-export const formatMinorUnits = (value: bigint): string => {
-  const sign = value < 0n ? "-" : "";
-  const magnitude = value < 0n ? -value : value;
-  const fraction = String(magnitude % 100n).padStart(2, "0");
-  return `${sign}${String(magnitude / 100n)}.${fraction}`;
-};
-
 /** A canonical percentage as integer ten-thousandths of a percent. */
 const percentScaled = (text: string): bigint => {
   const match = /^(?<sign>-?)(?<whole>\d+)(?:\.(?<fraction>\d{1,4}))?$/u.exec(
@@ -206,10 +193,6 @@ const formatPercent = (scaled: bigint): string => {
   const whole = String(magnitude / PERCENT_SCALE);
   return `${sign}${fraction === "" ? whole : `${whole}.${fraction}`}`;
 };
-
-/** Rounds a non-negative quotient half up. */
-const divideHalfUp = (numerator: bigint, denominator: bigint): bigint =>
-  (numerator * 2n + denominator) / (denominator * 2n);
 
 /** Every period's exact interest shares this denominator, leap year or not. */
 const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * 365n * 366n;
@@ -241,14 +224,6 @@ const exactInterest = (
 /** Interest rounded half up to the minor unit. */
 export const roundedInterest = (exact: bigint): bigint =>
   divideHalfUp(exact, INTEREST_DENOMINATOR);
-
-const plainDate = (text: string): Temporal.PlainDate | null => {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(text)) {
-    return null;
-  }
-  const parsed = Result.try(() => Temporal.PlainDate.from(text));
-  return Result.isError(parsed) ? null : parsed.value;
-};
 
 const daysBetween = (
   start: Temporal.PlainDate,

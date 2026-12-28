@@ -5,6 +5,7 @@ import * as v from "valibot";
 import type { TimerActivityTimer } from "@stll/api-contract/timer-activity";
 import { Temporal } from "@stll/time";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { TIME_TIMER_STATES, timeTimers, workspaces } from "@/api/db/schema";
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
@@ -311,7 +312,7 @@ const createDeps = (
         and(
           eq(timeTimers.organizationId, workspace.organizationId),
           eq(timeTimers.workspaceId, workspace.workspaceId),
-          inArray(timeTimers.state, TIME_TIMER_STATES),
+          lifecycleIn(timeTimers.state, TIME_TIMER_STATES),
         ),
       );
     return rows.map((row) => ({

@@ -665,6 +665,8 @@ export const desktopEditSessions = p.pgTable(
       .uniqueIndex("desktop_edit_sessions_open_uidx")
       .on(table.createdBy, table.entityId, table.propertyId)
       .where(sql`${table.status} = 'open'`),
+    // Closed sessions stay too, and an account's end reads them all.
+    p.index("desktop_edit_sessions_created_by_idx").on(table.createdBy),
     // Selects the oldest live session per entity for table/window reads.
     p
       .index("desktop_edit_sessions_live_entity_created_id_idx")
@@ -769,6 +771,7 @@ export const desktopEditHandoffs = p.pgTable(
     p
       .index("desktop_edit_handoffs_workspace_created_by_idx")
       .on(table.workspaceId, table.createdBy),
+    p.index("desktop_edit_handoffs_created_by_idx").on(table.createdBy),
     p.uniqueIndex("desktop_edit_handoffs_token_hash_uidx").on(table.tokenHash),
     p
       .foreignKey({
@@ -891,6 +894,10 @@ export const folioCollabRooms = p.pgTable(
     p
       .uniqueIndex("folio_collab_rooms_target_uidx")
       .on(table.workspaceId, table.entityId, table.propertyId),
+    p
+      .index("folio_collab_rooms_seed_claimed_by_idx")
+      .on(table.seedClaimedBy)
+      .where(sql`${table.seedClaimedBy} IS NOT NULL`),
     p
       .uniqueIndex("folio_collab_rooms_id_workspace_uidx")
       .on(table.id, table.workspaceId),
@@ -1318,6 +1325,9 @@ export type PendingUploadPurposeData =
     }
   | {
       type: "entity_version";
+      expectedPropertyId?: SafeId<"property"> | undefined;
+      /** Captured at presign. A reservation from before version pinning must be restarted. */
+      expectedCurrentVersionId?: SafeId<"entityVersion">;
       entityId: SafeId<"entity">;
       /**
        * Final object id reserved by trusted server-side writers. Persisting it
@@ -1407,6 +1417,7 @@ export const pendingUploads = p.pgTable(
     p
       .index("pending_uploads_org_created_idx")
       .on(table.organizationId, table.createdAt),
+    p.index("pending_uploads_user_idx").on(table.userId),
     p
       .index("pending_uploads_buffer_intent_recovery_idx")
       .on(table.claimedAt, table.id)

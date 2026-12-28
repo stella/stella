@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Získa prístup",
-    "accessReadSearch": "Prístup na čítanie a vyhľadávanie",
     "approve": "Schváliť",
     "codeLabel": "Zadajte kód zobrazený vaším agentom",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Čítanie a vyhľadávanie",
     "connectedDescription": "Pokračujte vo svojom agentovi.",
     "connectedTitle": "Váš agent je pripojený",
-    "description": "Agent s umelou inteligenciou žiada o prístup do vášho pracovného priestoru stella vo vašom mene. Schváľte iba vtedy, ak ste to spustili vy.",
+    "description": "stella nepozná názov tejto aplikácie. Schváľte iba kód, ktorý ste si vyžiadali sami.",
     "error": "Niečo sa pokazilo. Skúste to znova.",
     "errorExpired": "Platnosť tejto požiadavky vypršala. Spustite pripojenie znova zo svojho agenta.",
     "errorInvalid": "Tento kód nevyzerá správne. Skontrolujte ho a skúste to znova.",
@@ -84,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zuzana Kováčová</person1> môže od <person2>Mareka Horvátha</person2> žiadať zaplatenie dlhu aj s úrokmi z omeškania.",
       "off": "Anonymizovaný režim AI je vypnutý: AI dostane text tak, ako ste ho napísali, aj s osobnými údajmi.",
-      "on": "Anonymizovaný režim AI je zapnutý: osobné údaje sa pred odoslaním nahradia zástupnými hodnotami a v odpovedi sa zasa doplnia.",
+      "on": "Anonymizovaný režim AI je zapnutý: osobné údaje sa pred odoslaním nahradia zástupnými hodnotami a v odpovedi sa zasa doplnia. Presnosť nie je stopercentná.",
       "prompt": "Priprav odpoveď <person1>Zuzane Kováčovej</person1> (rod. č. <nationalId>856212/1234</nationalId>, <address>Hlavná 14, Košice</address>) vo veci dlhu <person2>Mareka Horvátha</person2>.",
       "steps": {
         "answered": "AI odpovie",
@@ -282,7 +280,7 @@
       "cannotOpenYet": "{names}: zatiaľ bez prístupu k tomuto chatu.",
       "earlierVersion": "Komentáre k staršej verzii odpovede",
       "notSharedYet": "Zatiaľ nezdieľané",
-      "onlyPeople": "Vidia to iba ľudia.",
+      "onlyPeople": "Váš komentár si môže prečítať každý, kto má prístup k tomuto chatu. AI ho neposielame.",
       "shareAndComment": "Zdieľať na čítanie a okomentovať",
       "shareExplained": "Zdieľaním sa sprístupní celý chat, aj neskoršie správy. AI tu potom prestane používať vašu osobnú pamäť a konektory."
     },
@@ -1097,6 +1095,8 @@
     "threadFiles": {
       "title": "Súbory v tomto chate"
     },
+    "threadGreeting": "Na čo sa chcete opýtať?",
+    "threadPlaceholder": "Napíšte svoju otázku",
     "tool": {
       "add_comment": "Pridávanie komentára",
       "add_matter_member": "Pridať člena spisu",

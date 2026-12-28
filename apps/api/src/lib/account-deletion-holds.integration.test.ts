@@ -8,25 +8,19 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
-import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
 
 import {
-  aiMemories,
   bufferObjectCleanupIntents,
-  chatSubagentRuns,
   chatThreads,
   desktopEditHandoffs,
   desktopEditSessions,
   fileChatThreads,
   folioCollabRooms,
   legalHolds,
-  pdfSigningSessions,
   pendingUploads,
-  skillBlindTests,
   userFiles,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -36,7 +30,7 @@ import {
   deletePdfSigningSessions,
   deletePendingUploads,
   deletePersonalAiMemories,
-  deletePersonalRecords,
+  deleteSkillBlindTests,
   deleteUserFiles,
   resetFolioCollabUserState,
 } from "@/api/lib/account-deletion-steps";
@@ -49,8 +43,15 @@ import {
   retainedMatterIdsForAccount,
   shareLegalHoldFences,
 } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  ACCOUNT_CONTENT_ROWS,
+  writeAccountThread,
+} from "@/api/tests/helpers/account-content-rows";
+import type {
+  AccountContentPlace,
+  AccountContentRow,
+} from "@/api/tests/helpers/account-content-rows";
 import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
-import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
@@ -65,7 +66,6 @@ import type {
 
 const clock = createTestClock();
 const STILL_VALID = new Date("2099-01-01T00:00:00.000Z");
-const SEALED = Buffer.from("sealed");
 let database: TestDatabase;
 /** Every test owns its organizations, people and matters. */
 let ids: TestIds;
@@ -103,7 +103,7 @@ const deleteAfterWrite = async (
     tx: Transaction;
     currentUserId: SafeId<"user">;
     s3KeysToDelete: string[];
-  }) => Promise<void>,
+  }) => Promise<unknown>,
 ): Promise<string[]> => {
   const s3KeysToDelete: string[] = [];
   const currentUserId = ids.userAdmin;
@@ -163,141 +163,38 @@ const expectKeptAndExpired = async (id: SafeId<"desktopEditHandoff">) => {
   expect(kept.map(({ expiresAt }) => expiresAt < STILL_VALID)).toEqual([true]);
 };
 
-/** Where a row is written: its organization, a matter there and a chat. */
-type Place = {
-  organizationId: SafeId<"organization">;
-  workspaceId: SafeId<"workspace">;
-  entityId: SafeId<"entity">;
-  propertyId: SafeId<"property">;
-  versionId: SafeId<"entityVersion">;
-};
-type GovernedRow = {
-  table: PgTable;
-  id: PgColumn;
-  /** Writes one row of the person's in the matter and returns its id. */
-  write: (writer: TestDatabaseTransaction, place: Place) => Promise<string>;
-  step: (options: {
-    tx: Transaction;
-    currentUserId: SafeId<"user">;
-  }) => Promise<void>;
-};
+/** Where a row of the leaving person's is written, in either organization. */
+const placeIn = (side: "a" | "b"): AccountContentPlace =>
+  side === "a"
+    ? {
+        userId: ids.userAdmin,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        entityId: ids.entityA1,
+        propertyId: ids.filePropertyA1,
+        versionId: ids.entityVersionA1,
+        fieldId: ids.fieldA1,
+        runThreadId: ids.chatThreadGlobalA1,
+      }
+    : {
+        userId: ids.userAdmin,
+        organizationId: ids.orgB,
+        workspaceId: ids.wsB1,
+        entityId: ids.entityB1,
+        propertyId: ids.filePropertyB1,
+        versionId: ids.entityVersionB1,
+        fieldId: ids.fieldB1,
+        runThreadId: ids.chatThreadWorkspaceB1,
+      };
 
-const writeThread = async (
-  writer: TestDatabaseTransaction,
-  { organizationId, workspaceId }: Place,
-) => {
-  const id = createSafeId<"chatThread">();
-  await writer.insert(chatThreads).values({
-    id,
-    organizationId,
-    userId: ids.userAdmin,
-    title: "Lease",
-    dataWorkspaceIds: [workspaceId],
-  });
-  return id;
-};
-
-const GOVERNED_ROWS = {
-  pdfSigningSessions: {
-    table: pdfSigningSessions,
-    id: pdfSigningSessions.id,
-    write: async (writer, { entityId, propertyId, versionId, workspaceId }) => {
-      const id = createSafeId<"pdfSigningSession">();
-      await writer.insert(pdfSigningSessions).values({
-        id,
-        workspaceId,
-        entityId,
-        propertyId,
-        createdBy: ids.userAdmin,
-        baseVersionId: versionId,
-        handoffTokenHash: Bun.randomUUIDv7(),
-        handoffExpiresAt: STILL_VALID,
-        tokenExpiresAt: STILL_VALID,
-      });
-      return id;
-    },
-    step: deletePdfSigningSessions,
-  },
-  chatSubagentRuns: {
-    table: chatSubagentRuns,
-    id: chatSubagentRuns.id,
-    write: async (writer, { organizationId, workspaceId }) => {
-      const id = createSafeId<"chatSubagentRun">();
-      await writer.insert(chatSubagentRuns).values({
-        id,
-        organizationId,
-        userId: ids.userAdmin,
-        threadId:
-          organizationId === ids.orgA
-            ? ids.chatThreadGlobalA1
-            : ids.chatThreadWorkspaceB1,
-        documentScope: "all",
-        effort: "standard",
-        leaseToken: createSafeId<"chatSubagentRunLease">(),
-        readWorkspaceIds: [workspaceId],
-        status: "completed",
-        transcript: [],
-      });
-      return id;
-    },
-    step: deleteChatThreadsAndFileLinks,
-  },
-  chatThreads: {
-    table: chatThreads,
-    id: chatThreads.id,
-    write: writeThread,
-    step: deleteChatThreadsAndFileLinks,
-  },
-  aiMemories: {
-    table: aiMemories,
-    id: aiMemories.id,
-    write: async (writer, { organizationId, workspaceId }) => {
-      const id = createSafeId<"aiMemory">();
-      await writer.insert(aiMemories).values({
-        id,
-        organizationId,
-        userId: ids.userAdmin,
-        createdBy: ids.userAdmin,
-        scope: "user",
-        kind: "instruction",
-        content: "Cite the lease",
-        source: "user",
-        dedupKey: sha256Hex(id),
-        sourceDataWorkspaceIds: [workspaceId],
-      });
-      return id;
-    },
-    step: async ({ tx, currentUserId }) =>
-      await deletePersonalAiMemories(tx, currentUserId),
-  },
-  skillBlindTests: {
-    table: skillBlindTests,
-    id: skillBlindTests.id,
-    write: async (writer, { organizationId, workspaceId }) => {
-      const id = createSafeId<"skillBlindTest">();
-      await writer.insert(skillBlindTests).values({
-        id,
-        organizationId,
-        workspaceId,
-        userId: ids.userAdmin,
-        skillContentHash: "0".repeat(64),
-        status: "queued",
-        ...skillBlindTestStateFields("queued"),
-        documentCount: 1,
-        promptVersion: 1,
-        confirmedUnits: 1,
-        packetCiphertext: SEALED,
-        packetIv: SEALED,
-        outcomeCiphertext: SEALED,
-        outcomeIv: SEALED,
-        expiresAt: STILL_VALID,
-      });
-      return id;
-    },
-    step: async ({ tx, currentUserId }) =>
-      await deletePersonalRecords(tx, currentUserId),
-  },
-} as const satisfies Record<string, GovernedRow>;
+/** Kinds one step deletes on its own, with that step. */
+const GOVERNED_STEPS = [
+  ["pdf_signing_sessions", deletePdfSigningSessions],
+  ["chat_subagent_runs", deleteChatThreadsAndFileLinks],
+  ["chat_threads", deleteChatThreadsAndFileLinks],
+  ["ai_memories", deletePersonalAiMemories],
+  ["skill_blind_tests", deleteSkillBlindTests],
+] as const;
 
 const fileIn = (threadId: SafeId<"chatThread">) => {
   const id = createSafeId<"userFile">();
@@ -410,15 +307,7 @@ describe("account deletion reads holds where it deletes", () => {
     let fileId: SafeId<"userFile"> | undefined;
     const keys = await deleteAfterWrite(
       async (writer) => {
-        const file = fileIn(
-          await writeThread(writer, {
-            organizationId: ids.orgA,
-            workspaceId: ids.wsA1,
-            entityId: ids.entityA1,
-            propertyId: ids.filePropertyA1,
-            versionId: ids.entityVersionA1,
-          }),
-        );
+        const file = fileIn(await writeAccountThread(writer, placeIn("a")));
         fileId = file.id;
         await writer.insert(userFiles).values(file);
       },
@@ -435,18 +324,14 @@ describe("account deletion reads holds where it deletes", () => {
     expect(keys).toEqual([]);
   });
 
-  test.each(Object.entries(GOVERNED_ROWS))(
+  test.each(GOVERNED_STEPS)(
     "a row of %s that a hold reaches stays",
-    async (_name, { table, id, write, step }: GovernedRow) => {
+    async (kind, step) => {
+      const { table, id, write }: AccountContentRow =
+        ACCOUNT_CONTENT_ROWS[kind];
       let written = "";
       await deleteAfterWrite(async (writer) => {
-        written = await write(writer, {
-          organizationId: ids.orgA,
-          workspaceId: ids.wsA1,
-          entityId: ids.entityA1,
-          propertyId: ids.filePropertyA1,
-          versionId: ids.entityVersionA1,
-        });
+        written = await write(writer, placeIn("a"));
       }, step);
       expect(await database.$count(table, eq(id, written))).toBe(1);
     },
@@ -487,7 +372,7 @@ describe("account deletion reads holds where it deletes", () => {
           .from(folioCollabRooms)
           .where(eq(folioCollabRooms.id, id))
       ).at(0),
-    ).toMatchObject(room);
+    ).toEqual(expect.objectContaining(room));
     expect(
       await database.$count(
         bufferObjectCleanupIntents,
@@ -527,18 +412,12 @@ describe("account deletion deletes only under the hold fence", () => {
     });
   });
 
-  test.each(Object.entries(GOVERNED_ROWS))(
+  test.each(GOVERNED_STEPS)(
     "a row of %s in an organization the deletion did not fence refuses it, to be retried",
-    async (_name, { write, step }) => {
+    async (kind, step) => {
       const refused = deleteAfterWrite(
         async (writer) =>
-          await write(writer, {
-            organizationId: ids.orgB,
-            workspaceId: ids.wsB1,
-            entityId: ids.entityB1,
-            propertyId: ids.filePropertyB1,
-            versionId: ids.entityVersionB1,
-          }),
+          await ACCOUNT_CONTENT_ROWS[kind].write(writer, placeIn("b")),
         step,
       );
       expect(await refused.then(() => null, refusalOf)).toEqual({

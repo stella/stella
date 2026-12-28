@@ -1175,6 +1175,11 @@ const SEEDS = {
     "agent_skill_proposals_law_signal_fk",
   ),
 
+  signal_events_type_check: noRowSeed(
+    "signal_events",
+    "signal_events_type_check",
+    `INSERT INTO signal_events (id, organization_id, signal_id, type) VALUES ('${ID_2}', 'org', '${ID}', 'reopened')`,
+  ),
   signals_kind_check: signalSeed("signals_kind_check"),
   signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
   "agent-skill-default-grants": {
@@ -1813,6 +1818,7 @@ const SEEDS = {
   agent_skills_bound_client_fk: skillBindingNoRowSeed(
     "agent_skills_bound_client_fk",
   ),
+  agent_skills_icon_check: skillBindingNoRowSeed("agent_skills_icon_check"),
   agent_skills_publication_check: skillBindingNoRowSeed(
     "agent_skills_publication_check",
   ),
@@ -2314,6 +2320,11 @@ const SEEDS = {
     "notifications",
     "notifications_comment_id_comments_id_fkey",
     `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
+  ),
+  organization_sso_pending_member_requested_through_check: noRowSeed(
+    "organization_sso_pending_member",
+    "organization_sso_pending_member_requested_through_check",
+    `INSERT INTO organization_sso_pending_member (id, organization_id, user_id, email, requested_through, reason) VALUES ('request', 'org', 'user', 'user@example.invalid', 'company_sign_in', 'admin_approval')`,
   ),
   comments_thread_fk: noRowSeed(
     "comments",

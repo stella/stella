@@ -27,8 +27,6 @@ const ALLOWED_FLAG_READS = {
   "lib/rate-limit/tenant-action-boundary.ts": 1,
   // The admission store warmup.
   "server.ts": 1,
-  // A run without an actor has no caller to admit or count.
-  "lib/flows/start-flow-run.ts": 1,
   // Cost-record storage and its retention, not admission.
   "lib/usage/action-costs/recorder.ts": 1,
   "lib/scheduler/jobs.ts": 1,

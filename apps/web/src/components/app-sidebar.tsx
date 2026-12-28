@@ -151,7 +151,6 @@ import { useInlineRename } from "@/hooks/use-inline-rename";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useTimeChromeVisible } from "@/hooks/use-time-chrome-visible";
-import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
@@ -270,7 +269,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     }),
   );
   const publicLawEnabled = isPublicLawEnabled();
-  const workflowsPreviewEnabled = useWorkflowsPreviewEnabled();
   const inboxPreviewEnabled = useInboxPreviewEnabled();
   const timeBillingPreviewEnabled = useTimeBillingChromeEnabled();
   const timeChromeVisible = useTimeChromeVisible();
@@ -330,7 +328,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   });
   const inboxView = queryView(inboxQuery);
   // This badge decorates an always-available inbox link; hide it when the count cannot be read.
-  const openInboxCount = inboxView.type === "items" ? inboxView.items.count : 0;
+  const openInboxCount =
+    inboxView.type === "items" ? inboxView.items.needsYou : 0;
   const mounted = useHasMounted();
   const groupedThreadsQuery = useInfiniteQuery({
     ...groupedChatThreadsOptions({
@@ -377,6 +376,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     return { status: "ready" };
   })();
 
+  const guidanceMatch = useMatch({
+    from: "/_protected/guidance/$guidanceId",
+    shouldThrow: false,
+  });
   const workspaceMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId",
     shouldThrow: false,
@@ -545,9 +548,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const knowledgeRecents: ContextAction[] = [];
   for (const s of knowledgeSections) {
     if (s.key === "styles" && !canUseStyleSets) {
-      continue;
-    }
-    if (s.key === "workflows" && !workflowsPreviewEnabled) {
       continue;
     }
     const Icon = s.icon;
@@ -745,7 +745,20 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                   }
                   return (
                     <SidebarMenuButton asChild tooltip={label}>
-                      <Link activeProps={{ "data-active": true }} to={item.to}>
+                      <Link
+                        data-active={
+                          item.id === "caseLaw" && guidanceMatch !== undefined
+                            ? true
+                            : undefined
+                        }
+                        activeOptions={
+                          item.id === "matters"
+                            ? { exact: false, includeSearch: false }
+                            : {}
+                        }
+                        activeProps={{ "data-active": true }}
+                        to={item.to}
+                      >
                         <Icon />
                         <span>{label}</span>
                       </Link>
@@ -1879,6 +1892,7 @@ export const MatterActivityList = ({
           if (item.type === "entity") {
             return (
               <SidebarEntityRow
+                updatedAt={item.activityAt}
                 entityId={item.id}
                 entityKind={item.entityKind}
                 onDelete={(opener) => {

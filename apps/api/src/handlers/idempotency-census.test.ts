@@ -269,10 +269,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "DELETE /v1/flows/:flowId": {
-    type: "non-replay",
-    reason: "current-state",
-  },
   "DELETE /v1/mcp/connections/:connectionId": {
     type: "non-replay",
     reason: "credential",
@@ -949,9 +945,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
-  "POST /v1/flows": {
-    type: "replay",
-  },
   "POST /v1/legislation/corpus/search": {
     type: "non-replay",
     reason: "read",
@@ -1321,6 +1314,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/signals/:signalId/acceptances": { type: "replay" },
   "POST /v1/signals/:signalId/assignments": { type: "replay" },
   "POST /v1/signals/:signalId/dismissals": { type: "replay" },
+  "POST /v1/signals/:signalId/reopenings": { type: "replay" },
   "POST /v1/signals/:signalId/snoozes": { type: "replay" },
   "POST /v1/signals/requests": {
     type: "non-replay",
@@ -1343,6 +1337,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/skill-builds": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skill-builds/skills/:skillId/citation-review": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1612,10 +1610,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
   },
   "PUT /v1/firm-billing-codes": {
     type: "replay",
-  },
-  "PUT /v1/flows/:flowId": {
-    type: "non-replay",
-    reason: "current-state",
   },
   "PUT /v1/me/push-devices": {
     type: "non-replay",

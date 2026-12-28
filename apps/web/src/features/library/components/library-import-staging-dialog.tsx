@@ -23,6 +23,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { focusDateDraft } from "@stll/ui/form";
 import { AlertTriangleIcon, LibraryIcon, SparklesIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -269,6 +270,7 @@ const StagingMetadataFields = ({
             labelledBy={lawAsOfLabelId}
             onChange={onLawAsOfChange}
             value={lawAsOf}
+            yearlessDate="latest"
             variant="field"
           />
         </div>
@@ -1081,7 +1083,11 @@ export const LibraryImportStagingDialog = ({
               (mode === "new_work" && title.trim().length === 0)
             }
             disabledReason={commitDisabledReason()}
-            onClick={() => commitMutation.mutate()}
+            onClick={() => {
+              if (!focusDateDraft(afterPartsRef.current)) {
+                commitMutation.mutate();
+              }
+            }}
           >
             {commitMutation.isPending
               ? t("internalLibrary.importing")

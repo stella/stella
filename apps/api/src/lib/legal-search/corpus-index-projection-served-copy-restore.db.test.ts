@@ -235,16 +235,18 @@ describe("a repair restores a queued copy before it moves the epoch", () => {
       updatedAt: restored.updatedAt,
     });
     const after = await servedStateOf(entityId);
-    expect(after).toMatchObject({
-      appliedAction: before.appliedAction,
-      appliedRevision: before.appliedRevision,
-      appliedEpoch: before.appliedEpoch,
-      appliedFingerprint: before.appliedFingerprint,
-      appliedIndexId: before.appliedIndexId,
-      appliedAt: before.appliedAt,
-      desiredAction: "upsert",
-      desiredEpoch: 3n,
-    });
+    expect(after).toEqual(
+      expect.objectContaining({
+        appliedAction: before.appliedAction,
+        appliedRevision: before.appliedRevision,
+        appliedEpoch: before.appliedEpoch,
+        appliedFingerprint: before.appliedFingerprint,
+        appliedIndexId: before.appliedIndexId,
+        appliedAt: before.appliedAt,
+        desiredAction: "upsert",
+        desiredEpoch: 3n,
+      }),
+    );
     // The paired refresh is the first write that leaves the copy two changes
     // behind with other content, so it records that instant: the legacy pass
     // reads it as a copy that fell behind now, not before its cutover.
@@ -395,18 +397,20 @@ describe("a repair moves past a copy its cleanup already owns or will delete", (
       // it: readers see exactly what they saw.
       expect(await revisionOf(revision)).toEqual(queued);
       const after = await servedStateOf(entityId);
-      expect(after).toMatchObject({
-        desiredAction: "upsert",
-        desiredEpoch: epoch + 1n,
-        workStatus: "eligible",
-        appliedAction: before.appliedAction,
-        appliedRevision: before.appliedRevision,
-        appliedEpoch: before.appliedEpoch,
-        appliedFingerprint: before.appliedFingerprint,
-        appliedIndexId: before.appliedIndexId,
-        appliedAt: before.appliedAt,
-        appliedRevisionSettled: before.appliedRevisionSettled,
-      });
+      expect(after).toEqual(
+        expect.objectContaining({
+          desiredAction: "upsert",
+          desiredEpoch: epoch + 1n,
+          workStatus: "eligible",
+          appliedAction: before.appliedAction,
+          appliedRevision: before.appliedRevision,
+          appliedEpoch: before.appliedEpoch,
+          appliedFingerprint: before.appliedFingerprint,
+          appliedIndexId: before.appliedIndexId,
+          appliedAt: before.appliedAt,
+          appliedRevisionSettled: before.appliedRevisionSettled,
+        }),
+      );
       // The other generation is owed the entity from here on.
       expect(
         (await statesOf(entityId)).map(({ generation }) => generation),

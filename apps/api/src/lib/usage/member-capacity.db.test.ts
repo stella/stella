@@ -8,7 +8,6 @@ import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -42,6 +41,7 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readOrganizationMemberCapacity } from "@/api/lib/db/member-admission/member-limits";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { decideChatUsageLane } from "@/api/lib/usage/lane-routing";
 import {
@@ -52,7 +52,6 @@ import {
   memberCapacityOf,
   memberMayUseAI,
   ORGANIZATION_ACCESS_STATE_REQUIRED_ERROR_CODE,
-  readOrganizationMemberCapacity,
 } from "@/api/lib/usage/member-capacity";
 import {
   mintAuthProviderId,
@@ -995,14 +994,10 @@ describe("the free floor", () => {
         organizationId,
         kind: "invitation",
       });
-      expect(Result.isError(admission)).toBe(true);
-      const refused = await rejectionOf(
-        tx.transaction(
-          async (savepoint) =>
-            await insertMember(savepoint, organizationId, await insertUser(tx)),
-        ),
+      expect(Result.isError(admission) && admission.error.code).toBe(
+        MEMBER_CAPACITY_REACHED_ERROR_CODE,
       );
-      expect(refused).toBeInstanceOf(Error);
+      expect(await tryAddMember(tx, organizationId)).toBe("refused");
       expect(
         (
           await tx

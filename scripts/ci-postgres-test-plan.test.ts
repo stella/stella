@@ -121,6 +121,7 @@ const allRuleCases = {
   migrations: "apps/api/drizzle/next/migration.sql",
   database: "apps/api/src/db/schema/table.ts",
   runner: "apps/api/scripts/run-tests.ts",
+  models: "scripts/run-tear.ts",
   selector: "scripts/api-test-impact.ts",
   environment: "apps/api/.env.example",
   postgres: "docker/postgres/init.sql",

@@ -1,5 +1,7 @@
 import { lazy, Suspense } from "react";
 
+import { isSkillIcon } from "@stll/ui/skill-icon";
+
 import {
   INSPECTOR_VIEW_AUDIENCE,
   registerInspectorView,
@@ -57,6 +59,9 @@ const isToolDetailPayload = (value: unknown): value is ToolDetailPayload => {
     return false;
   }
   return (
+    (!("skillIcon" in iconHint) ||
+      iconHint.skillIcon === null ||
+      isSkillIcon(iconHint.skillIcon)) &&
     "icon" in iconHint &&
     (iconHint.icon === null || typeof iconHint.icon === "string") &&
     "iconUrl" in iconHint &&

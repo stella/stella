@@ -16,28 +16,12 @@
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
-    "file": "apps/api/src/handlers/case-law/erasure.ts",
-    "reason": "operator redaction, not a client projection: the rows it reads are storage pointers it deletes, and it answers a typed outcome to the redaction script"
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/get.ts",
     "reason": "unguarded as of 2026-09-23, when its rename to a list/get handler made it a projection module; add the projection guard when next touched"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/reread-list.ts",
     "reason": "not a client projection: the rows it reads are run bookkeeping, and it answers counts and outcomes to the operator script"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/reread-proof.ts",
-    "reason": "not a client projection: it compares a stored row with its sealed digest inside the reread transaction and returns the proof, never the row"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/replay.ts",
-    "reason": "not a row projection: the replay-batch row type supplies only an internal boolean readmission predicate; replay responses contain classified outcomes, never reservation rows"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/polarity/rule-engine.ts",
-    "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
     "file": "apps/api/src/handlers/case-law/provisions/list-for-decision.ts",
@@ -157,14 +141,6 @@
   },
   {
     "file": "apps/api/src/handlers/expenses/list.ts",
-    "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
-  },
-  {
-    "file": "apps/api/src/handlers/flows/read.ts",
-    "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
-  },
-  {
-    "file": "apps/api/src/handlers/flows/run-read.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {

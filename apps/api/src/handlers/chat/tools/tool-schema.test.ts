@@ -768,7 +768,13 @@ describe("chat tool schemas", () => {
         Promise.resolve().then(
           async () =>
             await execute(
-              { entityRef, matterRef, propertyRef, value },
+              {
+                entityRef,
+                matterRef,
+                propertyRef,
+                expectedFieldId: null,
+                value,
+              },
               executionContext,
             ),
         ),
@@ -792,7 +798,13 @@ describe("chat tool schemas", () => {
         Promise.resolve().then(
           async () =>
             await execute(
-              { entityRef, matterRef, propertyRef, value },
+              {
+                entityRef,
+                matterRef,
+                propertyRef,
+                expectedFieldId: null,
+                value,
+              },
               executionContext,
             ),
         ),

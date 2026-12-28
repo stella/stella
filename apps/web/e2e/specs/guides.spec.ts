@@ -26,25 +26,15 @@ const GUIDE_NAVIGATION_TIMEOUT_MS = 45_000;
 // Cold dev routes need time to compile the guide engine and product surface.
 test.describe.configure({ timeout: GUIDE_TEST_TIMEOUT_MS });
 
-const enableGuidesTestFeatures = async (page: Page) => {
+const setEnglishInterface = async (page: Page) => {
   await page.addInitScript(
-    ({ devStorageKey, i18nStorageKey }) => {
-      localStorage.setItem(
-        devStorageKey,
-        JSON.stringify({
-          state: { workflowsPreview: true },
-          version: 0,
-        }),
-      );
+    ({ i18nStorageKey }) => {
       localStorage.setItem(
         i18nStorageKey,
         JSON.stringify({ state: { lang: "en" }, version: 0 }),
       );
     },
-    {
-      devStorageKey: getStorageKey("dev"),
-      i18nStorageKey: getStorageKey("i18n"),
-    },
+    { i18nStorageKey: getStorageKey("i18n") },
   );
 };
 
@@ -149,7 +139,7 @@ const startGuide = async (page: Page, title: string) => {
 test("Help keeps guides scrollable above one support footer", async ({
   page,
 }) => {
-  await enableGuidesTestFeatures(page);
+  await setEnglishInterface(page);
   await page.goto("/chat", {
     timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
     waitUntil: "commit",
@@ -201,7 +191,7 @@ test("Help keeps guides scrollable above one support footer", async ({
 });
 
 test("Chat guide resolves every live anchor exactly once", async ({ page }) => {
-  await enableGuidesTestFeatures(page);
+  await setEnglishInterface(page);
   await page.goto("/chat", {
     timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
     waitUntil: "commit",
@@ -240,7 +230,7 @@ test("Chat guide resolves every live anchor exactly once", async ({ page }) => {
 test("Chat power guide ends inside the menu and closes it", async ({
   page,
 }) => {
-  await enableGuidesTestFeatures(page);
+  await setEnglishInterface(page);
   await page.goto("/chat", {
     timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
     waitUntil: "commit",
@@ -265,7 +255,7 @@ test("Guide checklist stays stable until matter availability resolves", async ({
   try {
     workspace = await createTestWorkspace(request, "guides-loading");
     await selectGuideWorkspace({ page, request, workspaceId: workspace.id });
-    await enableGuidesTestFeatures(page);
+    await setEnglishInterface(page);
 
     // The first drawer open waits for its permission-and-limit policy instead
     // of rendering a partial checklist whose cards and denominator then jump.
@@ -304,7 +294,7 @@ test("Documents guide spotlights one actionable upload target", async ({
   let workspace: TestWorkspace | null = null;
   try {
     workspace = await createTestWorkspace(request, "guides-documents");
-    await enableGuidesTestFeatures(page);
+    await setEnglishInterface(page);
     await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
       timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
       waitUntil: "commit",
@@ -331,7 +321,7 @@ test("Tabular guide closes the column composer after its final step", async ({
   const workspace = await createTestWorkspace(request, "guides-table");
   try {
     await selectGuideWorkspace({ page, request, workspaceId: workspace.id });
-    await enableGuidesTestFeatures(page);
+    await setEnglishInterface(page);
     await page.goto("/chat", {
       timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
       waitUntil: "commit",
@@ -365,7 +355,7 @@ test("Tabular guide closes the column composer after its final step", async ({
 test("Playbooks guide reverses and replays its local editor transition", async ({
   page,
 }) => {
-  await enableGuidesTestFeatures(page);
+  await setEnglishInterface(page);
   await page.goto("/chat", {
     timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
     waitUntil: "commit",
@@ -390,57 +380,6 @@ test("Playbooks guide reverses and replays its local editor transition", async (
   await expect(
     guidePopover(page).locator(GUIDE_PREVIOUS_BUTTON_SELECTOR),
   ).toBeDisabled();
-});
-
-test("Workflows guide reaches trigger, chained steps, and review gate", async ({
-  page,
-}) => {
-  await enableGuidesTestFeatures(page);
-  await page.goto("/chat", {
-    timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
-    waitUntil: "commit",
-  });
-
-  await startGuide(page, "Automate a workflow");
-  await expectGuideStep(page, GUIDE_ANCHORS.workflowsOverview, "1 of 5");
-  await advanceToGuideStep(page, GUIDE_ANCHORS.workflowsCreate, "2 of 5");
-  await advanceToGuideStep(page, GUIDE_ANCHORS.workflowsTrigger, "3 of 5");
-  await advanceToGuideStep(page, GUIDE_ANCHORS.workflowsSteps, "4 of 5");
-  await advanceToGuideStep(page, GUIDE_ANCHORS.workflowsReviewGate, "5 of 5");
-  await finishGuide(page);
-});
-
-test("Replaying a workflow guide preserves the existing draft", async ({
-  page,
-}) => {
-  await enableGuidesTestFeatures(page);
-  await page.goto("/knowledge/workflows", {
-    timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
-    waitUntil: "commit",
-  });
-  await page
-    .locator(`[data-guide-anchor="${GUIDE_ANCHORS.workflowsCreate}"]`)
-    .click();
-  const name = page.locator("#flow-name");
-  const description = page.locator("#flow-description");
-  await name.fill("Review supplier agreement");
-  await description.fill("Check termination and renewal provisions");
-
-  await startGuide(page, "Automate a workflow");
-  await expectGuideStep(page, GUIDE_ANCHORS.workflowsTrigger, "3 of 5");
-  await expect(
-    guidePopover(page).locator(GUIDE_PREVIOUS_BUTTON_SELECTOR),
-  ).toBeDisabled();
-  await advanceToGuideStep(page, GUIDE_ANCHORS.workflowsSteps, "4 of 5");
-  await guidePopover(page).locator(GUIDE_PREVIOUS_BUTTON_SELECTOR).click();
-  await expectGuideStep(page, GUIDE_ANCHORS.workflowsTrigger, "3 of 5");
-  await expect(
-    guidePopover(page).locator(GUIDE_PREVIOUS_BUTTON_SELECTOR),
-  ).toBeDisabled();
-  await expect(name).toHaveValue("Review supplier agreement");
-  await expect(description).toHaveValue(
-    "Check termination and renewal provisions",
-  );
 });
 
 for (const availability of [
@@ -468,7 +407,7 @@ for (const availability of [
     const workspace = await createTestWorkspace(request, "guides-recovery");
     try {
       await selectGuideWorkspace({ page, request, workspaceId: workspace.id });
-      await enableGuidesTestFeatures(page);
+      await setEnglishInterface(page);
       await page.goto("/chat", {
         timeout: GUIDE_NAVIGATION_TIMEOUT_MS,
         waitUntil: "commit",

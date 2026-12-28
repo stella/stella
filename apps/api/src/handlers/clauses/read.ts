@@ -163,6 +163,12 @@ export const listClausesHandler = async function* ({
     categoryId: clauses.categoryId,
     language: clauses.language,
     description: clauses.description,
+    // Use the short description first. Only the opening line of a paragraph
+    // crosses the database boundary, even when the clause spans many pages.
+    preview: sql<string>`left(split_part(coalesce(
+      nullif(btrim(${clauses.description}), ''),
+      btrim(${clauses.body}->0->>'text'), ''
+    ), chr(10), 1), 160)`,
     currentVersion: clauses.currentVersion,
     createdAt: clauses.createdAt,
     createdAtCursor: clauseCursor.cursorValue.as("created_at_cursor"),
@@ -267,6 +273,7 @@ export const getClauseHandler = async function* ({
               label: true,
               body: true,
               sortOrder: true,
+              updatedAt: true,
               createdAt: true,
             },
             orderBy: { sortOrder: "asc", createdAt: "asc", id: "asc" },

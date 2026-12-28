@@ -135,7 +135,10 @@
     "customize": "Pielāgot",
     "date": "Datums",
     "datePicker": {
+      "hint": "Piemēram, 3.4. vai rīt",
+      "invalid": "Ievadiet derīgu datumu.",
       "label": "Datuma atlasītājs",
+      "monthLimit": "Dienu skaits mēnesī ({month}, {year}) ir {days}.",
       "nextDecade": "Nākamā desmitgade",
       "nextMonth": "Nākamais mēnesis",
       "nextYear": "Nākamais gads",
@@ -271,13 +274,6 @@
           "hourly": "Klients maksā <amount></amount> par katru darba stundu.",
           "parties": "Šis līgums ir noslēgts ar klientu <client></client>.",
           "title": "Pakalpojumu līgums"
-        },
-        "workflows": {
-          "approve": "Apstiprināt",
-          "compare": "3 klauzulas atšķiras no jūsu standarta",
-          "read": "Konfidencialitātes līgums izlasīts",
-          "saved": "Saglabāts lietā",
-          "yourTurn": "Jūsu apstiprinājums"
         }
       }
     },
@@ -589,7 +585,6 @@
     "website": "Vietne",
     "whenToUse": "Kad izmantot",
     "workflow": "Darbplūsma",
-    "workflows": "Darbplūsmas",
     "you": "Jūs",
     "zoomIn": "Tuvināt",
     "zoomOut": "Tālināt"
@@ -685,7 +680,6 @@
       "encryptedContent": "Šifrēta dokumenta saturu nevar izgūt. Noņemiet failam paroli un mēģiniet vēlreiz.",
       "filePropertyTypeImmutable": "Faila īpašības tipu nevar mainīt. Saglabājiet pašreizējo tipu; citām vērtībām izveidojiet pielāgotu īpašību.",
       "fileSecurityRejected": "Drošības pārbaude noraidīja failu. Noņemiet atzīmēto saturu un augšupielādējiet attīrītu kopiju.",
-      "flowReviewStepChanged": "Šis pārbaudes solis vairs nav atvērts. Pirms lēmuma pieņemšanas apskatiet darbplūsmas pašreizējo soli.",
       "forbidden": "Jums nav atļaujas veikt šo darbību.",
       "hostedCheckoutOpen": "Šai organizācijai jau ir atvērta apmaksa. Pabeidziet to vai sāciet jaunu pēc tās derīguma beigām.",
       "hostedSubscriptionLive": "Šai organizācijai jau ir abonements. Mainiet to sadaļā “Pārvaldīt mitināto lietojumu”.",
@@ -779,6 +773,8 @@
       "sharepointSyncUnavailable": "Failu atjaunināšana no SharePoint un OneDrive nav pieejama.",
       "sharepointThrottled": "Microsoft ierobežo pieprasījumus. Drīzumā mēģiniet vēlreiz.",
       "sharepointWriteNotGranted": "Saglabāšana pakalpojumā SharePoint un OneDrive nav atļauta jūsu Microsoft kontam vai organizācijai.",
+      "signalDeadlineDateFixed": "Izmantojiet ieteikto termiņa datumu.",
+      "signalDueDateNotApplicable": "Noņemiet izpildes datumu. Šī darbība neveido uzdevumu un nenosaka termiņu.",
       "skillFromChatAnonymizedThread": "No anonimizētas sarunas prasmi pagaidām nevar izveidot.",
       "skillFromChatEmptyThread": "Šajā sarunā vēl nav nekā, no kā izveidot prasmi.",
       "skillFromChatLocalRunThread": "Šī saruna darbojas jūsu datorā, tāpēc no tās mākonī netiek veidota prasme.",
@@ -795,6 +791,7 @@
       "ssoInvalidConfig": "Savienojuma iestatījumi nav derīgi. Pārbaudiet identitātes nodrošinātāja vērtības.",
       "ssoInvalidUrl": "Ievadiet derīgu https adresi.",
       "ssoLastProviderWhileRequired": "Šis ir pēdējais identitātes nodrošinātājs, bet SSO ir obligāts. Vispirms padariet SSO par izvēli.",
+      "ssoMemberLimitReached": "Jūsu organizācijā jau ir lielākais iespējamais dalībnieku skaits. Lai apstiprinātu vēl kādu, noņemiet kādu dalībnieku.",
       "ssoMembersNotSignedIn": "Daži dalībnieki vēl nav pieteikušies ar SSO. Lai SSO varētu pieprasīt, ikvienam ar to ir jāpiesakās vienreiz.",
       "ssoOidcInvalidDocument": "Adrese neatgrieza derīgu OpenID Connect konfigurāciju.",
       "ssoOidcIssuerMismatch": "Nodrošinātāja konfigurācijā norādītais izdevējs neatbilst ievadītajai adresei.",
@@ -803,8 +800,10 @@
       "ssoProviderLimitReached": "Identitātes nodrošinātāju ierobežojums ir sasniegts. Vispirms noņemiet nodrošinātāju, ko vairs neizmantojat.",
       "ssoProviderRequired": "Pirms pieprasāt SSO, pievienojiet identitātes nodrošinātāju.",
       "ssoProviderUnreachable": "Neizdevās sazināties ar identitātes nodrošinātāju. Mēģiniet vēlreiz pēc brīža.",
+      "ssoRequestProviderRemoved": "Identitātes nodrošinātājs, ar kuru šī persona pieteicās, ir noņemts. Noraidiet pieprasījumu un nosūtiet uzaicinājumu.",
       "ssoSamlMetadataInvalidDocument": "Failā vai adresē nav derīgu SAML metadatu.",
       "ssoSeatLimitReached": "Vietu ierobežojums ir sasniegts. Palieliniet to, lai apstiprinātu vairāk cilvēku.",
+      "ssoSignInMethodRequired": "Jūsu organizācijā SSO ir obligāts, un šis ir jūsu vienīgais veids, kā tajā pieteikties. Vispirms lūdziet administratoram padarīt SSO par izvēli.",
       "usageLimitExceeded": "Sasniegts lietošanas limits.",
       "validationInvalid": "Laukā ir vērtība, ko nevar saglabāt.",
       "validationRequired": "Obligātais lauks ir tukšs.",
@@ -888,10 +887,11 @@
     "starts_with": "sākas ar"
   },
   "guidance": {
-    "notCaseLaw": "Regulatora izdotas vadlīnijas. Tas nav tiesas nolēmums.",
+    "notCaseLaw": "Regulatora vadlīnijas, nevis tiesas nolēmums",
     "openAtPublisher": "Atvērt izdevēja vietnē",
     "source": "Avots: {attribution}",
-    "textUnavailable": "Šī dokumenta teksts šeit nav pieejams. Izlasiet to izdevēja vietnē."
+    "textUnavailable": "Šī dokumenta teksts šeit nav pieejams. Izlasiet to izdevēja vietnē.",
+    "title": "Vadlīnijas"
   },
   "navigation": {
     "chat": "Tērzēšana",
@@ -1001,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
       "actingClause": "Pārstāvības kārtība",
+      "companiesHouseStatus": {
+        "administration": "Administratora pārvaldībā",
+        "closed": "Slēgta",
+        "convertedClosed": "Pārveidota vai slēgta",
+        "dissolved": "Likvidēta",
+        "insolvencyProceedings": "Maksātnespējas procesā",
+        "liquidation": "Likvidācijas procesā",
+        "receivership": "Kreditora iecelta pārvaldnieka pārvaldībā",
+        "registered": "Reģistrēta",
+        "removed": "Izslēgta no reģistra",
+        "unknown": "Statuss nav zināms",
+        "voluntaryArrangement": "Brīvprātīga vienošanās"
+      },
+      "companyDetails": "Uzņēmuma dati",
+      "copyWording": "Kopēt tekstu",
       "courtFile": "Lietas numurs",
       "dissolved": "Izbeigšanas datums",
+      "editFormat": "Rediģēt formātu",
       "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
       "entered": "Reģistrācijas datums",
       "established": "Dibināšanas datums",

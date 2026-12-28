@@ -47,6 +47,7 @@ import {
   organizationSsoPolicy,
   ssoProvider,
 } from "@/api/db/auth-schema";
+import type { Transaction } from "@/api/db/types";
 import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -60,6 +61,7 @@ import {
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { leadingRows } from "@/api/lib/db/leading-rows";
+import { countOrganizationActiveSeats } from "@/api/lib/db/member-admission/member-limits";
 import {
   readBounded,
   readCapped,
@@ -74,7 +76,6 @@ import {
 } from "@/api/lib/db/sso-provider-config";
 import type { SamlNameIdFormat } from "@/api/lib/db/sso-provider-config";
 import {
-  countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
   toPendingMemberSummary,
 } from "@/api/lib/db/sso-provisioning";
@@ -371,6 +372,85 @@ const hasMemberBoundOnlyToProvider = async (
                 eq(otherAccount.userId, member.userId),
                 eq(ssoProvider.organizationId, organizationId),
                 ne(ssoProvider.id, ssoProviderId),
+              ),
+            ),
+        ),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};
+
+type RequiredSsoAccountOptions = {
+  userId: SafeId<"user">;
+  accountId: string;
+};
+
+/**
+ * Whether this account is its member's only one at an organization that
+ * requires SSO, so that without it they could not sign in there. The caller
+ * holds the account row; the organization is held from here until the
+ * transaction ends, so neither its requirement nor its providers change
+ * between this answer and what the caller does with it.
+ */
+export const isOnlyAccountForRequiredSso = async (
+  tx: Transaction,
+  { userId, accountId }: RequiredSsoAccountOptions,
+): Promise<boolean> => {
+  const owned = and(eq(account.userId, userId), eq(account.id, accountId));
+  const provider = (
+    await tx
+      .select({ organizationId: ssoProvider.organizationId })
+      .from(account)
+      .innerJoin(ssoProvider, eq(account.ssoProviderId, ssoProvider.id))
+      .where(owned)
+      .limit(1)
+  ).at(0);
+  if (provider === undefined) {
+    return false;
+  }
+  const organizationId = brandPersistedOrganizationId(provider.organizationId);
+  await withAggregateLock({
+    tx,
+    aggregate: "organization",
+    id: organizationId,
+    mode: "no key update",
+  });
+  const otherAccount = alias(account, "other_account");
+  const otherProvider = alias(ssoProvider, "other_provider");
+  const rows = await tx
+    .select({ id: account.id })
+    .from(account)
+    .innerJoin(ssoProvider, eq(account.ssoProviderId, ssoProvider.id))
+    .innerJoin(
+      member,
+      and(
+        eq(member.userId, account.userId),
+        eq(member.organizationId, ssoProvider.organizationId),
+      ),
+    )
+    .innerJoin(
+      organizationSsoPolicy,
+      eq(organizationSsoPolicy.organizationId, ssoProvider.organizationId),
+    )
+    .where(
+      and(
+        owned,
+        eq(ssoProvider.organizationId, organizationId),
+        eq(organizationSsoPolicy.requirement, "required"),
+        notExists(
+          tx
+            .select({ bound: sql`1` })
+            .from(otherAccount)
+            .innerJoin(
+              otherProvider,
+              eq(otherAccount.ssoProviderId, otherProvider.id),
+            )
+            .where(
+              and(
+                eq(otherAccount.userId, userId),
+                ne(otherAccount.id, accountId),
+                eq(otherProvider.organizationId, organizationId),
               ),
             ),
         ),

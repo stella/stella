@@ -88,6 +88,36 @@ describe("buildArchivePaths", () => {
     expect(paths.get("b")).toBe("Matter/Contracts (2)");
   });
 
+  test("folder names end in no dot or space and stay apart", () => {
+    const names = ["Alfa s.r.o", "Alfa s.r.o ", "Alfa s.r.o.", "Alfa s.r.o. "];
+    const paths = buildArchivePaths({
+      rootId: "root",
+      rootName: "Beta a.s.",
+      nodes: [
+        ...names.map((name) => ({
+          id: name,
+          parentId: "root",
+          kind: "folder",
+          name,
+        })),
+        {
+          id: "long",
+          parentId: "root",
+          kind: "folder",
+          name: `${"a".repeat(254)}. b`,
+        },
+      ],
+    });
+
+    expect(names.map((name) => paths.get(name))).toEqual([
+      "Beta a.s/Alfa s.r.o",
+      "Beta a.s/Alfa s.r.o (2)",
+      "Beta a.s/Alfa s.r.o (4)",
+      "Beta a.s/Alfa s.r.o (3)",
+    ]);
+    expect(paths.get("long")).toBe(`Beta a.s/${"a".repeat(254)}_`);
+  });
+
   test("does not let documents reserve sibling folder segments", () => {
     const paths = buildArchivePaths({
       rootId: "root",

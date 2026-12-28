@@ -853,6 +853,57 @@ const fund = (root: string, allowance: unknown, relative = ALLOWANCE) =>
 const check = async (root: string, ...args: string[]) =>
   await run(root, [process.execPath, "scripts/ratchet.ts", "--check", ...args]);
 
+// timeout: three scans of both whole trees beside the short ones.
+test.concurrent(
+  "a changed-files check gives a file metric the verdict of the whole tree",
+  async () => {
+    await withClone(async (root) => {
+      const both = async () => {
+        const [whole, changed] = await Promise.all([
+          check(root),
+          check(root, "--changed"),
+        ]);
+        expect(changed.code, changed.output).toBe(whole.code);
+        return changed;
+      };
+      write({ root, relative: FIRST, contents: casts(3) });
+      await commit(root, "raise");
+      expect((await both()).output).toContain(
+        "as-casts: actual increase 1, funded 0 (unfunded increase)",
+      );
+
+      fund(root, { metric: "as-casts", delta: 1, reason: "Fixture boundary" });
+      await commit(root, "fund the increase");
+      const funded = await both();
+      expect(funded.code, funded.output).toBe(0);
+      expect(funded.output).toContain("metrics that read the whole tree");
+
+      // The total is what counts here, so a fall elsewhere pays for the rise.
+      rmSync(path.join(root, ALLOWANCE));
+      await git(root, "mv", FIRST, "apps/api/src/moved.ts");
+      write({ root, relative: "apps/api/src/moved.ts", contents: casts(2) });
+      await commit(root, "move the file and take the increase back");
+      expect((await both()).code).toBe(0);
+    });
+  },
+  60_000,
+);
+
+test("a changed-files check refuses what it cannot compare", async () => {
+  for (const args of [
+    ["--changed"],
+    ["--check", "--changed", "--head", "HEAD"],
+  ]) {
+    const refused = await run(ROOT, [
+      process.execPath,
+      "scripts/ratchet.ts",
+      ...args,
+    ]);
+    expect(refused.code).toBe(1);
+    expect(refused.output).toContain("--changed needs --check");
+  }
+});
+
 for (const { name, count, delta, code, diagnostic } of [
   {
     name: "funded increase passes",

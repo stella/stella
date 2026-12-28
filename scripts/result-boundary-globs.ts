@@ -28,6 +28,7 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 // oxlint.config.ts spreads this list rather than restating it, so the lint
 // scope and the enrolment guard cannot drift apart.
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
+  "apps/api/src/lib/db/member-admission/**/*.ts",
   "apps/api/src/lib/entities/comments/**/*.ts",
   "apps/api/src/lib/file-delivery/**/*.ts",
   "apps/api/src/lib/signals/inbox/**/*.ts",
@@ -120,7 +121,6 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/entity-views/**/*.ts",
   "apps/api/src/handlers/expenses/**/*.ts",
   "apps/api/src/handlers/files/**/*.ts",
-  "apps/api/src/handlers/flows/**/*.ts",
   "apps/api/src/handlers/folio-collab/**/*.ts",
   "apps/api/src/handlers/legal-resolve/**/*.ts",
   "apps/api/src/handlers/legal-reader/**/*.ts",
@@ -234,7 +234,6 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/components/entity-views/**/*.{ts,tsx}",
   "apps/web/src/components/file-parts/**/*.{ts,tsx}",
   "apps/web/src/components/file-tree/**/*.{ts,tsx}",
-  "apps/web/src/components/flows/**/*.{ts,tsx}",
   "apps/web/src/components/inbox/**/*.{ts,tsx}",
   "apps/web/src/components/legal-reader/**/*.{ts,tsx}",
   "apps/web/src/components/letterhead/**/*.{ts,tsx}",
@@ -398,7 +397,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/auth/review-account-plugin.ts",
   "apps/api/src/lib/auth/request-budget-hooks.ts",
   // Better Auth consumes adapter failures through Promise rejection.
+  "apps/api/src/lib/auth/organization-membership-writes.ts",
   "apps/api/src/lib/auth/registration-adapter.ts",
+  "apps/api/src/lib/auth/address-proof.ts",
   // The OAuth provider consumes a client discovery's refusal as a rejected
   // APIError, which the stale-if-error wrapper passes through unchanged.
   "apps/api/src/lib/auth/cimd-stale-if-error.ts",
@@ -444,7 +445,6 @@ export const RESULT_BOUNDARY_GLOBS = [
   // BullMQ retries an attempt only when its processor rejects.
   "apps/api/src/lib/push/push-delivery-worker.ts",
   "apps/api/src/lib/push/timer-activity-worker.ts",
-  "apps/api/src/lib/flows/flow-run-worker.ts",
   "apps/api/src/lib/document-deadline-scout-worker.ts",
   "apps/api/src/lib/style-set-package-cleanup-queue.ts",
   "apps/api/src/lib/email/inbound/upload-queue.ts",

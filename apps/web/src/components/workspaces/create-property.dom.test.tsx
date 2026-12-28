@@ -68,6 +68,7 @@ for (const triggerVariant of Object.values(triggerVariants)) {
       workspaceId: toSafeId<"workspace">("matter"),
       name: "Manual notes",
       createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
       kinds: null,
       status: "fresh",
       content: { version: 1, type: "text" },
@@ -220,6 +221,7 @@ for (const triggerVariant of Object.values(triggerVariants)) {
       expect(updates).toEqual([
         {
           name: "Updated manual notes",
+          expectedUpdatedAt: property.updatedAt,
           content: property.content,
           tool: property.tool,
         },

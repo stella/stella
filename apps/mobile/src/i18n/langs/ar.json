@@ -1111,13 +1111,14 @@
       "chatComment": "<bdi>{actorName}</bdi>: تعليق جديد في دردشة",
       "chatShared": "<bdi>{actorName}</bdi>: مشاركة دردشة معك",
       "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
-      "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
-      "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
-      "flowRunFailed": "فشل مسار العمل <bdi>{flowName}</bdi>",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: عنصر محال إليك",
       "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
       "mention": "<bdi>{actorName}</bdi>: إشارة إليك في تعليق",
       "reportExportFailed": "فشل تصدير تقريرك",
       "reportExportSucceeded": "تقريرك جاهز",
+      "requestAccepted": "<bdi>{actorName}</bdi>: قبول طلبك",
+      "requestDeclined": "<bdi>{actorName}</bdi>: رفض طلبك",
+      "requestReopened": "<bdi>{actorName}</bdi>: إعادة فتح طلبك",
       "taskAssigned": "<bdi>{actorName}</bdi>: مهمة جديدة لك"
     },
     "loadFailed": "تعذّر تحميل إشعاراتك.",
@@ -1152,17 +1153,9 @@
           "description": "عندما يعلّق أحد على مهمتك أو على مهمة علّقت عليها.",
           "title": "التعليقات على المهام"
         },
-        "flowRunAwaitingApproval": {
-          "description": "عندما ينتظر سير عمل موافقتك.",
-          "title": "الموافقات"
-        },
-        "flowRunCompleted": {
-          "description": "عندما يكتمل سير عمل بدأته.",
-          "title": "سير العمل المكتمل"
-        },
-        "flowRunFailed": {
-          "description": "عندما يفشل سير عمل بدأته.",
-          "title": "سير العمل الفاشل"
+        "inboxItemPassedOn": {
+          "description": "عندما يحيل إليك أحد عنصرًا.",
+          "title": "العناصر المحالة إليك"
         },
         "localRunLimitReset": {
           "description": "عندما يستطيع وكيل البرمجة على حاسوبك متابعة دردشة سألت عنها.",
@@ -1179,6 +1172,18 @@
         "reportExportSucceeded": {
           "description": "عندما يصبح تصدير تقرير بدأته جاهزًا.",
           "title": "تصديرات التقارير الجاهزة"
+        },
+        "requestAccepted": {
+          "description": "عندما يقبل أحد طلبًا قدمته.",
+          "title": "الطلبات المقبولة"
+        },
+        "requestDeclined": {
+          "description": "عندما يرفض أحد طلبًا قدمته.",
+          "title": "الطلبات المرفوضة"
+        },
+        "requestReopened": {
+          "description": "عندما يعيد أحد فتح طلب قدمته.",
+          "title": "الطلبات المعاد فتحها"
         },
         "taskAssigned": {
           "description": "عندما يسند إليك أحد مهمة.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "يُكتب النص المنقَّح بهذه اللغة، أيًّا كانت اللغة التي تُملي بها.",
     "dictationTranslateOff": "بلا ترجمة",
     "lockScreenTitle": "شاشة القفل",
+    "manageProfile": "إدارة الملف الشخصي على الويب",
     "server": "الخادم",
     "signOut": "تسجيل الخروج",
     "signOutFailed": "تعذّر إكمال تسجيل الخروج. حاول مرة أخرى.",

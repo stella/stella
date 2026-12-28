@@ -135,7 +135,10 @@
     "customize": "Prispôsobiť",
     "date": "Dátum",
     "datePicker": {
+      "hint": "Napríklad 3. 4. alebo zajtra",
+      "invalid": "Zadajte platný dátum.",
       "label": "Výber dátumu",
+      "monthLimit": "Počet dní v mesiaci {month} {year} je {days}.",
       "nextDecade": "Nasledujúce desaťročie",
       "nextMonth": "Nasledujúci mesiac",
       "nextYear": "Nasledujúci rok",
@@ -271,13 +274,6 @@
           "hourly": "Klient platí <amount></amount> za každú hodinu práce.",
           "parties": "Túto zmluvu uzatvára klient <client></client>.",
           "title": "Zmluva o poskytovaní služieb"
-        },
-        "workflows": {
-          "approve": "Schváliť",
-          "compare": "3 ustanovenia sa líšia od vášho štandardu",
-          "read": "NDA je prečítaná",
-          "saved": "Uložené do spisu",
-          "yourTurn": "Vaše schválenie"
         }
       }
     },
@@ -589,7 +585,6 @@
     "website": "Web",
     "whenToUse": "Kedy použiť",
     "workflow": "Pracovný postup",
-    "workflows": "Pracovné postupy",
     "you": "Vy",
     "zoomIn": "Priblížiť",
     "zoomOut": "Oddialiť"
@@ -685,7 +680,6 @@
       "encryptedContent": "Obsah šifrovaného dokumentu nie je možné extrahovať. Odstráňte zo súboru heslo a skúste to znova.",
       "filePropertyTypeImmutable": "Typ súborovej vlastnosti nie je možné zmeniť. Ponechajte existujúci typ; pre iné hodnoty vytvorte vlastnú vlastnosť.",
       "fileSecurityRejected": "Súbor neprešiel bezpečnostnou kontrolou. Odstráňte označený obsah a nahrajte upravenú kópiu.",
-      "flowReviewStepChanged": "Tento krok kontroly už nie je otvorený. Skôr než rozhodnete, pozrite si aktuálny krok pracovného postupu.",
       "forbidden": "Na túto akciu nemáte oprávnenie.",
       "hostedCheckoutOpen": "Pre túto organizáciu je už otvorená objednávka. Dokončite ju alebo začnite novú, keď vyprší.",
       "hostedSubscriptionLive": "Táto organizácia už má predplatné. Zmeňte ho v časti Spravovať hostované využitie.",
@@ -779,6 +773,8 @@
       "sharepointSyncUnavailable": "Udržiavanie súborov aktuálnych podľa SharePointu a OneDrive nie je k dispozícii.",
       "sharepointThrottled": "Microsoft obmedzuje počet požiadaviek. Skúste to čoskoro znova.",
       "sharepointWriteNotGranted": "Ukladanie do SharePointu a OneDrive nie je pre váš účet Microsoft ani vašu organizáciu povolené.",
+      "signalDeadlineDateFixed": "Použite navrhovaný dátum lehoty.",
+      "signalDueDateNotApplicable": "Odstráňte dátum splnenia. Touto akciou nevytvoríte úlohu ani lehotu.",
       "skillFromChatAnonymizedThread": "Z anonymizovanej konverzácie zatiaľ nemožno vytvoriť zručnosť.",
       "skillFromChatEmptyThread": "Táto konverzácia zatiaľ neobsahuje nič, z čoho by sa dala vytvoriť zručnosť.",
       "skillFromChatLocalRunThread": "Táto konverzácia beží na vašom počítači, preto sa z nej zručnosť v cloude nevytvára.",
@@ -795,6 +791,7 @@
       "ssoInvalidConfig": "Nastavenie pripojenia nie je platné. Skontrolujte hodnoty od poskytovateľa identity.",
       "ssoInvalidUrl": "Zadajte platnú adresu https.",
       "ssoLastProviderWhileRequired": "Toto je posledný poskytovateľ identity a SSO je vyžadované. Najprv nastavte SSO ako možnosť.",
+      "ssoMemberLimitReached": "Vaša organizácia už má najvyšší možný počet členov. Ak chcete schváliť ďalšieho človeka, niekoho odoberte.",
       "ssoMembersNotSignedIn": "Niektorí členovia sa zatiaľ neprihlásili cez SSO. Kým bude možné SSO vyžadovať, musí sa cez neho každý raz prihlásiť.",
       "ssoOidcInvalidDocument": "Adresa nevrátila platnú konfiguráciu OpenID Connect.",
       "ssoOidcIssuerMismatch": "Vydavateľ v konfigurácii poskytovateľa nezodpovedá zadanej adrese.",
@@ -803,8 +800,10 @@
       "ssoProviderLimitReached": "Limit poskytovateľov identity je vyčerpaný. Najprv odstráňte poskytovateľa, ktorého už nepoužívate.",
       "ssoProviderRequired": "Kým začnete SSO vyžadovať, pripojte poskytovateľa identity.",
       "ssoProviderUnreachable": "Poskytovateľa identity sa nepodarilo kontaktovať. Skúste to znova o chvíľu.",
+      "ssoRequestProviderRemoved": "Poskytovateľ identity, cez ktorého sa tento človek prihlásil, bol odobratý. Žiadosť zamietnite a pošlite mu pozvánku.",
       "ssoSamlMetadataInvalidDocument": "Súbor ani adresa neobsahujú platné metadáta SAML.",
       "ssoSeatLimitReached": "Limit miest je vyčerpaný. Na schválenie ďalších ľudí ho zvýšte.",
+      "ssoSignInMethodRequired": "Vaša organizácia vyžaduje SSO a inak sa do nej prihlásiť nemôžete. Požiadajte správcu, aby najprv nastavil SSO ako možnosť.",
       "usageLimitExceeded": "Bol dosiahnutý limit používania.",
       "validationInvalid": "Pole obsahuje hodnotu, ktorú nemožno uložiť.",
       "validationRequired": "Povinné pole je prázdne.",
@@ -888,10 +887,11 @@
     "starts_with": "začína na"
   },
   "guidance": {
-    "notCaseLaw": "Metodický dokument vydaný regulátorom. Nejde o súdne rozhodnutie.",
+    "notCaseLaw": "Usmernenie regulátora, nie súdne rozhodnutie",
     "openAtPublisher": "Otvoriť u vydavateľa",
     "source": "Zdroj: {attribution}",
-    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa."
+    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa.",
+    "title": "Usmernenie"
   },
   "navigation": {
     "chat": "Chat",
@@ -1001,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
       "actingClause": "Spôsob konania",
+      "companiesHouseStatus": {
+        "administration": "Pod správou insolvenčného správcu",
+        "closed": "Uzavretá",
+        "convertedClosed": "Premenená alebo uzavretá",
+        "dissolved": "Zaniknutá",
+        "insolvencyProceedings": "V insolvenčnom konaní",
+        "liquidation": "V likvidácii",
+        "receivership": "Pod nútenou správou",
+        "registered": "Zapísaná",
+        "removed": "Vymazaná z registra",
+        "unknown": "Neznámy stav",
+        "voluntaryArrangement": "Dobrovoľné vyrovnanie"
+      },
+      "companyDetails": "Údaje o spoločnosti",
+      "copyWording": "Kopírovať znenie",
       "courtFile": "Spisová značka",
       "dissolved": "Dátum zániku",
+      "editFormat": "Upraviť formát",
       "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
       "entered": "Dátum zápisu",
       "established": "Dátum vzniku",

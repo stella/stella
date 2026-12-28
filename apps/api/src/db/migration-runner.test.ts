@@ -266,13 +266,16 @@ describe("a pending set that loses a lock wait", () => {
     const run = await runScripted({ script: failures });
     expect(run.attempts).toBe(ATTEMPTS);
     expect(run.sleeps).toEqual(JITTERED_PAUSES_MS);
-    expect(MigrationLockWaitError.is(run.outcome)).toBe(true);
+    if (!MigrationLockWaitError.is(run.outcome)) {
+      expect.unreachable("An exhausted ladder must fail as a lock wait");
+    }
     expect(run.outcome).toMatchObject({
       reason: MIGRATION_LOCK_WAIT_FAILURE.exhausted,
       attempts: ATTEMPTS,
       lockTimeoutMs: DEFAULT_LOCK_RETRY_CONFIG.lockTimeoutsMs.at(-1),
-      cause: failures.at(-1),
     });
+    // The failures are alike, so only identity tells the last from the others.
+    expect(run.outcome.cause).toBe(failures.at(-1));
   });
 
   test("does not rerun a run that outlasted the rerun budget, such as a migration's own lock-wait loop", async () => {
@@ -283,11 +286,13 @@ describe("a pending set that loses a lock wait", () => {
     });
     expect(run.attempts).toBe(1);
     expect(run.sleeps).toEqual([]);
-    expect(run.outcome).toMatchObject({
-      reason: MIGRATION_LOCK_WAIT_FAILURE.budgetSpent,
-      attempts: 1,
-      cause: failure,
-    });
+    expect(run.outcome).toEqual(
+      expect.objectContaining({
+        reason: MIGRATION_LOCK_WAIT_FAILURE.budgetSpent,
+        attempts: 1,
+        cause: failure,
+      }),
+    );
   });
 
   test("stops rerunning once the next pause would pass the rerun budget", async () => {
@@ -325,11 +330,13 @@ describe("a pending set that loses a lock wait", () => {
     });
     expect(run.attempts).toBe(1);
     expect(run.sleeps).toEqual([]);
-    expect(run.outcome).toMatchObject({
-      reason: MIGRATION_LOCK_WAIT_FAILURE.ledgerMoved,
-      attempts: 1,
-      cause: failure,
-    });
+    expect(run.outcome).toEqual(
+      expect.objectContaining({
+        reason: MIGRATION_LOCK_WAIT_FAILURE.ledgerMoved,
+        attempts: 1,
+        cause: failure,
+      }),
+    );
   });
 
   test("propagates every other failure unchanged from the first attempt", async () => {

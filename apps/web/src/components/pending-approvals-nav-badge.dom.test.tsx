@@ -8,12 +8,12 @@ GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 const ORGANIZATION_ID = "organization-1";
 const USER_ID = "member-1";
 
-/** What the approval queue answers: its bounded count, or a failure. */
+/** What the count of the approval queue answers: its bounded count, or a failure. */
 let queue: { type: "count"; pendingCount: number } | { type: "failed" } = {
   type: "count",
   pendingCount: 0,
 };
-let queueReads: URLSearchParams[] = [];
+let queueReads = 0;
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
@@ -21,17 +21,15 @@ globalThis.fetch = Object.assign(
     const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url);
     const path = url.pathname.replace(/^.*\/v1/u, "");
-    if (request.method === "GET" && path === "/time-entries/approval-queue") {
-      queueReads.push(url.searchParams);
+    if (
+      request.method === "GET" &&
+      path === "/time-entries/approval-queue/count"
+    ) {
+      queueReads += 1;
       if (queue.type === "failed") {
         return Response.json({ code: "unavailable" }, { status: 503 });
       }
-      return Response.json({
-        items: [],
-        nextCursor: null,
-        limit: 1,
-        pendingCount: queue.pendingCount,
-      });
+      return Response.json({ pendingCount: queue.pendingCount });
     }
     throw new TypeError(`Unexpected request: ${request.method} ${path}`);
   },
@@ -52,7 +50,7 @@ afterEach(async () => {
     testing.cleanup();
   });
   queue = { type: "count", pendingCount: 0 };
-  queueReads = [];
+  queueReads = 0;
 });
 
 afterAll(async () => {
@@ -87,9 +85,8 @@ describe("pending approvals badge on the Time link", () => {
     const { nav } = mount();
 
     await testing.waitFor(() => expect(nav.textContent).toBe("3"));
-    // One bounded read of the queue: the count, not the entries.
-    expect(queueReads).toHaveLength(1);
-    expect(queueReads[0]?.get("limit")).toBe("1");
+    // One read, of the count alone: a request for the entries would throw.
+    expect(queueReads).toBe(1);
   });
 
   test("shows the queue's capped count as the API reports it", async () => {

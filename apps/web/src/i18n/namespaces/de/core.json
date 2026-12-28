@@ -135,7 +135,10 @@
     "customize": "Anpassen",
     "date": "Datum",
     "datePicker": {
+      "hint": "Zum Beispiel 3.4. oder morgen",
+      "invalid": "Geben Sie ein gültiges Datum ein.",
       "label": "Datumsauswahl",
+      "monthLimit": "Der {month} hat im Jahr {year} nur {days} Tage.",
       "nextDecade": "Nächstes Jahrzehnt",
       "nextMonth": "Nächster Monat",
       "nextYear": "Nächstes Jahr",
@@ -271,13 +274,6 @@
           "hourly": "Der Mandant zahlt <amount></amount> für jede Arbeitsstunde.",
           "parties": "Dieser Vertrag wird mit <client></client> geschlossen.",
           "title": "Dienstleistungsvertrag"
-        },
-        "workflows": {
-          "approve": "Genehmigen",
-          "compare": "3 Klauseln weichen von Ihrem Standard ab",
-          "read": "Die NDA wurde gelesen",
-          "saved": "In der Akte gespeichert",
-          "yourTurn": "Ihre Genehmigung"
         }
       }
     },
@@ -589,7 +585,6 @@
     "website": "Webseite",
     "whenToUse": "Wann verwenden",
     "workflow": "Arbeitsablauf",
-    "workflows": "Workflows",
     "you": "Sie",
     "zoomIn": "Vergrößern",
     "zoomOut": "Verkleinern"
@@ -685,7 +680,6 @@
       "encryptedContent": "Der Inhalt verschlüsselter Dokumente kann nicht extrahiert werden. Entfernen Sie das Passwort aus der Datei und versuchen Sie es erneut.",
       "filePropertyTypeImmutable": "Der Typ einer Dateieigenschaft kann nicht geändert werden. Behalten Sie den bestehenden Typ bei; erstellen Sie für andere Werte eine benutzerdefinierte Eigenschaft.",
       "fileSecurityRejected": "Die Datei wurde von einer Sicherheitsprüfung abgelehnt. Entfernen Sie den beanstandeten Inhalt und laden Sie eine bereinigte Kopie hoch.",
-      "flowReviewStepChanged": "Dieser Prüfschritt ist nicht mehr offen. Sehen Sie sich den aktuellen Schritt des Workflows an, bevor Sie entscheiden.",
       "forbidden": "Sie haben keine Berechtigung für diese Aktion.",
       "hostedCheckoutOpen": "Für diese Organisation ist bereits ein Bezahlvorgang geöffnet. Schließen Sie ihn ab oder starten Sie nach seinem Ablauf einen neuen.",
       "hostedSubscriptionLive": "Diese Organisation hat bereits ein Abonnement. Ändern Sie es unter „Gehostete Nutzung verwalten“.",
@@ -779,6 +773,8 @@
       "sharepointSyncUnavailable": "Das automatische Aktualisieren von Dateien aus SharePoint und OneDrive ist nicht verfügbar.",
       "sharepointThrottled": "Microsoft begrenzt die Anfragen. Versuchen Sie es in Kürze erneut.",
       "sharepointWriteNotGranted": "Das Speichern in SharePoint und OneDrive ist für Ihr Microsoft-Konto oder Ihre Organisation nicht erlaubt.",
+      "signalDeadlineDateFixed": "Übernehmen Sie das vorgeschlagene Fristdatum.",
+      "signalDueDateNotApplicable": "Entfernen Sie das Fälligkeitsdatum. Diese Aktion erstellt weder eine Aufgabe noch eine Frist.",
       "skillFromChatAnonymizedThread": "Aus einer anonymisierten Konversation kann noch kein Skill erstellt werden.",
       "skillFromChatEmptyThread": "Diese Konversation enthält noch nichts, woraus ein Skill erstellt werden kann.",
       "skillFromChatLocalRunThread": "Diese Konversation läuft auf Ihrem Computer, daher wird daraus kein Skill in der Cloud erstellt.",
@@ -795,6 +791,7 @@
       "ssoInvalidConfig": "Die Verbindungseinstellungen sind ungültig. Prüfen Sie die Werte Ihres Identitätsanbieters.",
       "ssoInvalidUrl": "Geben Sie eine gültige https-Adresse ein.",
       "ssoLastProviderWhileRequired": "Dies ist der letzte Identitätsanbieter, während SSO verpflichtend ist. Machen Sie SSO zuerst optional.",
+      "ssoMemberLimitReached": "Ihre Organisation hat die höchstmögliche Zahl an Mitgliedern erreicht. Entfernen Sie jemanden, um eine weitere Person zu genehmigen.",
       "ssoMembersNotSignedIn": "Einige Mitglieder haben sich noch nicht über SSO angemeldet. Alle müssen sich einmal über SSO anmelden, bevor es verpflichtend werden kann.",
       "ssoOidcInvalidDocument": "Die Adresse lieferte keine gültige OpenID-Connect-Konfiguration.",
       "ssoOidcIssuerMismatch": "Der Aussteller in der Konfiguration des Anbieters stimmt nicht mit der eingegebenen Adresse überein.",
@@ -803,8 +800,10 @@
       "ssoProviderLimitReached": "Das Limit für Identitätsanbieter ist erreicht. Entfernen Sie zuerst einen Anbieter, den Sie nicht mehr verwenden.",
       "ssoProviderRequired": "Verbinden Sie einen Identitätsanbieter, bevor Sie SSO verpflichtend machen.",
       "ssoProviderUnreachable": "Der Identitätsanbieter war nicht erreichbar. Versuchen Sie es gleich noch einmal.",
+      "ssoRequestProviderRemoved": "Der Identitätsanbieter, über den sich diese Person angemeldet hat, wurde entfernt. Lehnen Sie die Anfrage ab und laden Sie die Person stattdessen ein.",
       "ssoSamlMetadataInvalidDocument": "Die Datei oder Adresse enthält keine gültigen SAML-Metadaten.",
       "ssoSeatLimitReached": "Das Platzlimit ist erreicht. Erhöhen Sie es, um weitere Personen zu genehmigen.",
+      "ssoSignInMethodRequired": "In Ihrer Organisation ist SSO verpflichtend, und Sie können sich dort nur auf diesem Weg anmelden. Bitten Sie einen Administrator, SSO zuerst optional zu machen.",
       "usageLimitExceeded": "Nutzungslimit erreicht.",
       "validationInvalid": "Ein Feld enthält einen Wert, der nicht gespeichert werden kann.",
       "validationRequired": "Ein Pflichtfeld ist leer.",
@@ -888,10 +887,11 @@
     "starts_with": "beginnt mit"
   },
   "guidance": {
-    "notCaseLaw": "Von einer Aufsichtsbehörde herausgegebene Leitlinie. Dies ist keine Gerichtsentscheidung.",
+    "notCaseLaw": "Behördliche Leitlinien, keine Gerichtsentscheidung",
     "openAtPublisher": "Beim Herausgeber öffnen",
     "source": "Quelle: {attribution}",
-    "textUnavailable": "Der Text dieses Dokuments ist hier nicht verfügbar. Lesen Sie ihn beim Herausgeber."
+    "textUnavailable": "Der Text dieses Dokuments ist hier nicht verfügbar. Lesen Sie ihn beim Herausgeber.",
+    "title": "Leitlinien"
   },
   "navigation": {
     "chat": "Chat",
@@ -1001,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
       "actingClause": "Vertretungsregelung",
+      "companiesHouseStatus": {
+        "administration": "Unter Insolvenzverwaltung",
+        "closed": "Geschlossen",
+        "convertedClosed": "Umgewandelt oder geschlossen",
+        "dissolved": "Aufgelöst",
+        "insolvencyProceedings": "Im Insolvenzverfahren",
+        "liquidation": "In Liquidation",
+        "receivership": "Unter Zwangsverwaltung",
+        "registered": "Eingetragen",
+        "removed": "Aus dem Register gelöscht",
+        "unknown": "Status unbekannt",
+        "voluntaryArrangement": "Freiwilliger Vergleich"
+      },
+      "companyDetails": "Unternehmensdaten",
+      "copyWording": "Wortlaut kopieren",
       "courtFile": "Aktenzeichen",
       "dissolved": "Aufgelöst",
+      "editFormat": "Format bearbeiten",
       "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
       "entered": "Eingetragen",
       "established": "Gegründet",

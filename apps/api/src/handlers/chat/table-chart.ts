@@ -32,6 +32,7 @@ import {
 } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
 
 const config = {
@@ -91,6 +92,7 @@ export const createTableChart = ({
         (
           await tx
             .select({
+              workspaceId: chatThreads.workspaceId,
               chatLocalRunTarget: chatThreads.chatLocalRunTarget,
               usedAnonymization: chatThreads.usedAnonymization,
             })
@@ -148,7 +150,7 @@ export const createTableChart = ({
         organizationId: session.activeOrganizationId,
         orgAIConfig,
         orgAIConfigStatus,
-        workspaceId: null,
+        workspaceId: thread.workspaceId,
         userId: user.id,
         safeDb,
         ctx,
@@ -163,7 +165,7 @@ export const createTableChart = ({
         organizationId: session.activeOrganizationId,
         safeDb,
         userId: user.id,
-        workspaceId: null,
+        workspaceId: thread.workspaceId ?? noMatter("unscoped_chat"),
         serviceTier: "standard",
       } as const;
       return await planTableChart({

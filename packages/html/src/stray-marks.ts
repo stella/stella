@@ -225,6 +225,15 @@ const readTokens = ({
           stop(end);
           return;
         }
+        // A second opener read as an attribute name belongs to the next
+        // tag. Quoted attribute values may legitimately contain markup.
+        if (
+          token.attrs.some(({ name }) => name.includes("<")) &&
+          !token.attrs.some(({ value }) => value.includes("<"))
+        ) {
+          report({ type: "unfinished", start, end });
+          return;
+        }
         const name = token.tagName;
         const tag = {
           type: "start-tag",
@@ -352,8 +361,12 @@ const settleTokens = (markup: string): readonly MarkupToken[] | null => {
   return settled;
 };
 
-/** `markup` with each `<` that opens no tag escaped. */
-export const escapeMarks = (markup: string): EscapedMarkup => {
+/** Escape stray openers. A caller can substitute a same-width token
+ * at the original and output offsets, outside quoted attributes. */
+export const escapeMarks = (
+  markup: string,
+  replaceStray?: (source: number, escaped: number) => string | undefined,
+): EscapedMarkup => {
   const tokens = settleTokens(markup);
   if (tokens === null) {
     return { status: "unsettled" };
@@ -364,8 +377,10 @@ export const escapeMarks = (markup: string): EscapedMarkup => {
   let overlongTags = 0;
   for (const token of tokens.toReversed()) {
     if (token.type === "stray") {
-      escaped += `${markup.slice(from, token.start)}&lt;`;
-      from = token.start + 1;
+      escaped += markup.slice(from, token.start);
+      const replacement = replaceStray?.(token.start, escaped.length);
+      escaped += replacement ?? "&lt;";
+      from = token.start + (replacement?.length ?? 1);
     } else if (token.type === "start-tag") {
       hasTag = true;
       if (token.length > OVERLONG_TAG_LENGTH) {

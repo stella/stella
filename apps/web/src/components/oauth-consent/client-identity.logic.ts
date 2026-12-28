@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { VerifiedOAuthClientBrand } from "@stll/api-contract";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 
@@ -30,6 +31,12 @@ export type ConsentClientIdentity =
   | { type: "unverified"; name: string }
   | { type: "unknown"; name: string };
 
+/** A name the app gave itself: it cannot reorder the words around it. */
+const claimedName = (name: string | null, fallbackName: string) => {
+  const plain = name === null ? "" : stripDirectionalControls(name).trim();
+  return plain === "" ? fallbackName : `\u2068${plain}\u2069`;
+};
+
 /**
  * Who the consent screen says is asking. Only the server's verified brand
  * selects a product name, mark and publisher; otherwise the client's
@@ -56,9 +63,15 @@ export const resolveConsentClientIdentity = (
       };
     }
     case "verified_unbranded":
-      return { type: "verified_unbranded", name: client.name ?? fallbackName };
+      return {
+        type: "verified_unbranded",
+        name: claimedName(client.name, fallbackName),
+      };
     case "unverified":
-      return { type: "unverified", name: client.name ?? fallbackName };
+      return {
+        type: "unverified",
+        name: claimedName(client.name, fallbackName),
+      };
     default:
       client satisfies never;
       return panic("Unhandled consent client presentation");

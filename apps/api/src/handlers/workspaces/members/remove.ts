@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -473,7 +474,7 @@ export const removeWorkspaceMemberHandler = async function* ({
           and(
             eq(desktopEditSessions.workspaceId, workspaceId),
             eq(desktopEditSessions.createdBy, userId),
-            eq(desktopEditSessions.status, "open"),
+            lifecycleIs(desktopEditSessions.status, "open"),
           ),
         )
         .returning(closure.columns);

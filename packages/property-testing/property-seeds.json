@@ -24,7 +24,27 @@
       "date": "2026-12-27"
     }
   ],
-  "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger after every action the page offers": [
+  "apps/api/src/handlers/chat/known-value-spellings.test.ts::hides no known value": [
+    {
+      "seed": 1482302648,
+      "path": "165:1:5:5:5:5:5:5:5",
+      "note": "Two values that share a word",
+      "date": "2026-12-27"
+    },
+    {
+      "seed": 411183812,
+      "path": "1429:6:6:6:6:6:6",
+      "note": "A name that ends inside another value",
+      "date": "2026-12-27"
+    },
+    {
+      "seed": -1945699205,
+      "path": "1095:3:5:13:13:13:0:7:7:7:7:7:7:7:7:7:7:7:7:7",
+      "note": "A name that ends inside another value",
+      "date": "2026-12-27"
+    }
+  ],
+  "apps/api/src/handlers/chat/live-reload-parity-page-actions.integration.test.ts::matches a reload and the ledger after every action the page offers": [
     {
       "seed": 20260901,
       "path": "14",
@@ -40,7 +60,7 @@
       "date": "2026-12-21"
     }
   ],
-  "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger when a new message is typed past waiting cards": [
+  "apps/api/src/handlers/chat/live-reload-parity-waiting-cards.integration.test.ts::matches a reload and the ledger when a new message is typed past waiting cards": [
     {
       "seed": 20260901,
       "path": "4",
@@ -53,6 +73,20 @@
       "seed": 20260901,
       "note": "Regression coverage",
       "date": "2026-10-10"
+    }
+  ],
+  "apps/api/src/handlers/chat/same-value.test.ts::holds a value where it writes its key": [
+    {
+      "seed": 1681587162,
+      "path": "653:2:4:8:9:8:10:10",
+      "note": "A value that begins with a combining mark",
+      "date": "2026-12-27"
+    },
+    {
+      "seed": -339073603,
+      "path": "840:11:6",
+      "note": "A character without width before a combining mark",
+      "date": "2026-12-27"
     }
   ],
   "apps/api/src/handlers/chat/snapshot-reconciliation.property.test.ts::mixed provenance preserves exact delta placement and snapshot insertions": [

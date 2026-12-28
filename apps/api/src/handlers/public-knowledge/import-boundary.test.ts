@@ -49,6 +49,7 @@ const allowedModules = new Set([
   // scan, which uses embedded signatures.
   "lib/file-scan/archive.ts",
   "lib/file-scan/attached-template.ts",
+  "lib/file-scan/declared-type.ts",
   "lib/file-scan/document-parsers.ts",
   "lib/file-scan/magic.ts",
   "lib/file-scan/media-type.ts",

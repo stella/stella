@@ -40,6 +40,7 @@ import {
   templates,
   templateVersions,
   timeEntries,
+  unsavedDocumentCopies,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -66,6 +67,7 @@ import {
   createUserFileThumbnailKey,
 } from "@/api/lib/file-key";
 import { extractFieldFileRefs } from "@/api/lib/files/field-file-refs";
+import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { hostedExternalAccountRef } from "@/api/lib/hosted-usage-provider/external-account-ref";
 import { LIMITS } from "@/api/lib/limits";
@@ -321,6 +323,7 @@ export const WORKSPACE_STORAGE_REFERENCE_DISPOSITION = {
   "pending_uploads.purpose_data": "cleanup-request",
   "recording_transcription_runs.source_file_id": "field-file-alias",
   "report_exports.result_s3_key": "cleanup-request",
+  "unsaved_document_copies.file_id": "cleanup-request",
   "user_files.s3_key": "cleanup-request",
   "user_files.thumbnail_file_id": "cleanup-request",
 } as const;
@@ -518,26 +521,26 @@ const recordOcrDerivatives = async (
       ),
   });
 
-const recordDesktopEditCheckpointPage = async (
+const recordUnsavedCopyPage = async (
   scope: OrganizationTeardownScope,
   workspaceId: SafeId<"workspace">,
   record: TeardownPageSink,
-  cursor: PageCursor<"desktopEditSession"> = null,
+  cursor: PageCursor<"unsavedDocumentCopy"> = null,
 ): Promise<void> => {
   const page = await scope.tx
     .select({
-      checkpointFileId: desktopEditSessions.checkpointFileId,
-      fileType: desktopEditSessions.fileType,
-      id: desktopEditSessions.id,
+      fileId: unsavedDocumentCopies.fileId,
+      format: unsavedDocumentCopies.format,
+      id: unsavedDocumentCopies.id,
     })
-    .from(desktopEditSessions)
+    .from(unsavedDocumentCopies)
     .where(
       and(
-        eq(desktopEditSessions.workspaceId, workspaceId),
-        cursor === null ? undefined : gt(desktopEditSessions.id, cursor),
+        eq(unsavedDocumentCopies.workspaceId, workspaceId),
+        cursor === null ? undefined : gt(unsavedDocumentCopies.id, cursor),
       ),
     )
-    .orderBy(asc(desktopEditSessions.id))
+    .orderBy(asc(unsavedDocumentCopies.id))
     .limit(TEARDOWN_PAGE_SIZE);
   if (page.length === 0) {
     return;
@@ -545,10 +548,9 @@ const recordDesktopEditCheckpointPage = async (
 
   await record(
     workspaceId,
-    page.map(({ checkpointFileId, fileType }) =>
-      createFileKey({
-        fileId: checkpointFileId,
-        mimeType: desktopEditMimeTypeForFileType(fileType),
+    page.map((copy) =>
+      unsavedCopyObjectKey({
+        ...copy,
         organizationId: scope.organizationId,
         workspaceId,
       }),
@@ -559,7 +561,71 @@ const recordDesktopEditCheckpointPage = async (
   if (!lastRow) {
     return;
   }
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record, lastRow.id);
+  await recordUnsavedCopyPage(scope, workspaceId, record, lastRow.id);
+};
+
+/**
+ * Probe for kept copies with the first checkpoint page, after sealing the
+ * matter against publication. Start from the matter so the probe still runs
+ * when every edit session has gone. Only a positive answer needs another read.
+ */
+const recordDraftPage = async (
+  scope: OrganizationTeardownScope,
+  workspaceId: SafeId<"workspace">,
+  record: TeardownPageSink,
+  cursor: PageCursor<"desktopEditSession"> = null,
+): Promise<void> => {
+  const page = await scope.tx
+    .select({
+      checkpoint: {
+        workspaceId: desktopEditSessions.workspaceId,
+        checkpointFileId: desktopEditSessions.checkpointFileId,
+        fileType: desktopEditSessions.fileType,
+        id: desktopEditSessions.id,
+      },
+      hasCopies:
+        cursor === null
+          ? sql<boolean>`EXISTS (SELECT 1 FROM ${unsavedDocumentCopies} WHERE ${unsavedDocumentCopies.workspaceId} = ${workspaceId})`
+          : sql<boolean>`false`,
+    })
+    .from(workspaces)
+    .leftJoin(
+      desktopEditSessions,
+      eq(desktopEditSessions.workspaceId, workspaces.id),
+    )
+    .where(
+      and(
+        eq(workspaces.id, workspaceId),
+        cursor === null ? undefined : gt(desktopEditSessions.id, cursor),
+      ),
+    )
+    .orderBy(asc(desktopEditSessions.id))
+    .limit(TEARDOWN_PAGE_SIZE);
+  if (page.at(0)?.hasCopies) {
+    await recordUnsavedCopyPage(scope, workspaceId, record);
+  }
+  const checkpoints = page.flatMap(({ checkpoint }) =>
+    checkpoint ? [checkpoint] : [],
+  );
+  if (checkpoints.length === 0) {
+    return;
+  }
+  await record(
+    workspaceId,
+    checkpoints.map(({ checkpointFileId, fileType }) =>
+      createFileKey({
+        fileId: checkpointFileId,
+        mimeType: desktopEditMimeTypeForFileType(fileType),
+        organizationId: scope.organizationId,
+        workspaceId,
+      }),
+    ),
+  );
+  const last =
+    checkpoints.length < TEARDOWN_PAGE_SIZE ? undefined : checkpoints.at(-1);
+  if (last) {
+    await recordDraftPage(scope, workspaceId, record, last.id);
+  }
 };
 
 const recordFolioCollabRoomFilePage = async (
@@ -942,7 +1008,7 @@ const recordMatterStorage = async (
   }
   await recordFieldFilePage(scope, workspaceId, record);
   await recordOcrDerivatives(scope, workspaceId, record);
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record);
+  await recordDraftPage(scope, workspaceId, record);
   await recordFolioCollabRoomFilePage(scope, workspaceId, record);
   await recordPendingUploadPage(scope, workspaceId, record);
   await recordReportExportPage(scope, workspaceId, record);
@@ -1097,7 +1163,7 @@ const recordWorkspaceStorageTeardown = async ({
   await cancelRecoverableUploads(tx, [workspaceId]);
   await recordFieldFilePage(scope, workspaceId, record);
   await recordOcrDerivatives(scope, workspaceId, record);
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record);
+  await recordDraftPage(scope, workspaceId, record);
   await recordFolioCollabRoomFilePage(scope, workspaceId, record);
   await recordPendingUploadPage(scope, workspaceId, record);
   await recordReportExportPage(scope, workspaceId, record);

@@ -592,15 +592,14 @@ const installFixtureNetwork = () => {
         >);
       }
       // The sidebar's Time link counts the entries waiting for approval.
-      if (pathname === "/v1/time-entries/approval-queue") {
+      if (pathname === "/v1/time-entries/approval-queue/count") {
         return Response.json({
-          items: [],
-          nextCursor: null,
-          limit: 1,
           pendingCount: 0,
         } satisfies NonNullable<
           Awaited<
-            ReturnType<(typeof api)["time-entries"]["approval-queue"]["get"]>
+            ReturnType<
+              (typeof api)["time-entries"]["approval-queue"]["count"]["get"]
+            >
           >["data"]
         >);
       }

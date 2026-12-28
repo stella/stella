@@ -33,7 +33,6 @@ const PERSONAL_WRITE_SCOPES = {
   view: ["stella:matters_write"],
   property: ["stella:matters_write"],
   playbook: ["stella:knowledge_write"],
-  flow: ["stella:matters_write"],
   signal: ["stella:matters_write"],
   billingCode: null,
   rate: null,

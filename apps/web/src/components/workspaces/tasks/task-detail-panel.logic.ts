@@ -34,6 +34,7 @@ type TaskUpdateType = keyof TaskUpdateValueByType;
 export type TaskUpdate = {
   [Type in TaskUpdateType]: {
     taskId: string;
+    expectedUpdatedAt?: string;
     type: Type;
     value: TaskUpdateValueByType[Type];
   };

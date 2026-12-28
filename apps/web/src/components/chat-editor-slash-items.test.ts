@@ -147,6 +147,7 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Review a clause.",
           id: "review-clause",
           name: "review-clause",
@@ -237,6 +238,7 @@ describe("buildChatSlashItems", () => {
     expect(items).toContainEqual({
       kind: "skill",
       skill: {
+        icon: "cap",
         description: "Built-in fallback.",
         id: "zz-over-limit",
         name: "zz-over-limit",
@@ -275,6 +277,7 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Private version.",
           id: "private-summarize",
           name: "summarize",
@@ -377,6 +380,38 @@ describe("buildChatSlashItems", () => {
         },
       },
     ]);
+  });
+
+  test("command rows use the shared slug order across display-name pages", () => {
+    const pages = [
+      {
+        installed: [
+          skillRow({
+            body: "First",
+            command: "alpha",
+            id: "1",
+            name: "Alpha",
+            slug: "z-last",
+          }),
+        ],
+      },
+      {
+        installed: [
+          skillRow({
+            body: "Second",
+            command: "zulu",
+            id: "2",
+            name: "Zulu",
+            slug: "a-first",
+          }),
+        ],
+      },
+    ];
+    expect(
+      commandShortcutRowsFromSkillPages(pages, NONE_UNAVAILABLE).map(
+        (row) => row.name,
+      ),
+    ).toEqual(["Zulu", "Alpha"]);
   });
 
   test("derives prompt rows from command-bearing skill pages", () => {
@@ -560,6 +595,7 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Built-in.",
           id: "draft",
           name: "draft",

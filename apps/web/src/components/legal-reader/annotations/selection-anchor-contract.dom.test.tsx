@@ -108,6 +108,8 @@ const messages = {
   provisionPartTextUnavailable: (provisionLabel) =>
     `Text of ${provisionLabel} is not available`,
   provisionEffectiveFrom: (date) => `in force since ${date}`,
+  wordingStatedUntil: ({ from, date }) => `from ${from}, stated until ${date}`,
+  statedUntil: (date) => `stated until ${date}`,
   textGapPage: (page) => `See page ${page} of the official PDF.`,
   openWithQuote: (label, quote) => `${label}: “${quote}”`,
   formatValidityDate: (date) => date,

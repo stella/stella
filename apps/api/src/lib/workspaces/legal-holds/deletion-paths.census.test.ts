@@ -326,6 +326,7 @@ const HOLD_FENCES = new Set([
   "lockAccountHoldFences",
   "lockLegalHoldOrganization",
   "lockOrganizationForWholeOrganizationWork",
+  "shareDepartingOrganizationFence",
   "shareLegalHoldFences",
 ]);
 /**
@@ -345,6 +346,10 @@ const CHAT_ROW_LOCKS = new Set([
 ]);
 /** The deletes of what is a chat's that need no row, by module and function. */
 const CHAT_ROW_EXCEPTIONS = new Map([
+  [
+    "lib/member-assignment-offboarding.ts#clearMemberConnectorAuthorization",
+    "Deletes only the outbound actions that never left, which no hold retains, whatever their chat drew on.",
+  ],
   [
     "lib/organization-storage-teardown.ts#completeOrganizationDeletion",
     "Any active hold of the organization refuses its deletion, whatever a chat in it drew on.",
@@ -440,6 +445,14 @@ const EXCEPTIONS = new Map([
   [
     "handlers/entities/publish-folio-collab-version.ts",
     "Failed publication object cleanup delegates to the guarded organization-file deletion owner.",
+  ],
+  [
+    "handlers/entities/unsaved-copies/keep.ts",
+    "Failed copy storage delegates to deleteOrganizationFileWithSignal after the object writer releases its intent.",
+  ],
+  [
+    "lib/entities/unsaved-document-copies.ts",
+    "Both callers of endUnsavedCopy lock the organization's hold fence and requireNoHold on the document in that transaction before ending the exact copy.",
   ],
   [
     "handlers/entities/upload.ts",
@@ -549,7 +562,11 @@ const CALLER_FENCED = new Map([
   ],
   [
     "lib/auth-artifacts.ts",
-    "The member removal shares its organization's fence as its first statement; the account deletion takes every fence in lockAccountHoldFences.",
+    "The member removal shares its organization's fence before its first delete; the account deletion takes every fence in lockAccountHoldFences.",
+  ],
+  [
+    "lib/member-assignment-offboarding.ts",
+    "The member removal shares its organization's fence before its first delete.",
   ],
   [
     "lib/workspaces/legal-holds/matter-derived-records.ts",
@@ -1399,9 +1416,11 @@ describe("legal hold deletion path census", () => {
       fileChatThreadHeld: "fileChatThreads",
       folioCollabRoomHeld: "folioCollabRooms",
       matterHeld: "workspaces",
+      outboundActionHeld: "outboundActions",
       pdfSigningSessionHeld: "pdfSigningSessions",
       pendingUploadHeld: "pendingUploads",
       skillBlindTestHeld: "skillBlindTests",
+      unsavedCopyHeld: "unsavedDocumentCopies",
       userFileHeld: "userFiles",
     });
   });

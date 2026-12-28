@@ -582,11 +582,13 @@ describe("case law reconciliation loop", () => {
       turns: 1,
     });
 
-    expect(run.summaries.at(0)).toMatchObject({
-      errored: 1,
-      lastError: failure,
-      erroredSources: ["cz-regional"],
-    });
+    expect(run.summaries.at(0)).toEqual(
+      expect.objectContaining({
+        errored: 1,
+        lastError: failure,
+        erroredSources: ["cz-regional"],
+      }),
+    );
   });
 
   test("a window names every source that threw, each once", async () => {

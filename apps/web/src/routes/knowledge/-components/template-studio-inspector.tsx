@@ -199,11 +199,16 @@ function TemplateStudioInspectorView({
   const commitRename = async () => {
     const next = rename.value.trim();
     setRename({ active: false, value: "" });
-    if (!next || next === name) {
+    if (!studio || !next || next === name) {
       return;
     }
     const renamed = await Result.tryPromise(
-      async () => await updateTemplate({ templateId, patch: { name: next } }),
+      async () =>
+        await updateTemplate({
+          templateId,
+          version: studio.getState().version,
+          patch: { name: next },
+        }),
     );
     if (renamed.isErr()) {
       notifyUserError(renamed.error.cause, t("templates.renameFailed"));
@@ -1461,6 +1466,7 @@ export const ClauseDriftPopover = ({
  *  toward or away from this template. Its own tab because the guidance matters
  *  to agents picking a template, not just to the author drafting one. */
 const TemplateGuidanceFacet = ({ templateId }: { templateId: string }) => {
+  const version = useTemplateStudioState((state) => state.version);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const detailDataQuery = useQuery(
     templateDetailOptions(activeOrganizationId, templateId),
@@ -1484,6 +1490,7 @@ const TemplateGuidanceFacet = ({ templateId }: { templateId: string }) => {
     <>
       <QueryViewFeedback view={detailDataView} />
       <GuidanceFields
+        version={version}
         key={templateId}
         templateId={templateId}
         whenNotToUse={detail.whenNotToUse}

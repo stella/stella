@@ -6,6 +6,7 @@ import type { DatePickerPopoverProps as UIDatePickerPopoverProps } from "@stll/u
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useMessageLocale } from "@/i18n/message-locale";
 import type { DayReading } from "@/lib/organization/day-reading";
 import { useOrganizationToday } from "@/lib/organization/organization-today";
 
@@ -17,9 +18,25 @@ import { useOrganizationToday } from "@/lib/organization/organization-today";
  */
 type PickerDay = "organization" | "personal" | DayReading;
 
-type DatePickerPopoverProps = Omit<UIDatePickerPopoverProps, "getToday"> & {
+// Every field that accepts a partial date declares what a missing year means.
+type DatePickerPopoverProps = Omit<
+  UIDatePickerPopoverProps,
+  "getToday" | "editable" | "variant" | "yearlessDate"
+> & {
   day: PickerDay;
-};
+} & (
+    | {
+        variant: "field";
+        yearlessDate: NonNullable<UIDatePickerPopoverProps["yearlessDate"]>;
+      }
+    | {
+        variant?: Exclude<
+          UIDatePickerPopoverProps["variant"],
+          "field" | undefined
+        >;
+        yearlessDate?: never;
+      }
+  );
 
 export const getPickerToday = () =>
   todayFor(Temporal.Now.timeZoneId()).toString();
@@ -40,11 +57,19 @@ const LocalizedDatePicker = ({
   ...props
 }: UIDatePickerPopoverProps) => {
   const appLocale = useFormattingLocale();
+  const language = useMessageLocale();
   const t = useTranslations();
 
   return (
     <UIDatePickerPopover
       {...props}
+      fieldLabels={{
+        language,
+        hint: t("common.datePicker.hint"),
+        invalid: t("common.datePicker.invalid"),
+        monthLimit: ({ month, days, year }) =>
+          t("common.datePicker.monthLimit", { month, days, year }),
+      }}
       outOfRangeLabel={t("common.datePicker.outOfRange")}
       clearLabel={clearLabel ?? t("common.clearDate")}
       dialogLabel={dialogLabel ?? t("common.datePicker.label")}
@@ -99,11 +124,18 @@ const DatePickerPopover = ({ day, ...props }: DatePickerPopoverProps) => {
   if (day === "organization") {
     // The person's own day stands in only while the picker is closed for want
     // of the organization's.
-    return <OrganizationDatePicker {...props} getToday={getPickerToday} />;
+    return (
+      <OrganizationDatePicker
+        {...props}
+        editable={props.variant === "field"}
+        getToday={getPickerToday}
+      />
+    );
   }
   return (
     <LocalizedDatePicker
       {...props}
+      editable={props.variant === "field"}
       getToday={day === "personal" ? getPickerToday : () => day.today}
     />
   );

@@ -14,6 +14,8 @@ import type { EditSession } from "./use-edit-session";
 export type DocxBrowserEditorActions = {
   /** Whether the session ended; a failure was already shown and reported. */
   leave: () => Promise<boolean>;
+  /** Whether the editor shows text the server does not have in the document. */
+  holdsUnsavedWork: () => boolean;
   /**
    * Force-checkpoint any pending in-flight edits to the server,
    * bypassing the debounce. Call this before navigating away from
@@ -34,7 +36,9 @@ type UseDocxBrowserEditorActionsOptions = {
   actionsMapRef: RefObject<Map<string, DocxBrowserEditorActions>> | undefined;
   actionsRef: RefObject<DocxBrowserEditorActions | null> | undefined;
   hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
-  editSession: Pick<EditSession, "state" | "finalize">;
+  editSession: Pick<EditSession, "state" | "finalize"> & {
+    record: Pick<EditSession["record"], "holdsUnsavedWork">;
+  };
   editorRef: RefObject<DocxEditorRef | null>;
   flushPendingChanges: () => Promise<void>;
   handleFinalize: () => Promise<boolean>;
@@ -55,7 +59,7 @@ export const useDocxBrowserEditorActions = ({
   isCollaborativeEditing,
   requestEditMode,
 }: UseDocxBrowserEditorActionsOptions) => {
-  const { finalize: finalizeActiveSession, state } = editSession;
+  const { finalize: finalizeActiveSession, record, state } = editSession;
 
   const registerActions = (actions: DocxBrowserEditorActions | null) => {
     if (!actions) {
@@ -103,6 +107,7 @@ export const useDocxBrowserEditorActions = ({
     registerActions,
     () => ({
       flushPendingChanges,
+      holdsUnsavedWork: record.holdsUnsavedWork,
       leave: isCollaborativeEditing ? handleFinalize : handleDesktopSessionExit,
       print: () => {
         editorRef.current?.print();
@@ -117,6 +122,7 @@ export const useDocxBrowserEditorActions = ({
       handleDesktopSessionExit,
       handleFinalize,
       isCollaborativeEditing,
+      record,
       requestEditMode,
     ],
   );

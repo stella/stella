@@ -657,7 +657,9 @@ describe("AI provider canary retry contract", () => {
       wait: async () => {},
     });
 
-    expect(result).toMatchObject({ attempts: 1, error, status: "failed" });
+    expect(result).toEqual(
+      expect.objectContaining({ attempts: 1, error, status: "failed" }),
+    );
     expect(calls).toBe(1);
   });
 

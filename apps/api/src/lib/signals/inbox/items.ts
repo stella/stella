@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
-import { TASK_CLOSED_STATUSES } from "@stll/api-contract/entity-options";
+import {
+  TASK_CLOSED_STATUSES,
+  TASK_STATUS,
+} from "@stll/api-contract/entity-options";
 import {
   INBOX_DAYS_AHEAD,
   INBOX_DONE_DAYS,
@@ -19,11 +22,15 @@ import type {
 } from "@stll/api-contract/inbox";
 import { SIGNAL_KIND, SIGNAL_STATUS } from "@stll/api-contract/signals";
 import type { SignalKind } from "@stll/api-contract/signals";
-import { WORK_OBLIGATION_STATUS } from "@stll/api-contract/workflow-status";
+import {
+  WORK_OBLIGATION_STATUS,
+  WORK_OBLIGATION_TYPE,
+} from "@stll/api-contract/workflow-status";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import { member } from "@/api/db/auth-schema";
 import {
+  auditLogs,
   entities,
   inboxItemMarks,
   SIGNAL_EVENT_TYPE,
@@ -34,7 +41,10 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { auditReadChangesSql } from "@/api/lib/audit-log-details";
 import type { SafeId } from "@/api/lib/branded-types";
+import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
 import { rolesGranting } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { signalVisibilityCondition } from "@/api/lib/signals/read";
@@ -81,6 +91,8 @@ export const INBOX_ITEM_COLUMNS = {
   id: sql<string>`item.id`,
   workspaceId: sql<SafeId<"workspace"> | null>`item.workspace_id`,
   title: sql<string>`item.title`,
+  updatedAt: sql<string>`to_char(item.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+  isDeadline: sql<boolean>`item.is_deadline`,
   signalKind: sql<SignalKind | null>`item.signal_kind`,
   day: sql<string | null>`item.day`,
   group: sql<InboxGroup | null>`item.day_group`,
@@ -115,6 +127,7 @@ const taskFinishableIn = (matterStatus: SQLWrapper): SQL =>
 
 /** The nearer of the working date and the hard deadline; both can be alone. */
 const taskDay = sql`LEAST(${entities.dueDate}, ${workObligations.hardDeadlineDate})::text`;
+const isDeadline = sql`(${entities.agendaKind} IS NOT DISTINCT FROM ${AGENDA_ITEM_KIND.DEADLINE} OR ${workObligations.hardDeadlineDate} IS NOT NULL OR ${workObligations.type} IS NOT DISTINCT FROM ${WORK_OBLIGATION_TYPE.DEADLINE})`;
 
 /**
  * Every task the reader is on, in any role, or answers for. Read from the
@@ -129,7 +142,15 @@ const readerTaskCte = ({ userId }: InboxReader): SQL => sql`
     WHERE ${workObligations.ownerUserId} = ${userId}
   )`;
 
-const readerOnTask = sql`EXISTS (SELECT 1 FROM reader_task WHERE reader_task.id = ${entities.id})`;
+const lastReopening = (signalId: SQLWrapper) => sql`(
+  SELECT max(${signalEvents.createdAt}) FROM ${signalEvents}
+  WHERE ${signalEvents.signalId} = ${signalId}
+    AND ${signalEvents.type} = ${SIGNAL_EVENT_TYPE.REOPENED}
+)`;
+
+/** A personal mark ends at the next reopening, even for the same reader. */
+export const reopenedSince = (signalId: SQLWrapper, moment: SQLWrapper) =>
+  sql<boolean>`coalesce(${moment} <= ${lastReopening(signalId)}, false)`;
 
 /**
  * What every part below asks of the reader's matters and marks, read once:
@@ -153,20 +174,25 @@ const markCte = ({ organizationId, userId }: InboxReader): SQL => sql`
   ),
   -- What the reader did with an item before a colleague passed it on to them
   -- hides nothing: somebody relies on them seeing it.
+  reader_mark AS MATERIALIZED (
+    SELECT mark.*, ${lastReopening(sql`mark.signal_id`)} AS reopened_at
+    FROM mark WHERE mark.user_id = ${userId}
+  ),
   own_mark AS MATERIALIZED (
     SELECT mine.entity_id, mine.signal_id, mine.passed_on_at,
-      CASE WHEN handed_over.at IS NULL OR mine.seen_at > handed_over.at
+      CASE WHEN (handed_over.at IS NULL OR mine.seen_at > handed_over.at)
+        AND (mine.reopened_at IS NULL OR mine.seen_at > mine.reopened_at)
         THEN mine.seen_at END AS seen_at,
-      CASE WHEN handed_over.at IS NULL OR mine.updated_at > handed_over.at
+      CASE WHEN (handed_over.at IS NULL OR mine.updated_at > handed_over.at)
+        AND (mine.reopened_at IS NULL OR mine.updated_at > mine.reopened_at)
         THEN mine.later_until END AS later_until
-    FROM mark mine
+    FROM reader_mark mine
     LEFT JOIN handed_over ON handed_over.item_id = coalesce(mine.entity_id, mine.signal_id)
-    WHERE mine.user_id = ${userId}
   )`;
 
 const readerCtes = (reader: InboxReader): SQL => {
   const { organizationId, userId } = reader;
-  return sql`${readerTaskCte(reader)}, ${markCte(reader)},
+  return sql`${markCte(reader)},
   matter AS MATERIALIZED (
     SELECT ${workspaces.id} AS id,
       ${workspaces.leadUserId} AS lead_user_id,
@@ -188,13 +214,6 @@ const readerCtes = (reader: InboxReader): SQL => {
   )`;
 };
 
-/** Who passed the item on to the reader last, while it is still so. */
-const passedOnBy = ({ userId }: InboxReader, item: SQL): SQL => sql`(
-  SELECT handed.user_id FROM mark handed
-  WHERE handed.passed_on_to = ${userId} AND ${item}
-  ORDER BY handed.passed_on_at DESC LIMIT 1
-)`;
-
 /**
  * Put off, while the day it returns has not come. The item's own day wins:
  * on it, and after it, nothing is put off.
@@ -213,50 +232,94 @@ const putOff = ({
 const horizon = ({ asOf }: InboxReader): SQL =>
   sql`(${asOf}::date + ${INBOX_DAYS_AHEAD}::int)`;
 
-/** Unfinished tasks the reader could have on the list, before asking whose. */
-const waitingTasks = (reader: InboxReader): SQL => {
-  const { organizationId, userId } = reader;
+/** Follow only signals this reader wrote, passed on or accepted. */
+const acceptedLinks = ({ organizationId, userId }: InboxReader): SQL => sql`
+  reader_signal AS MATERIALIZED (
+    SELECT ${signals.id} AS id, true AS asked FROM ${signals}
+    WHERE ${signals.organizationId} = ${organizationId}
+      AND ${signals.createdByUserId} = ${userId}
+      AND ${signals.status} = ${SIGNAL_STATUS.ACCEPTED}
+    UNION
+    SELECT handed.signal_id, true FROM mark handed
+    WHERE handed.user_id = ${userId} AND handed.passed_on_at IS NOT NULL
+      AND handed.signal_id IS NOT NULL
+    UNION
+    SELECT ${signalEvents.signalId}, false FROM ${signalEvents}
+    WHERE ${signalEvents.actorUserId} = ${userId}
+      AND ${signalEvents.organizationId} = ${organizationId}
+      AND ${signalEvents.type} = ${SIGNAL_EVENT_TYPE.ACCEPTED}
+  ),
+  accepted_link AS MATERIALIZED (
+    SELECT link.asked, link.kind,
+      CASE WHEN pg_input_is_valid(link.entity_id, 'uuid') THEN link.entity_id::uuid END AS task_id
+    FROM (
+      SELECT r.asked, ${signals.kind} AS kind,
+        ${signals.acceptedResult}->'result'->>'entityId' AS entity_id
+      FROM reader_signal r
+      INNER JOIN ${signals} ON ${signals.id} = r.id
+      WHERE ${signals.organizationId} = ${organizationId}
+        AND ${signals.status} = ${SIGNAL_STATUS.ACCEPTED}
+    ) link
+    WHERE link.entity_id IS NOT NULL
+  )`;
+
+/**
+ * The tasks the reader waits for: passed on by them, or made from a request
+ * they wrote or passed on. An answer names its task in stored text.
+ */
+const tasksWithOthers = ({ userId }: InboxReader): SQL => sql`
+  SELECT handed.entity_id AS id FROM mark handed
+  WHERE handed.user_id = ${userId} AND handed.passed_on_at IS NOT NULL
+    AND handed.entity_id IS NOT NULL
+  UNION
+  SELECT task_id FROM accepted_link WHERE asked`;
+
+/**
+ * Read open tasks once for both sides of a handoff. Test dates on the row
+ * itself so joining a task never has to rebuild a union of candidate IDs.
+ * With others can include tasks outside the waiting window.
+ */
+const openTasks = (reader: InboxReader): SQL => {
+  const { userId } = reader;
   const finishable = taskFinishableIn(sql`matter.status`);
   return sql`
     SELECT
       ${entities.id} AS id,
       ${entities.workspaceId} AS workspace_id,
       ${entities.displayName} AS title,
+      ${isDeadline} AS is_deadline,
       ${taskDay} AS day,
       ${entities.createdAt} AS created_at,
+      coalesce(${entities.updatedAt}, ${entities.createdAt}) AS updated_at,
       matter.lead_user_id,
-      ${readerOnTask} AS named,
+      ${workObligations.ownerUserId} AS owner_id,
+      -- The task decides what is open, even when its obligation is closed.
+      (${entities.dueDate} <= ${horizon(reader)}
+        OR ${workObligations.hardDeadlineDate} <= ${horizon(reader)}
+        OR (${workObligations.ownerUserId} = ${userId}
+          AND ${workObligations.status} = ${WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT})
+      ) AS due_or_unacknowledged,
+      (${entities.dueDate} IS NULL AND ${workObligations.hardDeadlineDate} IS NULL
+        AND ${entities.id} IN (
+          SELECT task_id FROM accepted_link WHERE NOT asked AND kind = ${SIGNAL_KIND.REQUEST_SUBMITTED}
+        )) AS accepted_undated,
+      ${entities.id} IN (${tasksWithOthers(reader)}) AS asked,
+      ${entities.id} IN (
+        -- A warning has no row of its own, so it always brings its task.
+        SELECT CASE WHEN pg_input_is_valid(warning.entity_id, 'uuid')
+          THEN warning.entity_id::uuid END
+        FROM (
+          SELECT reported_task AS entity_id FROM open_signal WHERE reports_task
+        ) warning
+        UNION ALL
+        SELECT handed.entity_id FROM mark handed
+        WHERE handed.passed_on_to = ${userId} AND handed.entity_id IS NOT NULL
+      ) AS warned_or_handed_over,
       matter.place,
-      ${passedOnBy(reader, sql`handed.entity_id = ${entities.id}`)} AS passed_on_by,
       ${finishable} AS finishable,
       ${putOff({ reader, until: sql`mine.later_until`, day: taskDay })} AS put_off,
       mine.seen_at IS NOT NULL AND NOT ${finishable} AS seen
-    FROM (
-      SELECT ${entities.id} AS id FROM ${entities}
-      WHERE ${entities.dueDate} <= ${horizon(reader)}
-      UNION
-      -- Whatever the state of the obligation: the task decides what is open.
-      SELECT ${workObligations.entityId} FROM ${workObligations}
-      WHERE ${workObligations.hardDeadlineDate} <= ${horizon(reader)}
-      UNION
-      SELECT ${workObligations.entityId} FROM ${workObligations}
-      WHERE ${workObligations.ownerUserId} = ${userId}
-        AND ${workObligations.status} = ${WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT}
-      UNION
-      -- A warning has no row of its own, so it always brings its task.
-      SELECT CASE WHEN pg_input_is_valid(warning.entity_id, 'uuid')
-        THEN warning.entity_id::uuid END
-      FROM (
-        SELECT ${signals.evidence}->>'obligationEntityId' AS entity_id FROM ${signals}
-        WHERE ${signals.organizationId} = ${organizationId}
-          AND ${inArray(signals.status, OPEN_SIGNAL_STATUSES)}
-          AND ${inArray(signals.kind, REPORTS_ON_A_TASK)}
-      ) warning
-      UNION
-      SELECT handed.entity_id FROM mark handed
-      WHERE handed.passed_on_to = ${userId} AND handed.entity_id IS NOT NULL
-    ) near
-    INNER JOIN ${entities} ON ${entities.id} = near.id
+    FROM ${entities}
     INNER JOIN matter ON matter.id = ${entities.workspaceId}
     LEFT JOIN ${workObligations} ON ${workObligations.entityId} = ${entities.id}
     LEFT JOIN own_mark mine ON mine.entity_id = ${entities.id}
@@ -270,8 +333,8 @@ const signalDay = sql`CASE ${signals.kind}
   WHEN ${SIGNAL_KIND.HEARING_CHANGED} THEN nullif(left(${signals.evidence}->>'currentAt', 10), '')
 END`;
 
-/** Open signals the reader can see, before asking whose they are. */
-const waitingSignals = (reader: InboxReader): SQL => {
+/** Read open signals once. Warnings contribute only their task ID. */
+const openSignals = (reader: InboxReader): SQL => {
   const { organizationId, userId, memberRole, now } = reader;
   const snoozed = sql`(coalesce(${signals.snoozedUntil} > ${now.toISOString()}::timestamptz, false)
     AND (${signalDay} IS NULL OR ${signalDay} > ${reader.asOf}))`;
@@ -280,9 +343,13 @@ const waitingSignals = (reader: InboxReader): SQL => {
       ${signals.id} AS id,
       ${signals.workspaceId} AS workspace_id,
       ${signals.title} AS title,
+      ${signals.updatedAt} AS updated_at,
       ${signals.kind} AS kind,
       ${signalDay} AS day,
+      CASE WHEN ${snoozed} THEN ${signals.snoozedUntil} END AS snoozed_until,
       ${signals.createdAt} AS created_at,
+      ${inArray(signals.kind, REPORTS_ON_A_TASK)} AS reports_task,
+      ${signals.evidence}->>'obligationEntityId' AS reported_task,
       ${signals.assigneeUserId} AS assignee_user_id,
       ${signals.createdByUserId} AS created_by_user_id,
       matter.lead_user_id,
@@ -290,7 +357,6 @@ const waitingSignals = (reader: InboxReader): SQL => {
         OR ${signals.kind} = ${SIGNAL_KIND.LAW_CHANGE} AS named,
       CASE WHEN ${signals.workspaceId} IS NULL THEN 'responsible'
         ELSE matter.place END AS place,
-      ${passedOnBy(reader, sql`handed.signal_id = ${signals.id}`)} AS passed_on_by,
       mine.passed_on_at IS NOT NULL AS passed_on,
       ${putOff({ reader, until: sql`mine.later_until`, day: signalDay })}
         OR ${snoozed} AS put_off,
@@ -301,10 +367,16 @@ const waitingSignals = (reader: InboxReader): SQL => {
     LEFT JOIN own_mark mine ON mine.signal_id = ${signals.id}
     WHERE ${and(
       eq(signals.organizationId, organizationId),
-      signalVisibilityCondition(memberRole),
       inArray(signals.status, OPEN_SIGNAL_STATUSES),
-      notInArray(signals.kind, REPORTS_ON_A_TASK),
-      or(isNull(signals.workspaceId), sql`matter.id IS NOT NULL`),
+      or(
+        inArray(signals.kind, REPORTS_ON_A_TASK),
+        and(
+          signalVisibilityCondition(memberRole, {
+            visibleWorkspaceId: sql`matter.id`,
+          }),
+          or(isNull(signals.workspaceId), sql`matter.id IS NOT NULL`),
+        ),
+      ),
     )}`;
 };
 
@@ -317,17 +389,16 @@ const responsible = (row: SQL): SQL =>
   )))`;
 
 /**
- * The tasks and signals of `waitingTasks` and `waitingSignals`, each with
+ * The tasks and signals of `openTasks` and `openSignals`, each with
  * whether it is the reader's. The people named on them are asked once each
  * what they can open, by the database's own access rule.
  */
 const audienceCtes = (reader: InboxReader): SQL => {
   const { organizationId } = reader;
   // sql-perf-allow: bounded by the rows of waiting_task, already in memory
-  const taskIsReaders = sql`t.named OR (NOT EXISTS (
-    SELECT 1 FROM task_person p
+  const taskIsReaders = sql`t.named OR (t.id NOT IN (
+    SELECT p.id FROM task_person p
     INNER JOIN reach r USING (user_id, workspace_id)
-    WHERE p.id = t.id
   ) AND ${responsible(sql`t`)})`;
   // sql-perf-allow: bounded by the rows of waiting_signal, already in memory
   const signalIsReaders = sql`s.named OR (NOT CASE
@@ -340,19 +411,32 @@ const audienceCtes = (reader: InboxReader): SQL => {
       SELECT 1 FROM reach r
       WHERE r.user_id = s.assignee_user_id AND r.workspace_id = s.workspace_id
     ) END AND ${responsible(sql`s`)})`;
-  return sql`${readerCtes(reader)},
-    waiting_task AS MATERIALIZED (${waitingTasks(reader)}),
-    waiting_signal AS MATERIALIZED (${waitingSignals(reader)}),
+  return sql`${readerCtes(reader)}, ${acceptedLinks(reader)},
+    open_signal AS MATERIALIZED (${openSignals(reader)}),
+    open_task AS MATERIALIZED (
+      SELECT t.*, people.ids AS assignees,
+        (${reader.userId} = ANY(people.ids) OR t.owner_id IS NOT DISTINCT FROM ${reader.userId}) AS named
+      FROM (
+        SELECT candidate.*, (due_or_unacknowledged OR accepted_undated OR warned_or_handed_over) AS waiting
+        FROM (${openTasks(reader)}) candidate
+      ) t
+      CROSS JOIN LATERAL (
+        SELECT coalesce(array_agg(${taskAssignees.userId}), ARRAY[]::text[]) AS ids
+        FROM ${taskAssignees} WHERE ${taskAssignees.entityId} = t.id
+      ) people
+      WHERE t.waiting OR t.asked
+    ),
+    waiting_task AS MATERIALIZED (
+      SELECT * FROM open_task WHERE waiting
+    ),
+    waiting_signal AS MATERIALIZED (SELECT * FROM open_signal WHERE NOT reports_task),
     task_person AS MATERIALIZED (
-      SELECT t.id, t.workspace_id, ${taskAssignees.userId} AS user_id
-      FROM waiting_task t
-      INNER JOIN ${taskAssignees} ON ${taskAssignees.entityId} = t.id
-      WHERE NOT t.named
+      SELECT t.id, t.workspace_id, unnest(t.assignees) AS user_id
+      FROM waiting_task t WHERE NOT t.named
       UNION
-      SELECT t.id, t.workspace_id, ${workObligations.ownerUserId}
+      SELECT t.id, t.workspace_id, t.owner_id
       FROM waiting_task t
-      INNER JOIN ${workObligations} ON ${workObligations.entityId} = t.id
-      WHERE NOT t.named AND ${workObligations.ownerUserId} IS NOT NULL
+      WHERE NOT t.named AND t.owner_id IS NOT NULL
     ),
     reach AS MATERIALIZED (
       SELECT person.user_id, matter.workspace_id
@@ -384,8 +468,9 @@ const reasonOf = (row: SQL): SQL => sql`CASE
   ELSE ${INBOX_REASON.YOURS}
 END`;
 
-/** A date outside the coming days asks for a decision now, like none at all. */
+/** A dated warning outside the coming week asks for a decision now. */
 const taskGroup = (reader: InboxReader): SQL => sql`CASE
+  WHEN t.day IS NULL THEN ${INBOX_GROUP.NO_DATE}
   WHEN t.day < ${reader.asOf} THEN ${INBOX_GROUP.OVERDUE}
   WHEN t.day > ${reader.asOf} AND t.day <= ${horizon(reader)}::text THEN ${INBOX_GROUP.NEXT_DAYS}
   ELSE ${INBOX_GROUP.TODAY}
@@ -401,53 +486,37 @@ END`;
 const GROUP_RANK = sql`CASE item.day_group
   WHEN ${INBOX_GROUP.OVERDUE} THEN '0'
   WHEN ${INBOX_GROUP.TODAY} THEN '1'
-  ELSE '2'
+  WHEN ${INBOX_GROUP.NEXT_DAYS} THEN '2'
+  ELSE '3'
 END`;
 
 const instantKey = (instant: SQLWrapper): SQL =>
   sql`to_char(${instant} AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS')`;
+
+/** Defer display-only attribution so a count can discard it. */
+const attributedRows = (reader: InboxReader, source: SQL, key: SQL) => sql`
+  SELECT a.*, (
+    SELECT handed.user_id FROM mark handed
+    WHERE handed.passed_on_to = ${reader.userId} AND ${key} = a.id
+    ORDER BY handed.passed_on_at DESC LIMIT 1
+  ) AS passed_on_by
+  FROM ${source} a WHERE a.readers AND NOT a.seen`;
 
 /** Everything that waits for the reader, put off or not. */
 const waitingRows = (reader: InboxReader): SQL => sql`
   SELECT item.*, (${GROUP_RANK} || coalesce(item.day, '9999-12-31') || ${instantKey(sql`item.created_at`)}) COLLATE "C" AS sort_key
   FROM (
     SELECT ${INBOX_ITEM_TYPE.TASK} AS type, t.id, t.workspace_id, t.title,
-      NULL::text AS signal_kind, t.day, ${taskGroup(reader)} AS day_group,
+      t.is_deadline, NULL::text AS signal_kind, t.day, ${taskGroup(reader)} AS day_group,
       ${reasonOf(sql`t`)} AS reason, t.passed_on_by, t.finishable,
-      NULL::text AS outcome, t.created_at, t.put_off
-    FROM audience_task t WHERE t.readers AND NOT t.seen
+      NULL::text AS outcome, t.created_at, t.put_off, NULL::timestamptz AS snoozed_until, t.updated_at
+    FROM (${attributedRows(reader, sql`audience_task`, sql`handed.entity_id`)}) t
     UNION ALL
-    SELECT ${INBOX_ITEM_TYPE.SIGNAL}, s.id, s.workspace_id, s.title,
+    SELECT ${INBOX_ITEM_TYPE.SIGNAL}, s.id, s.workspace_id, s.title, false,
       s.kind, s.day, ${signalGroup(reader)}, ${reasonOf(sql`s`)},
-      s.passed_on_by, true, NULL::text, s.created_at, s.put_off
-    FROM audience_signal s WHERE s.readers AND NOT s.seen
+      s.passed_on_by, true, NULL::text, s.created_at, s.put_off, s.snoozed_until, s.updated_at
+    FROM (${attributedRows(reader, sql`audience_signal`, sql`handed.signal_id`)}) s
   ) item`;
-
-/**
- * The tasks the reader waits for: passed on by them, or made from a request
- * they wrote or passed on. An answer names its task in stored text.
- */
-const tasksWithOthers = ({ organizationId, userId }: InboxReader): SQL => sql`
-  SELECT handed.entity_id AS id FROM mark handed
-  WHERE handed.user_id = ${userId} AND handed.passed_on_at IS NOT NULL
-    AND handed.entity_id IS NOT NULL
-  UNION
-  SELECT CASE WHEN pg_input_is_valid(answered.entity_id, 'uuid')
-    THEN answered.entity_id::uuid END
-  FROM (
-    SELECT ${signals.acceptedResult}->'result'->>'entityId' AS entity_id
-    FROM (
-      SELECT ${signals.id} AS id FROM ${signals}
-      WHERE ${signals.createdByUserId} = ${userId}
-      UNION
-      SELECT handed.signal_id FROM mark handed
-      WHERE handed.user_id = ${userId} AND handed.passed_on_at IS NOT NULL
-        AND handed.signal_id IS NOT NULL
-    ) asked
-    INNER JOIN ${signals} ON ${signals.id} = asked.id
-    WHERE ${signals.organizationId} = ${organizationId}
-      AND ${signals.status} = ${SIGNAL_STATUS.ACCEPTED}
-  ) answered`;
 
 /** What the reader passed on or asked for, until it is finished. */
 const rowsWithOthers = (reader: InboxReader): SQL => {
@@ -455,23 +524,16 @@ const rowsWithOthers = (reader: InboxReader): SQL => {
   return sql`
     SELECT item.*, (coalesce(item.day, '9999-12-31') || ${instantKey(sql`item.created_at`)}) COLLATE "C" AS sort_key
     FROM (
-      SELECT ${INBOX_ITEM_TYPE.TASK} AS type, ${entities.id} AS id,
-        ${entities.workspaceId} AS workspace_id, ${entities.displayName} AS title,
-        NULL::text AS signal_kind, ${taskDay} AS day, NULL::text AS day_group,
+      SELECT ${INBOX_ITEM_TYPE.TASK} AS type, t.id, t.workspace_id, t.title,
+        t.is_deadline, NULL::text AS signal_kind, t.day, NULL::text AS day_group,
         NULL::text AS reason, NULL::text AS passed_on_by,
-        ${taskFinishableIn(sql`matter.status`)} AS finishable, NULL::text AS outcome,
-        ${entities.createdAt} AS created_at
-      FROM (${tasksWithOthers(reader)}) asked_task
-      INNER JOIN ${entities} ON ${entities.id} = asked_task.id
-      INNER JOIN matter ON matter.id = ${entities.workspaceId}
-      LEFT JOIN ${workObligations} ON ${workObligations.entityId} = ${entities.id}
-      WHERE ${workTask(entities)}
-        AND ${taskOpen}
-        AND NOT ${readerOnTask}
-        AND NOT EXISTS (SELECT 1 FROM audience_task t WHERE t.id = ${entities.id} AND t.readers)
+        t.finishable, NULL::text AS outcome, t.created_at, t.updated_at
+      FROM open_task t
+      WHERE NOT t.named AND t.asked
+        AND t.id NOT IN (SELECT a.id FROM audience_task a WHERE a.readers)
       UNION ALL
-      SELECT ${INBOX_ITEM_TYPE.SIGNAL}, s.id, s.workspace_id, s.title, s.kind,
-        s.day, NULL::text, NULL::text, NULL::text, true, NULL::text, s.created_at
+      SELECT ${INBOX_ITEM_TYPE.SIGNAL}, s.id, s.workspace_id, s.title, false, s.kind,
+        s.day, NULL::text, NULL::text, NULL::text, true, NULL::text, s.created_at, s.updated_at
       FROM audience_signal s
       WHERE NOT s.readers AND (s.passed_on OR s.created_by_user_id = ${userId})
     ) item`;
@@ -485,13 +547,36 @@ const finishedItems = (reader: InboxReader): SQL => {
   const taskSeen = sql`(${taskOpen} AND NOT ${taskFinishable} AND own_mark.seen_at IS NOT NULL)`;
   const signalSeen = sql`(${inArray(signals.status, OPEN_SIGNAL_STATUSES)}
     AND ${signals.kind} = ${SIGNAL_KIND.HEARING_CHANGED} AND own_mark.seen_at IS NOT NULL)`;
+  // The user/time index finds unassigned work I closed. For each candidate
+  // check the latest status change by resource, including changes by others.
+  const changes = auditReadChangesSql({
+    principal: { organizationId, userId },
+    featureAccessSnapshot: undefined,
+  });
+  const nextStatus = sql`(${changes})->'status'->>'new'`;
+  const changedStatus = sql`${auditLogs.organizationId} = ${organizationId}
+    AND ${inArray(auditLogs.resourceType, [AUDIT_RESOURCE_TYPE.ENTITY, AUDIT_RESOURCE_TYPE.WORK_OBLIGATION])}
+    AND ${inArray(auditLogs.action, [AUDIT_ACTION.UPDATE, AUDIT_ACTION.CANCEL])}
+    AND (${nextStatus} IS NOT NULL
+      -- A later obligation update with hidden details makes an earlier
+      -- completion uncertain. Keep its place without inferring a status.
+      OR (${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.WORK_OBLIGATION}
+        AND (${changes}) IS NULL))`;
   // `theirs` is false for an item they only marked, for example put off.
   return sql`
-    WITH ${readerTaskCte(reader)}, ${markCte(reader)},
+    WITH ${readerTaskCte(reader)}, ${markCte(reader)}, ${acceptedLinks(reader)},
     touched_task AS MATERIALIZED (
       SELECT touched.id, bool_or(touched.theirs) AS theirs
       FROM (
         SELECT reader_task.id, true AS theirs FROM reader_task
+        UNION ALL
+        SELECT CASE WHEN pg_input_is_valid(${auditLogs.resourceId}, 'uuid')
+          THEN ${auditLogs.resourceId}::uuid END, false
+        FROM ${auditLogs}
+        CROSS JOIN (SELECT ${now.toISOString()}::timestamptz - make_interval(days => ${INBOX_DONE_DAYS}::int) AS since) window_start
+        WHERE ${changedStatus} AND ${auditLogs.userId} = ${userId}
+          AND ${auditLogs.createdAt} >= window_start.since
+          AND ${nextStatus} IN (${TASK_STATUS.DONE}, ${TASK_STATUS.CANCELLED}, ${WORK_OBLIGATION_STATUS.COMPLETED})
         UNION ALL
         SELECT waited.id, true FROM (${tasksWithOthers(reader)}) waited
         UNION ALL
@@ -522,13 +607,31 @@ const finishedItems = (reader: InboxReader): SQL => {
     FROM (
       SELECT ${INBOX_ITEM_TYPE.TASK} AS type, ${entities.id} AS id,
         ${entities.workspaceId} AS workspace_id, ${entities.displayName} AS title,
-        NULL::text AS signal_kind, ${taskDay} AS day, NULL::text AS day_group,
+        ${isDeadline} AS is_deadline, NULL::text AS signal_kind, ${taskDay} AS day, NULL::text AS day_group,
         NULL::text AS reason, NULL::text AS passed_on_by,
         ${taskFinishable} AS finishable,
-        CASE WHEN ${taskSeen} THEN ${INBOX_OUTCOME.SEEN} ELSE ${INBOX_OUTCOME.DONE} END AS outcome,
-        CASE WHEN ${taskSeen} THEN own_mark.seen_at ELSE ${entities.updatedAt} END AS finished_at
+        CASE WHEN ${taskSeen} THEN ${INBOX_OUTCOME.SEEN}
+          ELSE ${INBOX_OUTCOME.DONE} END AS outcome,
+        coalesce(${entities.updatedAt}, ${entities.createdAt}) AS updated_at,
+        CASE WHEN ${taskSeen} THEN own_mark.seen_at ELSE coalesce(last_change.at, ${entities.updatedAt}) END AS finished_at,
+        CASE WHEN ${entities.status} = ${TASK_STATUS.DONE}
+          AND last_change.previous IN (${TASK_STATUS.OPEN}, ${TASK_STATUS.IN_PROGRESS}, ${TASK_STATUS.IN_REVIEW})
+          THEN last_change.previous END AS restore_status,
+        ${entities.status} IS NOT DISTINCT FROM ${TASK_STATUS.CANCELLED} AS cancelled
       FROM touched_task
       INNER JOIN ${entities} ON ${entities.id} = touched_task.id
+      LEFT JOIN LATERAL (
+        SELECT ${auditLogs.userId} AS actor, ${auditLogs.createdAt} AS at,
+          CASE WHEN ${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
+            THEN (${changes})->'status'->>'old' END AS previous,
+          CASE WHEN ${nextStatus} = ${WORK_OBLIGATION_STATUS.COMPLETED} THEN ${TASK_STATUS.DONE}
+            ELSE ${nextStatus} END AS next_status
+        FROM ${auditLogs}
+        WHERE ${changedStatus} AND ${auditLogs.resourceId} = ${entities.id}::text
+        -- A task update writes both records in the same transaction. Only
+        -- the entity record has the task's previous status.
+        ORDER BY ${auditLogs.createdAt} DESC, (${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}) DESC, ${auditLogs.id} DESC LIMIT 1
+      ) last_change ON last_change.next_status = ${entities.status}
       INNER JOIN ${workspaces} ON ${workspaces.id} = ${entities.workspaceId}
       LEFT JOIN ${workObligations} ON ${workObligations.entityId} = ${entities.id}
       LEFT JOIN own_mark ON own_mark.entity_id = ${entities.id}
@@ -537,14 +640,14 @@ const finishedItems = (reader: InboxReader): SQL => {
         AND ${workTask(entities)}
         AND (${taskSeen} OR (
           ${inArray(entities.status, [...TASK_CLOSED_STATUSES])}
-          AND touched_task.theirs
+          AND (touched_task.theirs OR last_change.actor = ${userId})
         ))
       UNION ALL
       SELECT ${INBOX_ITEM_TYPE.SIGNAL}, ${signals.id}, ${signals.workspaceId},
-        ${signals.title}, ${signals.kind}, ${signalDay}, NULL::text, NULL::text,
+        ${signals.title}, false, ${signals.kind}, ${signalDay}, NULL::text, NULL::text,
         NULL::text, true,
-        CASE WHEN ${signalSeen} THEN ${INBOX_OUTCOME.SEEN} ELSE ${signals.status} END,
-        CASE WHEN ${signalSeen} THEN own_mark.seen_at ELSE ${signals.resolvedAt} END
+        CASE WHEN ${signalSeen} THEN ${INBOX_OUTCOME.SEEN} ELSE ${signals.status} END, ${signals.updatedAt},
+        CASE WHEN ${signalSeen} THEN own_mark.seen_at ELSE ${signals.resolvedAt} END, NULL::text, false
       FROM touched_signal
       INNER JOIN ${signals} ON ${signals.id} = touched_signal.id
       LEFT JOIN own_mark ON own_mark.signal_id = ${signals.id}

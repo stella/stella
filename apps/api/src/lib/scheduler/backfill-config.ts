@@ -37,6 +37,7 @@ export const SCHEDULER_BACKFILL_IDS = {
   projectionRevisions: "corpusIndex.sweepSupersededRevisions.minutely",
   changeLogPrune: "corpusIndex.pruneChangeLog.minutely",
   intentRetention: "corpusIndex.pruneCancelledIntents.minutely",
+  heldUploads: "uploads.backfillHeldUploads.v1",
 } as const;
 
 /**

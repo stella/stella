@@ -64,7 +64,6 @@ import PdfViewer, { PDFSuspenseFallback } from "@/components/pdf/pdf-viewer";
 import { PdfLoadingShell } from "@/components/pdf/pdf-viewer.pending";
 import { DefaultErrorComponent } from "@/components/route-components";
 import { RouteDocumentTitle } from "@/components/route-document-title";
-import { TranslateDocumentDialog } from "@/components/translate-document-dialog";
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -87,6 +86,7 @@ import {
   entityVersionsOptions,
   fieldFileOptions,
 } from "@/lib/workspaces/queries/entity-versions";
+import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
@@ -996,8 +996,7 @@ function RouteComponentInner({
               <PDFProvider
                 key={fieldId}
                 fieldId={fieldId}
-                // The full-screen page sets its own scale; it does not fit a
-                // measured box.
+                // Keep the normal reading width whenever the page fits.
                 fitToWidth={null}
                 initialScaleOffset={scaleOffset}
                 startPage={pageNumber}

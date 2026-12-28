@@ -25,15 +25,9 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import type { ReviewVerdict } from "@/components/ai-suggestions/document-review-queries";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import Tooltip from "@/components/tooltip";
-import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
 import { AiCell } from "@/components/workspaces/ai-cell";
 import { propertyAiCellState } from "@/components/workspaces/ai-cell-state.logic";
-import {
-  CellMetadataFlags,
-  useCellMetadataFlags,
-} from "@/components/workspaces/cell-metadata-flags";
 import { EditableField } from "@/components/workspaces/editable-field";
-import { useRetryCell } from "@/components/workspaces/hooks/use-retry-cell";
 import {
   type ColorVariants,
   emptyColor,
@@ -41,6 +35,7 @@ import {
 } from "@/components/workspaces/property-utils";
 import { offersCellReview } from "@/components/workspaces/row-actions.logic";
 import type { TranslationKey } from "@/i18n/types";
+import { answerSourceIn } from "@/lib/citations";
 import { detached } from "@/lib/detached";
 import type {
   WorkspaceEntity,
@@ -52,15 +47,25 @@ import {
   selectJustificationByFieldId,
   useWorkspaceStore,
 } from "@/lib/workspaces/store";
+import { ActiveEditBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/active-edit-badge";
 import { AICellSourceCard } from "@/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card";
+import {
+  CellMetadataFlags,
+  useCellMetadataFlags,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags";
 import { CellOverrideCard } from "@/routes/_protected.workspaces/$workspaceId/-components/cell-override-card";
+import { useRetryCell } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-retry-cell";
 import {
   type AIExtractionTarget,
   isAIExtractionProperty,
   resolveAiCellTargets,
   type SourceFileTarget,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/table-column.logic";
-import { TableCellEngagement } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-cell-engagement";
+import { AnswerSource } from "@/routes/_protected.workspaces/$workspaceId/-components/table/answer-source";
+import {
+  TableCellEngagement,
+  TableCellOpen,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-cell-engagement";
 
 const PropertyCellContent = ({
   entity,
@@ -249,30 +254,50 @@ const PropertyCellContent = ({
         </WithOpenEntityButton>
       );
 
+      // Figures line up whether or not their row names a page.
+      const numeric =
+        property.content.type === "int" || property.content.type === "money";
       if (!justification) {
-        return withOverride(cell);
+        return (
+          <>
+            {withOverride(cell)}
+            <AnswerSource engaged={engaged} numeric={numeric} source={null} />
+          </>
+        );
       }
+      const openSource = () =>
+        useInspectorTabsStore.getState().openFile({
+          id: targets.sourceFile.fieldId,
+          entityId: entity.entityId,
+          label: targets.sourceFile.label,
+          fileName: targets.sourceFile.fileName,
+          mimeType: targets.sourceFile.mimeType,
+          pdfFileId: targets.sourceFile.pdfFileId,
+          justificationFieldId: field.id,
+          propertyId: targets.sourceFile.propertyId,
+          workspaceId: property.workspaceId,
+        });
+      const source = answerSourceIn({
+        content: justification.content,
+        fileFieldId: targets.sourceFile.fieldId,
+      });
       return (
-        <AICellSourceCard
-          cellMetadata={cellMetadata}
-          entity={entity}
-          justification={justification}
-          onOpen={() =>
-            useInspectorTabsStore.getState().openFile({
-              id: targets.sourceFile.fieldId,
-              entityId: entity.entityId,
-              label: targets.sourceFile.label,
-              fileName: targets.sourceFile.fileName,
-              mimeType: targets.sourceFile.mimeType,
-              pdfFileId: targets.sourceFile.pdfFileId,
-              justificationFieldId: field.id,
-              propertyId: targets.sourceFile.propertyId,
-              workspaceId: property.workspaceId,
-            })
-          }
-        >
-          {cell}
-        </AICellSourceCard>
+        <>
+          <AICellSourceCard
+            cellMetadata={cellMetadata}
+            entity={entity}
+            justification={justification}
+            onOpen={openSource}
+            triggerClassName="peer/source min-w-0 flex-1"
+          >
+            {cell}
+          </AICellSourceCard>
+          <AnswerSource
+            engaged={engaged}
+            numeric={numeric}
+            source={source && { onOpen: openSource, place: source }}
+          />
+        </>
       );
     }
   }
@@ -316,11 +341,60 @@ export const PropertyCell = ({
   if (content?.type === "error") {
     failure = <PropertyCellContent entity={entity} property={property} />;
   }
+  if (state.type === "done") {
+    // No wrapper: scrolling costs by the element, and most cells are answers.
+    return <PropertyCellContent entity={entity} property={property} />;
+  }
+  // The states start on the same line as the values above and below them.
+  if (state.type === "failed") {
+    return (
+      <span className="min-w-0 flex-1 px-2">
+        <CellRetry entity={entity} property={property}>
+          {({ retrying, retry }) => (
+            <AiCell
+              failure={failure}
+              state={retrying ? { type: "queued" } : state}
+              {...(retry && { onRetry: retry })}
+            />
+          )}
+        </CellRetry>
+      </span>
+    );
+  }
   return (
-    <AiCell state={state} preview={preview} failure={failure}>
-      <PropertyCellContent entity={entity} property={property} />
-    </AiCell>
+    <TruncatedText className="min-w-0 flex-1 px-2">
+      <AiCell state={state} preview={preview} failure={failure} />
+    </TruncatedText>
   );
+};
+
+type CellRetryProps = {
+  children: (cell: {
+    retrying: boolean;
+    /** Null while the cell is locked or read-only. */
+    retry: (() => void) | null;
+  }) => ReactNode;
+  entity: WorkspaceEntity;
+  property: WorkspaceProperty;
+};
+
+/** Mounted for a failed cell only, so no other cell pays for its hooks. */
+const CellRetry = ({ children, entity, property }: CellRetryProps) => {
+  const retryCell = useRetryCell(property.workspaceId);
+  const [retrying, setRetrying] = useState(false);
+  const closed =
+    entity.readOnly || entity.cellMetadata[property.id]?.locked === true;
+  const retry = () => {
+    setRetrying(true);
+    detached(
+      retryCell({
+        entityId: entity.entityId,
+        propertyId: property.id,
+      }).finally(() => setRetrying(false)),
+      "table-column-cells.retry-failed-cell",
+    );
+  };
+  return <>{children({ retrying, retry: closed ? null : retry })}</>;
 };
 
 // Verdict tiers map to their localized label so the chip reads "Compliant"
@@ -518,6 +592,7 @@ const WithOpenEntityButton = ({
   children,
 }: PropsWithChildren<WithOpenEntityButtonProps>) => {
   const t = useTranslations();
+  const isOpen = useContext(TableCellOpen);
   const workspaceId = extraction.property.workspaceId;
   const openFile = useInspectorTabsStore((s) => s.openFile);
   const isFileAlreadyOpen = useInspectorTabsStore((s) =>
@@ -584,7 +659,7 @@ const WithOpenEntityButton = ({
   };
 
   const inlineActionClass =
-    "text-foreground-ghost hover:text-foreground hidden opacity-70 group-data-[expanded-cell]/cell-content:flex hover:opacity-100";
+    "text-foreground-ghost hover:text-foreground opacity-70 hover:opacity-100";
 
   return (
     // The wrapper onClick is a click-only enhancement: when the
@@ -595,39 +670,42 @@ const WithOpenEntityButton = ({
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- see comment above
     <div className="w-full min-w-0 text-start" onClick={handleCellClick}>
       {children}
-      <div
-        className="absolute end-1.5 bottom-1.5 hidden items-center gap-1 group-data-[expanded-cell]/cell-content:flex"
-        data-row-expansion-ignore
-      >
-        <Button
-          aria-label={t("common.preview")}
-          className={inlineActionClass}
-          onClick={(event) => {
-            event.stopPropagation();
-            handleOpenPreview();
-          }}
-          size="icon-xs"
-          variant="ghost"
+      {/* Built for the open cell only: every answer would carry them unseen. */}
+      {isOpen && (
+        <div
+          className="absolute end-1.5 bottom-1.5 flex items-center gap-1"
+          data-row-expansion-ignore
         >
-          <EyeIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("common.retry")}
-          className={inlineActionClass}
-          disabled={disabledReasonKey !== undefined}
-          disabledReason={
-            disabledReasonKey === undefined ? undefined : t(disabledReasonKey)
-          }
-          onClick={(event) => {
-            event.stopPropagation();
-            handleRetry();
-          }}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <RefreshCwIcon className="size-3.5" />
-        </Button>
-      </div>
+          <Button
+            aria-label={t("common.preview")}
+            className={inlineActionClass}
+            onClick={(event) => {
+              event.stopPropagation();
+              handleOpenPreview();
+            }}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <EyeIcon className="size-3.5" />
+          </Button>
+          <Button
+            aria-label={t("common.retry")}
+            className={inlineActionClass}
+            disabled={disabledReasonKey !== undefined}
+            disabledReason={
+              disabledReasonKey === undefined ? undefined : t(disabledReasonKey)
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              handleRetry();
+            }}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <RefreshCwIcon className="size-3.5" />
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

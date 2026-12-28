@@ -500,6 +500,9 @@ const PropertyComposerBody = ({
     propertyId === undefined
       ? null
       : (properties.find((p) => p.id === propertyId) ?? null);
+  const [openedAt] = useState(
+    editingProperty?.updatedAt ?? editingProperty?.createdAt,
+  );
   const isEditMode = propertyId !== undefined;
   // If the property vanished between trigger and render (deleted from
   // another tab), close instead of crashing on a missing record. The
@@ -730,7 +733,7 @@ const PropertyComposerBody = ({
       return;
     }
 
-    if (isEditMode && editingProperty) {
+    if (isEditMode && editingProperty && openedAt) {
       const nextContent = buildContent({
         contentType,
         options,
@@ -749,6 +752,7 @@ const PropertyComposerBody = ({
         {
           workspaceId,
           propertyId: editingProperty.id,
+          expectedUpdatedAt: openedAt,
           name: trimmedName,
           content: nextContent,
           tool: nextTool,

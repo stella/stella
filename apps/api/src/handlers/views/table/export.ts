@@ -23,7 +23,7 @@ import { queryEntities } from "@/api/lib/entities/query-entities";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { extractFormattingLocale } from "@/api/lib/locale";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { fileNameWithExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { excludedEntityKindsForView } from "@/api/lib/views";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
@@ -143,7 +143,7 @@ const exportTableView = createSafeHandler(
     recordAuditEvent,
     featureAccessSnapshot,
     params: { viewId },
-    query,
+    query: { format },
   }) {
     const avtAccessStatus = avtViewAccessStatus({
       snapshot: featureAccessSnapshot,
@@ -322,13 +322,8 @@ const exportTableView = createSafeHandler(
       link,
       justificationByFieldId,
     });
-    const exportName = workspace?.name ?? view.name;
-    const { body, contentType } = await formatExportBody(
-      query.format,
-      table,
-      exportName,
-    );
-    const filename = sanitizeFilename(`${exportName}.${query.format}`);
+    const name = workspace?.name ?? view.name;
+    const { body, contentType } = await formatExportBody(format, table, name);
 
     yield* Result.await(
       safeDb(async (tx) => {
@@ -337,7 +332,7 @@ const exportTableView = createSafeHandler(
           resourceType: AUDIT_RESOURCE_TYPE.VIEW,
           resourceId: view.id,
           metadata: {
-            format: query.format,
+            format,
             rowCount: table.rows.length,
           },
         });
@@ -349,7 +344,7 @@ const exportTableView = createSafeHandler(
         body,
         contentType,
         disposition: "attachment",
-        fileName: filename,
+        fileName: fileNameWithExtension({ name, extension: `.${format}` }),
       }),
     );
   },

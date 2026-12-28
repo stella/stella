@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/handlers/case-law/ingestion/reread-list.ts",
-  "delta": 3,
-  "reason": "A reread list is planned, walked and restored one decision at a time: each plan holds one stored original in memory, the walk is a cursor over an unbounded run, and each restore commits in its own transaction so a stop leaves a clear state."
-}

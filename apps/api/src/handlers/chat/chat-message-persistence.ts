@@ -311,6 +311,7 @@ const applyChatTurnWritesOnTx = async ({
     case "not-owned":
       return Result.err(
         new ChatTurnNotOwnedError({
+          loss: "settled-elsewhere",
           message: "Another execution settled the chat turn first",
         }),
       );
@@ -523,6 +524,7 @@ const openMessageWriteOnTx = async ({
   ) {
     return Result.err(
       new ChatTurnNotOwnedError({
+        loss: "chat-gone",
         message: "The chat is gone, or no longer the sender's to write",
       }),
     );

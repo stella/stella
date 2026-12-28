@@ -256,11 +256,11 @@
           "title": "Funciona no chat e na revisão"
         },
         "2": {
-          "body": "Adicione os termos e as listas de nomes da sua organização para que os nomes que importam sejam sempre detectados.",
+          "body": "Adicione os nomes e as palavras que a stella deve sempre procurar.",
           "title": "Seus termos incluídos"
         },
         "3": {
-          "body": "Mostra o documento tarjado em contexto, para você confirmar o que sai do caso.",
+          "body": "Você pode revisar o documento anonimizado antes de enviá-lo. A precisão não é de 100%.",
           "title": "Resultado conferível"
         }
       },

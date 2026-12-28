@@ -109,6 +109,7 @@ const Correction = () => {
           id: INVOICE,
           invoiceNumber: "2026-1",
           removal: { type: "correct-only" },
+          workOnRemoval: { type: "freed" },
         }}
         onClose={() => setOpen(false)}
         open={open ? "correct" : null}

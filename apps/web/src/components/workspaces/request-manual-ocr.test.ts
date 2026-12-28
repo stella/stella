@@ -3,7 +3,10 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 
-import { manualOcrSuccessKey, requestManualOcr } from "./request-manual-ocr";
+import {
+  manualOcrSuccessKey,
+  requestManualOcr,
+} from "../../routes/_protected.workspaces/$workspaceId/-components/request-manual-ocr";
 
 const originalFetch = globalThis.fetch;
 type FetchHandler = (

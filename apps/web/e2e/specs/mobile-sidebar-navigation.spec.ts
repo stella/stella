@@ -72,7 +72,7 @@ const drawnControls = (row: Element, selector: string) =>
       return { height: Math.round(height * 10) / 10, left };
     });
 
-test("a library's toolbar and category row share one height and one edge", async ({
+test("library filters align with the toolbar and show one chosen category", async ({
   page,
   request,
 }) => {
@@ -92,38 +92,57 @@ test("a library's toolbar and category row share one height and one edge", async
     method: "put",
     path: "v1/clauses",
   });
-  const pages = [
-    { path: "/knowledge/templates", toolbar: "templates-toolbar" },
-    { path: "/knowledge/clauses", toolbar: "clause-list-toolbar" },
-  ];
-
   try {
-    for (const { path: url, toolbar } of pages) {
-      await page.goto(url, { waitUntil: "commit" });
-      const categories = page.locator("[data-slot=category-filter-bar]");
-      await expect(categories.getByRole("button").first()).toBeVisible({
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-      });
-      await waitForStableGeometry(page, categories);
+    const url = "/knowledge/templates";
+    await page.goto(url, { waitUntil: "commit" });
+    const categories = page.locator("[data-slot=category-filter-bar]");
+    await expect(categories.getByRole("button").first()).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await waitForStableGeometry(page, categories);
 
-      const above = await page
-        .locator(`[data-slot=${toolbar}]`)
-        .evaluate(drawnControls, CONTROLS);
-      const below = await categories.evaluate(drawnControls, CONTROLS);
-      expect(above.length, url).toBeGreaterThan(1);
-      expect(below.length, url).toBeGreaterThan(0);
-      expect(
-        new Set([...above, ...below].map(({ height }) => height)),
-        `${url}: one control height`,
-      ).toHaveProperty("size", 1);
-      expect(below.at(0)?.left, `${url}: one left edge`).toBe(
-        above.at(0)?.left,
-      );
-      await expect(
-        categories.getByRole("button", { pressed: true }),
-        `${url}: one chosen category`,
-      ).toHaveCount(1);
-    }
+    const above = await page
+      .locator("[data-slot=templates-toolbar]")
+      .evaluate(drawnControls, CONTROLS);
+    const below = await categories.evaluate(drawnControls, CONTROLS);
+    expect(above.length, url).toBeGreaterThan(1);
+    expect(below.length, url).toBeGreaterThan(0);
+    expect(
+      new Set([...above, ...below].map(({ height }) => height)),
+      `${url}: one control height`,
+    ).toHaveProperty("size", 1);
+    expect(below.at(0)?.left, `${url}: one left edge`).toBe(above.at(0)?.left);
+    await expect(
+      categories.getByRole("button", { pressed: true }),
+      `${url}: one chosen category`,
+    ).toHaveCount(1);
+
+    await page.goto("/knowledge/clauses", { waitUntil: "commit" });
+    const toolbar = page.locator("[data-slot=clause-list-toolbar]");
+    const filter = toolbar
+      .locator("[data-slot=clause-list-filter]")
+      .getByRole("button");
+    await expect(filter).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await waitForStableGeometry(page, toolbar);
+    const controls = await toolbar.evaluate(drawnControls, CONTROLS);
+    expect(controls.length).toBeGreaterThan(1);
+    expect(new Set(controls.map(({ height }) => height))).toHaveProperty(
+      "size",
+      1,
+    );
+    await filter.click();
+    const menu = page.locator("[data-slot=category-sidebar]");
+    await expect(menu.getByRole("button", { pressed: true })).toHaveCount(1);
+    await expect(menu.getByRole("button", { pressed: true })).toHaveText(
+      "All categories",
+    );
+    await menu
+      .getByRole("button", { name: "Uncategorized", exact: true })
+      .click();
+    await expect(menu).toBeHidden();
+    await expect(filter).toHaveAccessibleName("Uncategorized");
   } finally {
     await apiDelete(request, `/templates/${template.id}`);
     await apiDelete(request, `/clauses/${clause.id}`);

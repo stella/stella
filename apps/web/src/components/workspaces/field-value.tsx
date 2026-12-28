@@ -311,7 +311,9 @@ const TextFieldValue = ({
   return (
     <TruncatedText
       className={cn(variant !== "table" && "text-sm")}
-      lines={2}
+      // A table row holds one line: a second clamped line has no room there,
+      // and the first would be cut in the middle of a word without an ellipsis.
+      lines={variant === "table" ? 1 : 2}
       render={<BidiText as="span" />}
     >
       {value}
@@ -414,7 +416,7 @@ const SelectFieldValue = ({
     <span
       className={cn(
         variant === "table"
-          ? "flex max-w-full items-center gap-x-1 rounded-sm px-1 py-0.25 font-medium"
+          ? "flex w-fit max-w-full items-center gap-x-1 rounded-sm px-1.5 py-0.25"
           : "flex w-max max-w-full items-center gap-x-1 rounded-sm px-1 py-0.25 text-sm font-medium",
       )}
       style={{

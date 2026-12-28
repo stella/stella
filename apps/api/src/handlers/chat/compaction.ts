@@ -19,7 +19,10 @@ import {
   localRunFilePath,
 } from "@/api/handlers/chat/local-run-prompt";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
-import { prepareTextForThirdParty } from "@/api/handlers/chat/third-party-boundary";
+import {
+  deanonymizeFromBoundary,
+  prepareTextForThirdParty,
+} from "@/api/handlers/chat/third-party-boundary";
 import { supersededToolResultParts } from "@/api/handlers/chat/tool-result-retention";
 import type {
   ChatAttachmentPart,
@@ -707,7 +710,7 @@ export const compactModelMessages = async ({
 type CompactChatMessagesForModelOptions = PlanChatCompactionOptions & {
   summaryDeadlineMs?: number | undefined;
   abortSignal: AbortSignal;
-  aiAnalytics?: TanStackCompactionAIAnalytics | undefined;
+  aiAnalytics: TanStackCompactionAIAnalytics;
   boundary: ChatThirdPartyBoundary;
   modelId?: string | undefined;
   onSummaryError?: ((error: HandlerError<422 | 500>) => void) | undefined;
@@ -725,7 +728,7 @@ type CompactChatMessagesForModelOptions = PlanChatCompactionOptions & {
 type CompactModelMessagesForModelOptions = {
   summaryDeadlineMs?: number | undefined;
   abortSignal: AbortSignal;
-  aiAnalytics?: TanStackCompactionAIAnalytics | undefined;
+  aiAnalytics: TanStackCompactionAIAnalytics;
   modelId?: string | undefined;
   messages: ModelMessage[];
   onSummaryError?: ((error: HandlerError<500>) => void) | undefined;
@@ -806,7 +809,7 @@ export const compactChatMessagesForModel = async ({
             tenantWorkspaceIds,
           }),
         catch: (error) => {
-          aiAnalytics?.captureError(error);
+          aiAnalytics.captureError(error);
           return error;
         },
       });
@@ -814,7 +817,11 @@ export const compactChatMessagesForModel = async ({
         throw result.error;
       }
 
-      return result.value;
+      // The summary joins messages that hold the thread's own text, and is
+      // prepared with them when they are sent. It is prose like an answer, so
+      // only a bracketed placeholder is one; one the thread never sent stays
+      // text.
+      return deanonymizeFromBoundary({ boundary, text: result.value });
     },
   });
 
@@ -882,7 +889,7 @@ export const compactModelMessagesForModel = async ({
             tenantWorkspaceIds,
           }),
         catch: (error) => {
-          aiAnalytics?.captureError(error);
+          aiAnalytics.captureError(error);
           return error;
         },
       });

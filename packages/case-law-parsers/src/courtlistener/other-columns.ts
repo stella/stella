@@ -1,17 +1,4 @@
-/**
- * What the other text columns of an opinion hold beyond the decision.
- *
- * Precedence picks the column an opinion shows, the most structured usable
- * one, which proves nothing about its words. Every later column is compared
- * with the decision as composed, after repeated captions and apparatus are
- * left out, and one that holds more is reported by kind and size.
- *
- * It is never shown instead. A column holds more where the first is a word
- * subsequence of it, so "did not find" holds more than "did find", and no
- * count tells which the court wrote. The stored source record keeps every
- * column, so that text is read there.
- */
-
+/** Differences against the primary column, before adding other printings. */
 import { panic } from "better-result";
 
 import type { Block } from "@stll/legal-ast/document-ast";

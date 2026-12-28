@@ -33,6 +33,7 @@ import {
   openTemplateConditions,
   type TemplateConditionDecisions,
 } from "@/api/lib/templates/template-decide-conditions";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /** The form asks between keystrokes; a slower answer is stale by then. */
 const PREVIEW_TIMEOUT_MS = 10_000;
@@ -136,7 +137,7 @@ export const previewMemberConditions = async ({
         safeDb,
         serviceTier: "standard" as const,
         userId,
-        workspaceId: null,
+        workspaceId: noMatter("organization"),
       };
       const previewSignal = AbortSignal.any([
         abortSignal,

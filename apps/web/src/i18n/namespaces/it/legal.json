@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Non offerta in chat. Richiede uno strumento che lì non è disponibile: {tools}",
     "toolDescriptions": {
-      "anonymize": "Nasconde nomi dei clienti, numeri di conto e indirizzi prima di qualsiasi invio a un provider AI, poi li ripristina per te.",
+      "anonymize": "Sostituisce nomi, numeri di conto e indirizzi prima di qualsiasi invio a un provider AI, poi li ripristina nella risposta. Controlla il testo prima di inviarlo: la precisione non è del 100%.",
       "ares": "Cerca un’impresa ceca per nome o numero (IČO) nel registro ufficiale.",
       "boe": "Trova nella gazzetta ufficiale spagnola le leggi in vigore, le edizioni quotidiane e gli annunci sulle società.",
       "brreg": "Cerca un’impresa norvegese per nome o numero (organisasjonsnummer) nel registro ufficiale.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Riassumi gli obblighi principali di questo contratto",
         "steps": {
           "anonymize": {
-            "body": "Nasconde i dati personali prima dell’invio, poi li ripristina nella risposta.",
+            "body": "Sostituisce i dati personali prima dell’invio, poi li ripristina nella risposta. Controlla prima il testo: la precisione non è del 100%.",
             "title": "Invia in forma anonima",
             "when": "Attivalo quando il testo contiene dati personali e la domanda non dipende da chi sono le parti. Lascialo disattivato quando l’identità è il punto della domanda, come in una verifica dei conflitti, perché i segnaposto eliminano proprio ciò che stai chiedendo."
           },
@@ -685,35 +685,6 @@
           }
         },
         "title": "Revisione in tabella"
-      },
-      "workflows": {
-        "description": "Concatena i passaggi in un flusso di lavoro ripetibile",
-        "steps": {
-          "create": {
-            "body": "Crea apre una bozza di flusso di lavoro non salvata. I passaggi successivi definiscono quando parte, che cosa fa e dove una persona deve decidere se proseguire.",
-            "title": "Avvia una bozza di flusso di lavoro"
-          },
-          "overview": {
-            "body": "Un flusso di lavoro collega un trigger a una sequenza di azioni, così un processo di routine si svolge ogni volta allo stesso modo. Può preparare il lavoro in automatico lasciando il giudizio a un revisore dove serve.",
-            "title": "Automatizza un processo ripetibile",
-            "when": "Automatizza il lavoro con un trigger stabile, passaggi ripetibili e un responsabile chiaro per le eccezioni. Mantieni manuale il lavoro variabile o che richiede molto giudizio finché il processo non si è assestato."
-          },
-          "reviewGate": {
-            "body": "Un punto di revisione mette in pausa l’esecuzione finché una persona non la approva o la rifiuta. Inseriscilo prima della prima azione che non dovrebbe avvenire solo sulla base di un risultato automatico.",
-            "title": "Lascia il giudizio a un revisore",
-            "when": "Usa un passaggio di verifica prima di inviare, depositare, escalare o comunque finalizzare un risultato rilevante. Salta questo passaggio solo quando il passo successivo è facilmente reversibile e non richiede alcun giudizio umano."
-          },
-          "steps": {
-            "body": "I passaggi vengono eseguiti in quest’ordine e si trasmettono il lavoro svolto. Affida a ogni passaggio una sola azione chiara, così gli errori sono comprensibili e la sequenza è facile da modificare.",
-            "title": "Costruisci la sequenza"
-          },
-          "trigger": {
-            "body": "Il trigger decide quando parte un’esecuzione: manualmente, a una data pianificata o quando vengono caricati file corrispondenti. Restringi le condizioni su pratica e file, così attività estranee non avviano mai il flusso di lavoro.",
-            "title": "Scegli cosa avvia il flusso di lavoro",
-            "when": "Usa l’avvio manuale finché il processo è nuovo, la pianificazione per le attività periodiche e il caricamento di file solo quando l’arrivo di un documento è il segnale affidabile per iniziare."
-          }
-        },
-        "title": "Automatizza un flusso di lavoro"
       }
     },
     "unavailable": "Questa guida non è disponibile al momento",
@@ -732,6 +703,8 @@
     "bookTab": "Libro",
     "bookUnreadable": "Questo file non è leggibile. Rimuovilo, oppure correggilo e aprilo di nuovo.",
     "caseLawHeading": "Giurisprudenza",
+    "chapterProgress": "Capitolo {current} di {total}",
+    "chapters": "Capitoli",
     "checkOriginalText": "Alcuni caratteri di questa sezione potrebbero essere illeggibili. Verifica l’originale prima di citarlo.",
     "chooseFiles": "Scegli file",
     "citationMissing": "Manca nei dati del libro: {details}",
@@ -811,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtra raccolte…",
     "filterPrivate": "Private",
     "filterShared": "Condivise",
-    "findAction": "Trova",
+    "findInBook": "Cerca nel libro",
     "footnotesHeading": "Note a piè di pagina",
     "frontMatterBlockUnread": "Riga {line}: i campi all’inizio del file non sono leggibili e restano quindi nel libro come testo. Correggili nel file.",
     "frontMatterCommentsOnUnread": "Riga {line}: “comments-on” non è l’indirizzo di un atto. I titoli non vengono collegati ad alcun atto finché non correggi il file.",
@@ -882,9 +855,7 @@
     "searchBooksPlaceholder": "Cerca libri, autori, norme…",
     "searchEmptyHint": "Digita per cercare in tutti i capitoli di questa edizione.",
     "searchInBookPlaceholder": "Cerca in questo libro…",
-    "searchTab": "Cerca",
     "searching": "Ricerca…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Anno di pubblicazione",
     "sourceFileLabel": "File sorgente",
     "sourceFilesHeading": "File sorgente",
@@ -937,7 +908,7 @@
       "availabilityMatter": "Una pratica",
       "availabilityMatterBadgeHelp": "Disponibile solo in una pratica.",
       "availabilityMatterHelp": "Utilizzabile solo in questa pratica. Non potrà essere modificato in seguito.",
-      "availabilityOrganization": "Intera organizzazione",
+      "availabilityOrganization": "Tutti i clienti e le pratiche",
       "availabilityTeamNeedsMatter": "Per condividere una skill con il team, scegli la pratica a cui è destinata. Non potrà essere modificato in seguito.",
       "blindTests": {
         "addPoint": "Aggiungi un punto",
@@ -1067,6 +1038,22 @@
         }
       },
       "builtInSection": "Skill integrate",
+      "citationReview": {
+        "breakdown": "{stella} da stella, {person} da {name}",
+        "by": "Verificata da {name}, {date}",
+        "count": "Verificate da stella: {stella}, da {name}: {person}. Da verificare: {open}.",
+        "done": "Tutte le citazioni di questa verifica sono state esaminate",
+        "edit": "Modifica il testo",
+        "failed": "Riapri la citazione per verificare il testo attuale.",
+        "mark": "È corretto",
+        "missing": "stella non ha una copia di questa fonte.",
+        "pending": "{count, plural, one {# citazione da verificare} many {# citazioni da verificare} other {# citazioni da verificare}}",
+        "scope": "Ultima verifica delle citazioni",
+        "source": "Nella fonte",
+        "title": "Verifica le citazioni",
+        "total": "Citazioni verificate: {count}",
+        "unmatched": "Alcune citazioni non corrispondono a una sola frase. Verificale nel testo."
+      },
       "contextEmpty": "Allega documenti di riferimento, checklist o modelli che l’assistente può consultare.",
       "create": {
         "addBook": "Aggiungi un libro",
@@ -1107,6 +1094,16 @@
         "fromTemplate": "Parti da un modello",
         "fromYourLibrary": "Dalla tua biblioteca",
         "haveFiles": "Ho già i file",
+        "interview": {
+          "check": "3. Verifica",
+          "choose": "Scegli una risposta o scrivi la tua.",
+          "colleagues": "4. Colleghi",
+          "own": "La mia risposta",
+          "ownHint": "Descrivi un altro ruolo o approccio.",
+          "sources": "2. Fonti",
+          "task": "1. Attività",
+          "write": "Prima scrivi la tua risposta."
+        },
         "keptAsTheyAre": "Restano come sono",
         "lawAsOf": "Normativa al {date}",
         "letStellaBuild": "Preferisco che la crei stella",
@@ -1160,6 +1157,81 @@
         "trigger": "Cambia file"
       },
       "howItRuns": "Come funziona",
+      "icons": {
+        "change": "Cambia icona: {name}",
+        "groups": {
+          "company": "Società e finanza",
+          "contracts": "Contratti e immobili",
+          "disputes": "Tribunali e controversie",
+          "people": "Persone e famiglia",
+          "public": "Diritto pubblico e regolamentazione",
+          "work": "Tipi di lavoro"
+        },
+        "names": {
+          "accident": "Incidente",
+          "advertising": "Pubblicità",
+          "agriculture": "Agricoltura e alimenti",
+          "arbitration": "Arbitrato",
+          "argument": "Argomento",
+          "aviation": "Aviazione",
+          "banking": "Banca",
+          "calculation": "Calcolo",
+          "cap": "Skill generica",
+          "checklist": "Lista di controllo",
+          "company": "Società",
+          "compare": "Confronto",
+          "construction": "Edilizia",
+          "consumer": "Consumatore",
+          "contract": "Contratto",
+          "court": "Tribunale",
+          "criminal": "Diritto penale",
+          "deadline": "Termine",
+          "education": "Istruzione",
+          "employment": "Lavoro",
+          "energy": "Energia",
+          "enforcement": "Esecuzione",
+          "environment": "Ambiente",
+          "evidence": "Prove",
+          "family": "Famiglia",
+          "health": "Salute",
+          "hearing": "Udienza",
+          "immigration": "Immigrazione",
+          "inheritance": "Eredità",
+          "insolvency": "Insolvenza",
+          "insurance": "Assicurazione",
+          "invention": "Invenzione",
+          "investment": "Investimento",
+          "lease": "Locazione",
+          "letter": "Lettera",
+          "media": "Media e diritto d’autore",
+          "medicine": "Medicinali",
+          "meeting": "Note della riunione",
+          "merger": "Fusioni e acquisizioni",
+          "money": "Denaro",
+          "negotiation": "Negoziazione",
+          "notary": "Notaio",
+          "planning": "Urbanistica",
+          "presentation": "Presentazione",
+          "privacy": "Riservatezza",
+          "procurement": "Acquisti",
+          "property": "Immobile",
+          "redaction": "Oscuramento",
+          "research": "Ricerca",
+          "risk": "Rischio",
+          "security": "Sicurezza",
+          "shipping": "Trasporto marittimo",
+          "sport": "Diritto sportivo",
+          "strategy": "Strategia",
+          "summary": "Riassunto",
+          "tax": "Imposte",
+          "technology": "Tecnologia",
+          "timeline": "Cronologia",
+          "trademark": "Marchio",
+          "translation": "Traduzione",
+          "transport": "Trasporto"
+        },
+        "search": "Cerca icone"
+      },
       "importFailureFetch": "Non è stato possibile caricare l’origine della skill.",
       "importFailureIntegrity": "L’origine della skill è cambiata dopo il rilevamento. Esaminala di nuovo.",
       "importFailureLimit": "È stato raggiunto il limite di skill.",
@@ -1172,7 +1244,7 @@
       "importedSkills": "{count, plural, one {# skill importata} many {# skill importate} other {# skill importate}}",
       "invalidPath": "Usa un percorso relativo. I nomi di file e cartelle non possono essere . o .., iniziare o finire con uno spazio, finire con un punto né contenere \\ : * ? \" |, parentesi angolari o caratteri di controllo.",
       "invocationAuto": "Automaticamente",
-      "invocationAutoHelp": "L’AI può usare questa skill in autonomia quando è adatta alla richiesta.",
+      "invocationAutoHelp": "stella la usa da sola quando è adatta alla tua richiesta.",
       "invocationManual": "Solo quando richiamata",
       "invocationManualHelp": "Usata solo quando la esegui con / o la aggiungi al tuo messaggio.",
       "license": "Licenza: {license}",
@@ -1201,6 +1273,36 @@
       "newFilePathPlaceholder": "cartella/note.md",
       "newFolder": "Nuova cartella",
       "newSkill": "Nuova skill",
+      "overview": {
+        "audienceClient": "Può usarla chi ha accesso a una pratica del suo cliente",
+        "audienceMatter": "Può usarla chi ha accesso alla sua pratica",
+        "audienceNone": "Non pubblicata, quindi nessun altro può usarla",
+        "audiencePrivate": "Solo tu puoi usarla",
+        "audienceTeam": "Tutto lo studio può usarla",
+        "byLine": "Confronta riga per riga",
+        "citationsAtBuild": "Le citazioni sono state verificate alla creazione della skill",
+        "citationsChanged": "Modifiche dopo l’ultima verifica",
+        "citationsNone": "Le citazioni non sono state verificate",
+        "citationsRead": "Leggi il testo",
+        "citationsSome": "Alcune citazioni sono ancora aperte",
+        "citationsSomeBody": "stella non è riuscita a trovarle. Guardale prima di affidarti alla skill.",
+        "firstSkill": "Descrivi come affronti un compito e su quali fonti ti basi. Tu e i tuoi colleghi potrete poi lavorarci allo stesso modo.",
+        "lastCheck": "Ultima verifica il {date}",
+        "ownSkills": "Skill del tuo studio",
+        "sceneAsk": "Il conduttore può lasciare prima questa locazione?",
+        "sceneClause": "Clausola 12.3 e la nostra lettera del 4 maggio",
+        "sceneFound": "Sì, se la disdetta arriva entro il 31 marzo",
+        "seeTest": "Vedi i punti",
+        "stellaSkills": "Incluse in stella",
+        "testNone": "Non ancora provata su una pratica conclusa",
+        "testNoneBody": "Vedi quali punti trova, a confronto con l’esito della pratica.",
+        "testScore": "Con la tua skill, {found, number} punti su {total, number} in una pratica conclusa",
+        "testWithout": "Prima, {found, number} su {total, number}.",
+        "text": "Leggi o modifica il testo",
+        "tryIt": "Prova",
+        "usage": "{people, plural, one {# persona l’ha usata} many {# persone l’hanno usata} other {# persone l’hanno usata}} {times, plural, one {una volta} many {# volte} other {# volte}} negli ultimi {days, number} giorni.",
+        "usageNone": "Nessuno l’ha usata negli ultimi {days, number} giorni."
+      },
       "packageUnavailable": "Non è ancora possibile proporre modifiche ai file della competenza.",
       "pdfPreviewSoon": "L’anteprima PDF sarà disponibile quando le risorse binarie delle skill saranno supportate.",
       "publishing": {
@@ -1258,6 +1360,25 @@
       "selectFiles": "Seleziona file",
       "selectSkillToImport": "Seleziona almeno una skill.",
       "selectionLimit": "Seleziona al massimo {count, plural, one {# skill} many {# skill} other {# skill}} alla volta.",
+      "settingsPage": {
+        "auto": "Quando stella la ritiene adatta",
+        "command": "Comando della chat",
+        "downloadBody": "La skill con tutti i suoi file.",
+        "icon": "Icona",
+        "manual": "Solo quando la scelgo",
+        "off": "Disattivata",
+        "offBody": "Non può essere usata in chat.",
+        "on": "Attivata",
+        "onBody": "Può essere usata in chat.",
+        "switchOff": "Disattiva",
+        "switchOn": "Attiva",
+        "who": "Chi può usarla",
+        "whoClient": "Chi ha accesso a una pratica di quel cliente",
+        "whoFixed": "Non può ancora essere modificato.",
+        "whoMatter": "Chi ha accesso a quella pratica",
+        "whoPrivate": "Solo io",
+        "whoTeam": "Tutto lo studio"
+      },
       "skippedFiles": "{count, plural, one {# file non è stato importato} many {# file non sono stati importati} other {# file non sono stati importati}}",
       "skippedReasonNotUtf8Text": "Non è testo UTF-8",
       "skippedReasonOutsideSkillFolder": "Fuori dalla cartella della skill",
@@ -1653,9 +1774,6 @@
       "tools": {
         "description": "Skill, integrazioni e strumenti sempre disponibili che l’AI può usare in chat",
         "title": "Strumenti"
-      },
-      "workflows": {
-        "description": "Automatizza il lavoro sui documenti con flussi di lavoro riutilizzabili in più passaggi."
       }
     },
     "skills": {
@@ -1700,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Cancella recenti",
     "clearRecentConfirmation": "Eliminare tutte le tue ricerche, decisioni e norme recenti in questa organizzazione? Questa azione non può essere annullata.",
+    "courtsIn": "Tribunali ({country})",
+    "decisionsByYear": "Decisioni disponibili per anno",
+    "findCourt": "Cerca un tribunale",
     "importFailed": "Impossibile importare la cronologia locale. È ancora salvata su questo dispositivo.",
     "inForceFrom": "In vigore dal {date}",
+    "newAndChangedLaws": "Leggi nuove e modificate",
+    "newFromHighestCourts": "Ultime decisioni delle corti supreme",
     "noRecent": "Nessuna attività recente",
-    "prompt": "Che cosa stai cercando?",
     "recent": "Recenti",
     "recentCasesFilter": "Decisioni",
     "recentLoadFailed": "Non è stato possibile caricare le attività recenti.",
@@ -1711,7 +1833,6 @@
     "recentUpdateFailed": "Non è stato possibile aggiornare le attività recenti.",
     "searchLabel": "Cerca nella banca dati giuridica",
     "searchPlaceholder": "Numero di causa, numero dell’atto, ECLI o parole chiave",
-    "signals": "Segnalazioni",
     "topCourts": "Dalle corti superiori"
   },
   "legalReader": {
@@ -2003,6 +2124,7 @@
     "showFullProvision": "Mostra la disposizione completa",
     "showInText": "Mostra nel testo",
     "sortNeedsYear": "Scegli un anno in Filtri per ordinare in base a questa colonna.",
+    "statedUntil": "indicato fino al {date}",
     "statedWindow": "Date indicate dall’editore: {range}",
     "status": {
       "current": "In vigore",
@@ -2041,6 +2163,7 @@
     "versionChangesNone": "Formulazione invariata",
     "versionChangesRemoved": "{count, plural, one {# disposizione rimossa} many {# disposizioni rimosse} other {# disposizioni rimosse}}",
     "versionChangesWords": "{inserted, plural, one {# parola inserita} many {# parole inserite} other {# parole inserite}}, {deleted, plural, one {# parola eliminata} many {# parole eliminate} other {# parole eliminate}}",
+    "wordingStatedUntil": "dal {from}, indicato fino al {date}",
     "wordingVersionUnknown": "Data della versione della formulazione non disponibile"
   }
 }

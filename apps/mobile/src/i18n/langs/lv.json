@@ -1111,13 +1111,14 @@
       "chatComment": "<bdi>{actorName}</bdi> komentēja tērzēšanā",
       "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
       "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
-      "flowRunAwaitingApproval": "Darbplūsma <bdi>{flowName}</bdi> gaida jūsu apstiprinājumu",
-      "flowRunCompleted": "Darbplūsma <bdi>{flowName}</bdi> ir pabeigta",
-      "flowRunFailed": "Darbplūsma <bdi>{flowName}</bdi> neizdevās",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
       "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
       "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
       "reportExportFailed": "Neizdevās eksportēt pārskatu",
       "reportExportSucceeded": "Jūsu pārskats ir gatavs",
+      "requestAccepted": "<bdi>{actorName}</bdi> pieņēma jūsu pieprasījumu",
+      "requestDeclined": "<bdi>{actorName}</bdi> noraidīja jūsu pieprasījumu",
+      "requestReopened": "<bdi>{actorName}</bdi> atkārtoti atvēra jūsu pieprasījumu",
       "taskAssigned": "<bdi>{actorName}</bdi> jums piešķīra uzdevumu"
     },
     "loadFailed": "Jūsu paziņojumus neizdevās ielādēt.",
@@ -1152,17 +1153,9 @@
           "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
           "title": "Uzdevumu komentāri"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
-          "title": "Apstiprinājumi"
-        },
-        "flowRunCompleted": {
-          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
-          "title": "Pabeigtās darbplūsmas"
-        },
-        "flowRunFailed": {
-          "description": "Kad jūsu palaista darbplūsma neizdodas.",
-          "title": "Neizdevušās darbplūsmas"
+        "inboxItemPassedOn": {
+          "description": "Kad kāds jums nodod vienumu.",
+          "title": "Jums nodotie vienumi"
         },
         "localRunLimitReset": {
           "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
@@ -1179,6 +1172,18 @@
         "reportExportSucceeded": {
           "description": "Kad jūsu sāktais pārskata eksports ir gatavs.",
           "title": "Gatavie pārskatu eksporti"
+        },
+        "requestAccepted": {
+          "description": "Kad kāds pieņem jūsu pieprasījumu.",
+          "title": "Pieņemtie pieprasījumi"
+        },
+        "requestDeclined": {
+          "description": "Kad kāds noraida jūsu pieprasījumu.",
+          "title": "Noraidītie pieprasījumi"
+        },
+        "requestReopened": {
+          "description": "Kad kāds atkārtoti atver jūsu pieprasījumu.",
+          "title": "Atkārtoti atvērtie pieprasījumi"
         },
         "taskAssigned": {
           "description": "Kad kāds jums piešķir uzdevumu.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Labotais teksts tiek uzrakstīts šajā valodā neatkarīgi no tā, kādā valodā jūs diktējat.",
     "dictationTranslateOff": "Netulkot",
     "lockScreenTitle": "Bloķēšanas ekrāns",
+    "manageProfile": "Pārvaldīt profilu tīmeklī",
     "server": "Serveris",
     "signOut": "Atslēgties",
     "signOutFailed": "Neizdevās pabeigt izrakstīšanos. Mēģiniet vēlreiz.",

@@ -24,7 +24,7 @@ import {
   abortTransaction,
   safeDbFromScoped,
 } from "@/api/db/safe-db";
-import { desktopTimeEntryBatches } from "@/api/db/schema";
+import { BILLING_STATUS, desktopTimeEntryBatches } from "@/api/db/schema";
 import {
   ACCOUNT_ACCESS,
   createSafeBoundedPublicHandler,
@@ -436,6 +436,7 @@ export const createDesktopTimeEntryBatchEndpoint = (
               workspaceId,
               userId: account.userId,
               source: TIME_ENTRY_SOURCE.ACTIVITY,
+              status: BILLING_STATUS.DRAFT,
               prepared,
               recordAuditEvent: bufferAuditEvent,
             });

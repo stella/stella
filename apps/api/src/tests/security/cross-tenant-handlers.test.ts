@@ -4,7 +4,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   setDefaultTimeout,
   spyOn,
   test,
@@ -83,7 +82,6 @@ import {
   entityViews,
   featureEnrolments,
   fields,
-  flowDefinitions,
   invoiceLines,
   invoices,
   legalLists,
@@ -264,8 +262,6 @@ import listEntityViews from "@/api/handlers/entity-views/list";
 import readExpenses from "@/api/handlers/expenses/list";
 import updateCellMetadata from "@/api/handlers/fields/cell-metadata/update";
 import { readEmailHtmlPreviewHandler } from "@/api/handlers/files/get";
-import getFlowDefinition from "@/api/handlers/flows/get";
-import listFlowDefinitions from "@/api/handlers/flows/list";
 import listInbox from "@/api/handlers/inbox/list";
 import monthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import createInvoice from "@/api/handlers/invoices/create";
@@ -312,6 +308,7 @@ import searchResults from "@/api/handlers/search/results/list";
 import { searchBodySchema } from "@/api/handlers/search/search";
 import getSellerProfile from "@/api/handlers/seller-profiles/get";
 import listSellerProfiles from "@/api/handlers/seller-profiles/list";
+import updateSellerProfile from "@/api/handlers/seller-profiles/update";
 import listSignals from "@/api/handlers/signals/list";
 import confirmSkillBlindTestPoints from "@/api/handlers/skill-blind-tests/confirm-points";
 import startSkillBlindTest from "@/api/handlers/skill-blind-tests/create";
@@ -366,6 +363,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
 import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
@@ -397,6 +395,7 @@ import type {
   generateTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { grantedConflictCheckSnapshot } from "@/api/tests/helpers/conflict-check-access";
 import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-billing-draft";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -611,9 +610,6 @@ const entityViewB = toSafeId<"workspaceView">(
 let auditLogB: SafeId<"auditLog">;
 const documentTypeB = toSafeId<"documentType">(
   "22222222-2222-4222-8222-2222222229a2",
-);
-const flowDefinitionB = toSafeId<"flowDefinition">(
-  "22222222-2222-4222-8222-2222222229a3",
 );
 const playbookDefinitionB = toSafeId<"playbookDefinition">(
   "22222222-2222-4222-8222-2222222229a4",
@@ -935,16 +931,9 @@ const chatOrgAIConfig = {
 
 // The model call is the only seam replaced: thread resolution, scope checks
 // and persistence all run as they do in production, so a send that reaches
-// the stream has passed every tenant boundary on the way.
-const streamChatStub = mock(
-  async () =>
-    ({
-      type: "streaming",
-      response: new Response("stream started", {
-        headers: { "Content-Type": "text/event-stream" },
-      }),
-    }) as const,
-);
+// the stream has passed every tenant boundary on the way. The mock settles the
+// runs it is handed: one left open holds up whatever ends the process's runs.
+const streamChatStub = createChatStreamMock();
 
 const sendChatMessage = createSendMessage({
   compactMessagesForContext,
@@ -968,7 +957,7 @@ const sendChatMessage = createSendMessage({
     webSearchProvider: null,
   }),
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
-  streamResponse: asTestRaw(streamChatStub),
+  streamResponse: streamChatStub,
   uploadMessageFiles: uploadMessageFilesWithRollback,
 });
 
@@ -2279,6 +2268,22 @@ const isolationCases: IsolationCase[] = [
     runBPositive: async ({ workspaceB }) =>
       await runHandler(getSellerProfile, workspaceB, {
         params: { sellerProfileId: sellerProfileB },
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: (result) =>
+      expectRecordFieldEquals(result, "id", sellerProfileB),
+  },
+  {
+    name: "seller profile update",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(updateSellerProfile, workspaceA, {
+        params: { sellerProfileId: sellerProfileB },
+        body: { city: "Dresden" },
+      }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(updateSellerProfile, workspaceB, {
+        params: { sellerProfileId: sellerProfileB },
+        body: { city: "Dresden" },
       }),
     expectDenied: expectStatus(404),
     expectPositive: (result) =>
@@ -4656,29 +4661,6 @@ const isolationCases: IsolationCase[] = [
     expectPositive: (result) => expect(result).toEqual({ success: true }),
   },
   {
-    name: "flows list",
-    runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(listFlowDefinitions, workspaceA, { query: {} }),
-    runBPositive: async ({ workspaceB }) =>
-      await runHandler(listFlowDefinitions, workspaceB, { query: {} }),
-    expectDenied: (result) => expectPageExcludesId(result, flowDefinitionB),
-    expectPositive: (result) => expectPageContainsId(result, flowDefinitionB),
-  },
-  {
-    name: "flow read by id",
-    runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(getFlowDefinition, workspaceA, {
-        params: { flowId: flowDefinitionB },
-      }),
-    runBPositive: async ({ workspaceB }) =>
-      await runHandler(getFlowDefinition, workspaceB, {
-        params: { flowId: flowDefinitionB },
-      }),
-    expectDenied: expectStatus(404),
-    expectPositive: (result) =>
-      expectRecordFieldEquals(result, "id", flowDefinitionB),
-  },
-  {
     name: "organization anonymization blacklist read",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(readAnonymizationBlacklist, workspaceA, {}),
@@ -5003,7 +4985,8 @@ const isolationCases: IsolationCase[] = [
         params: { skillId: agentSkillB },
       }),
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ state: null }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ state: null, check: null }),
   },
   {
     name: "library work detail",
@@ -6051,14 +6034,6 @@ testState.beforeAll(async () => {
     label: "Isolation Contract B",
     sortOrder: 99,
   });
-  await testDb.insert(flowDefinitions).values({
-    id: flowDefinitionB,
-    organizationId: ids.orgB,
-    name: "Isolation Flow B",
-    steps: [],
-    trigger: { type: "manual" },
-    createdByUserId: ids.userB1,
-  });
   await testDb.insert(playbookDefinitions).values({
     id: playbookDefinitionB,
     organizationId: ids.orgB,
@@ -6621,6 +6596,16 @@ const withChatCommentRoot = async <T>(run: () => Promise<T>): Promise<T> => {
         ),
     ),
     spyOn(root, "readChatThreadReaders").mockImplementation(async () => []),
+    spyOn(root, "runReaderWriteOnLockedThread").mockImplementation(
+      async (options) =>
+        await testDb.transaction(
+          async (tx) =>
+            await runReaderWriteOnLockedThreadOnTx({
+              ...options,
+              tx: testTransaction(tx),
+            }),
+        ),
+    ),
     // What a write owes stays stored, for the case to count.
     spyOn(root, "runOwnerOwedWork").mockImplementation(
       asTestRaw<typeof root.runOwnerOwedWork>(async () => undefined),

@@ -1111,13 +1111,14 @@
       "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
       "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
       "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
-      "flowRunAwaitingApproval": "Le flux de travail <bdi>{flowName}</bdi> attend votre approbation",
-      "flowRunCompleted": "Le flux de travail <bdi>{flowName}</bdi> est terminé",
-      "flowRunFailed": "Le flux de travail <bdi>{flowName}</bdi> a échoué",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
       "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
       "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
       "reportExportFailed": "Échec de l’export de votre rapport",
       "reportExportSucceeded": "Votre rapport est prêt",
+      "requestAccepted": "<bdi>{actorName}</bdi> a accepté votre demande",
+      "requestDeclined": "<bdi>{actorName}</bdi> a refusé votre demande",
+      "requestReopened": "<bdi>{actorName}</bdi> a rouvert votre demande",
       "taskAssigned": "<bdi>{actorName}</bdi> vous a attribué une tâche"
     },
     "loadFailed": "Vos notifications n’ont pas pu être chargées.",
@@ -1152,17 +1153,9 @@
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Quand un workflow attend votre approbation.",
-          "title": "Approbations"
-        },
-        "flowRunCompleted": {
-          "description": "Quand un workflow que vous avez lancé se termine.",
-          "title": "Workflows terminés"
-        },
-        "flowRunFailed": {
-          "description": "Quand un workflow que vous avez lancé échoue.",
-          "title": "Workflows échoués"
+        "inboxItemPassedOn": {
+          "description": "Quand quelqu’un vous transmet un élément.",
+          "title": "Éléments qui vous sont transmis"
         },
         "localRunLimitReset": {
           "description": "Quand l’agent de programmation de votre ordinateur peut reprendre une conversation que vous avez suivie.",
@@ -1179,6 +1172,18 @@
         "reportExportSucceeded": {
           "description": "Quand un export de rapport que vous avez lancé est prêt.",
           "title": "Exports de rapports prêts"
+        },
+        "requestAccepted": {
+          "description": "Quand quelqu’un accepte une de vos demandes.",
+          "title": "Demandes acceptées"
+        },
+        "requestDeclined": {
+          "description": "Quand quelqu’un refuse une de vos demandes.",
+          "title": "Demandes refusées"
+        },
+        "requestReopened": {
+          "description": "Quand quelqu’un rouvre une de vos demandes.",
+          "title": "Demandes rouvertes"
         },
         "taskAssigned": {
           "description": "Quand quelqu’un vous attribue une tâche.",
@@ -1336,6 +1341,7 @@
     "dictationTranslateHint": "Le texte corrigé est écrit dans cette langue, quelle que soit la langue dans laquelle vous dictez.",
     "dictationTranslateOff": "Ne pas traduire",
     "lockScreenTitle": "Écran verrouillé",
+    "manageProfile": "Gérer mon profil sur le web",
     "server": "Serveur",
     "signOut": "Se déconnecter",
     "signOutFailed": "La déconnexion n’a pas pu aboutir. Réessayez.",

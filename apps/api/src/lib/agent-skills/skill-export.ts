@@ -17,6 +17,7 @@ import type {
 } from "@stll/skills/package";
 
 import type { Transaction } from "@/api/db/types";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import { originalFromColumns } from "@/api/lib/agent-skills/resource-originals";
 import type { SkillResourceOriginal } from "@/api/lib/agent-skills/resource-originals";
 import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
@@ -125,7 +126,7 @@ const skillTooLargeToExport = () =>
  * A skill as read for export: everything but the originals' bytes, which
  * live in object storage and are read outside the transaction.
  */
-type LoadedSkillPackage = SkillPackageSource & {
+type LoadedSkillPackage = Required<SkillPackageSource> & {
   /** Files kept with their original bytes, by their path in the skill. */
   originals: readonly { original: SkillResourceOriginal; path: string }[];
   /** Whether the skill was ever published. */
@@ -239,6 +240,7 @@ export const loadSkillPackageSource = async (
   return Result.ok({
     command: skill.command,
     displayName: skill.name,
+    icon: skillIconOf(skill),
     originals: kept,
     publication: skill.publication,
     resourceCount: rows.length,
@@ -348,6 +350,7 @@ export const withSkillOriginals = async ({
   return Result.ok({
     command: loaded.command,
     displayName: loaded.displayName,
+    icon: loaded.icon,
     resources: [...loaded.resources, ...originals],
     skillMd: loaded.skillMd,
     slug: loaded.slug,

@@ -818,11 +818,13 @@ const memberOf = ({ workspaceId }: Room) => {
 const VERSION_WRITERS = {
   "an uploaded version": async (room) => {
     const { safeDb, scopedDb } = memberOf(room);
+    const { fieldId } = await readDocument(room);
     return await uploadVersion.handler(
       createTestHandlerContext<Parameters<typeof uploadVersion.handler>[0]>({
         audit: async () => undefined,
         body: {
           entityId: room.entityId,
+          expectedFieldId: fieldId,
           file: new File([uploadedBytes], UPLOADED_NAME, {
             type: DOCX_MIME_TYPE,
           }),
@@ -838,6 +840,7 @@ const VERSION_WRITERS = {
   },
   "a file replaced from the browser": async (room) => {
     const member = memberOf(room);
+    const expectedCurrentVersionId = (await readDocument(room)).current;
     const uploadId = createSafeId<"pendingUpload">();
     const claimRequestId = Bun.randomUUIDv7();
     const declaredSha256Hex = sha256Hex(uploadedBytes);
@@ -847,7 +850,11 @@ const VERSION_WRITERS = {
       organizationId: ids.orgA,
       userId: ids.userA1,
       purpose: "entity_version",
-      purposeData: { type: "entity_version", entityId: room.entityId },
+      purposeData: {
+        type: "entity_version",
+        entityId: room.entityId,
+        expectedCurrentVersionId,
+      },
       declaredName: UPLOADED_NAME,
       declaredMime: DOCX_MIME_TYPE,
       declaredSize: uploadedBytes.byteLength,
@@ -882,7 +889,11 @@ const VERSION_WRITERS = {
             intentId: intent.unwrap(),
           });
         },
-        purposeData: { type: "entity_version", entityId: room.entityId },
+        purposeData: {
+          type: "entity_version",
+          entityId: room.entityId,
+          expectedCurrentVersionId,
+        },
         scanned: testScannedFile({
           bytes: fileBuffer,
           mimeType: DOCX_MIME_TYPE,
@@ -1145,7 +1156,9 @@ describe("a new version of a document edited together", () => {
 
     expect(
       await VERSION_WRITERS["a file replaced from the browser"](room),
-    ).toMatchObject({ error: { code: "edit_session_open", status: 409 } });
+    ).toMatchObject({
+      error: { code: "edit_session_open", status: 409 },
+    });
 
     expect((await readDocument(room)).versions).toHaveLength(2);
     expect((await readRoom(room)).generation).toBe(GENERATION);

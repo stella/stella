@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "A csevegésben nem jelenik meg. Olyan eszközt igényel, amely ott nem érhető el: {tools}",
     "toolDescriptions": {
-      "anonymize": "Elrejti az ügyfelek nevét, a számlaszámokat és a címeket, mielőtt bármi egy AI-szolgáltatóhoz kerülne, a válaszban pedig visszaállítja őket.",
+      "anonymize": "Lecseréli a neveket, a számlaszámokat és a címeket, mielőtt bármi egy AI-szolgáltatóhoz kerülne, a válaszban pedig visszaállítja őket. Küldés előtt ellenőrizze a szöveget: a pontosság nem 100%-os.",
       "ares": "Cseh cégek keresése név vagy azonosítószám (IČO) alapján az állami nyilvántartásban.",
       "boe": "Hatályos spanyol jogszabályok, a napi közlöny és céghirdetmények keresése a hivatalos állami közlönyben.",
       "brreg": "Norvég cégek keresése név vagy azonosítószám (organisasjonsnummer) alapján az állami nyilvántartásban.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Foglalja össze a szerződés legfontosabb kötelezettségeit",
         "steps": {
           "anonymize": {
-            "body": "Küldés előtt elrejti a személyes adatokat, majd visszaállítja őket a válaszban.",
+            "body": "Küldés előtt lecseréli a személyes adatokat, majd visszaállítja őket a válaszban. Előbb ellenőrizze a szöveget: a pontosság nem 100%-os.",
             "title": "Küldés anonimizálva",
             "when": "Akkor kapcsolja be, ha a szöveg személyes adatot tartalmaz, és a kérdés nem azon múlik, kik a felek. Hagyja kikapcsolva, ha éppen a személyazonosság a lényeg, például összeférhetetlenségi vizsgálatnál: a helyőrzők pontosan azt tüntetik el, amire rákérdez."
           },
@@ -685,35 +685,6 @@
           }
         },
         "title": "Áttekintés táblázatban"
-      },
-      "workflows": {
-        "description": "Fűzzön össze lépéseket ismételhető munkafolyamattá",
-        "steps": {
-          "create": {
-            "body": "A Létrehozás megnyit egy mentetlen munkafolyamat-vázlatot. A következő lépések meghatározzák, mikor indul el, mit végez, és hol kell egy személynek eldöntenie, hogy folytatódhat-e.",
-            "title": "Munkafolyamat-vázlat indítása"
-          },
-          "overview": {
-            "body": "A munkafolyamat egy eseményindítót műveletek sorozatához kapcsol, így egy rutinfolyamat minden alkalommal ugyanúgy fut le. Automatikusan előkészítheti a munkát, miközben szükség esetén a felülvizsgálónál hagyja a döntést.",
-            "title": "Egy ismételhető folyamat automatizálása",
-            "when": "Olyan munkát automatizáljon, amelynek állandó eseményindítója, ismételhető lépései és a kivételek kezeléséért egyértelműen kijelölt felelőse van. A változó vagy sok mérlegelést igénylő munkát addig végezze manuálisan, amíg maga a folyamat ki nem alakul."
-          },
-          "reviewGate": {
-            "body": "A felülvizsgálati ellenőrzőpont szünetelteti a futást, amíg valaki jóvá nem hagyja vagy el nem utasítja. Helyezze az ellenőrzőpontot az első olyan művelet elé, amelyet nem szabad kizárólag automatizált eredmény alapján végrehajtani.",
-            "title": "A döntés a felülvizsgálónál marad",
-            "when": "Használjon ellenőrzőpontot elküldés, iktatás, eszkalálás vagy egyéb jelentős következményekkel járó eredmény véglegesítése előtt. Csak akkor hagyja ki, ha a következő lépés biztonságosan visszafordítható, és nem igényel emberi mérlegelést."
-          },
-          "steps": {
-            "body": "A lépések ebben a sorrendben futnak, és továbbadják egymásnak a munkát. Minden lépés egyetlen, egyértelmű műveletért feleljen, hogy a hibák érthetők legyenek, a sorrend pedig könnyen módosítható maradjon.",
-            "title": "A lépéssor összeállítása"
-          },
-          "trigger": {
-            "body": "Az eseményindító határozza meg, mikor kezdődik egy futás: manuálisan, ütemezés szerint vagy egyező fájlok feltöltésekor. Szűkítse az ügyre és a fájlokra vonatkozó feltételeit, hogy a nem kapcsolódó munka soha ne indítsa el a munkafolyamatot.",
-            "title": "A munkafolyamat indítási feltételének kiválasztása",
-            "when": "Amíg új a folyamat, használjon manuális indítást; időalapú rutinfeladatokhoz ütemezést, fájlfeltöltést pedig csak akkor, ha egy beérkező dokumentum megbízhatóan jelzi a kezdést."
-          }
-        },
-        "title": "Munkafolyamat automatizálása"
       }
     },
     "unavailable": "Ez az útmutató jelenleg nem érhető el",
@@ -732,6 +703,8 @@
     "bookTab": "Könyv",
     "bookUnreadable": "Ez a fájl nem olvasható. Távolítsa el, vagy javítsa ki, és nyissa meg újra.",
     "caseLawHeading": "Ítélkezési gyakorlat",
+    "chapterProgress": "{current}. fejezet, összesen {total}",
+    "chapters": "Fejezetek",
     "checkOriginalText": "Előfordulhat, hogy a szakasz egyes karakterei olvashatatlanok. Idézés előtt ellenőrizze az eredetit.",
     "chooseFiles": "Fájlok kiválasztása",
     "citationMissing": "Hiányzik a könyv adataiból: {details}",
@@ -811,7 +784,7 @@
     "filterCollectionsPlaceholder": "Gyűjtemények szűrése…",
     "filterPrivate": "Privát",
     "filterShared": "Megosztott",
-    "findAction": "Keresés",
+    "findInBook": "Keresés a könyvben",
     "footnotesHeading": "Lábjegyzetek",
     "frontMatterBlockUnread": "{line}. sor: a fájl elején álló mezők nem olvashatók, ezért szövegként maradnak a könyvben. Javítsa ki őket a fájlban.",
     "frontMatterCommentsOnUnread": "{line}. sor: a „comments-on” nem egy jogszabály címe. A címsorok nem kapcsolódnak jogszabályhoz, amíg ki nem javítja a fájlt.",
@@ -882,9 +855,7 @@
     "searchBooksPlaceholder": "Könyvek, szerzők, jogszabályok keresése…",
     "searchEmptyHint": "Írjon be szöveget a kiadás összes fejezetében való kereséshez.",
     "searchInBookPlaceholder": "Keresés ebben a könyvben…",
-    "searchTab": "Keresés",
     "searching": "Keresés folyamatban…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Megjelenés éve",
     "sourceFileLabel": "Forrásfájl",
     "sourceFilesHeading": "Forrásfájlok",
@@ -937,7 +908,7 @@
       "availabilityMatter": "Egy ügy",
       "availabilityMatterBadgeHelp": "Csak egy ügyben érhető el.",
       "availabilityMatterHelp": "Csak ebben az ügyben használható. Ez később nem módosítható.",
-      "availabilityOrganization": "Teljes szervezet",
+      "availabilityOrganization": "Minden ügyfél és ügy",
       "availabilityTeamNeedsMatter": "Ha meg szeretné osztani a készséget a csapattal, válassza ki az ügyet, amelyhez készült. Ez később nem módosítható.",
       "blindTests": {
         "addPoint": "Pont hozzáadása",
@@ -1067,6 +1038,22 @@
         }
       },
       "builtInSection": "Beépített készségek",
+      "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
+        "by": "Ellenőrizte: {name}, {date}",
+        "count": "Ellenőrizte stella: {stella}, {name}: {person}. Hátravan: {open}.",
+        "done": "Az ellenőrzés minden idézete áttekintve",
+        "edit": "Szöveg szerkesztése",
+        "failed": "Nyissa meg újra a hivatkozást az aktuális szöveg ellenőrzéséhez.",
+        "mark": "Helyes",
+        "missing": "A stella nem rendelkezik a forrás másolatával.",
+        "pending": "{count, plural, one {Egy idézet ellenőrzésre vár} other {# idézet ellenőrzésre vár}}",
+        "scope": "Az idézetek legutóbbi ellenőrzése",
+        "source": "A forrásban",
+        "title": "Hivatkozások ellenőrzése",
+        "total": "{count} ellenőrizve",
+        "unmatched": "Egyes idézetek nem köthetők egyetlen mondathoz. Ellenőrizze őket a szövegben."
+      },
       "contextEmpty": "Csatoljon hivatkozási dokumentumokat, ellenőrzőlistákat vagy sablonokat, amelyeket az asszisztens felhasználhat.",
       "create": {
         "addBook": "Könyv hozzáadása",
@@ -1107,6 +1094,16 @@
         "fromTemplate": "Kezdés sablonból",
         "fromYourLibrary": "Az Ön könyvtárából",
         "haveFiles": "Már megvannak a fájljaim",
+        "interview": {
+          "check": "3. Ellenőrzés",
+          "choose": "Válasszon egy választ, vagy írja le a sajátját.",
+          "colleagues": "4. Kollégák",
+          "own": "Saját válasz",
+          "ownHint": "Írjon le más szerepet vagy megközelítést.",
+          "sources": "2. Források",
+          "task": "1. Feladat",
+          "write": "Először írja be a válaszát."
+        },
         "keptAsTheyAre": "Változatlanul maradnak",
         "lawAsOf": "Jogállapot: {date}",
         "letStellaBuild": "Inkább a stella hozza létre",
@@ -1160,6 +1157,81 @@
         "trigger": "Váltás másik fájlra"
       },
       "howItRuns": "Működés",
+      "icons": {
+        "change": "Ikon módosítása: {name}",
+        "groups": {
+          "company": "Társaságok és pénzügyek",
+          "contracts": "Szerződések és ingatlanok",
+          "disputes": "Bíróságok és jogviták",
+          "people": "Emberek és család",
+          "public": "Közjog és szabályozás",
+          "work": "Munkatípusok"
+        },
+        "names": {
+          "accident": "Baleset",
+          "advertising": "Reklám",
+          "agriculture": "Mezőgazdaság és élelmiszer",
+          "arbitration": "Választottbíráskodás",
+          "argument": "Érv",
+          "aviation": "Légi közlekedés",
+          "banking": "Bank",
+          "calculation": "Számítás",
+          "cap": "Készség",
+          "checklist": "Ellenőrző lista",
+          "company": "Társaság",
+          "compare": "Összehasonlítás",
+          "construction": "Építés",
+          "consumer": "Fogyasztó",
+          "contract": "Szerződés",
+          "court": "Bíróság",
+          "criminal": "Büntetőjog",
+          "deadline": "Határidő",
+          "education": "Oktatás",
+          "employment": "Munkaviszony",
+          "energy": "Energia",
+          "enforcement": "Végrehajtás",
+          "environment": "Környezet",
+          "evidence": "Bizonyíték",
+          "family": "Család",
+          "health": "Egészség",
+          "hearing": "Tárgyalás",
+          "immigration": "Bevándorlás",
+          "inheritance": "Öröklés",
+          "insolvency": "Fizetésképtelenség",
+          "insurance": "Biztosítás",
+          "invention": "Találmány",
+          "investment": "Befektetés",
+          "lease": "Bérlet",
+          "letter": "Levél",
+          "media": "Média és szerzői jog",
+          "medicine": "Gyógyszer",
+          "meeting": "Megbeszélés jegyzetei",
+          "merger": "Egyesülés és felvásárlás",
+          "money": "Pénz",
+          "negotiation": "Egyeztetés",
+          "notary": "Közjegyző",
+          "planning": "Területrendezés",
+          "presentation": "Prezentáció",
+          "privacy": "Adatvédelem",
+          "procurement": "Beszerzés",
+          "property": "Ingatlan",
+          "redaction": "Kitakarás",
+          "research": "Kutatás",
+          "risk": "Kockázat",
+          "security": "Biztonság",
+          "shipping": "Hajózás",
+          "sport": "Sportjog",
+          "strategy": "Stratégia",
+          "summary": "Összefoglaló",
+          "tax": "Adó",
+          "technology": "Technológia",
+          "timeline": "Idővonal",
+          "trademark": "Védjegy",
+          "translation": "Fordítás",
+          "transport": "Fuvarozás"
+        },
+        "search": "Ikonok keresése"
+      },
       "importFailureFetch": "A készség forrását nem sikerült betölteni.",
       "importFailureIntegrity": "A készség forrása a felderítés után megváltozott. Ellenőrizze újra.",
       "importFailureLimit": "Elérte a készségek maximális számát.",
@@ -1172,7 +1244,7 @@
       "importedSkills": "{count, plural, one {# készség importálva} other {# készség importálva}}",
       "invalidPath": "Relatív útvonalat használjon. A fájl- és mappanevek nem lehetnek . vagy .., nem kezdődhetnek és nem végződhetnek szóközzel, nem végződhetnek ponttal, és nem tartalmazhatnak \\ : * ? \" | karaktert, csúcsos zárójelet vagy vezérlőkaraktert.",
       "invocationAuto": "Automatikusan",
-      "invocationAutoHelp": "Az AI magától is használhatja ezt a készséget, ha illik a kéréshez.",
+      "invocationAutoHelp": "A stella magától használja, ha illik a kéréséhez.",
       "invocationManual": "Csak kérésre",
       "invocationManualHelp": "Csak akkor kerül használatra, ha a / jellel meghívja, vagy hozzáadja az üzenetéhez.",
       "license": "Licenc: {license}",
@@ -1201,6 +1273,36 @@
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Új mappa",
       "newSkill": "Új készség",
+      "overview": {
+        "audienceClient": "Mindenki használhatja, aki hozzáfér az ügyfél valamelyik ügyéhez",
+        "audienceMatter": "Mindenki használhatja, aki hozzáfér az ügyéhez",
+        "audienceNone": "Nincs közzétéve, ezért más nem használhatja",
+        "audiencePrivate": "Csak Ön használhatja",
+        "audienceTeam": "Az egész iroda használhatja",
+        "byLine": "Összehasonlítás soronként",
+        "citationsAtBuild": "Az idézeteket a készség létrehozásakor ellenőriztük",
+        "citationsChanged": "A legutóbbi ellenőrzés óta módosult",
+        "citationsNone": "A hivatkozások nincsenek ellenőrizve",
+        "citationsRead": "Szöveg elolvasása",
+        "citationsSome": "Néhány hivatkozás még nyitott",
+        "citationsSomeBody": "A stella nem találta meg őket. Nézze meg őket, mielőtt a készségre támaszkodik.",
+        "firstSkill": "Írja le, hogyan közelít meg egy feladatot, és mely forrásokra támaszkodik. Ezután Ön és kollégái is így dolgozhatnak vele.",
+        "lastCheck": "Legutóbb ellenőrizve {date}",
+        "ownSkills": "Az irodája készségei",
+        "sceneAsk": "Kiléphet a bérlő korábban ebből a szerződésből?",
+        "sceneClause": "A 12.3. pont és a május 4-i levelünk",
+        "sceneFound": "Igen, ha a felmondás március 31-ig megérkezik",
+        "seeTest": "Pontok megtekintése",
+        "stellaSkills": "A stella része",
+        "testNone": "Lezárt ügyön még nincs kipróbálva",
+        "testNoneBody": "Láthatja, mely pontokat találja meg, összevetve az ügy kimenetelével.",
+        "testScore": "Az Ön készségével {total, number} pontból {found, number} egy lezárt ügyben",
+        "testWithout": "Előtte {total, number} pontból {found, number}.",
+        "text": "Szöveg olvasása vagy módosítása",
+        "tryIt": "Kipróbálás",
+        "usage": "Az elmúlt {days, number} napban {people, plural, one {# személy} other {# személy}} {times, plural, one {egyszer} other {# alkalommal}} használta.",
+        "usageNone": "Az elmúlt {days, number} napban senki sem használta."
+      },
       "packageUnavailable": "A készség fájljainak módosításai még nem küldhetők el javaslatként.",
       "pdfPreviewSoon": "A PDF-előnézet a bináris készségerőforrások támogatásával válik elérhetővé.",
       "publishing": {
@@ -1258,6 +1360,25 @@
       "selectFiles": "Fájlok kijelölése",
       "selectSkillToImport": "Válasszon legalább egy készséget.",
       "selectionLimit": "Egyszerre legfeljebb {count, plural, one {# készséget} other {# készséget}} válasszon ki.",
+      "settingsPage": {
+        "auto": "Amikor a stella szerint illik",
+        "command": "Csevegési parancs",
+        "downloadBody": "A készség az összes fájljával.",
+        "icon": "Ikon",
+        "manual": "Csak amikor kiválasztom",
+        "off": "Kikapcsolva",
+        "offBody": "Nem használható a csevegésben.",
+        "on": "Bekapcsolva",
+        "onBody": "Használható a csevegésben.",
+        "switchOff": "Kikapcsolás",
+        "switchOn": "Bekapcsolás",
+        "who": "Ki használhatja",
+        "whoClient": "Aki hozzáfér az ügyfél valamelyik ügyéhez",
+        "whoFixed": "Ez még nem módosítható.",
+        "whoMatter": "Aki hozzáfér ehhez az ügyhöz",
+        "whoPrivate": "Csak én",
+        "whoTeam": "Az egész iroda"
+      },
       "skippedFiles": "{count, plural, one {# fájl importálása kimaradt} other {# fájl importálása kimaradt}}",
       "skippedReasonNotUtf8Text": "Nem UTF-8 szöveg",
       "skippedReasonOutsideSkillFolder": "A készség mappáján kívül",
@@ -1653,9 +1774,6 @@
       "tools": {
         "description": "Készségek, integrációk és mindig elérhető eszközök, amelyeket az AI a csevegésben használhat",
         "title": "Eszközök"
-      },
-      "workflows": {
-        "description": "Automatizálja a dokumentumokkal végzett munkát újrafelhasználható, többlépéses munkafolyamatokkal."
       }
     },
     "skills": {
@@ -1700,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Előzmények törlése",
     "clearRecentConfirmation": "Törli az összes legutóbbi keresését, határozatát és jogszabályát ebben a szervezetben? Ez a művelet nem vonható vissza.",
+    "courtsIn": "Bíróságok ({country})",
+    "decisionsByYear": "Elérhető határozatok évenként",
+    "findCourt": "Bíróság keresése",
     "importFailed": "A helyi előzményeket nem sikerült importálni. Továbbra is ezen az eszközön vannak mentve.",
     "inForceFrom": "Hatálybalépés: {date}",
+    "newAndChangedLaws": "Új és módosított törvények",
+    "newFromHighestCourts": "A legfelsőbb bíróságok legújabb határozatai",
     "noRecent": "Még nincs legutóbbi tevékenység",
-    "prompt": "Mit keres?",
     "recent": "Legutóbbiak",
     "recentCasesFilter": "Határozatok",
     "recentLoadFailed": "A legutóbbi tevékenységet nem sikerült betölteni.",
@@ -1711,7 +1833,6 @@
     "recentUpdateFailed": "A legutóbbi tevékenységet nem sikerült frissíteni.",
     "searchLabel": "Keresés a jogi adatbázisban",
     "searchPlaceholder": "Ügyszám, jogszabályszám, ECLI vagy kulcsszavak",
-    "signals": "Jelzések",
     "topCourts": "A legfelsőbb bíróságoktól"
   },
   "legalReader": {
@@ -2003,6 +2124,7 @@
     "showFullProvision": "A teljes rendelkezés megjelenítése",
     "showInText": "Megjelenítés a szövegben",
     "sortNeedsYear": "Az oszlop szerinti rendezéshez válasszon évet a szűrőkben.",
+    "statedUntil": "{date} napjáig feltüntetve",
     "statedWindow": "A kiadó által megadott dátumok: {range}",
     "status": {
       "current": "Hatályos",
@@ -2041,6 +2163,7 @@
     "versionChangesNone": "A szöveg változatlan",
     "versionChangesRemoved": "{count, plural, one {# elhagyott rendelkezés} other {# elhagyott rendelkezés}}",
     "versionChangesWords": "{inserted, plural, one {# beszúrt szó} other {# beszúrt szó}}, {deleted, plural, one {# törölt szó} other {# törölt szó}}",
+    "wordingStatedUntil": "{from} napjától, {date} napjáig feltüntetve",
     "wordingVersionUnknown": "A szövegváltozat dátuma nem érhető el"
   }
 }

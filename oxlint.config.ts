@@ -2515,6 +2515,7 @@ const config = {
     "./.oxlint-plugins/require-query-limit.ts",
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
+    "./.oxlint-plugins/document-prompt-input.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
     "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
@@ -2901,6 +2902,26 @@ const config = {
       rules: {
         "confine-online-ddl/confine-online-ddl": "error",
       },
+    },
+    {
+      files: [
+        "apps/api/src/handlers/ai-autocomplete/stream.ts",
+        "apps/api/src/handlers/clauses/rewrite.ts",
+        "apps/api/src/handlers/contacts/extract-procuracao.ts",
+        "apps/api/src/handlers/entities/placements/suggest.ts",
+        "apps/api/src/handlers/legal-reader/answers/stream.ts",
+        "apps/api/src/handlers/templates/prefill.ts",
+        "apps/api/src/lib/ai-change-summary.ts",
+        "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",
+        "apps/api/src/lib/bilingual/ai.ts",
+        "apps/api/src/lib/document-translation/ai.ts",
+        "apps/api/src/lib/scouts/document-deadlines.ts",
+        "apps/api/src/lib/skill-blind-tests/model.ts",
+        "apps/api/src/lib/templates/suggest-template-fields.ts",
+        "apps/api/src/lib/uploads/document-naming/document-naming.ts",
+        ".oxlint-plugins/__fixtures__/document-prompt-input.fixture.ts",
+      ],
+      rules: { "document-prompt-input/document-prompt-input": "error" },
     },
     {
       files: [
@@ -3458,7 +3479,7 @@ const config = {
         "apps/web/src/components/inspector/inspector-panel.tsx",
         "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx",
-        "apps/web/src/components/workspaces/cell-metadata-flags.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags.tsx",
       ],
       rules: {
         "react/exhaustive-effect-dependencies": "off",
@@ -4920,9 +4941,9 @@ const config = {
       },
     },
     {
-      // The projection tables' lifecycle columns key partial indexes, which a
-      // generic plan matches only from literals: compare them through the
-      // owner's literal helpers, never a binding Drizzle comparison.
+      // These lifecycle columns key partial indexes, which a generic plan
+      // matches only from literals: compare them through the owner's literal
+      // helpers, never a binding Drizzle comparison or relational filter.
       files: [
         "apps/api/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/partial-index-literal.fixture.ts",
@@ -4933,8 +4954,12 @@ const config = {
           "error",
           {
             owner:
-              "the literal comparisons in apps/api/src/lib/legal-search/corpus-index-projection-sql.ts",
+              "the literal comparisons in apps/api/src/db/literal-comparison.ts",
             columns: {
+              chatTurns: ["status"],
+              desktopEditSessions: ["status"],
+              timeEntries: ["status"],
+              timeTimers: ["state"],
               corpusIndexProjectionIntents: [
                 "status",
                 "appendDelivery",
@@ -7246,7 +7271,7 @@ const config = {
       files: [
         "apps/web/src/components/inspector/entity-metadata-panel.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table-column.tsx",
-        "apps/web/src/components/workspaces/kanban/kanban-card.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.tsx",
       ],
       rules: {
         "no-workspace-field-value-drift/no-workspace-field-value-drift":
@@ -7880,12 +7905,12 @@ const config = {
               {
                 file: "apps/api/src/lib/workspaces/author-identities.ts",
                 reason:
-                  "author ids come only from rows already scoped to the authorized matter; a membership join would erase retained attribution after membership ends",
+                  "author ids come only from rows already scoped to the authorized matter, and the row policy of `user` decides whose identity the scoped connection reads",
               },
               {
                 file: "apps/api/src/handlers/workspaces/read-overview-activity-actors.query.ts",
                 reason:
-                  "actor ids come only from audit rows already scoped to the authorized organization and workspace; a membership join would erase retained attribution after membership ends",
+                  "actor ids come only from audit rows already scoped to the authorized organization and workspace, and the row policy of `user` decides whose identity the scoped connection reads",
               },
             ],
           },
