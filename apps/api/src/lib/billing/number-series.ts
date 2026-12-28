@@ -33,9 +33,9 @@ export const numberSeriesExhausted = () =>
     message: "Number series exhausted",
   });
 
-/** Numbers asked about at once, and how many of them an issue steps over. */
-const STEP_OVER_BLOCK = 50;
-const STEP_OVER_LIMIT = 1000;
+/** An issue looks through at most this many blocks of numbers: 1000 in all. */
+const STEP_OVER_ROUNDS = 10;
+const STEP_OVER_BLOCK = 100;
 
 type NumberedSeries = Pick<
   typeof numberSeries.$inferSelect,
@@ -58,10 +58,10 @@ const firstFreeNumber = async (
   tx: Transaction,
   { series, issuedAt, lastValue, sellerProfileId }: FirstFreeNumberOptions,
 ) => {
-  for (let asked = 0; asked < STEP_OVER_LIMIT; asked += STEP_OVER_BLOCK) {
+  for (let round = 0; round < STEP_OVER_ROUNDS; round += 1) {
     const block = Array.from(
       { length: STEP_OVER_BLOCK },
-      (_, index) => lastValue + asked + index + 1,
+      (_, index) => lastValue + round * STEP_OVER_BLOCK + index + 1,
     )
       .filter((seq) => seq <= MAX_NUMBER_SEQUENCE)
       .map((seq) => ({
