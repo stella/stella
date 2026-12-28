@@ -2606,6 +2606,24 @@ const instructionsChanged = {
 const publishing = messages.knowledge.agentSkills.publishing;
 const skillAddress = `/knowledge/tools_/skills/${SKILL_ID}`;
 
+test("private skill settings explain how to share while a draft is pending", async () => {
+  mount({ changes: instructionsChanged });
+  await openSettings();
+  expect(
+    screen.getByText(messages.errors.apiCodes.skillAccessPendingDraft),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: messages.chat.share.action }),
+  ).toBeNull();
+});
+test("team skill settings keep access management available during editing", async () => {
+  mount({ changes: instructionsChanged, scope: "team" });
+  await openSettings();
+  expect(
+    screen.getByRole("button", { name: messages.common.whoHasAccess }),
+  ).toBeDefined();
+});
+
 test("a published skill without changes offers nothing to publish", async () => {
   mountWithEditor();
   await screen.findByDisplayValue("Instructions");

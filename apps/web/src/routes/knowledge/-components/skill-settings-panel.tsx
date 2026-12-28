@@ -176,9 +176,14 @@ export const SkillSettingsPanel = ({
           </SettingsRow>
         </SettingsSection>
         {skill.publication === "published" &&
-          (state === "published" || skill.draft === null) &&
           (scope === "team" || canEditContent) &&
-          sharing}
+          (scope === "private" && skill.draft !== null ? (
+            <p className="text-muted-foreground text-sm">
+              {t("errors.apiCodes.skillAccessPendingDraft")}
+            </p>
+          ) : (
+            sharing
+          ))}
         <SettingsSection>
           <SettingsRow
             description={tSettings("downloadBody")}

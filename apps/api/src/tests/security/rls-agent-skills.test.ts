@@ -151,12 +151,14 @@ const readPolicies = async (policyNames: readonly string[]) =>
   await testDb.execute<{
     name: string;
     command: string;
+    permissive: boolean;
     using: string | null;
     withCheck: string | null;
   }>(sql`
     SELECT
       polname AS name,
       polcmd AS command,
+      polpermissive AS permissive,
       pg_catalog.pg_get_expr(polqual, polrelid) AS using,
       pg_catalog.pg_get_expr(polwithcheck, polrelid) AS "withCheck"
     FROM pg_catalog.pg_policy
@@ -171,6 +173,7 @@ describe("agent skill policy migrations", () => {
   test("the write policy migrations leave the policies as the schema declares them", async () => {
     const policyNames = [
       "agent_skill_insert",
+      "agent_skill_private_membership",
       "agent_skill_update",
       "agent_skill_delete",
       "agent_skill_resource_insert",
@@ -188,6 +191,11 @@ describe("agent skill policy migrations", () => {
     `);
     await testDb.execute(sql`
       DROP POLICY skill_grant_delete ON agent_skill_grants;
+    `);
+    // The test starts from the current schema. Recreate this policy from
+    // the migration as well, including its restrictive mode.
+    await testDb.execute(sql`
+      DROP POLICY agent_skill_private_membership ON agent_skills;
     `);
     await applyMigration("20261227231003_skill_access");
     const migrated = await readPolicies(policyNames);
