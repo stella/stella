@@ -17,7 +17,7 @@ for (const width of [390, 1440]) {
       const rtl = testInfo.project.use.locale === "ar";
       await expect(heading).toHaveCSS("direction", rtl ? "rtl" : "ltr");
       await expect(heading).toContainText(rtl ? "مراجعة" : "Review");
-      const original = await heading.innerText();
+      const original = (await heading.textContent()) ?? "";
       const facts = panel.locator('[data-slot="task-fact"]');
       const before = await stableBoundingBox(page, facts);
       const title = await stableBoundingBox(page, heading);

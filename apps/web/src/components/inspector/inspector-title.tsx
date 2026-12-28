@@ -41,6 +41,7 @@ export const InspectorTitle = ({
   return (
     <div className="hover:bg-accent relative -mx-1 rounded-sm px-1 text-start">
       <Heading
+        balance={!wrap}
         className={cn(wrap && "wrap-anywhere whitespace-pre-wrap")}
         data-slot="inspector-title"
         level={2}
