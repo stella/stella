@@ -3,6 +3,11 @@ import * as v from "valibot";
 import type { ApiOk } from "../../helpers/route-mock";
 import { identifier, responseId, type WorkflowArea } from "./area";
 
+const groupGrant = v.pipe(
+  v.object({ granteeGroupId: identifier, skillId: v.null() }),
+  v.transform(({ granteeGroupId }) => ({ groupId: granteeGroupId })),
+);
+
 const tags = {
   organizationLogin: "@core-organization-login",
   professionalUse: "@core-professional-use",
@@ -282,6 +287,10 @@ export const accessArea = {
       "add-group-member",
       "groups",
       "navigation",
+      "set-group-skill-access",
+      "group-skill-grants",
+      "remove-group-skill-access",
+      "group-skill-grants",
       "delete-group",
       "groups",
       "navigation",
@@ -561,6 +570,16 @@ export const accessArea = {
         /^PUT \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)\/members\/[^/]+$/u,
       domain: "organization-settings",
     },
+    "set-group-skill-access": {
+      pattern: /^POST \/v1\/skills\/access\/set$/u,
+      domain: "skills",
+      body: groupGrant,
+    },
+    "remove-group-skill-access": {
+      pattern: /^POST \/v1\/skills\/access\/remove$/u,
+      domain: "skills",
+      body: groupGrant,
+    },
     "delete-group": {
       pattern:
         /^DELETE \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)$/u,
@@ -632,6 +651,11 @@ export const accessArea = {
     },
     "dictation-words": {
       pattern: /^GET \/v1\/organization-settings\/dictation-vocabulary$/u,
+    },
+    "group-skill-grants": {
+      pattern: /^GET \/v1\/skills\/access\/list$/u,
+      accepts: ({ query, targets }) =>
+        query.size === 1 && query.get("groupId") === targets.get("groupId"),
     },
     groups: { pattern: /^GET \/v1\/organization-settings\/groups$/u },
     "feature-enrolments": {

@@ -55,6 +55,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   createTestIds,
@@ -66,6 +67,8 @@ import {
   type TestDatabase,
 } from "@/api/tests/security/test-utils";
 
+import getDraft from "../draft/get";
+import getSkill from "../get";
 import previewShare from "../preview-share";
 import reviewProposal from "../proposals/review";
 import shareSkill from "../share";
@@ -1218,7 +1221,7 @@ test("the team limit includes skills outside the caller's grants", async () => {
     expect(await tx.$count(agentSkills)).toBe(
       LIMITS.agentSkillsTeamPerOrganization - 1,
     );
-    expect((await skillCapacity(tx)).team_full).toBe(true);
+    expect((await skillCapacity(testTransaction(tx))).team_full).toBe(true);
   });
 });
 
@@ -1265,3 +1268,59 @@ test.each(["matter", "client"] as const)(
     }
   },
 );
+
+test("a chat-only credential reads the publication without the owner's draft", async () => {
+  const restricted = {
+    ...owner,
+    memberRole: authorizedMemberRole({
+      role: "owner",
+      credential: { type: "attenuated", permissions: { chat: ["create"] } },
+    }),
+  };
+  await db
+    .insert(agentSkillDrafts)
+    .values({
+      organizationId,
+      skillId,
+      body: "New wording.",
+      baseBodySha256: "b".repeat(64),
+    });
+  await db
+    .insert(agentSkillDraftFiles)
+    .values({
+      organizationId,
+      skillId,
+      path: "references/draft.md",
+      content: "Draft",
+      sizeBytes: 5,
+    });
+  const [published] = await db
+    .select({ body: agentSkills.body })
+    .from(agentSkills)
+    .where(eq(agentSkills.id, skillId));
+  const read = async (actor: Actor) =>
+    await getSkill.handler(
+      createTestHandlerContext<Parameters<typeof getSkill.handler>[0]>({
+        ...context(actor),
+        params: { skillId },
+        query: { state: "draft" },
+      }),
+    );
+  expect(await read(owner)).toMatchObject({ body: "New wording." });
+  expect(await read(restricted)).toMatchObject({
+    body: published?.body,
+    draft: null,
+    resources: [],
+    editAccess: "none",
+  });
+  expect(
+    handlerFailure(
+      await getDraft.handler(
+        createTestHandlerContext<Parameters<typeof getDraft.handler>[0]>({
+          ...context(restricted),
+          params: { skillId },
+        }),
+      ),
+    )?.code,
+  ).toBe(404);
+});

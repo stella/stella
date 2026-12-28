@@ -11,6 +11,7 @@ import {
   readSkillCopy,
   readSkillFolderFiles,
   requireReadableSkill,
+  skillReadOptions,
   skillStateQuery,
 } from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -71,6 +72,7 @@ const UNANSWERED_AGENT_SKILL_COLUMNS = [
 const getSkill = createSafeRootHandler(
   config,
   async function* ({ memberRole, params, query, safeDb, session, user }) {
+    const options = skillReadOptions(memberRole, query.state);
     const read = yield* Result.await(
       safeDb(
         async (tx) =>
@@ -79,7 +81,7 @@ const getSkill = createSafeRootHandler(
             {
               organizationId: session.activeOrganizationId,
               skillId: params.skillId,
-              state: query.state,
+              ...options,
             },
             async (folder) => {
               const { skill } = folder;
@@ -87,10 +89,12 @@ const getSkill = createSafeRootHandler(
               if (Result.isError(readable)) {
                 return readable;
               }
-              const draft = await readSkillDraftSummary(tx, folder);
+              const draft = options.publicationOnly
+                ? null
+                : await readSkillDraftSummary(tx, folder);
               const files = await readSkillFolderFiles(tx, {
                 skillId: skill.id,
-                state: query.state,
+                state: options.state,
               });
               const {
                 member: [editorMember, editorMemberCondition],

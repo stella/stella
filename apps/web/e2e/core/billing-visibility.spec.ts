@@ -212,6 +212,30 @@ test(
       await chooseAction(FIRST_GROUP, "Members");
       await expect(associateChoice).toBeChecked(ready);
 
+      // A group can receive and give up a level on all skills.
+      await chooseAction(FIRST_GROUP, "Skills");
+      const chooseSkills = page.getByRole("combobox", {
+        name: "Choose skills",
+      });
+      await chooseSkills.fill("All skills", ready);
+      await page
+        .getByRole("option", { name: "All skills", exact: true })
+        .click(ready);
+      await page.getByRole("button", { name: "Add", exact: true }).click(ready);
+      const removeGrant = page.getByRole("button", {
+        name: "Remove All skills",
+        exact: true,
+      });
+      await expect(removeGrant).toBeVisible(ready);
+      await page.reload({ waitUntil: "commit" });
+      await chooseAction(FIRST_GROUP, "Skills");
+      await removeGrant.click(ready);
+      await expect(removeGrant).toHaveCount(0, ready);
+      await page.reload({ waitUntil: "commit" });
+      await chooseAction(FIRST_GROUP, "Skills");
+      await expect(chooseSkills).toBeVisible(ready);
+      await expect(removeGrant).toHaveCount(0, ready);
+
       // 3. The group gets a new name, loses its member and is deleted.
       await chooseAction(FIRST_GROUP, "Rename");
       await groupName.fill(RENAMED_GROUP, ready);

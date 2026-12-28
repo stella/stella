@@ -455,6 +455,7 @@ export const installSkill = async (props: InstallSkillProps) => {
         );
         const storedSlug = await freeSlug({
           onSlugTaken,
+          scope,
           scopeRows,
           slug: slug ?? parsed.name,
           tx: innerTx,
@@ -467,10 +468,12 @@ export const installSkill = async (props: InstallSkillProps) => {
         // skill; the import keeps everything else.
         const commandTaken =
           command !== null &&
-          (await innerTx.$count(
-            agentSkills,
-            and(scopeRows, eq(agentSkills.command, command)),
-          )) > 0;
+          (scope === "team"
+            ? (await skillCapacity(innerTx, null, command)).taken
+            : (await innerTx.$count(
+                agentSkills,
+                and(scopeRows, eq(agentSkills.command, command)),
+              )) > 0);
 
         // Read nothing back from the insert: the default grants that let
         // the author see the skill are written after its row.
@@ -653,12 +656,14 @@ export const installSkill = async (props: InstallSkillProps) => {
  */
 const freeSlug = async ({
   onSlugTaken,
+  scope,
   scopeRows,
   slug,
   tx,
 }: {
   onSlugTaken: "copy" | "refuse";
   scopeRows: ReturnType<typeof and>;
+  scope: "private" | "team";
   slug: string;
   tx: Transaction;
 }): Promise<string | null> => {
@@ -667,6 +672,23 @@ const freeSlug = async ({
     return slug;
   }
   const candidates = skillSlugCandidates(slug);
+  if (scope === "team") {
+    // Keep suffix order and probe at most the per-scope limit plus one
+    // candidate in a single round trip, including names outside this matter.
+    const result = await tx.execute(sql`
+      SELECT candidate FROM unnest(ARRAY[${sql.join(
+        candidates.map((candidate) => sql`${candidate}`),
+        sql`,`,
+      )}]::text[]) WITH ORDINALITY AS names(candidate,position)
+      WHERE (SELECT NOT taken FROM public.agent_skill_capacity(${LIMITS.agentSkillsPerUser},${LIMITS.agentSkillsTeamPerOrganization},candidate,NULL))
+      ORDER BY position LIMIT 1
+    `);
+    const [available] = v.parse(
+      v.array(v.object({ candidate: v.string() })),
+      executedRows(result),
+    );
+    return available?.candidate ?? null;
+  }
   const taken = new Set(
     (
       await tx

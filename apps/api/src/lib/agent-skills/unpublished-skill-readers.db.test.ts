@@ -337,8 +337,6 @@ const READERS: Readonly<Record<string, string>> = {
     "Offers files of published skills.",
   "handlers/organization-settings/billing-drafts/update.ts":
     "Accepts files of published skills and those already chosen.",
-  "handlers/skills/share.ts":
-    "Checks availability of a team skill command before sharing the published copy.",
   "handlers/skill-builds/citation-check.ts":
     "Says how far its citations were checked.",
   "handlers/skills/commands/list.ts": "Serves switched-on skills.",

@@ -12,6 +12,7 @@ import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -157,4 +158,48 @@ describe("installing a skill fetched from a URL", () => {
     }
     expect(second.value.id).toBe(first.value.id);
   });
+});
+
+test("copy import selects a free team slug and leaves a bound command in place", async () => {
+  const slug = `notice-${Bun.randomUUIDv7().slice(-10)}`;
+  const original = await insertTestSkill(testDb, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    scope: "team",
+    slug,
+    binding: { boundWorkspaceId: ids.wsA1, boundClientId: null },
+  });
+  skillIds.push(original);
+  await testDb
+    .update(agentSkills)
+    .set({ command: slug })
+    .where(eq(agentSkills.id, original));
+  const parsed = await fetchPackage(
+    `https://skills.example/${slug}/SKILL.md`,
+    `---\nname: ${slug}\ndescription: Check terms.\n---\n\nRead the terms.`,
+  );
+  const safeDb = asTestRaw<SafeDb>(
+    createSafeDb(testDb, [], ids.orgA, ids.userAdmin),
+  );
+  const copy = await installSkill({
+    use: INSTALLED_SKILL_USE,
+    memberRole: sessionMemberRole("owner"),
+    origin: "url",
+    parsed: { ...parsed, identity: { slug, displayName: slug, command: slug } },
+    recordAuditEvent: async () => undefined,
+    safeDb,
+    scope: "team",
+    session: { activeOrganizationId: ids.orgA },
+    user: { id: ids.userAdmin },
+    onSlugTaken: "copy",
+  });
+  if (Result.isError(copy)) {
+    throw copy.error;
+  }
+  skillIds.push(copy.value.id);
+  const [row] = await testDb
+    .select({ slug: agentSkills.slug, command: agentSkills.command })
+    .from(agentSkills)
+    .where(eq(agentSkills.id, copy.value.id));
+  expect(row).toEqual({ slug: `${slug}-2`, command: null });
 });

@@ -83,7 +83,7 @@ const ReviewRow = ({
         )}
       </SkillAccessRow>
       {expanded && (
-        <div className="flex flex-col gap-2 py-3">
+        <div className="flex flex-col gap-2 px-4 pt-1 pb-3">
           <p className="text-sm">{t("asIsWarning")}</p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button size="sm" variant="outline" onClick={onEdit}>

@@ -73,6 +73,10 @@ type MayWriteSkillOptions = {
   write: SkillWrite;
 };
 
+/** A credential may be narrower than the membership the row policies see. */
+export const permitsSkillDrafts = (memberRole: AuthorizedMemberRole) =>
+  spends(memberRole, "edit");
+
 export const mayWriteSkill = ({
   memberRole,
   skill,
