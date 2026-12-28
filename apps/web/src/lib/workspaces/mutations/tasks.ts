@@ -26,6 +26,8 @@ import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { taskKeys } from "@/lib/workspaces/queries/tasks";
 import { runWorkspaceMutation } from "@/lib/workspaces/workspace-mutation";
 
+export const SUBTASK_OPERATION = "createSubtask";
+
 /** Create an untitled task and open it in the inspector for naming. */
 export const useCreateTask = (parent?: {
   taskId: string;
@@ -74,7 +76,9 @@ export const useCreateTask = (parent?: {
       ),
   });
   return useIdempotentMutation({
-    ...(parent ? { mutationKey: parent.key } : {}),
+    ...(parent
+      ? { mutationKey: parent.key, idempotencyScope: SUBTASK_OPERATION }
+      : {}),
     sharedSubmission: parent?.key,
     retry: (attempt, error) =>
       parent !== undefined && attempt === 0 && isUnconfirmedWriteError(error),

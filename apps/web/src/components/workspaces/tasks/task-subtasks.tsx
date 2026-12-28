@@ -6,16 +6,21 @@ import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+
 import { isTaskStatus } from "./task-detail-constants";
 import type { TaskStatus } from "./task-detail-constants";
 
 // -- Subtasks section --
 
 export const SubtasksSection = ({
+  workspaceId,
   subtasks,
   editable,
   onToggle,
 }: SubtasksSectionProps) => {
+  const t = useTranslations("common");
+  const openTask = useInspectorTabsStore((state) => state.openTask);
   if (subtasks.length === 0) {
     return null;
   }
@@ -24,13 +29,25 @@ export const SubtasksSection = ({
     <div className="border-t px-4 py-3">
       <div className="space-y-1">
         {subtasks.map((sub) => (
-          <SubtaskRow
-            key={sub.id}
-            disabled={!editable || sub.readOnly}
-            name={sub.name}
-            onToggle={() => onToggle(sub.id, sub.status)}
-            status={isTaskStatus(sub.status) ? sub.status : null}
-          />
+          <div className="flex items-center gap-1" key={sub.id}>
+            <SubtaskRow
+              disabled={!editable || sub.readOnly}
+              name={sub.name}
+              onToggle={() => onToggle(sub.id, sub.status)}
+              status={isTaskStatus(sub.status) ? sub.status : null}
+            />
+            {editable && !sub.readOnly && !sub.name?.trim() && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  openTask({ workspaceId, taskId: sub.id, isNew: true })
+                }
+              >
+                {t("rename")}
+              </Button>
+            )}
+          </div>
         ))}
       </div>
     </div>
@@ -45,6 +62,7 @@ type Subtask = {
 };
 
 type SubtasksSectionProps = {
+  workspaceId: string;
   subtasks: Subtask[];
   editable: boolean;
   onToggle: (subtaskId: string, currentStatus: string | null) => void;
@@ -69,7 +87,7 @@ const SubtaskRow = ({
     <Button
       disabled={disabled}
       disabledReason={t("noAccess")}
-      className="block w-full"
+      className="block min-w-0 flex-1"
       onClick={onToggle}
       variant="plain"
     >

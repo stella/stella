@@ -22,6 +22,7 @@ import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DatePickerPopover as InlineDatePicker } from "@/components/date-picker-popover";
 import {
   InspectorPhoneNavigation,
   InspectorTabSwitcherTrigger,
@@ -31,7 +32,6 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
-import { DatePickerPopover as InlineDatePicker } from "@/components/date-picker-popover";
 import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
@@ -961,6 +961,7 @@ const TaskDetailPanelContent = ({
         )}
         {section === "subtasks" && (
           <SubtasksSection
+            workspaceId={workspaceId}
             onToggle={handleSubtaskToggle}
             editable={editable}
             subtasks={task.children}

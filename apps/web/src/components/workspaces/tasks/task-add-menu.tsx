@@ -31,12 +31,15 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { isUnconfirmedWriteError } from "@/lib/errors/api";
-import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { useCreateTask, useLinkTask } from "@/lib/workspaces/mutations/tasks";
+import {
+  SUBTASK_OPERATION,
+  useCreateTask,
+  useLinkTask,
+} from "@/lib/workspaces/mutations/tasks";
 import { entitiesWindowOptions } from "@/lib/workspaces/queries/entities";
 
 export const TaskFacts = ({ children }: { children: ReactNode }) => (
@@ -110,18 +113,17 @@ export const TaskAddMenu = ({
 }: TaskRef & { onPickLink: () => void }) => {
   const canCreate = usePermissions({ entity: ["create"] });
   const canLink = usePermissions({ entity: ["update"] });
-  const key = ["createSubtask", workspaceId, taskId];
+  const key = [SUBTASK_OPERATION, workspaceId, taskId];
+  const submit = useIdempotentSubmit(key);
   const create = useCreateTask({ taskId, key });
-  const unconfirmed =
-    useObservedMutationState({
-      filters: { mutationKey: key, exact: true },
-      select: (state) => isUnconfirmedWriteError(state.error),
-    }).at(-1) === true;
   const once = useSharedFlight(key);
   return (
     <TaskAddMenuView
       pending={once.pending}
-      retry={unconfirmed}
+      retry={
+        !once.pending &&
+        submit.hasRequest({ body: workspaceId, operation: SUBTASK_OPERATION })
+      }
       onCreate={
         canCreate
           ? () =>
