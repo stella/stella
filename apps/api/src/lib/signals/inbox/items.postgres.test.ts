@@ -424,6 +424,25 @@ if (!databaseUrl || !runPostgres) {
       ]);
     });
 
+    test("a request names a member who cannot see the matter", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Orchard Mills v. Tallis",
+        assigned: ["alice"],
+      });
+      const request = await firm.signal({
+        matter,
+        evidence: requestEvidence("Check the hearing date"),
+        assignee: "bob",
+      });
+      expect(await firm.inbox("bob", NEEDS_YOU, TODAY)).toEqual([]);
+      expect((await firm.counts("bob", TODAY)).needsYou).toBe(0);
+      expect(ids(await firm.inbox("alice", NEEDS_YOU, TODAY))).toEqual([
+        request,
+      ]);
+      expect((await firm.counts("alice", TODAY)).needsYou).toBe(1);
+    });
+
     test("a hearing waits for each of the matter's people until they have seen it", async () => {
       const firm = await newFirm();
       const matter = await firm.matter({

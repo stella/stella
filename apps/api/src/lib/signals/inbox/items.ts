@@ -371,7 +371,9 @@ const openSignals = (reader: InboxReader): SQL => {
       or(
         inArray(signals.kind, REPORTS_ON_A_TASK),
         and(
-          signalVisibilityCondition(memberRole),
+          signalVisibilityCondition(memberRole, {
+            visibleWorkspaceId: sql`matter.id`,
+          }),
           or(isNull(signals.workspaceId), sql`matter.id IS NOT NULL`),
         ),
       ),
