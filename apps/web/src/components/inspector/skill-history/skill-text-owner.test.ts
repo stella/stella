@@ -8,6 +8,7 @@ import { createSkillTextOwner, type SkillTextOwner } from "./skill-text-owner";
 
 const CONFLICT = "conflict";
 const LOST = "lost";
+const NOT_FOUND = "not found";
 type FileId = "context" | "instructions";
 type PersonId = "eva" | "petr";
 const FILE_IDS: readonly FileId[] = ["instructions", "context"];
@@ -28,6 +29,8 @@ type ServedRequest = {
   apply: () => void;
   by: PersonId;
   expected: string;
+  /** The names a move takes files from. */
+  from?: readonly string[];
   /** The file a save puts text into; null for any other write. */
   path: string | null;
   reply: PromiseWithResolvers<{ copyVersion: string }>;
@@ -41,6 +44,8 @@ const createServer = () => {
   let copies = 0;
   let answers: "at once" | "when told" = "when told";
   const requests: ServedRequest[] = [];
+  /** By copy an answered save made: the file as that save left it. */
+  const saves = new Map<string, StoredFile>();
   const at = (path: string) =>
     [...files.values()].find((file) => file.path === path);
 
@@ -57,12 +62,22 @@ const createServer = () => {
       next.reply.reject(CONFLICT);
       return;
     }
+    if (next.from?.some((path) => at(path) === undefined)) {
+      next.reply.reject(NOT_FOUND);
+      return;
+    }
     next.apply();
     copies += 1;
     // Only a save can tell from the stored text that it went through.
     if (outcome === "unheard" && next.path !== null) {
       next.reply.reject(LOST);
       return;
+    }
+    if (next.path !== null) {
+      saves.set(
+        versionOf(copies),
+        at(next.path) ?? panic("A saved file is stored"),
+      );
     }
     next.reply.resolve({ copyVersion: versionOf(copies) });
   };
@@ -90,6 +105,12 @@ const createServer = () => {
     requests,
     store: (id: FileId, file: StoredFile) => {
       files.set(id, file);
+    },
+    /** What a save stored. One save answers for one text only. */
+    takeSave: (version: string) => {
+      const saved = saves.get(version);
+      saves.delete(version);
+      return saved;
     },
     version: () => versionOf(copies),
   };
@@ -151,7 +172,12 @@ const createPerson = (server: Server, name: PersonId) => {
       show(path, content, copyVersion);
     },
     onSaved: ({ content, path }, { copyVersion }) => {
-      expect(server.at(path)?.content).toBe(content);
+      // As that save left it: somebody else may have written since.
+      expect(server.takeSave(copyVersion)).toEqual({
+        content,
+        path,
+        writer: name,
+      });
       show(path, content, copyVersion);
     },
     onUnsaved: () => undefined,
@@ -317,7 +343,9 @@ const createSession = () => {
   const start = (work: Promise<unknown>) => {
     // What a refusal leaves behind is what the property looks at.
     const refused = (error: unknown) =>
-      expect(error === CONFLICT || error === LOST).toBe(true);
+      expect(error === CONFLICT || error === LOST || error === NOT_FOUND).toBe(
+        true,
+      );
     running.push(work.then(() => undefined, refused));
   };
 
@@ -337,36 +365,32 @@ const createSession = () => {
     renames += 1;
     const targets = new Map(ids.map((id) => [id, `${id}-${String(renames)}`]));
     const linked = `links ${String(renames)}`;
+    const moves = new Map(
+      [...targets].map(([id, to]) => [shownFile(id).path, to]),
+    );
     start(
-      owner.move(
-        {
-          base: version,
-          moves: new Map(
-            [...targets].map(([id, to]) => [shownFile(id).path, to]),
-          ),
-        },
-        async (expected) => ({
-          ...(await server.request({
-            apply: () => {
-              for (const [id, path] of targets) {
-                const file = server.file(id);
-                server.store(
-                  id,
-                  links
-                    ? { content: linked, path, writer: null }
-                    : { ...file, path },
-                );
-              }
-            },
-            by,
-            expected,
-            path: null,
-          })),
-          rewritten: links
-            ? [...targets.values()].map((path) => ({ content: linked, path }))
-            : [],
-        }),
-      ),
+      owner.move({ base: version, moves }, async (expected) => ({
+        ...(await server.request({
+          apply: () => {
+            for (const [id, path] of targets) {
+              const file = server.file(id);
+              server.store(
+                id,
+                links
+                  ? { content: linked, path, writer: null }
+                  : { ...file, path },
+              );
+            }
+          },
+          by,
+          expected,
+          from: [...moves.keys()],
+          path: null,
+        })),
+        rewritten: links
+          ? [...targets.values()].map((path) => ({ content: linked, path }))
+          : [],
+      })),
     );
   };
 
