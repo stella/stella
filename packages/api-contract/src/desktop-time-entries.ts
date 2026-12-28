@@ -184,7 +184,7 @@ const receiptIds = v.strictObject({
 const receiptEntry = v.strictObject({
   ...receiptIds.entries,
   /** Original version for a conditional undo. Older receipts have none. */
-  updatedAt: v.optional(apiDateTimeSchema),
+  updatedAt: v.optional(v.pipe(apiDateTimeSchema, v.maxLength(24))),
 });
 const receiptEntries = <T extends typeof receiptEntry | typeof receiptIds>(
   entry: T,

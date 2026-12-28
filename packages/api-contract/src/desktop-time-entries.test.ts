@@ -194,6 +194,17 @@ test("batch recovery accepts a key with or without the reviewed entries", () => 
         },
       ],
     },
+    {
+      type: "committed",
+      verification: "entries_matched",
+      entries: [
+        {
+          id: "entry",
+          matterId: entry.matterId,
+          updatedAt: "2026-10-09T15:00:00.1234Z",
+        },
+      ],
+    },
     { type: "cancelled", verification: "entries_matched" },
     {
       type: "committed",
