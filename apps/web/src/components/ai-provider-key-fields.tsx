@@ -39,8 +39,8 @@ const API_KEY_PLACEHOLDER = {
 type AIProviderKeyFieldsProps = {
   disabled?: boolean;
   draft: ProviderCredentialDraft;
-  /** The provider turned the key down. */
-  isRefused?: boolean;
+  /** The element that says why the provider turned the key down, if it did. */
+  refusalId?: string | undefined;
   onChange: (draft: ProviderCredentialDraft) => void;
   /** The providers to pick from, the draft's own among them. */
   options: readonly ProviderValue[];
@@ -51,7 +51,7 @@ type AIProviderKeyFieldsProps = {
 export const AIProviderKeyFields = ({
   disabled = false,
   draft,
-  isRefused = false,
+  refusalId,
   onChange,
   options,
 }: AIProviderKeyFieldsProps) => {
@@ -95,7 +95,8 @@ export const AIProviderKeyFields = ({
         {asksForKey(draft) || !hasSavedKey ? (
           <div className="flex min-w-0 items-center gap-2">
             <SecretInput
-              aria-invalid={isRefused || needsKeyRetyped(draft)}
+              aria-describedby={refusalId}
+              aria-invalid={refusalId !== undefined || needsKeyRetyped(draft)}
               aria-label={
                 hasSavedKey ? t("aiConfig.newApiKey") : t("aiConfig.apiKey")
               }

@@ -764,10 +764,7 @@ const keptDeployment = ({
 }): AzureFoundryDeployment =>
   stored?.find(
     ({ name, family }) => name === input.name && family === input.family,
-  ) ?? {
-    name: input.name,
-    family: input.family,
-  };
+  ) ?? { name: input.name, family: input.family };
 
 const deploymentKey = ({ name, family }: AzureFoundryDeployment): string =>
   `${family}:${name}`;

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -75,6 +75,7 @@ export const AIStep = ({
   const latest = useLatest({ choice, draft });
   // Back leaves a check behind, which must not then move the wizard.
   const isMounted = useIsMounted();
+  const refusalId = useId();
   const fieldsRef = useRef<HTMLDivElement>(null);
 
   /** What the provider says about `checked`. */
@@ -221,7 +222,9 @@ export const AIStep = ({
                   >
                     <AIProviderKeyFields
                       draft={draft}
-                      isRefused={check.status === "invalid"}
+                      refusalId={
+                        check.status === "invalid" ? refusalId : undefined
+                      }
                       onChange={changeDraft}
                       options={KEY_ROW_PROVIDER_KEYS}
                     />
@@ -234,7 +237,7 @@ export const AIStep = ({
                     />
                   ) : null}
                   {check.status === "invalid" ? (
-                    <AIProviderRefusal {...check.refusal} />
+                    <AIProviderRefusal id={refusalId} {...check.refusal} />
                   ) : null}
                 </div>
               }

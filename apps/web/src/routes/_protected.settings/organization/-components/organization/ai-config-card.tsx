@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import {
   rolesRequiringPick,
 } from "@/components/ai-config-role-models.logic";
 import { AIProviderRefusal } from "@/components/ai-provider-refusal";
+import { providerRefusalId } from "@/components/ai-provider-refusal.logic";
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
@@ -163,9 +165,10 @@ const UnreadableRecovery = ({ form, onRetry }: UnreadableRecoveryProps) => {
 
 type SettingsErrorProps = {
   error: Extract<AIConfigFeedback, { status: "error" }>;
+  formId: string;
 };
 
-const SettingsError = ({ error }: SettingsErrorProps) => (
+const SettingsError = ({ error, formId }: SettingsErrorProps) => (
   <div className="flex items-start gap-2 text-sm">
     <div className="flex min-w-0 flex-1 flex-col gap-2">
       {error.refusals.length === 0 ? (
@@ -177,7 +180,11 @@ const SettingsError = ({ error }: SettingsErrorProps) => (
         </p>
       ) : (
         error.refusals.map((refusal) => (
-          <AIProviderRefusal key={refusal.provider} {...refusal} />
+          <AIProviderRefusal
+            id={providerRefusalId({ formId, provider: refusal.provider })}
+            key={refusal.provider}
+            {...refusal}
+          />
         ))
       )}
     </div>
@@ -243,6 +250,7 @@ export const AIConfigForm = ({
   const t = useTranslations("organization.aiConfig");
   const saveBarStatus = useSaveBarStatus();
   // A failed read leaves the providers without their line.
+  const formId = useId();
   const settingsError = form.feedback.status === "error" ? form.feedback : null;
   const { keySections, saving, toggleSections } = form;
   // Shown only where the organization has AI memory.
@@ -296,7 +304,7 @@ export const AIConfigForm = ({
         )}
       {settingsError && (
         <SettingsPanel>
-          <SettingsError error={settingsError} />
+          <SettingsError error={settingsError} formId={formId} />
         </SettingsPanel>
       )}
     </>
@@ -345,6 +353,7 @@ export const AIConfigForm = ({
             disabled={form.saving}
             keyNeed={keyNeed}
             roleSelections={roleSelections}
+            formId={formId}
             refusals={settingsError?.refusals}
             onChange={form.changeProviders}
             onRemove={form.removeProvider}

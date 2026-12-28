@@ -1776,6 +1776,54 @@ test("a refused save names the provider in its own words and points at the key",
   expect(key).toHaveProperty("value", GOOGLE_KEY);
 });
 
+test("each refused key is described by its own provider's refusal", async () => {
+  await mount();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.organization.aiConfig.addProvider,
+    }),
+  );
+  const keys = providerQueries().getAllByLabelText(
+    messages.organization.aiConfig.apiKey,
+  );
+  const refused = [
+    { provider: "google", key: GOOGLE_KEY, message: "Unknown Google key" },
+    {
+      provider: "anthropic",
+      key: `sk-ant-api03-${"b".repeat(32)}5678`,
+      message: "Unknown Anthropic key",
+    },
+  ];
+  expect(keys).toHaveLength(refused.length);
+  for (const [index, { key }] of refused.entries()) {
+    fireEvent.change(keys[index] ?? panic("A key field is missing"), {
+      target: { value: key },
+    });
+  }
+  settingsFailure = {
+    code: "provider_key_rejected",
+    message: "Both keys were refused",
+    providerRefusals: refused.map(({ message, provider }) => ({
+      provider,
+      code: null,
+      message,
+    })),
+  };
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.saveChanges }),
+  );
+  await waitFor(() =>
+    expect(screen.getAllByRole("alert").length).toBe(refused.length),
+  );
+  const descriptions = keys.map((key) => {
+    const id = key.getAttribute("aria-describedby") ?? "";
+    return document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? "";
+  });
+  for (const [index, { message }] of refused.entries()) {
+    expect(descriptions[index]).toContain(message);
+  }
+});
+
 test("page save reveals Anthropic workspace recovery and preserves the complete error", async () => {
   await mount();
   fireEvent.click(

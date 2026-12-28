@@ -27,13 +27,17 @@ const IS_CHECKED_ON_ADDRESS = {
  */
 export const AIProviderRefusal = ({
   code,
+  id,
   message,
   provider,
-}: ProviderRefusal) => {
+}: ProviderRefusal & {
+  /** `providerRefusalId`, where a key field on the page points here. */
+  id?: string;
+}) => {
   const t = useTranslations("organization.aiConfig");
   const providerLabel = useProviderLabel();
   return (
-    <span className="flex min-w-0 flex-col gap-0.5" role="alert">
+    <span className="flex min-w-0 flex-col gap-0.5" id={id} role="alert">
       {code === null ? (
         <Text variant="error">
           {IS_CHECKED_ON_ADDRESS[provider]

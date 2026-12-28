@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
@@ -12,9 +14,10 @@ import { AI_PROVIDER_CONFIGURATION } from "@stll/api-contract/organization-ai-av
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import type { AnalysisFailureKey } from "@/features/case-law/queries/decision-analysis";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
-import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
+import { createWebTestEnvironment } from "../../tests/environment.test-fixtures";
 
 GlobalRegistrator.register({ url: "https://app.example.test/chat" });
 
@@ -31,6 +34,10 @@ const { ToastProvider } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
+const { AnalysisErrorNotice } =
+  await import("@/features/case-law/components/case-viewer/analysis/analysis-error-notice");
+const { parseAnalysisResponse } =
+  await import("@/features/case-law/queries/decision-analysis");
 const { ChatErrorMessage } =
   await import("@/components/chat/chat-thread-messages");
 const { getChatAssistantTurnError } =
@@ -80,12 +87,27 @@ const failedTurn = (error: AIErrorKind): Error =>
     metadata: { turnOutcome: { type: "failed", error } },
   }) ?? panic("a failed turn carries an error");
 
+/** The error of a refused analysis run, as the web reads the answer. */
+const refusedAnalysis = (failure: {
+  key: AnalysisFailureKey;
+  settingsFailure: AIErrorKind | undefined;
+}) => {
+  const answer = parseAnalysisResponse({
+    status: "error",
+    code: "provider_refused",
+    ...failure,
+  });
+  return answer?.status === "error"
+    ? answer.error
+    : panic("a refused run is an error");
+};
+
 type ShowOptions = {
-  error: Error;
+  notice: ReactNode;
   providerConfiguration: (typeof AI_PROVIDER_CONFIGURATION)[keyof typeof AI_PROVIDER_CONFIGURATION];
 };
 
-const show = async ({ error, providerConfiguration }: ShowOptions) => {
+const show = async ({ notice, providerConfiguration }: ShowOptions) => {
   const client = new QueryClient();
   client.setQueryData(
     aiAvailabilityOptions({
@@ -98,11 +120,7 @@ const show = async ({ error, providerConfiguration }: ShowOptions) => {
   const chat = router.createRoute({
     getParentRoute: () => root,
     path: "/chat",
-    component: () => (
-      <AIAvailabilityProvider>
-        <ChatErrorMessage error={error} isGenerating={false} />
-      </AIAvailabilityProvider>
-    ),
+    component: () => <AIAvailabilityProvider>{notice}</AIAvailabilityProvider>,
   });
   const settings = router.createRoute({
     getParentRoute: () => root,
@@ -155,7 +173,7 @@ for (const { kind, reason } of FAILURES) {
       useChatDraftStore.getState().appendParagraph(DRAFT_KEY, DRAFT_TEXT);
       const draft = useChatDraftStore.getState().getDraft(DRAFT_KEY);
       const appRouter = await show({
-        error: error(),
+        notice: <ChatErrorMessage error={error()} isGenerating={false} />,
         providerConfiguration: AI_PROVIDER_CONFIGURATION.allowed,
       });
       expect(await screen.findByText(reason)).toBeDefined();
@@ -174,7 +192,10 @@ for (const { kind, reason } of FAILURES) {
     ])(
       `${kind} of ${source} tells a member whom to ask, without a button (%s)`,
       async (providerConfiguration) => {
-        await show({ error: error(), providerConfiguration });
+        await show({
+          notice: <ChatErrorMessage error={error()} isGenerating={false} />,
+          providerConfiguration,
+        });
         expect(await screen.findByText(reason)).toBeDefined();
         expect(settingsButton()).toBeNull();
       },
@@ -184,7 +205,12 @@ for (const { kind, reason } of FAILURES) {
 
 test("another failure offers no way to the AI settings", async () => {
   await show({
-    error: failedTurn("provider_unavailable"),
+    notice: (
+      <ChatErrorMessage
+        error={failedTurn("provider_unavailable")}
+        isGenerating={false}
+      />
+    ),
     providerConfiguration: AI_PROVIDER_CONFIGURATION.allowed,
   });
   expect(
@@ -192,6 +218,54 @@ test("another failure offers no way to the AI settings", async () => {
   ).toBeDefined();
   expect(settingsButton()).toBeNull();
 });
+
+test.each([
+  {
+    providerConfiguration: AI_PROVIDER_CONFIGURATION.allowed,
+    key: { source: "organization", provider: "openai" },
+    settingsFailure: "provider_billing",
+    offered: true,
+  },
+  {
+    providerConfiguration: AI_PROVIDER_CONFIGURATION.permissionRequired,
+    key: { source: "organization", provider: "openai" },
+    settingsFailure: "provider_billing",
+    offered: false,
+  },
+  {
+    // A spent rate limit or a refused text: nothing to change in settings.
+    providerConfiguration: AI_PROVIDER_CONFIGURATION.allowed,
+    key: { source: "organization", provider: "openai" },
+    settingsFailure: undefined,
+    offered: false,
+  },
+  {
+    providerConfiguration: AI_PROVIDER_CONFIGURATION.allowed,
+    key: { source: "platform" },
+    settingsFailure: undefined,
+    offered: false,
+  },
+] as const)(
+  "an analysis refused on the $key.source key ($settingsFailure) offers the AI settings with $providerConfiguration: $offered",
+  async ({ key, offered, providerConfiguration, settingsFailure }) => {
+    const appRouter = await show({
+      notice: (
+        <AnalysisErrorNotice
+          error={refusedAnalysis({ key, settingsFailure })}
+          onRetry={() => undefined}
+        />
+      ),
+      providerConfiguration,
+    });
+    expect(await screen.findByRole("alert")).toBeDefined();
+    const button = settingsButton();
+    expect(button !== null).toBe(offered);
+    if (button !== null) {
+      await act(async () => fireEvent.click(button));
+      expect(appRouter.state.location.pathname).toBe(SETTINGS_PATH);
+    }
+  },
+);
 
 test.each([
   { may: true, kind: "provider_billing", offered: true },

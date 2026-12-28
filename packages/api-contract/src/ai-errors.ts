@@ -63,13 +63,17 @@ export const isFixedInDesktopSettings = (kind: AIErrorKind) =>
  * change the organization's AI settings can fix them, there or with the
  * provider.
  */
-const AI_ERROR_KINDS_FIXED_IN_AI_SETTINGS = [
+export const AI_SETTINGS_FAILURE_KINDS = [
   "provider_billing",
   "provider_credentials_rejected",
 ] as const satisfies readonly AIErrorKind[];
 
-export const isFixedInAISettings = (kind: AIErrorKind) =>
-  AI_ERROR_KINDS_FIXED_IN_AI_SETTINGS.some((fixed) => fixed === kind);
+export type AISettingsFailureKind = (typeof AI_SETTINGS_FAILURE_KINDS)[number];
+
+export const isFixedInAISettings = (
+  kind: unknown,
+): kind is AISettingsFailureKind =>
+  AI_SETTINGS_FAILURE_KINDS.some((fixed) => fixed === kind);
 
 /**
  * The kinds a turn run by a harness on the member's computer ends with when

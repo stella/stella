@@ -44,8 +44,8 @@ export const providerRefusalsFromThrown = (
   return parsed.success ? parsed.output : [];
 };
 
-/** The providers whose key a refusal points at, for their key fields. */
-export const providersWithRefusedKey = (
+/** The providers whose key a refusal points at. */
+const providersWithRefusedKey = (
   refusals: readonly ProviderRefusal[],
 ): readonly ProviderValue[] =>
   refusals.flatMap(({ code, provider }) =>
@@ -53,3 +53,30 @@ export const providersWithRefusedKey = (
       ? [provider]
       : [],
   );
+
+type ProviderRefusalIdOptions = {
+  /** Sets the refusals of one form apart from another's on the page. */
+  formId: string;
+  provider: ProviderValue;
+};
+
+/** The element that says why a provider turned a form's settings down. */
+export const providerRefusalId = ({
+  formId,
+  provider,
+}: ProviderRefusalIdOptions): string => `${formId}-refusal-${provider}`;
+
+type KeyRefusalIdOptions = ProviderRefusalIdOptions & {
+  refusals: readonly ProviderRefusal[];
+};
+
+/** The refusal that describes a provider's key field, or undefined where the
+ *  provider did not turn the key down. */
+export const keyRefusalId = ({
+  formId,
+  provider,
+  refusals,
+}: KeyRefusalIdOptions): string | undefined =>
+  providersWithRefusedKey(refusals).includes(provider)
+    ? providerRefusalId({ formId, provider })
+    : undefined;

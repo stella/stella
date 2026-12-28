@@ -45,7 +45,7 @@ import type {
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
-import { providersWithRefusedKey } from "@/components/ai-provider-refusal.logic";
+import { keyRefusalId } from "@/components/ai-provider-refusal.logic";
 import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
 import { SecretInput } from "@/components/secret-input";
 import { useProviderLabel } from "@/components/use-provider-label";
@@ -72,6 +72,7 @@ export const AIProviderRows = ({
   onChange,
   onRemove,
   storedProviders = EMPTY_PROVIDERS,
+  formId,
   refusals = NO_REFUSALS,
 }: AIProviderRowsProps) => {
   const t = useTranslations("organization.aiConfig");
@@ -130,6 +131,11 @@ export const AIProviderRows = ({
               : providerModes(roleSelections, draft.provider)
           }
           refusal={refusals.find(({ provider }) => provider === draft.provider)}
+          refusalId={keyRefusalId({
+            formId,
+            provider: draft.provider,
+            refusals,
+          })}
           removalImpact={
             // Counted among the rows left, so one removed before the save no
             // longer hides that the next is the last.
@@ -233,6 +239,8 @@ type AIProviderRowsProps = {
   roleSelections: RoleModelSelections | null;
   /** The providers that turned the last save down. */
   refusals?: readonly ProviderRefusal[] | undefined;
+  /** The form that shows the refusals under `providerRefusalId`. */
+  formId: string;
   onChange: (providers: ProviderCredentialDraft[]) => void;
   onRemove: (provider: ProviderCredentialDraft) => void;
 };
@@ -245,6 +253,8 @@ type AIProviderRowProps = {
   modes: readonly RoleValue[] | null;
   options: ProviderValue[];
   refusal: ProviderRefusal | undefined;
+  /** The element that says why the provider turned the key down, if it did. */
+  refusalId: string | undefined;
   onChange: (draft: ProviderCredentialDraft) => void;
   onCancelReplace: () => void;
   onRemove: AIProviderRowsProps["onRemove"];
@@ -258,6 +268,7 @@ function AIProviderRow({
   modes,
   options,
   refusal,
+  refusalId,
   onChange,
   onCancelReplace,
   onRemove,
@@ -276,8 +287,6 @@ function AIProviderRow({
       workspaceDraft.anthropicWorkspaceId !== undefined ||
       providerSetupGuidance(refusal?.code ?? undefined)?.field ===
         "anthropicWorkspaceId");
-  const isKeyRefused =
-    refusal !== undefined && providersWithRefusedKey([refusal]).length > 0;
   const remove = () => {
     setRemovalState("idle");
     onRemove(draft);
@@ -309,7 +318,8 @@ function AIProviderRow({
             </Select>
             <div className="min-w-36 flex-1">
               <SecretInput
-                aria-invalid={isKeyRefused || needsKeyRetyped(draft)}
+                aria-describedby={refusalId}
+                aria-invalid={refusalId !== undefined || needsKeyRetyped(draft)}
                 aria-label={t("apiKey")}
                 autoComplete="off"
                 disabled={disabled}

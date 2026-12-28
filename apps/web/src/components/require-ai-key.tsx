@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from "react";
-import { createContext, use, useState } from "react";
+import { createContext, use, useId, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -54,8 +54,9 @@ import type {
 } from "@/components/ai-config-role-models.logic";
 import { AIProviderRefusal } from "@/components/ai-provider-refusal";
 import {
+  keyRefusalId,
+  providerRefusalId,
   providerRefusalsFromThrown,
-  providersWithRefusedKey,
 } from "@/components/ai-provider-refusal.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useRequiredRouteProvider } from "@/components/route-provider-scope/route-provider-scope";
@@ -66,7 +67,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   invalidateAIConfigurationCaches,
   isAIConfigConflict,
@@ -750,13 +751,12 @@ export const AIKeyRequiredDialog = ({
         scope: { type: "handler", handlerId: "AIKeyRequiredDialog:failure" },
       });
       // The open dialog says it beside the fields; once closed, a toast does.
-      if (latestOpen.current) {
-        describeUserError(error, tErrors("actionFailed"));
-      } else {
-        notifyUserError(error, tErrors("actionFailed"));
-      }
+      notifyUserError(error, tErrors("actionFailed"), {
+        showInPlace: () => latestOpen.current,
+      });
     },
   });
+  const formId = useId();
   const refusals = providerRefusalsFromThrown(saveMutation.error);
 
   const providerValues = getProviderValues(providers);
@@ -829,10 +829,16 @@ export const AIKeyRequiredDialog = ({
                   updateProviders(next);
                 }}
                 providers={providers}
-                refusedKeys={providersWithRefusedKey(refusals)}
+                refusalIdOf={(provider) =>
+                  keyRefusalId({ formId, provider, refusals })
+                }
               />
               {refusals.map((refusal) => (
-                <AIProviderRefusal key={refusal.provider} {...refusal} />
+                <AIProviderRefusal
+                  id={providerRefusalId({ formId, provider: refusal.provider })}
+                  key={refusal.provider}
+                  {...refusal}
+                />
               ))}
 
               {defaultModels === null ? (
