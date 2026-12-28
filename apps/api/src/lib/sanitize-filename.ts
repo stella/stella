@@ -127,12 +127,17 @@ export const sanitizeFilenamePreservingExtension = (
 ): SanitizedFileName => {
   const wellFormedName = stripInvisibleFormatting(name.toWellFormed());
   const lastDot = wellFormedName.lastIndexOf(".");
-  if (lastDot === -1 || FILE_EXTENSION_RE.test(wellFormedName)) {
+  if (
+    lastDot === -1 ||
+    (lastDot > 0 && FILE_EXTENSION_RE.test(wellFormedName))
+  ) {
     return sanitizeFilename(wellFormedName);
   }
 
   const extension = wellFormedName.slice(lastDot);
-  const sanitizedBase = sanitizeFilename(wellFormedName.slice(0, lastDot));
+  // The base is no file name: ".b" in "A .b.1" is not an extension.
+  const sanitizedBase =
+    replaceUnsafeText(wellFormedName.slice(0, lastDot)) || "file";
   const maxBaseLength = MAX_FILENAME_LENGTH - extension.length;
 
   if (maxBaseLength <= 0) {
@@ -174,3 +179,11 @@ export const fileNameWithExtension = ({
 
 /** Matches a trailing `.docx` extension (case-insensitive). */
 export const DOCX_EXT_RE = /\.docx$/iu;
+
+/** The file name of a Word document made here, with or without its extension. */
+export const docxFileName = (name: string): SanitizedFileName => {
+  const visible = stripInvisibleFormatting(name).trim();
+  return DOCX_EXT_RE.test(visible)
+    ? sanitizeFilename(visible)
+    : fileNameWithExtension({ name: visible, extension: ".docx" });
+};

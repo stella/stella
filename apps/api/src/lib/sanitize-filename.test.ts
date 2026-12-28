@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 import type { SanitizedFileName } from "./sanitize-filename";
 import {
   DOCX_EXT_RE,
+  docxFileName,
   fileNameWithExtension,
   sanitizeFilename,
   sanitizeFilenamePreservingExtension,
@@ -120,6 +121,20 @@ describe("sanitizeFilename", () => {
     expect<string>(sanitizeFilename(name)).toBe(fileName);
   });
 
+  test.each([
+    ["A .b.1", "A .b.1"],
+    [`${"a".repeat(250)} .b-x.1`, `${"a".repeat(250)} .b.1`],
+    [".docx", "file.docx"],
+  ])(
+    "the extension-preserving form shortens only the base of %s",
+    (name, fileName) => {
+      expect<string>(sanitizeFilenamePreservingExtension(name)).toBe(fileName);
+      expect<string>(sanitizeFilenamePreservingExtension(fileName)).toBe(
+        fileName,
+      );
+    },
+  );
+
   test("falls back when only format characters remain", () => {
     expect<string>(sanitizeFilename("\u202E\u200F")).toBe("file");
   });
@@ -202,6 +217,18 @@ describe("fileNameWithExtension", () => {
         },
       ),
     );
+  });
+});
+
+describe("docxFileName", () => {
+  test.each([
+    ["Lease", "Lease.docx"],
+    ["Lease.DOCX ", "Lease.DOCX"],
+    ["Alfa s.r.o.", "Alfa s.r.o.docx"],
+    ["Alfa s.r.o..docx", "Alfa s.r.o.docx"],
+    ["a".repeat(255), `${"a".repeat(250)}.docx`],
+  ])("names a Word document after %s", (name, fileName) => {
+    expect<string>(docxFileName(name)).toBe(fileName);
   });
 });
 

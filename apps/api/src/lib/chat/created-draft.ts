@@ -1,5 +1,7 @@
 import { isNonNullObject } from "@stll/template-conditions/path";
 
+import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+
 type SavedGeneratedDocumentDraft = {
   entityId: string;
   entityRef: string;
@@ -90,7 +92,9 @@ export const getGeneratedDocumentDraftState = ({
       isNonNullObject(output) &&
       output["success"] === true &&
       output["destination"] === "draft" &&
-      output["fileName"] === fileName
+      typeof output["fileName"] === "string" &&
+      // The client names the draft; the upload arrives with the name cleaned.
+      sanitizeFilename(output["fileName"]) === sanitizeFilename(fileName)
     ) {
       return {
         locator: { partIndex, persistenceVersion },

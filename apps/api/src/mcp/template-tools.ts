@@ -86,9 +86,8 @@ import {
   brandPersistedTemplateId,
 } from "@/api/lib/safe-id-boundaries";
 import {
-  DOCX_EXT_RE,
+  docxFileName,
   fileNameWithExtension,
-  sanitizeFilename,
 } from "@/api/lib/sanitize-filename";
 import type { FieldConfigurationIssue } from "@/api/lib/templates/configure-field-input";
 import {
@@ -1359,17 +1358,6 @@ const handleFillTemplateTool: McpToolHandler<
   );
 };
 
-const resolveFilledDocxName = ({
-  requested,
-  fallback,
-}: {
-  requested: string | undefined;
-  fallback: string;
-}): string => {
-  const sanitized = sanitizeFilename((requested ?? fallback).trim());
-  return DOCX_EXT_RE.test(sanitized) ? sanitized : `${sanitized}.docx`;
-};
-
 const validateFilledTemplateDestination = async ({
   action,
   context,
@@ -1746,10 +1734,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     completionStatus: completion.completionStatus,
     ...persistedFillDiagnostics(diagnostics),
   };
-  const fileName = resolveFilledDocxName({
-    requested: input.name,
-    fallback: filled.fileName,
-  });
+  const fileName = docxFileName(input.name ?? filled.fileName);
   const recordPersistedFill = async (
     tx: Transaction,
     result: TemplatePersistenceResult,
