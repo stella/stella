@@ -35,6 +35,7 @@ import {
 } from "@/api/lib/billing/invoice-advance-deductions";
 import {
   creditNoteReplacedRefusal,
+  mixedCreditNoteRefusal,
   replacementIssueRefusal,
 } from "@/api/lib/billing/invoice-correction-order";
 import {
@@ -782,11 +783,9 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
-    const early = await replacementIssueRefusal(
-      tx,
-      existing,
-      options.workspaceId,
-    );
+    const early =
+      (await replacementIssueRefusal(tx, existing, options.workspaceId)) ??
+      (await mixedCreditNoteRefusal(tx, existing));
     if (early !== null) {
       return Result.err(early);
     }
@@ -976,7 +975,8 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
         "can be neither voided nor reverted (credit_note_released_work), nor can an invoice " +
         "that a live one replaces (invoice_replacement_live). After invoices.corrections.create, " +
         "finalize the credit note first: the replacement is refused with correction_credit_note_first " +
-        "until issued credit notes credit its original in full or the original is voided, and once " +
+        "until issued credit notes credit its original in full or the original is voided; until then " +
+        "one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed). Once " +
         "the replacement was issued the credit note can be neither voided nor reverted " +
         "(credit_note_replacement_issued) until the replacement is voided. Voiding releases " +
         "attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work " +

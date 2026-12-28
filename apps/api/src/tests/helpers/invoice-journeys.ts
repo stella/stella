@@ -555,10 +555,29 @@ export const openCorrectionJourneys = ({
     return original;
   };
 
-  /** A draft credit note whose lines name no line of the original. */
+  const changeLine = async (
+    invoiceId: SafeId<"invoice">,
+    lineId: SafeId<"invoiceLine">,
+    change: Record<string, unknown>,
+  ) => {
+    expect(
+      await updateLine.handler(
+        contextFor(updateLine.handler, change, { invoiceId, lineId }),
+      ),
+    ).not.toHaveProperty("code");
+  };
+
+  type CreditLine = { lineId: SafeId<"invoiceLine"> } & (
+    { type: "full" } | { type: "amount"; netAmountMinor: number }
+  );
+  /**
+   * A draft credit note with lines that name no line of the original, beside
+   * any that credit one.
+   */
   const creditByHand = async (
     original: SafeId<"invoice">,
     lines: readonly HandwrittenLine[],
+    creditLines: readonly CreditLine[] = [],
   ) =>
     await writeLines(
       await invoice({
@@ -568,6 +587,7 @@ export const openCorrectionJourneys = ({
         invoiceNumber: undefined,
         invoiceDate: "2026-10-05",
         taxableSupplyDate: "2026-10-05",
+        ...(creditLines.length === 0 ? {} : { creditLines }),
       }),
       lines,
     );
@@ -596,6 +616,7 @@ export const openCorrectionJourneys = ({
     sentInvoice,
     sentLines,
     creditByHand,
+    changeLine,
     owed,
   };
 };

@@ -33,6 +33,7 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     sentInvoice,
     sentLines,
     creditByHand,
+    changeLine,
     owed,
   } = openCorrectionJourneys(journeys);
 
@@ -189,6 +190,11 @@ describe("a corrected invoice is credited before its replacement is issued", () 
       invoiceId: replacementInvoiceId,
     });
 
+    // Back in draft it is neither changed nor deleted, only issued again.
+    expect(await act(exempt, "revert_to_draft")).toEqual({ id: exempt });
+    await expectCreditFirst(replacementInvoiceId, "finalize it again first");
+    expect(await remove(exempt)).toHaveProperty("code");
+    await issue(exempt);
     expect(await act(exempt, "void")).toEqual({ id: exempt });
     const right = await creditByHand(original, [
       { net: 50_000, vat: "standard" },
@@ -248,6 +254,182 @@ describe("a corrected invoice is credited before its replacement is issued", () 
       invoiceNumber: undefined,
     });
     expect(await work()).toEqual([on(next), on(next)]);
+  });
+
+  /** A sent invoice whose correction is left with the replacement alone. */
+  const waitingReplacement = async () => {
+    const { hour, other, original } = await sentInvoice();
+    const { creditNoteId, replacementInvoiceId } = await correct(original);
+    expect(await remove(creditNoteId)).not.toHaveProperty("code");
+    const lines = await testDb.query.invoiceLines.findMany({
+      where: { invoiceId: { eq: original } },
+      columns: { id: true, netAmount: true, timeEntryId: true },
+    });
+    const lineOf = (work: SafeId<"timeEntry">) =>
+      lines.find(({ timeEntryId }) => timeEntryId === work) ??
+      panic("The work is on no line");
+    return {
+      hour,
+      other,
+      original,
+      replacementInvoiceId,
+      hourLine: lineOf(hour),
+      otherLine: lineOf(other),
+    };
+  };
+
+  const expectLinesMixed = async (creditNoteId: SafeId<"invoice">) => {
+    expect(await act(creditNoteId, "finalize")).toMatchObject({
+      code: 409,
+      response: {
+        code: "credit_note_lines_mixed",
+        hint: expect.stringContaining("credit note of their own"),
+      },
+    });
+    expect(await stored(creditNoteId)).toEqual({
+      status: "draft",
+      invoiceNumber: null,
+      finalizedAt: null,
+    });
+  };
+
+  test("a credit note for a whole line takes no line written by hand while a replacement waits", async () => {
+    const { original, replacementInvoiceId, hourLine, otherLine } =
+      await waitingReplacement();
+    const whole = [{ type: "full", lineId: otherLine.id }] as const;
+    const mixed = await creditByHand(
+      original,
+      [{ net: hourLine.netAmount, vat: "exempt" }],
+      whole,
+    );
+    await expectLinesMixed(mixed);
+    expect(await remove(mixed)).not.toHaveProperty("code");
+
+    // On a note of its own the wrong VAT can still be taken back, whichever
+    // note comes first.
+    const exempt = await creditByHand(original, [
+      { net: hourLine.netAmount, vat: "exempt" },
+    ]);
+    await issue(exempt);
+    const final = await creditByHand(original, [], whole);
+    await issue(final);
+    await expectCreditFirst(replacementInvoiceId, "do not state its VAT");
+    expect(await act(exempt, "void")).toEqual({ id: exempt });
+    const right = await creditByHand(original, [
+      { net: hourLine.netAmount, vat: "standard" },
+    ]);
+    await issue(right);
+    await issue(replacementInvoiceId);
+    expect(
+      await owed([original, exempt, final, right, replacementInvoiceId]),
+    ).toBe(INVOICE_GROSS);
+  });
+
+  test("a whole line beside an amount credits with the original's VAT, and not with another", async () => {
+    const { original, replacementInvoiceId, hourLine, otherLine } =
+      await waitingReplacement();
+    const part = await creditByHand(
+      original,
+      [],
+      [
+        { type: "full", lineId: otherLine.id },
+        { type: "amount", lineId: hourLine.id, netAmountMinor: 5000 },
+      ],
+    );
+    const amountLine = await testDb.query.invoiceLines.findFirst({
+      where: {
+        invoiceId: { eq: part },
+        amountCreditedLineId: { eq: hourLine.id },
+      },
+      columns: { id: true },
+    });
+    const lineId = amountLine?.id ?? panic("The amount is on no line");
+    await changeLine(part, lineId, {
+      vatRateBps: 0,
+      vatTreatment: "exempt",
+      exemptionReason: "§ 4 Nr. 11 UStG",
+    });
+    await expectLinesMixed(part);
+    await changeLine(part, lineId, {
+      vatRateBps: 1900,
+      vatTreatment: "domestic_vat",
+    });
+    await issue(part);
+
+    // The part is final, and the rest still completes it.
+    await expectCreditFirst(replacementInvoiceId, original);
+    const rest = await creditNote(original, [
+      { lineId: hourLine.id, netAmountMinor: hourLine.netAmount - 5000 },
+    ]);
+    await issue(rest);
+    await issue(replacementInvoiceId);
+  });
+
+  test("work credited a cent short of its net is freed by crediting its whole line", async () => {
+    const { hour, original, replacementInvoiceId, hourLine, otherLine } =
+      await waitingReplacement();
+    await issue(
+      await creditByHand(
+        original,
+        [],
+        [{ type: "full", lineId: otherLine.id }],
+      ),
+    );
+    const parts: SafeId<"invoice">[] = [];
+    for (const netAmountMinor of [5008, 5008, 9983]) {
+      const part = await creditNote(original, [
+        { lineId: hourLine.id, netAmountMinor },
+      ]);
+      await issue(part);
+      parts.push(part);
+    }
+    await issue(replacementInvoiceId);
+    expect(await act(replacementInvoiceId, "void")).toEqual({
+      id: replacementInvoiceId,
+    });
+
+    expect(await placeOf(hour)).toEqual(on(original));
+    expect((await read(original)).removal).toMatchObject({
+      reason: "credit_note_keeps_work",
+      nextStep: expect.stringContaining("Void every credit note"),
+    });
+    for (const part of parts) {
+      expect(await act(part, "void")).toEqual({ id: part });
+    }
+    await issue(
+      await creditByHand(original, [], [{ type: "full", lineId: hourLine.id }]),
+    );
+    expect(await placeOf(hour)).toEqual(FREE);
+  });
+
+  test("work credited by hand on a credit note that stays is written by hand on a new invoice", async () => {
+    const { hour, other, original, replacementInvoiceId, hourLine, otherLine } =
+      await waitingReplacement();
+    await issuedEarlier(replacementInvoiceId);
+    expect(await act(replacementInvoiceId, "void")).toEqual({
+      id: replacementInvoiceId,
+    });
+    // One line credited whole makes the note final, the hour by hand on it.
+    const note = await creditByHand(
+      original,
+      [{ net: hourLine.netAmount, vat: "standard" }],
+      [{ type: "full", lineId: otherLine.id }],
+    );
+    await issue(note);
+
+    expect([await placeOf(hour), await placeOf(other)]).toEqual([
+      on(original),
+      FREE,
+    ]);
+    expect(await act(note, "void")).toMatchObject({
+      response: { code: "credit_note_released_work" },
+    });
+    expect((await read(original)).removal).toMatchObject({
+      type: "blocked",
+      reason: "credited_work_kept",
+      nextStep: expect.stringContaining("write it by hand"),
+    });
+    expect(await owed([original, note, replacementInvoiceId])).toBe(0);
   });
 
   // 19 % of 200.00 is exact. Rounded on each part it comes to a cent less for

@@ -87,7 +87,7 @@ const NEXT_STEPS = {
   voided_replacement:
     "The invoice that replaced this one was voided, so it cannot be corrected this way again. Issue a credit note with invoices.create that credits whole lines (type full), which makes their work billable again, then bill a new invoice.",
   credit_note_keeps_work:
-    "The invoice that replaced this one was voided, but its credit note leaves the time entries and expenses billed here. Void the credit note that credits an amount (not whole lines) with invoices.transition (a step in your accounts, not an edit), after voiding any refund recorded on it, and issue one with invoices.create that credits whole lines (type full); that makes the work billable again. A client who has the voided credit note must be told that the new one takes its place.",
+    "The invoice that replaced this one was voided, but its credit note leaves the time entries and expenses billed here. Void every credit note that credits an amount (not whole lines) with invoices.transition (a step in your accounts, not an edit), after voiding any refund recorded on it, and issue one with invoices.create that credits whole lines (type full); that makes the work billable again. A client who has the voided credit note must be told that the new one takes its place.",
   credited_work_kept:
     "A credit note that can no longer be voided credits some of this invoice's time entries or expenses by their whole amount. The client owes nothing for them, but they stay billed on this invoice. If that work is still to be billed, write it by hand as a line of a new invoice.",
   live_replacement: LIVE_REPLACEMENT_STEP,
@@ -117,7 +117,7 @@ const NEXT_STEPS = {
  */
 const CREDIT_NOTE_STEPS = {
   handwritten_note_keeps_work:
-    "The invoice that replaced this one was voided, but a credit note with lines written by hand uses up the amount while the time entries and expenses stay billed here. Void that credit note with invoices.transition (a step in your accounts, not an edit), after voiding any refund recorded on it, and issue one with invoices.create that credits whole lines (type full); that makes the work billable again. A client who has the voided credit note must be told that the new one takes its place.",
+    "The invoice that replaced this one was voided, but credit notes with lines written by hand use up the amount while the time entries and expenses stay billed here. Void every such credit note with invoices.transition (a step in your accounts, not an edit), after voiding any refund recorded on it, and issue one with invoices.create that credits whole lines (type full); that makes the work billable again. A client who has the voided credit note must be told that the new one takes its place.",
   unsent_note_keeps_work:
     "A credit note credits this invoice, but its time entries and expenses stay billed here. If the client does not have that credit note, void it with invoices.transition (a step in your accounts, not an edit) and issue one with invoices.create that credits whole lines (type full); that makes the work billable again.",
   notes_keep_work:
@@ -326,10 +326,8 @@ const issuedCreditBlock = async (
   if (replacement !== null && replacement.status !== INVOICE_STATUS.VOID) {
     return blocked("issued_credit_note");
   }
-  const { creditedInFull, uncredited } = await readCreditedInvoiceWork(
-    tx,
-    invoice.id,
-  );
+  const { creditedInFull, voidableInPart, uncredited } =
+    await readCreditedInvoiceWork(tx, invoice.id);
   // Without a voided replacement, uncredited work is rightly billed here.
   if (replacement !== null && creditedInFull !== "voidable") {
     switch (uncredited) {
@@ -347,6 +345,9 @@ const issuedCreditBlock = async (
       default:
         uncredited satisfies never;
         return panic("Unknown uncredited work");
+    }
+    if (voidableInPart) {
+      return blocked("credit_note_keeps_work");
     }
   }
   switch (creditedInFull) {

@@ -379,7 +379,7 @@ export const ISSUED_CREDIT_STATUSES = [
 const readCreditedLines = async (
   tx: Transaction,
   originalInvoiceId: SafeId<"invoice">,
-  creditNotes: "not void" | "final",
+  creditNotes: "not void" | "issued" | "final",
 ): Promise<ReadonlySet<SafeId<"invoiceLine">>> => {
   const finalNotes = tx
     .select({ id: invoiceLines.invoiceId })
@@ -405,7 +405,9 @@ const readCreditedLines = async (
       .where(
         and(
           eq(invoices.originalInvoiceId, originalInvoiceId),
-          ne(invoices.status, INVOICE_STATUS.VOID),
+          creditNotes === "issued"
+            ? inArray(invoices.status, ISSUED_CREDIT_STATUSES)
+            : ne(invoices.status, INVOICE_STATUS.VOID),
           creditNotes === "final"
             ? inArray(invoices.id, finalNotes)
             : undefined,
@@ -634,6 +636,11 @@ type CreditedInvoiceWork = {
    * so that it can be credited as a whole line instead; `final` when none can.
    */
   creditedInFull: "none" | "voidable" | "final";
+  /**
+   * Whether issued credit notes that can all be voided credit some work short
+   * of its whole net amount, as rounded VAT can leave it.
+   */
+  voidableInPart: boolean;
   uncredited: UncreditedWork;
 };
 
@@ -717,7 +724,11 @@ export const readCreditedInvoiceWork = async (
     billsRecordedWork,
   );
   if (billing.length === 0) {
-    return { creditedInFull: "none", uncredited: "none" };
+    return {
+      creditedInFull: "none",
+      voidableInPart: false,
+      uncredited: "none",
+    };
   }
   const fullyCredited = await readFullyCredited(tx, originalInvoiceId);
   const credited = await readCreditedLines(tx, originalInvoiceId, "not void");
@@ -726,15 +737,20 @@ export const readCreditedInvoiceWork = async (
     originalInvoiceId,
     billing.filter((line) => !credited.has(line.id)),
   );
+  const final = await readCreditedLines(tx, originalInvoiceId, "final");
+  const issued = await readCreditedLines(tx, originalInvoiceId, "issued");
+  const voidableInPart = billing.some(
+    ({ id }) => issued.has(id) && !fullyCredited.has(id) && !final.has(id),
+  );
   const held = billing.filter((line) => fullyCredited.has(line.id));
   if (held.length === 0) {
-    return { creditedInFull: "none", uncredited };
+    return { creditedInFull: "none", voidableInPart, uncredited };
   }
-  const final = await readCreditedLines(tx, originalInvoiceId, "final");
   return {
     creditedInFull: held.some((line) => !final.has(line.id))
       ? "voidable"
       : "final",
+    voidableInPart,
     uncredited,
   };
 };

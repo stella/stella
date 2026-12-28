@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { and, asc, eq, gt, ne } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import type {
   CreditNoteReplacement,
@@ -8,6 +9,10 @@ import type {
 
 import { INVOICE_STATUS, invoiceLines, invoices } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  creditCoverage,
+  type CreditSum,
+} from "@/api/lib/billing/invoice-credit-coverage.logic";
 import { ISSUED_CREDIT_STATUSES } from "@/api/lib/billing/invoice-credit-release";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -28,55 +33,6 @@ type CorrectionReplacement = Pick<
   typeof invoices.$inferSelect,
   "id" | "documentType" | "finalizedAt" | "correctsInvoiceId"
 >;
-
-type StoredTotals = Pick<
-  typeof invoices.$inferSelect,
-  "netAmount" | "totalAmount"
->;
-
-type CreditSum = {
-  net: number;
-  total: number;
-  /** Lines stating VAT, which is rounded on each of them. */
-  vatLines: number;
-};
-
-/**
- * How far credit notes may miss their original's amount, for each of their
- * lines with VAT: rounding moves the VAT of an original line and of each line
- * crediting it by at most half a smallest unit, and every credited line has a
- * credit line.
- */
-const VAT_ROUNDING_PER_LINE = 1;
-
-/**
- * - `rest`: something is left that another credit note can credit.
- * - `vat`: the notes state other VAT than the original, so no further note
- *   makes up the difference: the net or the total is used up, or less of the
- *   total is left than of the net.
- */
-type Coverage = "covered" | "rest" | "vat";
-
-/**
- * Whether credit notes take back an original in full, its VAT included. An
- * original stored before invoices had lines states its total alone.
- */
-const coverageOf = (original: StoredTotals, credit: CreditSum): Coverage => {
-  const rounding = credit.vatLines * VAT_ROUNDING_PER_LINE;
-  const totalLeft = Math.abs(original.totalAmount) - credit.total;
-  if (original.netAmount === null) {
-    return totalLeft <= rounding ? "covered" : "rest";
-  }
-  const netLeft = Math.abs(original.netAmount) - credit.net;
-  if (netLeft <= 0) {
-    return totalLeft <= rounding ? "covered" : "vat";
-  }
-  // VAT rounded up uses up the total before the net.
-  if (totalLeft <= 0) {
-    return netLeft <= rounding ? "covered" : "vat";
-  }
-  return totalLeft + rounding < netLeft ? "vat" : "rest";
-};
 
 /**
  * Whether a replacement may be issued. Null for an invoice the order does not
@@ -153,7 +109,7 @@ export const readReplacementIssue = async (
     }
     return sum;
   };
-  const issued = coverageOf(
+  const issued = creditCoverage(
     original,
     sumOf(
       read.rows.filter((note) =>
@@ -165,7 +121,7 @@ export const readReplacementIssue = async (
     return { type: "ready" };
   }
   // What the drafts would add once they are issued as well.
-  const drafted = coverageOf(original, sumOf(read.rows));
+  const drafted = creditCoverage(original, sumOf(read.rows));
   const draft = read.rows.find((note) => note.status === INVOICE_STATUS.DRAFT);
   if (draft !== undefined && drafted === "covered") {
     return { type: "issue_credit_note", creditNoteId: draft.id };
@@ -183,9 +139,9 @@ const issueFirstHint = (
     case "issue_credit_note":
       return `Finalize credit note ${issue.creditNoteId} with invoices.transition first. Finalize this invoice once its original is credited in full.`;
     case "credit_the_rest":
-      return `Create a credit note for the rest with invoices.create (originalInvoiceId ${issue.invoiceId}), finalize it, then finalize this invoice.`;
+      return `Create a credit note for the rest with invoices.create (originalInvoiceId ${issue.invoiceId}), finalize it and any other draft credit note of that invoice, then finalize this invoice.`;
     case "correct_the_vat":
-      return `The credit notes of invoice ${issue.invoiceId} do not state its VAT. Void the one with the wrong VAT with invoices.transition (delete it if it is a draft), after voiding any refund recorded on it, issue one with the original's VAT, then finalize this invoice.`;
+      return `The credit notes of invoice ${issue.invoiceId} do not state its VAT. If the one with the wrong VAT was never issued, correct its lines with invoices.lines.update and finalize it. If it was issued, void it with invoices.transition (finalize it again first if it is back in draft), after voiding any refund recorded on it, and issue one with the original's VAT. Then finalize this invoice.`;
     default:
       issue satisfies never;
       return panic("Unknown replacement issue");
@@ -256,6 +212,70 @@ const wasIssued = ({
   finalizedAt,
 }: Pick<typeof invoices.$inferSelect, "status" | "finalizedAt">) =>
   status !== INVOICE_STATUS.DRAFT || finalizedAt !== null;
+
+/**
+ * Refuses the first issue of a credit note that credits a whole line beside a
+ * line written by hand, or one whose VAT was changed, while a replacement
+ * waits for it. The whole line makes the note final at once, so other VAT on
+ * it could never be put right and the replacement never issued.
+ */
+export const mixedCreditNoteRefusal = async (
+  tx: Transaction,
+  creditNote: Pick<
+    typeof invoices.$inferSelect,
+    "id" | "documentType" | "originalInvoiceId" | "finalizedAt"
+  >,
+): Promise<HandlerError | null> => {
+  if (
+    creditNote.documentType !== "credit_note" ||
+    creditNote.originalInvoiceId === null ||
+    creditNote.finalizedAt !== null
+  ) {
+    return null;
+  }
+  const replacement = await readReplacementOf(tx, creditNote.originalInvoiceId);
+  if (replacement === null || wasIssued(replacement)) {
+    return null;
+  }
+  const creditedLine = alias(invoiceLines, "amount_credited_original_line");
+  const read = await readBounded(
+    tx
+      .select({
+        creditedLineId: invoiceLines.creditedLineId,
+        vatRateBps: invoiceLines.vatRateBps,
+        vatTreatment: invoiceLines.vatTreatment,
+        // Null for a line written by hand, which credits no line.
+        originalVatRateBps: creditedLine.vatRateBps,
+        originalVatTreatment: creditedLine.vatTreatment,
+      })
+      .from(invoiceLines)
+      .leftJoin(
+        creditedLine,
+        eq(creditedLine.id, invoiceLines.amountCreditedLineId),
+      )
+      .where(eq(invoiceLines.invoiceId, creditNote.id)),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  if (read.type === "overflow") {
+    return panic("A credit note holds more lines than an invoice may");
+  }
+  const whole = read.rows.some((line) => line.creditedLineId !== null);
+  const byHand = read.rows.some(
+    (line) =>
+      line.creditedLineId === null &&
+      (line.originalVatRateBps !== line.vatRateBps ||
+        line.originalVatTreatment !== line.vatTreatment),
+  );
+  return whole && byHand
+    ? new HandlerError({
+        status: 409,
+        code: "credit_note_lines_mixed",
+        message:
+          "A credit note for whole lines can no longer be voided, so it cannot also carry lines written by hand",
+        hint: "Put the lines written by hand, and those whose VAT differs from the line they credit, on a credit note of their own: delete them here with invoices.lines.delete and create one with invoices.create.",
+      })
+    : null;
+};
 
 /** The replacement a credit note's page leads to; null for other invoices. */
 export const readCreditNoteReplacement = async (

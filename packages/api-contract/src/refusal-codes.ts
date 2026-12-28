@@ -405,6 +405,7 @@ export type StructuralApiRefusalCode =
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "correction_credit_note_first"
+  | "credit_note_lines_mixed"
   | "credit_note_released_work"
   | "credit_note_replacement_issued"
   | "credit_note_replacement_reopened"
