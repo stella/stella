@@ -23,7 +23,7 @@ import {
 import { createEffectLease } from "@/api/lib/effect-lease";
 import type { EffectLease } from "@/api/lib/effect-lease";
 
-export const ACCOUNT_DELETION_EFFECT_KIND = "account-deletion-s3" as const;
+const ACCOUNT_DELETION_EFFECT_KIND = "account-deletion-s3" as const;
 const ACCOUNT_DELETION_EFFECT_LEASE_MS = 15 * 60_000;
 const RECOVERY_STATE_LIMIT = 50;
 
