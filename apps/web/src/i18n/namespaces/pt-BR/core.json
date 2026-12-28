@@ -887,10 +887,11 @@
     "starts_with": "começa com"
   },
   "guidance": {
-    "notCaseLaw": "Orientação emitida por um órgão regulador. Não é uma decisão judicial.",
+    "notCaseLaw": "Orientação regulatória, não uma decisão judicial",
     "openAtPublisher": "Abrir no site do editor",
     "source": "Fonte: {attribution}",
-    "textUnavailable": "O texto deste documento não está disponível aqui. Leia-o no site do editor."
+    "textUnavailable": "O texto deste documento não está disponível aqui. Leia-o no site do editor.",
+    "title": "Orientações"
   },
   "navigation": {
     "chat": "Chat",
@@ -1000,8 +1001,11 @@
     "registryCredentialUserAgentHint": "Informe o nome da organização e um e-mail de contato. Os dados serão salvos com segurança para todos na sua organização.",
     "registryDetails": {
       "actingClause": "Forma de representação",
+      "companyDetails": "Dados da empresa",
+      "copyWording": "Copiar texto",
       "courtFile": "Número do processo",
       "dissolved": "Dissolução",
+      "editFormat": "Editar formato",
       "enrichmentUnavailable": "Os dados do registro comercial estão temporariamente indisponíveis",
       "entered": "Inscrição",
       "established": "Constituição",

@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Configure a correspondência recebida antes de criar um endereço.",
     "addressTitle": "Endereço de e-mail do caso",
+    "allMessages": "Todas as mensagens",
     "attachmentCountMismatch": "Anexos na mensagem original: {expected, number}. Arquivados aqui: {linked, number}. Confira a mensagem original.",
     "authResults": {
       "fail": "Falhou",
@@ -851,8 +852,10 @@
       },
       "emptyFile": "O arquivo está vazio.",
       "fileTooLarge": "O arquivo é maior que {limit, number} MB.",
+      "firstRow": "Primeira linha",
       "includeReferenceNumber": "Incluir número de referência",
       "itemLimitReached": "Este assunto atingiu o limite de itens.",
+      "lastRow": "Última linha",
       "ocrAlreadyProcessed": "O reconhecimento de texto já foi concluído",
       "ocrBatchHelp": "Os documentos na fila são processados no próximo lote de OCR.",
       "ocrQueueFailed": "Não foi possível colocar o reconhecimento de texto na fila",
@@ -925,7 +928,10 @@
       "removeMetadata": "Remover metadados do documento",
       "renamedToAvoidConflicts": "{count, plural, one {# arquivo renomeado para evitar conflitos} many {# arquivos renomeados para evitar conflitos} other {# arquivos renomeados para evitar conflitos}}",
       "retryFailed": "Tentar novamente {count, plural, one {# arquivo} many {# arquivos} other {# arquivos}}",
+      "rowDetails": "Detalhes da linha",
+      "rowNumber": "Linha {number}",
       "scrubFailed": "Não foi possível remover os metadados deste arquivo, portanto nada foi baixado",
+      "sheet": "Planilha",
       "unscannedContent": {
         "encrypted": "Alguns arquivos contidos nele estão protegidos por senha, por isso não foram verificados quanto a ameaças.",
         "unsupportedCompression": "Alguns arquivos contidos nele estão compactados em um formato que a stella não consegue ler, por isso não foram verificados quanto a ameaças."
@@ -1682,6 +1688,7 @@
           "exportAgain": "Exporte-o novamente a partir do caso.",
           "failed": "Não foi possível gerar o relatório",
           "gone": "Este relatório não está mais disponível",
+          "matterReport": "Relatório do caso",
           "preparing": "Preparando seu relatório",
           "preparingDetail": "Você pode sair desta página. O relatório é gerado em segundo plano.",
           "title": "Exportação do relatório"

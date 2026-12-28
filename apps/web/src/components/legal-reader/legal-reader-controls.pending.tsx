@@ -1,10 +1,5 @@
 import type { ComponentProps } from "react";
 
-import { ButtonFace } from "@stll/ui/control-face";
-import { MinusIcon, PlusIcon, UnfoldHorizontalIcon } from "@stll/ui/icons";
-
-import { ViewerOverlayBar } from "@/components/inspector/viewer-overlay-bar";
-
 /**
  * `--reader-margin-width` is the width of a notes column the reader draws at
  * the layout's inline start, zero where it draws none. The docked composer
@@ -46,24 +41,4 @@ export const ReaderScrollViewport = ({
   <div {...props} className="reader-scroll h-full overflow-y-auto">
     {children}
   </div>
-);
-
-/**
- * The controls bar before its reader mounts: the glass bar where it floats,
- * an empty breadcrumb (the trail follows the scroll position, and there is
- * no text to scroll yet) and the zoom triad's faces, unavailable.
- */
-export const LegalReaderControlsPending = () => (
-  <ViewerOverlayBar className={LEGAL_READER_CONTROLS_BAR_CLASS_NAME}>
-    <div className="relative min-w-0 flex-1" />
-    <ButtonFace size="icon-xs" variant="ghost">
-      <MinusIcon className="size-3" />
-    </ButtonFace>
-    <ButtonFace size="icon-xs" variant="ghost">
-      <PlusIcon className="size-3" />
-    </ButtonFace>
-    <ButtonFace size="icon-xs" variant="ghost">
-      <UnfoldHorizontalIcon className="size-3" />
-    </ButtonFace>
-  </ViewerOverlayBar>
 );

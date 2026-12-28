@@ -887,10 +887,11 @@
     "starts_with": "prasideda"
   },
   "guidance": {
-    "notCaseLaw": "Reguliavimo institucijos paskelbtos gairės. Tai nėra teismo sprendimas.",
+    "notCaseLaw": "Reguliavimo institucijos gairės, ne teismo sprendimas",
     "openAtPublisher": "Atidaryti leidėjo svetainėje",
     "source": "Šaltinis: {attribution}",
-    "textUnavailable": "Šio dokumento teksto čia nėra. Perskaitykite jį leidėjo svetainėje."
+    "textUnavailable": "Šio dokumento teksto čia nėra. Perskaitykite jį leidėjo svetainėje.",
+    "title": "Gairės"
   },
   "navigation": {
     "chat": "Pokalbis",
@@ -1000,8 +1001,11 @@
     "registryCredentialUserAgentHint": "Įveskite organizacijos pavadinimą ir kontaktinį el. paštą. Duomenys bus saugiai išsaugoti visiems jūsų organizacijoje.",
     "registryDetails": {
       "actingClause": "Atstovavimo tvarka",
+      "companyDetails": "Įmonės duomenys",
+      "copyWording": "Kopijuoti tekstą",
       "courtFile": "Bylos numeris",
       "dissolved": "Pasibaigimo data",
+      "editFormat": "Keisti formatą",
       "enrichmentUnavailable": "Įmonių registro duomenys laikinai nepasiekiami",
       "entered": "Įregistravimo data",
       "established": "Įsteigimo data",

@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Richten Sie den Posteingang ein, bevor Sie eine Adresse erstellen.",
     "addressTitle": "E-Mail-Adresse der Akte",
+    "allMessages": "Alle Nachrichten",
     "attachmentCountMismatch": "Anhänge in der Originalnachricht: {expected, number}. Hier abgelegt: {linked, number}. Prüfen Sie die Originalnachricht.",
     "authResults": {
       "fail": "Fehlgeschlagen",
@@ -851,8 +852,10 @@
       },
       "emptyFile": "Die Datei ist leer.",
       "fileTooLarge": "Die Datei ist größer als {limit, number} MB.",
+      "firstRow": "Erste Zeile",
       "includeReferenceNumber": "Aktenzeichen einfügen",
       "itemLimitReached": "Diese Akte hat das Limit für Einträge erreicht.",
+      "lastRow": "Letzte Zeile",
       "ocrAlreadyProcessed": "Texterkennung wurde bereits abgeschlossen",
       "ocrBatchHelp": "Eingereihte Dokumente werden im nächsten OCR-Lauf verarbeitet.",
       "ocrQueueFailed": "Texterkennung konnte nicht in die Warteschlange gestellt werden",
@@ -925,7 +928,10 @@
       "removeMetadata": "Dokumentmetadaten entfernen",
       "renamedToAvoidConflicts": "{count, plural, one {# Datei umbenannt, um Konflikte zu vermeiden} other {# Dateien umbenannt, um Konflikte zu vermeiden}}",
       "retryFailed": "{count, plural, one {# Datei} other {# Dateien}} erneut versuchen",
+      "rowDetails": "Zeilendetails",
+      "rowNumber": "Zeile {number}",
       "scrubFailed": "Die Metadaten dieser Datei konnten nicht entfernt werden, daher wurde nichts heruntergeladen",
+      "sheet": "Blatt",
       "unscannedContent": {
         "encrypted": "Einige enthaltene Dateien sind passwortgeschützt und wurden daher nicht auf Bedrohungen geprüft.",
         "unsupportedCompression": "Einige enthaltene Dateien sind in einem Format komprimiert, das stella nicht lesen kann, und wurden daher nicht auf Bedrohungen geprüft."
@@ -1682,6 +1688,7 @@
           "exportAgain": "Exportieren Sie ihn erneut aus der Akte.",
           "failed": "Der Bericht konnte nicht erstellt werden",
           "gone": "Dieser Bericht ist nicht mehr verfügbar",
+          "matterReport": "Bericht zur Akte",
           "preparing": "Ihr Bericht wird vorbereitet",
           "preparingDetail": "Sie können diese Seite verlassen. Der Bericht wird im Hintergrund erstellt.",
           "title": "Berichtsexport"

@@ -11,7 +11,9 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
+import { DownloadIcon, FileTextIcon } from "@stll/ui/icons";
 
 import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -89,14 +91,37 @@ export function ReportExportRecoveryPage() {
               workspaceId={workspaceId}
             />
           }
-          lead={t("notifications.kind.reportExportSucceeded")}
+          lead={<bdi>{matter.name}</bdi>}
+          status={t("notifications.kind.reportExportSucceeded")}
+          label={
+            <>
+              <FileTextIcon className="text-muted-foreground size-6 shrink-0" />
+              {t("workspaces.views.reportExport.page.matterReport")}
+            </>
+          }
         />
       );
     case "downloadable":
       return (
         <ReportExportRecoveryShell
-          action={<DownloadReportButton refetch={report.refetch} />}
-          lead={t("notifications.kind.reportExportSucceeded")}
+          action={
+            <DownloadReportButton
+              refetch={report.refetch}
+              format={
+                report.data.download?.contentType === PDF_MIME_TYPE
+                  ? t("workspaces.views.reportExport.formatPdf")
+                  : t("workspaces.views.reportExport.formatDocx")
+              }
+            />
+          }
+          lead={<bdi>{matter.name}</bdi>}
+          status={t("notifications.kind.reportExportSucceeded")}
+          label={
+            <>
+              <FileTextIcon className="text-muted-foreground size-6 shrink-0" />
+              {t("workspaces.views.reportExport.page.matterReport")}
+            </>
+          }
         />
       );
     case "failed":
@@ -125,7 +150,9 @@ const Detail = ({ children }: { children: ReactNode }) => (
 
 const DownloadReportButton = ({
   refetch,
+  format,
 }: {
+  format: string;
   refetch: UseQueryResult<ReportExport>["refetch"];
 }) => {
   const t = useTranslations();
@@ -179,7 +206,8 @@ const DownloadReportButton = ({
 
   return (
     <Button loading={isDownloading} onClick={handleDownloadClick}>
-      {t("common.download")}
+      <DownloadIcon />
+      {t("inspector.fileParts.download", { fileName: format })}
     </Button>
   );
 };

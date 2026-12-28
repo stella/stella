@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Add variant",
     "aiStructureChanged": "The AI rewrite changed the clause structure and can't be shown as inline changes. Adjust your instruction and try again.",
+    "allCategories": "All categories",
     "allClauses": "All clauses",
     "backToList": "Back to clauses",
     "body": "Body",
@@ -402,6 +403,7 @@
     "compose": {
       "addHint": "Upload a portrait DOCX with one section. Only its headers, footers and page settings are used.",
       "addLetterhead": "Add letterhead",
+      "addStyle": "Add style",
       "agreement": "Agreement",
       "annex": "Annex",
       "annexHeading": "Annex title",
@@ -427,6 +429,7 @@
       "none": "No letterhead",
       "organizationDefault": "Use as the default for new documents in this organization",
       "outline": "Numbered outline",
+      "paired": "Styles with letterheads",
       "paragraph": "Enter text here.",
       "parties": "Parties to the agreement",
       "removeDesign": "Remove this saved design? Existing documents will keep their formatting.",
@@ -435,6 +438,8 @@
       "saveHint": "Only formatting and section choices are shared.",
       "saved": "Saved designs",
       "signature": "Signatures",
+      "standardFormatting": "Standard legal formatting",
+      "styleLabel": "Style · <value>{name}</value>",
       "subheading": "Subheading",
       "terms": "Terms",
       "withoutDesign": "Start without a design"

@@ -375,6 +375,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     return { status: "ready" };
   })();
 
+  const guidanceMatch = useMatch({
+    from: "/_protected/guidance/$guidanceId",
+    shouldThrow: false,
+  });
   const workspaceMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId",
     shouldThrow: false,
@@ -740,7 +744,20 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                   }
                   return (
                     <SidebarMenuButton asChild tooltip={label}>
-                      <Link activeProps={{ "data-active": true }} to={item.to}>
+                      <Link
+                        data-active={
+                          item.id === "caseLaw" && guidanceMatch !== undefined
+                            ? true
+                            : undefined
+                        }
+                        activeOptions={
+                          item.id === "matters"
+                            ? { exact: false, includeSearch: false }
+                            : {}
+                        }
+                        activeProps={{ "data-active": true }}
+                        to={item.to}
+                      >
                         <Icon />
                         <span>{label}</span>
                       </Link>

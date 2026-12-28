@@ -56,6 +56,7 @@ import {
   ReaderSectionProvider,
   ReaderSectionRail,
 } from "@/components/legal-reader/reader-section-provider";
+import { ReaderTextMenu } from "@/components/legal-reader/reader-text-menu";
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { useRecordOpenedLawDocument } from "@/features/law-search-history/law-search-history-query";
@@ -87,7 +88,6 @@ import { usePublicAudience } from "@/hooks/use-public-audience";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { ReaderContentsSlot } from "@/routes/law/-components/reader-contents-slot";
-import { ReaderTextMenu } from "@/routes/law/-components/reader-text-menu";
 import { statuteVersionRouteParams } from "@/routes/law/-statute-detail.logic";
 import type { PublicStatuteRouteData } from "@/routes/law/-statute-detail.logic";
 

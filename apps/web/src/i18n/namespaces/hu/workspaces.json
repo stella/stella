@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Cím létrehozása előtt állítsa be a bejövő levelezést.",
     "addressTitle": "Ügy e-mail-címe",
+    "allMessages": "Összes üzenet",
     "attachmentCountMismatch": "Mellékletek az eredeti üzenetben: {expected, number}. Itt mentve: {linked, number}. Ellenőrizze az eredeti üzenetet.",
     "authResults": {
       "fail": "Sikertelen",
@@ -851,8 +852,10 @@
       },
       "emptyFile": "A fájl üres.",
       "fileTooLarge": "A fájl nagyobb, mint {limit, number} MB.",
+      "firstRow": "Első sor",
       "includeReferenceNumber": "Hivatkozási szám hozzáadása",
       "itemLimitReached": "Ez az ügy elérte az elemek korlátját.",
+      "lastRow": "Utolsó sor",
       "ocrAlreadyProcessed": "A szövegfelismerés már befejeződött",
       "ocrBatchHelp": "A sorban álló dokumentumokat a következő OCR-köteg dolgozza fel.",
       "ocrQueueFailed": "A szövegfelismerést nem sikerült várólistára tenni",
@@ -925,7 +928,10 @@
       "removeMetadata": "Dokumentum metaadatainak eltávolítása",
       "renamedToAvoidConflicts": "{count, plural, one {# fájl átnevezve az ütközések elkerülése érdekében} other {# fájl átnevezve az ütközések elkerülése érdekében}}",
       "retryFailed": "{count, plural, one {# fájl} other {# fájl}} újrapróbálása",
+      "rowDetails": "Sor részletei",
+      "rowNumber": "{number}. sor",
       "scrubFailed": "A fájl metaadatai nem távolíthatók el, ezért nem történt letöltés",
+      "sheet": "Munkalap",
       "unscannedContent": {
         "encrypted": "Néhány benne lévő fájl jelszóval védett, ezért nem ellenőriztük őket fenyegetések szempontjából.",
         "unsupportedCompression": "Néhány benne lévő fájl olyan formátumban van tömörítve, amelyet a stella nem tud beolvasni, ezért nem ellenőriztük őket fenyegetések szempontjából."
@@ -1682,6 +1688,7 @@
           "exportAgain": "Exportálja újra az ügyiratból.",
           "failed": "A jelentést nem sikerült elkészíteni",
           "gone": "Ez a jelentés már nem érhető el",
+          "matterReport": "Ügyjelentés",
           "preparing": "A jelentés készül",
           "preparingDetail": "Elhagyhatja ezt az oldalt. A jelentés a háttérben készül.",
           "title": "Jelentésexport"

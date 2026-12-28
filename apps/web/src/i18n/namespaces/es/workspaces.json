@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Configure la correspondencia entrante antes de crear una dirección.",
     "addressTitle": "Dirección de correo del asunto",
+    "allMessages": "Todos los mensajes",
     "attachmentCountMismatch": "Adjuntos en el mensaje original: {expected, number}. Archivados aquí: {linked, number}. Revisa el mensaje original.",
     "authResults": {
       "fail": "Fallida",
@@ -851,8 +852,10 @@
       },
       "emptyFile": "El archivo está vacío.",
       "fileTooLarge": "El archivo supera los {limit, number} MB.",
+      "firstRow": "Primera fila",
       "includeReferenceNumber": "Incluir número de referencia",
       "itemLimitReached": "Este asunto ha alcanzado su límite de elementos.",
+      "lastRow": "Última fila",
       "ocrAlreadyProcessed": "El reconocimiento de texto ya se completó",
       "ocrBatchHelp": "Los documentos en cola se procesan en el próximo lote de OCR.",
       "ocrQueueFailed": "No se pudo poner en cola el reconocimiento de texto",
@@ -925,7 +928,10 @@
       "removeMetadata": "Eliminar metadatos del documento",
       "renamedToAvoidConflicts": "{count, plural, one {# archivo renombrado para evitar conflictos} other {# archivos renombrados para evitar conflictos} many {# archivos renombrados para evitar conflictos}}",
       "retryFailed": "Reintentar {count, plural, one {# archivo} other {# archivos} many {# archivos}}",
+      "rowDetails": "Detalles de fila",
+      "rowNumber": "Fila {number}",
       "scrubFailed": "No se pudieron eliminar los metadatos de este archivo, por lo que no se descargó nada",
+      "sheet": "Hoja",
       "unscannedContent": {
         "encrypted": "Algunos archivos que contiene están protegidos con contraseña, por lo que no se han analizado en busca de amenazas.",
         "unsupportedCompression": "Algunos archivos que contiene están comprimidos en un formato que stella no puede leer, por lo que no se han analizado en busca de amenazas."
@@ -1682,6 +1688,7 @@
           "exportAgain": "Vuelva a exportarlo desde el asunto.",
           "failed": "No se pudo generar el informe",
           "gone": "Este informe ya no está disponible",
+          "matterReport": "Informe del asunto",
           "preparing": "Preparando su informe",
           "preparingDetail": "Puede salir de esta página. El informe se genera en segundo plano.",
           "title": "Exportación del informe"

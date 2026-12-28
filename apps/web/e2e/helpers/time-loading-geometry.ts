@@ -199,7 +199,7 @@ const KNOWLEDGE_SURFACES = [
       "[data-slot=clause-list-body] > ul:not([data-slot=knowledge-rows-pending]) > li",
     landmarks: {
       heading: "[data-slot=clause-list-toolbar]",
-      sidebar: "[data-slot=category-sidebar]",
+      filter: "[data-slot=clause-list-filter]",
       body: "[data-slot=clause-list-body]",
     },
   },

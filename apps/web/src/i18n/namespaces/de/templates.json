@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Variante hinzufügen",
     "aiStructureChanged": "Die Überarbeitung mit KI hat die Struktur der Klausel verändert und kann nicht als Inline-Änderungen angezeigt werden. Passen Sie Ihre Anweisung an und versuchen Sie es erneut.",
+    "allCategories": "Alle Kategorien",
     "allClauses": "Alle Klauseln",
     "backToList": "Zurück zu Klauseln",
     "body": "Inhalt",
@@ -402,6 +403,7 @@
     "compose": {
       "addHint": "Laden Sie eine DOCX-Datei im Hochformat mit einem Abschnitt hoch. Es werden nur Kopf- und Fußzeilen sowie Seiteneinstellungen verwendet.",
       "addLetterhead": "Briefpapier hinzufügen",
+      "addStyle": "Stil hinzufügen",
       "agreement": "Vertrag",
       "annex": "Anlage",
       "annexHeading": "Titel der Anlage",
@@ -427,6 +429,7 @@
       "none": "Kein Briefpapier",
       "organizationDefault": "Als Standard für neue Dokumente in dieser Organisation verwenden",
       "outline": "Nummerierte Gliederung",
+      "paired": "Stile mit Briefkopf",
       "paragraph": "Text hier eingeben.",
       "parties": "Vertragsparteien",
       "removeDesign": "Dieses gespeicherte Design entfernen? Bestehende Dokumente behalten ihre Formatierung bei.",
@@ -435,6 +438,8 @@
       "saveHint": "Es werden nur Formatierungen und Abschnittsauswahlen geteilt.",
       "saved": "Gespeicherte Designs",
       "signature": "Unterschriften",
+      "standardFormatting": "Standardformat für Rechtstexte",
+      "styleLabel": "Stil · <value>{name}</value>",
       "subheading": "Unterüberschrift",
       "terms": "Bestimmungen",
       "withoutDesign": "Ohne Design starten"
