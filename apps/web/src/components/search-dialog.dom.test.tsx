@@ -875,10 +875,21 @@ test("the preview can be hidden and restored while keeping the result list", asy
   ).toBeTruthy();
 });
 
-test.each([0, 2])(
-  "a single press selects a folder, then activation (detail %i) reveals it in the tree on screen",
-  async (detail) => {
-    searchHits = [folderHit];
+const pointAt = (row: Element) => {
+  // A stationary pointer after a list refresh is not a hover in WebKit.
+  testing.fireEvent.pointerMove(row, { pointerType: "mouse" });
+  testing.fireEvent.mouseMove(row, {
+    movementX: 2,
+    movementY: 10,
+    clientX: 20,
+    clientY: 80,
+  });
+};
+
+test.each(["click", "Enter", "immediate click"])(
+  "one %s opens the highlighted folder in the tree",
+  async (activation) => {
+    searchHits = [hit, folderHit];
     assignUserStorage(user.id);
     const appRouter = await mount(
       async () =>
@@ -887,7 +898,7 @@ test.each([0, 2])(
           SearchDialogHarness,
         ),
     );
-    await typeQuery(folderHit.title);
+    const input = await typeQuery(folderHit.title);
     const row = testing.screen
       .getAllByText(folderHit.title)
       .map((title) => title.closest<HTMLElement>("[data-slot=command-item]"))
@@ -895,12 +906,38 @@ test.each([0, 2])(
     if (!row) {
       throw new TypeError("The folder result row must render");
     }
-    await testing.act(async () => {
-      testing.fireEvent.click(row, { detail: 1 });
+    testing.act(() => {
+      if (activation !== "Enter") {
+        pointAt(row);
+      } else {
+        testing.fireEvent.keyDown(input, { key: "Home", code: "Home" });
+        testing.fireEvent.keyDown(input, {
+          key: "ArrowDown",
+          code: "ArrowDown",
+        });
+      }
     });
+    const preview = () =>
+      testing.screen.getByRole("complementary", {
+        name: messages.common.preview,
+      }).textContent;
+    if (activation === "immediate click") {
+      expect(input.getAttribute("aria-activedescendant")).toBe(row.id);
+      expect(
+        testing.screen.queryByRole("complementary", {
+          name: messages.common.preview,
+        }),
+      ).toBeNull();
+    } else {
+      await testing.waitFor(() => expect(preview()).toContain(folderHit.title));
+    }
     expect(testing.screen.getByTestId("dialog-state").textContent).toBe("open");
     await testing.act(async () => {
-      testing.fireEvent.click(row, { detail });
+      if (activation !== "Enter") {
+        testing.fireEvent.click(row, { detail: 1 });
+      } else {
+        testing.fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+      }
     });
 
     await testing.waitFor(() =>
@@ -1023,7 +1060,7 @@ test("refining a search returns the preview to the first option even when both h
       name: messages.common.preview,
     });
   await testing.act(async () => {
-    testing.fireEvent.click(folder, { detail: 1 });
+    pointAt(folder);
   });
   await testing.waitFor(() =>
     expect(preview().textContent).toContain(folderHit.title),

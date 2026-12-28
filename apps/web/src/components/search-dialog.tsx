@@ -2403,19 +2403,7 @@ export const SearchDialog = ({
                           hits={allHits}
                           indexOffset={citationHits.length}
                           selectedId={showPreview ? previewHit?.id : undefined}
-                          onOpenResult={(hit, options) => {
-                            if (
-                              mode.type === "browse" &&
-                              showPreview &&
-                              options?.singlePress &&
-                              !options.locationModifier
-                            ) {
-                              setSupplementalPreview({ type: "internal" });
-                              setHighlightedHitId(hit.id);
-                              return;
-                            }
-                            openSearchResult(hit, options);
-                          }}
+                          onOpenResult={openSearchResult}
                           pagination={{
                             fetchNextPage,
                             hasNextPage,

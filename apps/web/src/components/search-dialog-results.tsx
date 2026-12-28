@@ -387,7 +387,7 @@ type SearchResultItemProps = {
   selected: boolean;
   onClick: (
     hit: GlobalSearchHit,
-    options?: { locationModifier?: boolean; singlePress?: boolean },
+    options?: { locationModifier?: boolean },
   ) => void;
 };
 
@@ -412,7 +412,6 @@ export const SearchResultItem = ({
       onClick={(event) =>
         onClick(hit, {
           locationModifier: event.metaKey || event.ctrlKey,
-          singlePress: event.detail === 1,
         })
       }
       value={hit}

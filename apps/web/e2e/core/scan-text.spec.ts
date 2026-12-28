@@ -210,7 +210,7 @@ test(
     await input.fill(RARE_WORD, ready);
     const found = globalSearchOptions(page).filter({ hasText: FILE_NAME });
     await expect(found.locator("mark")).toHaveText(RARE_WORD, ready);
-    await found.dblclick(ready);
+    await found.click(ready);
     await expect(page).toHaveURL(
       ({ searchParams }) => searchParams.get("entity") === entityId,
       ready,
