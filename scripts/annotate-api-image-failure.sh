@@ -22,7 +22,7 @@ if [[ -f "$smoke_log" ]]; then
   if [[ -n "$failures" ]]; then
     while IFS= read -r line; do
       annotate "API image smoke" "$line"
-    done <<< "$failures"
+    done <<<"$failures"
   else
     last_pass=$(grep -E '^PASS' "$smoke_log" | tail -n 1 || true)
     annotate "API image smoke" "Failed after: ${last_pass:-no check passed}"
@@ -30,7 +30,7 @@ if [[ -f "$smoke_log" ]]; then
 elif [[ -f "$build_log" ]]; then
   # Docker prefixes nested workflow commands with BuildKit progress.
   # Promote the install owner's fixed diagnostic to a runner annotation.
-  stall=$(grep -m 1 -oE 'kind=infra class=install-stall .*' "$build_log" || true)
+  stall=$(grep -m 1 -oE 'kind=infra class=install-(stall|transport) .*' "$build_log" || true)
   if [[ -n "$stall" ]]; then
     printf '::error title=infra-stall::%s\n' "$stall"
     exit 0
@@ -42,9 +42,9 @@ elif [[ -f "$build_log" ]]; then
   step=$(grep -m 1 -oE '^#[0-9]+ ERROR' "$build_log" | grep -oE '[0-9]+' || true)
   if [[ -n "$step" ]]; then
     output=$(grep -E "^#$step [0-9.]+ " "$build_log" | sed -E 's/^#[0-9]+ [0-9.]+ //' || true)
-    lines=$(awk 'prev ~ /^[[:space:]]*\^[[:space:]]*$/ || /FAIL|[Ee]rror|Panic/ { print } { prev = $0 }' <<< "$output" | tail -n 5)
+    lines=$(awk 'prev ~ /^[[:space:]]*\^[[:space:]]*$/ || /FAIL|[Ee]rror|Panic/ { print } { prev = $0 }' <<<"$output" | tail -n 5)
     if [[ -z "$lines" ]]; then
-      lines=$(grep -vE '^[[:space:]]*$' <<< "$output" | tail -n 1 || true)
+      lines=$(grep -vE '^[[:space:]]*$' <<<"$output" | tail -n 1 || true)
     fi
     lines+=${lines:+$'\n'}$(grep -m 1 -E "^#$step ERROR" "$build_log" | sed -E 's/^#[0-9]+ //')
   else
@@ -52,5 +52,5 @@ elif [[ -f "$build_log" ]]; then
   fi
   while IFS= read -r line; do
     [[ -z "$line" ]] || annotate "API image build" "$line"
-  done <<< "${lines:-docker build failed}"
+  done <<<"${lines:-docker build failed}"
 fi
