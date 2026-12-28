@@ -54,7 +54,8 @@ type UseDocxCheckpointAutosaveOptions = {
   isCollaborativeEditing: boolean;
   isUnlocked: boolean;
   /** Keeps the text beside a document that cannot be written. */
-  keepUnwritten: () => Promise<UnwrittenText>;
+  keepUnwritten: (buffer?: ArrayBuffer) => Promise<UnwrittenText>;
+  watchMember?: EditSession["watchMember"];
   record: SnapshotRecord;
   saveCheckpoint: EditSession["saveCheckpoint"];
   setAutosaveStatus: (status: AutosaveStatus) => void;
@@ -414,8 +415,13 @@ const useCheckpointWriter = ({
 export const useDocxCheckpointAutosave = (
   options: UseDocxCheckpointAutosaveOptions,
 ) => {
-  const { editorRef, isCollaborativeEditing, isUnlocked, setAutosaveStatus } =
-    options;
+  const {
+    editorRef,
+    isCollaborativeEditing,
+    isUnlocked,
+    setAutosaveStatus,
+    watchMember,
+  } = options;
   const {
     markChanged,
     needsRetry,
@@ -509,10 +515,14 @@ export const useDocxCheckpointAutosave = (
         saveChangeCheckpoint();
       }
     };
+    const stopWatching = isCollaborativeEditing
+      ? undefined
+      : watchMember?.(retry);
     window.addEventListener("online", retry);
     document.addEventListener("keydown", handler);
     document.addEventListener("visibilitychange", flushOnHide);
     return () => {
+      stopWatching?.();
       window.removeEventListener("online", retry);
       document.removeEventListener("keydown", handler);
       document.removeEventListener("visibilitychange", flushOnHide);
@@ -521,6 +531,8 @@ export const useDocxCheckpointAutosave = (
     clearQueuedChangeCheckpoint,
     editorRef,
     isUnlocked,
+    isCollaborativeEditing,
+    watchMember,
     needsRetry,
     onReconnect,
     queueChangeCheckpointSave,

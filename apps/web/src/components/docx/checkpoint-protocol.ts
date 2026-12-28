@@ -40,7 +40,7 @@ type CheckpointWriterOptions = {
   record: SnapshotRecord;
   /** Reads what the document the editor just took holds. */
   captureContent: () => DraftCapture;
-  keepUnwritten: () => Promise<UnwrittenText>;
+  keepUnwritten: (buffer?: ArrayBuffer) => Promise<UnwrittenText>;
   saveCheckpoint: (
     buffer: ArrayBuffer,
     suggestions: readonly DraftSuggestion[],
@@ -79,11 +79,11 @@ export const prepareSnapshot = ({
         taken.copy = copy;
         return copy;
       },
-      keepUnwritten: async () => {
+      keepUnwritten: async (buffer) => {
         if (owner !== connection.current) {
           return null;
         }
-        const text = await keepUnwritten();
+        const text = await keepUnwritten(buffer);
         return owner === connection.current ? text : null;
       },
       upload: async (buffer, { noteStored, suggestions }) => {
@@ -101,7 +101,10 @@ export const prepareSnapshot = ({
         if (owner !== connection.current) {
           return null;
         }
-        if (checkpoint.type === "unreachable") {
+        if (
+          checkpoint.type === "unreachable" ||
+          (checkpoint.type === "refused" && checkpoint.error.status === 401)
+        ) {
           owner.retryAfter = generation;
         }
         return checkpoint;

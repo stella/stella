@@ -204,6 +204,26 @@ const delayedUpload = (
   };
 };
 
+test("a taken-over checkpoint keeps the finished file and waits for confirmation", async () => {
+  const confirm = Promise.withResolvers<UnwrittenText>();
+  const keep = mock(async () => await confirm.promise);
+  const { result, response, setAutosaveStatus, save } = delayedUpload(
+    undefined,
+    keep,
+  );
+  response.resolve({ type: "recover", recover: async () => false });
+  await act(async () => {
+    const saving = result.current.flushPendingChanges();
+    await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+    expect(keep).toHaveBeenCalledWith(await save.mock.results[0]?.value);
+    expect(setAutosaveStatus).toHaveBeenLastCalledWith("syncing");
+    confirm.resolve({ type: "kept", end: null });
+    await saving;
+  });
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+  expect(setAutosaveStatus).not.toHaveBeenCalledWith("synced");
+});
+
 test.each([true, false])(
   "a reconnect before failure retries once (retry succeeds: %s)",
   async (succeeds) => {

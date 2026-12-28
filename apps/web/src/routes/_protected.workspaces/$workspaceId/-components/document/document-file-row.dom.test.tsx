@@ -298,7 +298,7 @@ test("a finished save is a quiet word on a computer and none on a phone", async 
     status: "saved",
     surface: "fullView",
   });
-  await within(computer.row).findByText(messages.folio.synced);
+  await within(computer.row).findByText(messages.common.saved);
   expect(alerts(computer.row)).toEqual([]);
   cleanup();
 
@@ -308,7 +308,7 @@ test("a finished save is a quiet word on a computer and none on a phone", async 
     surface: "fullView",
   });
   await phone.openMenu();
-  expect(phone.ui.queryByText(messages.folio.synced)).toBeNull();
+  expect(phone.ui.queryByText(messages.common.saved)).toBeNull();
 });
 
 test("a document nobody else is in keeps no room for people", async () => {

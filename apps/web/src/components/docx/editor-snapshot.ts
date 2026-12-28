@@ -132,7 +132,7 @@ type StoreEditorDocumentOptions<TContent> = {
   /** Reads what the server is told of the document beside its bytes. */
   captureContent: () => TContent;
   /** Keeps the text another way when the document cannot be written. */
-  keepUnwritten: () => Promise<UnwrittenText | null>;
+  keepUnwritten: (buffer?: ArrayBuffer) => Promise<UnwrittenText | null>;
   /** Null once the session the document belongs to is no longer open. */
   upload: (
     buffer: ArrayBuffer,
@@ -188,6 +188,23 @@ export const storeEditorDocument = async <TContent>({
     record.markUnsaved();
   } else if (checkpoint.type === "saved") {
     record.markStored();
+  }
+  if (
+    !isNewer &&
+    (checkpoint.type === "recover" ||
+      (checkpoint.type === "refused" && checkpoint.error.status !== 401))
+  ) {
+    // The file is complete. Keep those exact bytes rather than rebuilding
+    // them from an editor that may already show the next change.
+    const text = await keepUnwritten(buffer);
+    if (text === null) {
+      return { type: "outdated" };
+    }
+    if (wasChanged() || holdsUnwrittenChanges(editor)) {
+      record.markUnsaved();
+      return { type: "superseded" };
+    }
+    return { type: "unwritten", text };
   }
   const isUnsaved = isNewer || record.holdsUnsavedWork();
   if (checkpoint.type === "saved" && isUnsaved) {

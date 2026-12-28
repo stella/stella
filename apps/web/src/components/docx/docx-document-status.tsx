@@ -22,7 +22,7 @@ const LABELS = {
   copyKept: "folio.unsavedCopyStatus",
   loading: "folio.loadingDocument",
   reconnecting: "common.reconnecting",
-  saved: "folio.synced",
+  saved: "common.saved",
   saveFailed: "common.notSaved",
   saving: "folio.savingDocument",
   viewOnly: "folio.viewOnly",

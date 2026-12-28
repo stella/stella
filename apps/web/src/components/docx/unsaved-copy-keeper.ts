@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { SafeId } from "@stll/api-contract/safe-id";
 
 import { api } from "@/lib/api";
@@ -88,7 +89,16 @@ export const createUnsavedCopyKeeper = ({
     /** What a draft written from now on contains; null when nothing is kept. */
     held: (): HeldUnsavedCopy | null =>
       revision === 0 ? null : { id, revision },
-    keep: async (editor: CopiedEditor): Promise<KeepOutcome> => {
+    keep: async (
+      editor: CopiedEditor,
+      buffer?: ArrayBuffer,
+    ): Promise<KeepOutcome> => {
+      if (buffer && buffer.byteLength > 0) {
+        const file = new File([buffer], fileName, { type: DOCX_MIME_TYPE });
+        return await send({ file, download: file, format: "docx" }).catch(
+          (error: unknown) => ({ type: "unreachable", error }) as const,
+        );
+      }
       let outcome: KeepOutcome | null = null;
       for await (const copy of unsavedCopies(editor, fileName)) {
         if (copy.isErr()) {

@@ -9,6 +9,27 @@ import { detached } from "@/lib/detached";
 import type { KeptDocumentReason } from "./folio-collaboration-lifecycle";
 import type { DocxSessionLeave } from "./use-docx-session-leave";
 
+/** The latest text has no confirmed copy yet. */
+export const UnconfirmedDocumentNotice = ({
+  retry,
+}: {
+  retry: () => Promise<void>;
+}) => {
+  const t = useTranslations();
+  return (
+    <div role="status" className="@container/notice shrink-0 px-3 pt-3">
+      <ReviewOutOfDateNotice
+        tone="muted"
+        reasons={[
+          { id: "onScreen", label: t("folio.unsavedCopyNotKeptDescription") },
+        ]}
+        actionLabel={t("common.tryAgain")}
+        onAction={() => detached(retry(), "docx.retry-checkpoint")}
+      />
+    </div>
+  );
+};
+
 const WHAT_HAPPENED = {
   newerVersion: "folio.unsentNewerVersion",
   stopped: "folio.unsentStopped",
