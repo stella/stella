@@ -316,11 +316,10 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
 
   test("stores concurrent duplicates once and gives both the same token", async () => {
     const opened = await openBrowser();
-    const { session } = await fixture.read();
-    // The first writer holds the session row while its upload is in flight.
+    // Both requests are accepted before either has stored its file.
     const upload = fixture.store.holdNext({
       method: "PUT",
-      keyIncludes: session.checkpointFileId,
+      keyIncludes: fixture.f.workspaceId,
     });
     const requests = [fixture.save(opened, first), fixture.save(opened, first)];
     await upload.reached;
