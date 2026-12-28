@@ -32,13 +32,14 @@ export type Phase = "written" | "restored";
 // without keeping a second copy of the decision in the audit history.
 export const digest = (value: SQLWrapper) =>
   sql<string>`encode(sha256(convert_to(${value},'UTF8')),'hex')`;
+export const liveMetadataKeys = sql`array[${READ_OUTCOME_METADATA_KEY}]::text[]`;
 const proofKey = "writtenDigest";
 // Unsettled uploads have no content hash yet. Bind the only copy until
 // settlement issues the receipt for the content-addressed document.
 export const contentDigest = (row: SQLWrapper) =>
   digest(sql`(select (
   jsonb_object_agg(k,case
-    when k='metadata' then nullif(nullif(v,'null'::jsonb)-${READ_OUTCOME_METADATA_KEY}::text,'{}'::jsonb)
+    when k='metadata' then nullif(nullif(v,'null'::jsonb)-${liveMetadataKeys},'{}'::jsonb)
     when k='contentHash' and v='null'::jsonb then jsonb_build_array(${d.fulltext},${d.sections},${d.documentAst})
     else v end))::text from jsonb_each(${row}) fields(k,v)
     where k=any(string_to_array(${Object.keys(contentColumns).join(",")}::text,',')))`);
@@ -61,7 +62,7 @@ export const ownsPendingReread = ({ runId, decisionId }: RereadItem) =>
 
 export const receipt = (
   runId: string | SQLWrapper,
-  decisionId: string,
+  decisionId: string | SQLWrapper,
   phase: Phase,
 ) =>
   sql`left(${digest(sql`concat_ws('/',${AUDIT_ACTOR}::text,${phase}::text,${runId}::text,${decisionId}::text)`)},32)::uuid`;

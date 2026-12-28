@@ -10,6 +10,7 @@ import {
   caseLawRereadItems as items,
   caseLawRereadRuns as runs,
   caseLawSources as sources,
+  systemAuditRuns as audits,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { REREAD_CHANGES } from "@/api/lib/case-law/reread-gate";
@@ -19,10 +20,14 @@ import {
   rereadEnding,
   stopReread,
 } from "@/api/lib/case-law/reread-ledger";
-import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
+import {
+  checkRereadLimit,
+  createSealedRereadRunTx,
+} from "@/api/lib/case-law/reread-store";
 import { jsonbParameter } from "@/api/lib/db/incoming-rows";
 
 import { czNsAdapter } from "./adapters/cz-ns";
+import { AUDIT_ACTOR, receipt, replacementProof } from "./reread-proof";
 import { restoreDecision } from "./reread-restore";
 import {
   applyReread,
@@ -70,6 +75,7 @@ export async function createList(
   { decisionIds, stopAfter, apply, signal, progress }: ListOptions,
 ) {
   const { sourceId, scopedDb } = ctx;
+  checkRereadLimit(decisionIds.length, stopAfter);
   const counts = new Map<string, number>();
   const entries: Parameters<
     typeof createSealedRereadRunTx
@@ -211,6 +217,10 @@ export async function runList(
     await maintenance(async (tx) => await stopReread(tx, runId, "technical"));
   }
   const summary = await reportList(ctx.scopedDb, runId, false);
+  if (summary.changedAfterWrite && code === 0) {
+    progress?.({ ...summary, reason: "changed_after_write" });
+    return 1;
+  }
   const completion = summary.status === "paused" ? "cap" : summary.status;
   const finalReason = summary.stopReason ?? (code === 0 ? completion : reason);
   progress?.({
@@ -248,6 +258,11 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
         n: count(),
         attempts: sql<number>`sum(${items.attempts})::int`,
         leases: sql<number>`count(*) filter(where ${items.leaseUntil}>statement_timestamp())::int`,
+        drift: sql<number>`count(*) filter(where ${items.state}='done' and not exists(
+          select from ${decisions} left join ${audits}
+            on ${audits.id}=${receipt(runId, items.decisionId, "written")} and ${audits.actor}=${AUDIT_ACTOR}
+          where ${decisions.id}=${items.decisionId} and (${decisions.corpusMirrorStatus}<>'settled'
+            or ${audits.subject}=${runId}::text || '/' || ${replacementProof.writtenDigest})))::int`,
         mirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select 1 from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled'))::int`,
         ...(ids
           ? {
@@ -307,6 +322,7 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
     openLeases: rows.reduce((n, r) => n + r.leases, 0),
     openMirrors: rows.reduce((n, r) => n + r.mirrors, 0),
     listed: rows.reduce((total, row) => total + row.n, 0),
+    changedAfterWrite: rows.reduce((n, r) => n + r.drift, 0),
     changed: counts.get("done") ?? 0,
     pending: counts.get("pending") ?? 0,
     moved: counts.get("moved") ?? 0,

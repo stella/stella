@@ -44,6 +44,7 @@ import {
   AUDIT_ACTOR,
   contentDigest,
   graphDigest,
+  liveMetadataKeys,
   type Phase,
   receipt,
   recordRereadTx,
@@ -127,6 +128,11 @@ async function restoreSupplements(
     tx.rollback();
   }
 }
+const savedState = sql`(${items.priorSnapshot}->>'decisionState')::jsonb`;
+const priorMetadata = sql`nullif(${savedState}->'row'->'metadata','null'::jsonb) - ${liveMetadataKeys}`;
+const liveMetadata = sql`(select jsonb_object_agg(key,value) from jsonb_each(${d.metadata})
+  where key=any(${liveMetadataKeys}))`;
+
 export async function restoreDecision(
   { sourceId, scopedDb, corpus }: RereadContext,
   item: RestoreOptions,
@@ -192,13 +198,13 @@ export async function restoreDecision(
       const order = sql`(i.prior_state->>'newObservationOrder')::bigint`;
       const proof = (phase: Phase) =>
         sql`(select subject from ${audits} where id=${receipt(runId, decisionId, phase)} and actor=${AUDIT_ACTOR})`;
-      const savedState = sql`(${items.priorSnapshot}->>'decisionState')::jsonb`;
       const changedGraph = sql<boolean>`(${savedState}->>'graph') is distinct from ${graphDigest}`;
       const [row] = await tx
         .select({
           changedGraph,
-          restoreState: sql<string>`jsonb_set((${items.priorSnapshot}->>'decisionState')::jsonb, '{row}',
-            ((${items.priorSnapshot}->>'decisionState')::jsonb->'row') || ${currentRowSql(liveColumns)} ||
+          restoreState: sql<string>`jsonb_set(${savedState}, '{row}',
+            (${savedState}->'row') || jsonb_build_object('metadata',
+              coalesce(coalesce(${priorMetadata},'{}'::jsonb) || ${liveMetadata}, ${priorMetadata})) || ${currentRowSql(liveColumns)} ||
               case when ${changedGraph} then '{"citationExtractionVersion":null,"reviewExtractionVersion":null}'::jsonb else '{}'::jsonb end)::text`,
           mirror: d.corpusMirrorStatus,
           persistedSourceHash: d.sourceHash,
@@ -217,7 +223,9 @@ export async function restoreDecision(
      when ${items.priorClearReason} is not null then ${items.priorClearReason}
      when ${items.priorExpiresAt}<=clock_timestamp() then 'expired'
      when ${items.priorSnapshot}->>'decisionState' is distinct from ${prior.decisionState} then 'newer_write'
-     when ${proof("restored")} is not null then 'already_restored'
+     when ${proof("restored")} is not null then
+       case when ${proof("restored")} = ${runId}::text || '/' || ${replacementProof.writtenDigest}
+         then 'already_restored' else 'changed_after_restore' end
      when exists(select from later where subject is null) then 'later_reread'
      when exists(select from successor where subject <> run_id::text || '/' || ${replacementProof.writtenDigest}) then 'newer_write'
      when coalesce(${proof("written")}, ${runId}::text || '/' || (${savedProof})) is distinct from ${runId}::text || '/' || coalesce((select ${contentDigest(sql`before::jsonb->'row'`)} from successor),${replacementProof.writtenDigest}) then 'newer_write'

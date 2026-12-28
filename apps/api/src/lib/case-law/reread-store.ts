@@ -113,6 +113,13 @@ type CreateSealedRereadRunResult = {
   listedCount: number;
 };
 
+const REREAD_LIMIT = 200;
+export function checkRereadLimit(size: number, stopAfter: number | null) {
+  if (size > REREAD_LIMIT || (stopAfter ?? size) > REREAD_LIMIT) {
+    panic(`Reread limit is ${REREAD_LIMIT}`);
+  }
+}
+
 /**
  * Create a fixed-list re-read run, write every listed decision in deterministic
  * `seq` order, and seal the run in the same transaction so membership cannot
@@ -127,6 +134,7 @@ export const createSealedRereadRunTx = async (
     stopAfter = null,
   }: CreateSealedRereadRunParams,
 ): Promise<CreateSealedRereadRunResult> => {
+  checkRereadLimit(entries.length, stopAfter);
   // audit: skip — internal case-law ingestion run bookkeeping; public case-law data
   await lockCaseLawSourceRows({
     tx,
