@@ -1,0 +1,128 @@
+name: Bun install pairs
+on:
+  push:
+    branches: [scratch/bun-install-pairs]
+    paths: [.github/workflows/bun-install-pairs.yml]
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: install-${{ matrix.family }}-${{ matrix.pair }}-${{ matrix.arm }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        pair: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        family: [plain, complete]
+        arm: [warm, cold]
+    env:
+      NPM_TOKEN: ""
+      STELLA_CI_INSTALL_FLAGS: '["--frozen-lockfile","--ignore-scripts"]'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          install-cache: none
+          executable-cache: restore
+          save: "false"
+      - name: Check starting state
+        id: initial
+        run: |
+          echo "image=$ImageVersion arch=$RUNNER_ARCH cores=$(nproc) bun=$(bun --revision)"
+          echo "version=$(bun --version)" >> "$GITHUB_OUTPUT"
+          bun scripts/ci-install-store.ts key >> "$GITHUB_OUTPUT"
+          test -s bun.lock
+          test ! -e node_modules
+          for dir in "$HOME/.bun/install/cache" "$RUNNER_TEMP/bun-scoped-install"; do
+            if [[ -d "$dir" && -n "$(ls -A "$dir")" ]]; then
+              echo "::error::Existing package store"
+              exit 1
+            fi
+          done
+
+      - name: Restore plain
+        if: matrix.family == 'plain' && matrix.arm == 'warm'
+        id: plain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ steps.initial.outputs.version }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-install-${{ runner.os }}-${{ steps.initial.outputs.version }}-
+      - name: Install plain
+        if: matrix.family == 'plain'
+        timeout-minutes: 2
+        run: |
+          bash scripts/retry.sh bun ci --ignore-scripts --verbose > "$RUNNER_TEMP/install.log" 2>&1
+
+      - name: Install complete warm
+        id: complete
+        if: matrix.family == 'complete' && matrix.arm == 'warm'
+        uses: ./.github/actions/ci-install
+        with:
+          flags: '["--frozen-lockfile","--ignore-scripts"]'
+          cache-write: restore
+          log-file: ${{ runner.temp }}/install.log
+      - name: Install complete cold
+        if: matrix.family == 'complete' && matrix.arm == 'cold'
+        env:
+          BUN_INSTALL_CACHE_DIR: ${{ steps.initial.outputs.store }}
+          STELLA_CI_INSTALL_KEY: ${{ steps.initial.outputs.key }}
+          STELLA_CI_INSTALL_RESTORE: cold
+        run: |
+          test -n "$BUN_INSTALL_CACHE_DIR"
+          test -n "$STELLA_CI_INSTALL_KEY"
+          test ! -e "$BUN_INSTALL_CACHE_DIR"
+          bun scripts/ci-install.ts "$RUNNER_TEMP/install.log"
+
+      - name: Record observations
+        if: always()
+        env:
+          ARM: ${{ matrix.arm }}
+          FAMILY: ${{ matrix.family }}
+          PLAIN_KEY: ${{ steps.plain.outputs.cache-matched-key }}
+          PLAIN_EXACT: ${{ steps.plain.outputs.cache-hit }}
+          RESTORE_MS: ${{ steps.complete.outputs.restore-ms }}
+          INSTALL_MS: ${{ steps.complete.outputs.install-ms }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          env = os.environ
+          path = pathlib.Path(env["RUNNER_TEMP"], "install.log")
+          if not path.exists():
+              raise SystemExit("Install log missing")
+          text = path.read_text(errors="replace")
+          if not text.strip():
+              raise SystemExit("Empty installer log")
+          attempts = re.findall(r"Install started;.*?restore=(\w+).*?attempt=(\d+)", text)
+          retries = len(re.findall(r"retry.sh: attempt \d+/\d+ failed", text))
+          if env["FAMILY"] == "complete":
+              if not attempts:
+                  raise SystemExit("Installer telemetry missing")
+              state = attempts[0][0]
+              retries = len(attempts) - 1
+          else:
+              state = "hit" if env["PLAIN_EXACT"] == "true" else "partial" if env["PLAIN_KEY"] else "cold"
+          signals = {
+              "http_error_lines": r"(?i)(?:HTTP(?:/[\d.]+)?\s+|status(?: code)?[: =]+|GET .+? - )(?:4\d\d|5\d\d)\b",
+              "network_error_lines": r"(?i)ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ConnectionRefused|FailedToOpenSocket|Failed to download|SocketConnectionClosed",
+              "download_retry_lines": r"(?i)(?:fetch|download|https?://).*?retr(?:y|ies|ying)|retrying.*?(?:fetch|download|https?://)",
+          }
+          counts = {k: sum(bool(re.search(p, line)) for line in text.splitlines()) for k,p in signals.items()}
+          print("PAIR " + json.dumps(dict(state=state, restore_ms=env["RESTORE_MS"],
+              install_ms=env["INSTALL_MS"], installer_retries=retries, **counts)))
+          if (env["ARM"] == "warm") != (state in ("hit", "partial")):
+              raise SystemExit("Cache state did not match assigned arm")
+          PY
