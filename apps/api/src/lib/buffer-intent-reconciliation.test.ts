@@ -176,6 +176,22 @@ test("a chat file is reserved for each of the chat's matters and left alone whil
   expect(removed).toEqual([]);
 });
 
+test("files are reserved all together or not at all", async () => {
+  const chatThreadId = await chatAbout([ids.wsA1]);
+
+  expect(
+    await reserveObjectCleanupIntents({
+      chatThreadId,
+      // The second key is outside what this member may write.
+      objectKeys: [`${ids.orgA}/scan.png`, `${ids.orgB}/scan.png`],
+      organizationId: ids.orgA,
+      safeDb: memberSafeDb(),
+      workspaceIds: [ids.wsA1],
+    }),
+  ).toMatchObject({ status: "error" });
+  expect(await database.$count(bufferObjectCleanupIntents)).toBe(0);
+});
+
 test("a file of a chat without a matter is reserved for the organization alone", async () => {
   await reserveObjectCleanupIntents({
     chatThreadId: ids.chatThreadGlobalA1,
@@ -254,8 +270,13 @@ test.each(["object-deleted", "cleanup-required", "write-uncertain"] as const)(
   },
 );
 
-test("deleting a matter or an organization hands over only its own files still being written", async () => {
-  const waiting = { nextAttemptAt: NOT_DUE, status: WRITING };
+test("deleting a matter or an organization hands over only its own files still being written, each for its full time", async () => {
+  // Enough attempts to be let go, were they not counted anew.
+  const waiting = {
+    attemptCount: 11,
+    nextAttemptAt: NOT_DUE,
+    status: WRITING,
+  };
   const inMatter = await storeFile(waiting);
   const inOtherMatter = await storeFile({ ...waiting, workspaceId: ids.wsA2 });
   const inNoMatter = await storeFile({ ...waiting, workspaceId: null });
@@ -294,9 +315,15 @@ test("deleting a matter or an organization hands over only its own files still b
   expect(
     await removedAfter({ organizationId: ids.orgA, type: "organization" }),
   ).toEqual([inOtherMatter.objectKey, inNoMatter.objectKey].toSorted());
+  for (const { id } of [inMatter, inOtherMatter, inNoMatter]) {
+    expect(await storedFile(id)).toEqual({
+      attemptCount: 1,
+      status: RECOVERING,
+    });
+  }
 });
 
-test("a removed file is let go once nobody can write it any more; every other one is tried again, ever later", async () => {
+test("a removed file is let go once nobody can write it any more; every other one is tried again, after up to a day", async () => {
   // Minutes until the next attempt, after this many before it.
   const waits = [
     [0, 1],
@@ -512,7 +539,7 @@ test("the file of an upload that is under way, over or not the server's own is n
   const { id: underWay } = await storeUpload();
   await database
     .update(pendingUploads)
-    .set({ claimedAt: dbClock.fromNow(-30_000) })
+    .set({ claimedAt: dbClock.fromNow(0) })
     .where(eq(pendingUploads.id, underWay));
   await storeUpload({ status: "pending" });
   await storeUpload({ status: "finalized" });
@@ -582,10 +609,12 @@ test("an upload its writer closes during the removal keeps the writer's reason",
 test("a pass the scheduler stops ends its removals and lets nothing go", async () => {
   const upload = await storeUpload();
   const file = await storeFile({ nextAttemptAt: NOT_DUE });
+  const heard: boolean[] = [];
   const stopped = () => {
     const controller = new AbortController();
     const deleteObject: DeleteObject = async (_key, signal) => {
       controller.abort();
+      heard.push(signal.aborted);
       signal.throwIfAborted();
       return await Promise.resolve(Result.ok(undefined));
     };
@@ -603,7 +632,8 @@ test("a pass the scheduler stops ends its removals and lets nothing go", async (
 
   await database
     .update(bufferObjectCleanupIntents)
-    .set({ nextAttemptAt: LONG_DUE });
+    .set({ nextAttemptAt: LONG_DUE })
+    .where(eq(bufferObjectCleanupIntents.id, file.id));
   expect(
     await rejectionOf(
       reconcileBufferObjectCleanupIntents({
@@ -617,4 +647,5 @@ test("a pass the scheduler stops ends its removals and lets nothing go", async (
     attemptCount: 1,
     status: ORPHANED,
   });
+  expect(heard).toEqual([true, true]);
 });
