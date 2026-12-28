@@ -17,6 +17,7 @@ import { TIME_ENTRY_REVIEW_TRANSITIONS } from "@/api/lib/billing/time-entry-appr
 import {
   canApproveAssignedTimeEntry,
   canApproveTimeEntries,
+  namedApproverDecides,
 } from "@/api/lib/billing/time-entry-authorization";
 import {
   guardRunningTimeEntries,
@@ -128,7 +129,14 @@ const readOwnDrafts = async (
 ) =>
   await readBounded(
     tx
-      .select({ ...submissionEntryProjection, running: timeEntryIsRunning() })
+      .select({
+        ...submissionEntryProjection,
+        running: timeEntryIsRunning(),
+        approverDecides: namedApproverDecides({
+          organizationId,
+          approvers: { type: "person", userId },
+        }),
+      })
       .from(timeEntries)
       .leftJoin(
         workspaces,
@@ -186,6 +194,7 @@ const recordStatusMoves =
   };
 
 type SubmitScope = {
+  organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   memberRole: AuthorizedMemberRole;
   startDate: string;
@@ -236,8 +245,14 @@ const submitGuard = ({
 const approveGuard = (scope: SubmitScope) =>
   canApproveTimeEntries(scope.memberRole)
     ? submitGuard(scope)
-    : (and(submitGuard(scope), eq(timeEntries.approverUserId, scope.userId)) ??
-      panic("The approve guard is never empty"));
+    : (and(
+        submitGuard(scope),
+        eq(timeEntries.approverUserId, scope.userId),
+        namedApproverDecides({
+          organizationId: scope.organizationId,
+          approvers: { type: "person", userId: scope.userId },
+        }),
+      ) ?? panic("The approve guard is never empty"));
 
 // Moves the drafts in two guarded batches; returns the ids that moved.
 const writeMoves = async (
@@ -414,6 +429,7 @@ export const submitTimeEntries = async ({
           memberRole,
           currentUserId: userId,
           approverUserId: entry.approverUserId,
+          approverDecides: entry.approverDecides,
         })
           ? "approved"
           : "submitted";
@@ -441,7 +457,15 @@ export const submitTimeEntries = async ({
       }
     }
     const moved = await writeMoves(tx, {
-      scope: { userId, memberRole, startDate, endDate, policy, now },
+      scope: {
+        organizationId,
+        userId,
+        memberRole,
+        startDate,
+        endDate,
+        policy,
+        now,
+      },
       moves,
       recordAuditEvent,
     });

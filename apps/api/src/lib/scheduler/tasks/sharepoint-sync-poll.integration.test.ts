@@ -445,11 +445,13 @@ describe("checking a synced link", () => {
         authorization: `Bearer ${SHAREPOINT_TEST_ACCESS_TOKEN}`,
       },
     ]);
-    expect(await readLink(linkId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
-      generation: 0,
-      nextCheckAt: at(1),
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        generation: 0,
+        nextCheckAt: at(1),
+      }),
+    );
   });
 
   test("a new version is pulled once, and replaying the check reaches the same state", async () => {
@@ -603,13 +605,15 @@ describe("checking a synced link", () => {
         remoteEtag: TAGS.edited.eTag,
       });
     }
-    expect(await readLink(poisoned)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
-      remoteEtag: TAGS.original.eTag,
-      generation: 0,
-      nextCheckAt: at(1),
-      checkFailures: 1,
-    });
+    expect(await readLink(poisoned)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        remoteEtag: TAGS.original.eTag,
+        generation: 0,
+        nextCheckAt: at(1),
+        checkFailures: 1,
+      }),
+    );
   });
 });
 
@@ -627,11 +631,13 @@ describe("pulling a newer file", () => {
         SHAREPOINT_FILE_LINK_STATUS.inSync,
       );
     }
-    expect(await readLink(poisoned)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-      seenEtag: TAGS.edited.eTag,
-      nextCheckAt: at(1),
-    });
+    expect(await readLink(poisoned)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        seenEtag: TAGS.edited.eTag,
+        nextCheckAt: at(1),
+      }),
+    );
 
     graph.refuseContent(DRIVE_ID, "01B", null);
     await runPoll(graph.fetch, at(1));
@@ -651,13 +657,15 @@ describe("pulling a newer file", () => {
 
     expect(await runPoll(graph.fetch, at(0))).toMatchObject({ refused: 1 });
     const failed = await readLink(linkId);
-    expect(failed).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-      remoteEtag: TAGS.original.eTag,
-      seenEtag: TAGS.edited.eTag,
-      seenAt: at(0),
-      failureCode: SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
-    });
+    expect(failed).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+        remoteEtag: TAGS.original.eTag,
+        seenEtag: TAGS.edited.eTag,
+        seenAt: at(0),
+        failureCode: SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
+      }),
+    );
 
     // The same file is not read again.
     await runPoll(graph.fetch, at(1));
@@ -837,10 +845,12 @@ describe.each([429, 503])("throttling the pull with %d", (status) => {
 
     const resumeAt = new Date(at(0).getTime() + 900_000);
     expect(await resumeAtOf(ids.userA1)).toEqual(resumeAt);
-    expect(await readLink(linkId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-      nextCheckAt: at(1),
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        nextCheckAt: at(1),
+      }),
+    );
 
     graph.refuseContent(DRIVE_ID, "01LEASE", null);
     const requestsBeforeHold = graph.requests.length;
@@ -858,10 +868,12 @@ describe.each([429, 503])("throttling the pull with %d", (status) => {
     graph.refuseContent(DRIVE_ID, "01LEASE", { status });
 
     await runPoll(graph.fetch, at(0));
-    expect(await readLink(linkId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-      nextCheckAt: at(1),
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        nextCheckAt: at(1),
+      }),
+    );
 
     graph.refuseContent(DRIVE_ID, "01LEASE", null);
     await runPoll(graph.fetch, at(1));
@@ -1017,11 +1029,13 @@ describe("checks that miss", () => {
 
     await runFaulty(at(0));
 
-    expect(await readLink(linkId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
-      nextCheckAt: at(1),
-      checkFailures: 1,
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        nextCheckAt: at(1),
+        checkFailures: 1,
+      }),
+    );
 
     await runFaulty(at(1));
 
@@ -1163,21 +1177,25 @@ describe("checks that miss", () => {
 
       expect(recorded).toBe(true);
       // The claim alone schedules it: neither backed off nor forgotten.
-      expect(await readLink(linkId)).toMatchObject({
-        checkFailures: stays,
-        nextCheckAt: at(1),
-        remoteEtag: TAGS.original.eTag,
-      });
+      expect(await readLink(linkId)).toEqual(
+        expect.objectContaining({
+          checkFailures: stays,
+          nextCheckAt: at(1),
+          remoteEtag: TAGS.original.eTag,
+        }),
+      );
 
       graph.refuseItem(DRIVE_ID, "01LEASE", null);
       const readsBefore = itemReads(graph).length;
       await runPoll(graph.fetch, at(1));
       expect(itemReads(graph)).toHaveLength(readsBefore + 1);
-      expect(await readLink(linkId)).toMatchObject({
-        checkFailures: 0,
-        nextCheckAt: at(2),
-        remoteEtag: etagAfter,
-      });
+      expect(await readLink(linkId)).toEqual(
+        expect.objectContaining({
+          checkFailures: 0,
+          nextCheckAt: at(2),
+          remoteEtag: etagAfter,
+        }),
+      );
     },
   );
 
@@ -1259,11 +1277,13 @@ describe("checks that miss", () => {
 
       expect(recorded).toBe(true);
       const link = await readLink(linkId);
-      expect(link).toMatchObject({
-        status,
-        checkFailures: 2,
-        nextCheckAt: at(1),
-      });
+      expect(link).toEqual(
+        expect.objectContaining({
+          status,
+          checkFailures: 2,
+          nextCheckAt: at(1),
+        }),
+      );
       expect(await versionCount(link.entityId)).toBe(versions);
     },
   );
@@ -1288,18 +1308,22 @@ describe("checks that miss", () => {
     graph.refuseContent(DRIVE_ID, "01LEASE", { status: 500 });
 
     await runPoll(graph.fetch, at(0));
-    expect(await readLink(linkId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-      nextCheckAt: at(1),
-      checkFailures: 1,
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        nextCheckAt: at(1),
+        checkFailures: 1,
+      }),
+    );
 
     await runPoll(graph.fetch, at(1));
-    expect(await readLink(linkId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-      nextCheckAt: at(3),
-      checkFailures: 2,
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        nextCheckAt: at(3),
+        checkFailures: 2,
+      }),
+    );
 
     graph.refuseContent(DRIVE_ID, "01LEASE", null);
     await runPoll(graph.fetch, at(3));
@@ -1509,10 +1533,12 @@ describe.each([429, 503])("throttling with %d", (status) => {
 
     await runPoll(graph.fetch, at(0));
 
-    expect(await readLink(linkId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
-      nextCheckAt: at(1),
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        nextCheckAt: at(1),
+      }),
+    );
 
     graph.refuseAll(null);
     await runPoll(graph.fetch, at(1));
@@ -1546,10 +1572,12 @@ describe("who checks", () => {
 
     // The next run finds them held off again and waits twice as long.
     await runPoll(graph.fetch, at(1));
-    expect(await readLink(linkId)).toMatchObject({
-      nextCheckAt: at(3),
-      checkFailures: 2,
-    });
+    expect(await readLink(linkId)).toEqual(
+      expect.objectContaining({
+        nextCheckAt: at(3),
+        checkFailures: 2,
+      }),
+    );
   });
 
   test("a run that loses the connection holds its links off, as one that starts without it", async () => {

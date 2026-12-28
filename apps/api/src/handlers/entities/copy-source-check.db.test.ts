@@ -1151,11 +1151,13 @@ test.each([false, true])(
         .select()
         .from(desktopEditSessions)
         .where(eq(desktopEditSessions.id, draft.id));
-      expect(carried).toMatchObject({
-        workspaceId: f.targetWorkspaceId,
-        status: "revoked",
-        closedAt: draft.closedAt,
-      });
+      expect(carried).toEqual(
+        expect.objectContaining({
+          workspaceId: f.targetWorkspaceId,
+          status: "revoked",
+          closedAt: draft.closedAt,
+        }),
+      );
       const { baseVersionId, checkpointFileId, entityId, propertyId } =
         carried ?? panic("The draft was removed");
       expect(
@@ -1722,7 +1724,9 @@ test("a move carries a deleted version with its tombstone and object, still hidd
       f.targetWorkspaceId,
     );
     expect(rest).toEqual([]);
-    expect(moved).toMatchObject({ versionNumber: 1, ...tombstone });
+    expect(moved).toEqual(
+      expect.objectContaining({ versionNumber: 1, ...tombstone }),
+    );
     expect(current).toMatchObject({
       versionNumber: 2,
       deletedAt: null,

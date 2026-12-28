@@ -1211,13 +1211,15 @@ test("coordinates preserve retry state within a slice, and a publication slice m
   expect(moved?.slice).toBe("0000pub:2026-09-01");
   expect(moved?.payload).toEqual({ content: "decision", position: 2 });
   expect(moved?.attempts).toBe(before.attempts);
-  expect(moved).toMatchObject({
-    status: RECONCILIATION_ITEM_STATUS.PARKED,
-    nextAttemptAt: now,
-    lastError: null,
-    lastAttemptAt: null,
-    revivalCount: before.revivalCount,
-  });
+  expect(moved).toEqual(
+    expect.objectContaining({
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      nextAttemptAt: now,
+      lastError: null,
+      lastAttemptAt: null,
+      revivalCount: before.revivalCount,
+    }),
+  );
   expect(await readListingAudit()).toEqual([
     ...afterFirstRefresh,
     { actor, counts: { writtenItems: 1 } },
@@ -1273,11 +1275,13 @@ test("a double listing reopens only the winning slice move and a withdrawn owner
       refreshedIdentityKeys: new Set([DOCUMENT_KEY]),
     }),
   );
-  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
-    slice: owner,
-    status: RECONCILIATION_ITEM_STATUS.PARKED,
-    listingObservedAt: startedAt,
-  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual(
+    expect.objectContaining({
+      slice: owner,
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      listingObservedAt: startedAt,
+    }),
+  );
   await retire(owner, startedAt);
   const owned = await readRow(sourceId, DOCUMENT_KEY);
   const ownedVersion = await version();
@@ -1316,11 +1320,13 @@ test("a double listing reopens only the winning slice move and a withdrawn owner
     listingObservedAt: later,
     errorTag: "detail-unavailable",
   });
-  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
-    slice: peer,
-    status: RECONCILIATION_ITEM_STATUS.PARKED,
-    listingObservedAt: later,
-  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual(
+    expect.objectContaining({
+      slice: peer,
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      listingObservedAt: later,
+    }),
+  );
 });
 
 test("a locked revision mismatch refuses the entire refresh batch with a typed conflict", async () => {
@@ -1484,12 +1490,14 @@ test.each([
       nextAttemptAt: null,
     });
     await refresh(changed);
-    expect(await read()).toMatchObject({
-      payload: changed,
-      status: "parked",
-      revivalCount: 1,
-      nextAttemptAt: now,
-    });
+    expect(await read()).toEqual(
+      expect.objectContaining({
+        payload: changed,
+        status: "parked",
+        revivalCount: 1,
+        nextAttemptAt: now,
+      }),
+    );
   },
 );
 

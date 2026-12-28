@@ -48,7 +48,7 @@ import {
   judgePrerequisiteRun,
   sanctionsPrerequisiteReport,
 } from "@/api/lib/smoke-session/journey-prerequisites";
-import type { DeclaredSchedulerJobId } from "@/api/lib/smoke-session/journey-prerequisites";
+import type { JourneyJobId } from "@/api/lib/smoke-session/journey-prerequisites";
 import {
   newOrganizationEvaluation,
   recordNewOrganizationAccessState,
@@ -245,7 +245,9 @@ const RELEASE_LOAD_JOB_IDS = [
   "caseLaw.refreshSourceArrivals.threeHourly",
   "legislation.refreshSitemapShards.hourly",
   "legislation.refreshFacetCounts.hourly",
-] as const satisfies readonly DeclaredSchedulerJobId[];
+] as const;
+
+export type SmokeJobId = JourneyJobId | (typeof RELEASE_LOAD_JOB_IDS)[number];
 
 const releaseLoadJobColumns = {
   id: schedulerJobs.id,
@@ -300,7 +302,7 @@ export const readReleaseLoadJobRuns = async () => {
  * next slot as usual. The smoke routes' only write to the scheduler.
  */
 const bringScheduledJobsForward = async (
-  jobIds: readonly DeclaredSchedulerJobId[],
+  jobIds: readonly string[],
   dueAt: SQL,
 ) =>
   // audit: skip — scheduler system state on the staging deployment; the smoke route logs the ids it moved.
@@ -330,9 +332,11 @@ const journeyPrerequisiteJobIds = (journey: JourneyPrerequisiteId) =>
  * Makes jobs due ahead of every other due job. After staging was off, every
  * recurring job is overdue and the runner claims the oldest first, one at a
  * time per replica, so a slot at "now" would queue them behind all of them.
+ * Smoke callers use the literal IDs checked by contracts/smoke-job-ids.ts.
+ * The CLI supplies the ID type from its lookup in the scheduler registry.
  */
-export const bringScheduledJobsFirst = async (
-  jobIds: readonly DeclaredSchedulerJobId[],
+export const bringScheduledJobsFirst = async <Id extends string = SmokeJobId>(
+  jobIds: readonly NoInfer<string extends Id ? never : Id>[],
 ) =>
   await bringScheduledJobsForward(
     jobIds,
@@ -345,7 +349,7 @@ export const bringJourneyPrerequisitesForward = async (
 
 /** Each job's latest run still running or finished at or after `since`. */
 const readLatestPrerequisiteRuns = async (
-  jobIds: readonly DeclaredSchedulerJobId[],
+  jobIds: readonly JourneyJobId[],
   since: Date,
 ) => {
   const read = await readBounded(

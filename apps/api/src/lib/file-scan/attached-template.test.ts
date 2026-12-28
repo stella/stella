@@ -70,8 +70,11 @@ test("an unreadable Word relationship inspection refuses the upload and reports 
         ({ rule }) => rule === "ooxml_relationships_unreadable",
       )?.failure,
     ).toBe(cause);
-    expect(await attachedTemplateScanner.scan(bytes, context)).toMatchObject([
-      { rule: "ooxml_relationships_unreadable", failure: cause },
+    expect(await attachedTemplateScanner.scan(bytes, context)).toEqual([
+      expect.objectContaining({
+        rule: "ooxml_relationships_unreadable",
+        failure: cause,
+      }),
     ]);
     const upload = await scanUpload(input);
     if (Result.isOk(upload)) {

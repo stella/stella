@@ -141,6 +141,10 @@ import type {
   PublicStreamChunk,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
+import {
+  type AskedHashes,
+  storedAskedHashes,
+} from "@/api/lib/desktop-runner/asked-calls";
 import { questionInterruptOf } from "@/api/lib/desktop-runner/chunk";
 import {
   type DesktopRunnerControl,
@@ -1122,9 +1126,10 @@ const ASKED_CALL_SINK = failureSink({
  * be recorded is still asked about; the MCP server then refuses it.
  */
 const recordAskedCalls = async (
-  { control, mcp }: LocalRunContext,
+  { control, mcp, owner }: LocalRunContext,
   runId: string,
   requests: readonly ChatLocalRunRequest[],
+  askedHashes: AskedHashes,
 ) => {
   for (const request of requests) {
     const call = shownStellaCall(request, mcp.serverName);
@@ -1132,9 +1137,11 @@ const recordAskedCalls = async (
       continue;
     }
     const recorded = await control.recordAskedCall({
+      organizationId: owner.organizationId,
       runId,
       requestId: request.requestId,
       call,
+      askedHash: askedHashes[request.requestId] ?? null,
     });
     if (Result.isError(recorded)) {
       observeFailure(recorded.error, { sink: ASKED_CALL_SINK });
@@ -1216,7 +1223,10 @@ const createRunRequests = (
      * Open what a pause's interrupts ask, with the stella calls their cards
      * show recorded; whether any is new.
      */
-    open: async (interrupts: readonly ChatInterrupt[]): Promise<boolean> => {
+    open: async (
+      interrupts: readonly ChatInterrupt[],
+      askedHashes: AskedHashes,
+    ): Promise<boolean> => {
       const opened: ChatLocalRunRequest[] = [];
       for (const interrupt of interrupts) {
         const request = requestOf(interrupt);
@@ -1247,7 +1257,7 @@ const createRunRequests = (
         requests.set(request.requestId, request);
         opened.push(request);
       }
-      await recordAskedCalls(context, rewrite.runnerRunId, opened);
+      await recordAskedCalls(context, rewrite.runnerRunId, opened, askedHashes);
       return opened.length > 0;
     },
     /**
@@ -1257,8 +1267,9 @@ const createRunRequests = (
      */
     async *show(
       interrupts: readonly ChatInterrupt[],
+      askedHashes: AskedHashes,
     ): AsyncGenerator<PublicStreamChunk> {
-      if (await tracker.open(interrupts)) {
+      if (await tracker.open(interrupts, askedHashes)) {
         yield* restated();
       }
     },
@@ -2208,7 +2219,10 @@ const foldAdoptedRead = async ({
         continue;
       }
       if (chunk.outcome?.type === "interrupt") {
-        await read.runRequests.open(chunk.outcome.interrupts);
+        await read.runRequests.open(
+          chunk.outcome.interrupts,
+          storedAskedHashes(item.message),
+        );
         if (unshownOf(read.runRequests, chunk.outcome.interrupts).length > 0) {
           read.runNotices.add(APPROVAL_NOT_SHOWN);
         }
@@ -2886,7 +2900,10 @@ async function* readRunChunks({
               // its final answer reach the member while the request waits.
               // The answer comes beside the turn (`answer-request.ts`).
               gate.asked(chunk.outcome.interrupts);
-              yield* runRequests.show(chunk.outcome.interrupts);
+              yield* runRequests.show(
+                chunk.outcome.interrupts,
+                storedAskedHashes(item.message),
+              );
               yield* unshown.decline(chunk.outcome.interrupts);
               continue;
             }

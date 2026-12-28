@@ -20,7 +20,7 @@
       "GET /v1/organization-settings/ai-availability",
       "GET /v1/seller-profiles",
       "GET /v1/signals/count",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/vat-rates",
       "GET /v1/workspaces/navigation"
@@ -41,7 +41,7 @@
       "GET /v1/organization-settings/ai-availability": 1,
       "GET /v1/seller-profiles": 1,
       "GET /v1/signals/count": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/vat-rates": 1,
       "GET /v1/workspaces/navigation": 1
@@ -62,7 +62,7 @@
       "GET /v1/organization-settings/ai-availability": 3,
       "GET /v1/seller-profiles": 5,
       "GET /v1/signals/count": 5,
-      "GET /v1/time-entries/approval-queue": 6,
+      "GET /v1/time-entries/approval-queue/count": 5,
       "GET /v1/time-timers": 5,
       "GET /v1/vat-rates": 5,
       "GET /v1/workspaces/navigation": 5
@@ -82,7 +82,7 @@
       "GET /v1/organization-settings/ai-availability": 2,
       "GET /v1/seller-profiles": 4,
       "GET /v1/signals/count": 4,
-      "GET /v1/time-entries/approval-queue": 4,
+      "GET /v1/time-entries/approval-queue/count": 4,
       "GET /v1/time-timers": 4,
       "GET /v1/vat-rates": 2,
       "GET /v1/workspaces/navigation": 4
@@ -102,7 +102,7 @@
       "GET /v1/organization-settings/ai-availability": 1024,
       "GET /v1/seller-profiles": 1024,
       "GET /v1/signals/count": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/vat-rates": 1024,
       "GET /v1/workspaces/navigation": 1024

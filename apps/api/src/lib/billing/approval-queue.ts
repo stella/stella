@@ -24,9 +24,9 @@ type ApprovalQueueScopeOptions = {
 
 /**
  * The entries waiting for this approver: submitted only, in a live matter or
- * internal, assigned to them (owners/admins also see unassigned ones), within
- * the optional filters. The queue's page, its count and the team time report
- * share it. Read it with `workspaces` joined.
+ * internal, assigned to them (owners/admins also see those without an approver
+ * who can decide them), within the optional filters. The queue's page, its
+ * count and the team time report share it. Read it with `workspaces` joined.
  */
 export const approvalQueueScope = ({
   organizationId,
@@ -47,7 +47,7 @@ export const approvalQueueScope = ({
         visibleWorkspaceSql(),
       ),
     ),
-    timeEntryAwaitsDecisionOf({ memberRole, userId }),
+    timeEntryAwaitsDecisionOf({ organizationId, memberRole, userId }),
     from ? gte(timeEntries.dateWorked, from) : undefined,
     to ? lte(timeEntries.dateWorked, to) : undefined,
     member ? eq(timeEntries.userId, member) : undefined,
