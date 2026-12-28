@@ -149,8 +149,9 @@ pub fn spawn_sse_listener(
           for line in frame.lines() {
             if let Some(json_str) = line.strip_prefix("data: ")
               && let Ok(event) = serde_json::from_str::<SseEvent>(json_str)
+              && handle_sse_event(&manager, &session_id, &event).await
             {
-              handle_sse_event(&manager, &session_id, &event).await;
+              return;
             }
           }
         }
@@ -298,11 +299,13 @@ async fn probe_remote_session_status(
   RemoteSessionStatus::Retry
 }
 
+/// Returns whether the edit is over on this computer, and with it the listener:
+/// opening the document again starts one of its own.
 async fn handle_sse_event(
   manager: &Arc<Mutex<SessionManager>>,
   session_id: &str,
   event: &SseEvent,
-) {
+) -> bool {
   tracing::info!(session_id, event_type = %event.event_type, "SSE event");
 
   match event.event_type.as_str() {
@@ -310,6 +313,7 @@ async fn handle_sse_event(
       let requested_by = event.data["requestedBy"].as_str().unwrap_or("Another user");
       let mgr = manager.lock().await;
       mgr.show_takeover_request(session_id, requested_by);
+      false
     }
     "session-taken-over" => {
       let message = event.data["message"]
@@ -320,6 +324,7 @@ async fn handle_sse_event(
         .await
         .mark_session_taken_over_public(session_id, message)
         .await;
+      true
     }
     "session-closed" => {
       let close = manager
@@ -330,9 +335,11 @@ async fn handle_sse_event(
       if close == RemoteClose::AwaitingFinalize {
         tracing::debug!(session_id, "remote close waits for the finalize answer");
       }
+      close == RemoteClose::Closed
     }
     _ => {
       tracing::debug!(event_type = %event.event_type, "unknown SSE event");
+      false
     }
   }
 }

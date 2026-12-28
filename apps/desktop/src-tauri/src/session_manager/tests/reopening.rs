@@ -966,7 +966,7 @@ async fn an_answer_that_is_not_stellas_ends_no_edit() {
   for status in [
     (404, r#"{"message":"Not Found"}"#),
     (404, ""),
-    (404, "<html><body>404 Not Found</body></html>"),
+    (404, "<body>404 Not Found</body>"),
     (
       404,
       r#"{"code":"NOT_FOUND","message":"Desktop edit session not found."}"#,
@@ -999,4 +999,185 @@ async fn an_older_servers_answer_about_an_earlier_opening_ends_no_edit() {
     assert_eq!(std::fs::read(&session.file_path).unwrap(), LOCAL_EDIT);
     std::fs::remove_dir_all(after.root).unwrap();
   }
+}
+
+const TAKEN_OVER: Answer = (
+  409,
+  r#"{"code":"desktop_edit_session_taken_over","message":"moved"}"#,
+);
+
+/// The listener stops with the edit whose end it reports, and must first store
+/// that end: the next start reads it from there.
+#[tokio::test]
+async fn an_end_the_listener_hears_of_is_stored_before_it_stops() {
+  use axum::{Router, body::Body, http::StatusCode, routing::get};
+  use futures_util::StreamExt;
+  let refused = (404, "");
+  let nothing = (200, "");
+  for (events, status, taken_over) in [
+    (refused, OLDER_SERVER_ENDED, false),
+    (refused, TAKEN_OVER, true),
+    (
+      (200, "data: {\"type\":\"session-closed\",\"data\":{}}\n\n"),
+      nothing,
+      false,
+    ),
+    (
+      (
+        200,
+        "data: {\"type\":\"session-taken-over\",\"data\":{\"message\":\"moved\"}}\n\n",
+      ),
+      nothing,
+      true,
+    ),
+  ] {
+    // An answered stream stays open after its event, as stella's does.
+    let answer = |(code, body): Answer| {
+      get(move || async move {
+        let first = futures_util::stream::iter([Ok::<_, std::io::Error>(body)]);
+        let body = if code == 200 {
+          Body::from_stream(first.chain(futures_util::stream::pending()))
+        } else {
+          Body::from(body)
+        };
+        (StatusCode::from_u16(code).unwrap(), body)
+      })
+    };
+    let router = Router::new()
+      .route("/v1/desktop-edit-sessions/{id}/events", answer(events))
+      .route("/v1/desktop-edit-sessions/{id}/status", answer(status));
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", socket.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+      axum::serve(socket, router).await.unwrap();
+    });
+    let Earlier {
+      mut manager,
+      sandbox,
+      stored,
+      ..
+    } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+    go_on_with(&mut manager, stored);
+    manager.sessions.get_mut(EARLIER_ID).unwrap().api_base_url = base_url;
+    let manager = Arc::new(Mutex::new(manager));
+    let listener = {
+      let mut mgr = manager.lock().await;
+      mgr.ensure_sse_listener(&manager, EARLIER_ID);
+      let listener = mgr.sessions[EARLIER_ID].sse_listener.as_ref();
+      listener.unwrap().abort_handle()
+    };
+    tokio::time::timeout(Duration::from_secs(30), async {
+      while !listener.is_finished() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+      }
+    })
+    .await
+    .expect("the listener stops");
+    server.abort();
+
+    let mut mgr = manager.lock().await;
+    assert_eq!(
+      mgr.notices.lock().unwrap().len(),
+      1,
+      "{events:?} {status:?}"
+    );
+    let on_disk = session_store::load_session_store(&mgr.store_path).await;
+    if taken_over {
+      assert!(on_disk.sessions[0].takeover_detected, "{events:?}");
+      assert!(on_disk.retired_sessions.is_empty(), "{events:?}");
+      // A finalize may have asked for the status while the listener heard of it.
+      mgr
+        .accept_probed_takeover(EARLIER_ID, "earlier-token", "moved")
+        .await;
+      assert_eq!(mgr.notices.lock().unwrap().len(), 1, "{events:?}");
+    } else {
+      assert!(on_disk.sessions.is_empty(), "{events:?}");
+      assert!(
+        matches!(
+          on_disk.retired_sessions[0].copy,
+          CopyRetirement::Quarantined { .. }
+        ),
+        "{events:?}"
+      );
+      assert_eq!(listed(&mgr), ["Contract.docx"], "{events:?}");
+    }
+    drop(mgr);
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+}
+
+/// The save whose reply was lost may be what moved the edit, so a refusal
+/// without a reason and a "taken over" status do not end it. Sent once more,
+/// it is recognised.
+#[tokio::test]
+async fn a_lost_reply_is_not_read_as_a_takeover() {
+  use axum::{
+    Router,
+    http::StatusCode,
+    routing::{get, post},
+  };
+  let stored_save = r#"{"checkpointedAt":"2026-01-01T00:00:00Z","noop":true,"rotatedSessionToken":"recovered"}"#;
+  let mut saves = [(409, r#"{"message":"busy"}"#), (200, stored_save)].into_iter();
+  let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+  let (saved, probed) = (Arc::clone(&asked), Arc::clone(&asked));
+  let mut save = move || {
+    saved.lock().unwrap().push("save");
+    let (code, body) = saves.next().expect("an expected save");
+    (
+      StatusCode::from_u16(code).unwrap(),
+      [("content-type", "application/json")],
+      body,
+    )
+  };
+  let router = Router::new()
+    .route(
+      "/v1/desktop-edit-sessions/{id}/checkpoint",
+      post({
+        let save = Arc::new(std::sync::Mutex::new(move || save()));
+        move |_: axum::body::Bytes| async move { (save.lock().unwrap())() }
+      }),
+    )
+    .route(
+      "/v1/desktop-edit-sessions/{id}/status",
+      get(move || async move {
+        probed.lock().unwrap().push("status");
+        let (code, body) = TAKEN_OVER;
+        (StatusCode::from_u16(code).unwrap(), body)
+      }),
+    );
+  let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let base_url = format!("http://{}", socket.local_addr().unwrap());
+  let server = tokio::spawn(async move {
+    axum::serve(socket, router).await.unwrap();
+  });
+  let Earlier {
+    mut manager,
+    sandbox,
+    path,
+    stored,
+  } = earlier(LOCAL_EDIT, EditorState::Closed).await;
+  UnansweredUpload::beside(&path, "earlier-token")
+    .keep(LOCAL_EDIT.to_vec())
+    .await
+    .unwrap();
+  go_on_with(&mut manager, stored);
+  manager.sessions.get_mut(EARLIER_ID).unwrap().api_base_url = base_url;
+  let manager = Arc::new(Mutex::new(manager));
+
+  retry_session(Arc::clone(&manager), EARLIER_ID).await;
+  {
+    let mgr = manager.lock().await;
+    assert!(!mgr.sessions[EARLIER_ID].phase.taken_over());
+    assert_eq!(std::fs::read(&path).unwrap(), LOCAL_EDIT);
+  }
+  retry_session(Arc::clone(&manager), EARLIER_ID).await;
+  server.abort();
+  let mgr = manager.lock().await;
+  let session = &mgr.sessions[EARLIER_ID];
+  assert_eq!(session.last_error, None);
+  assert_eq!(session.session_token, "recovered");
+  assert_eq!(session.last_checkpoint_sha, Some(hash_bytes(LOCAL_EDIT)));
+  assert_eq!(*asked.lock().unwrap(), ["save", "status", "save"]);
+  drop(mgr);
+  std::fs::remove_dir_all(sandbox).unwrap();
 }

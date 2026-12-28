@@ -316,15 +316,21 @@ impl DesktopSession {
     }
   }
 
+  /// The task that ends the session may be one of these. It goes on, or what it
+  /// is about to store would be cut off, and stops by itself afterwards.
   fn cancel_timers(&mut self) {
-    if let Some(handle) = self.checkpoint_timer.take() {
-      handle.abort();
-    }
-    if let Some(handle) = self.open_probe_timer.take() {
-      handle.abort();
-    }
-    if let Some(handle) = self.sse_listener.take() {
-      handle.abort();
+    let current = tokio::task::try_id();
+    for handle in [
+      self.checkpoint_timer.take(),
+      self.open_probe_timer.take(),
+      self.sse_listener.take(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+      if current != Some(handle.id()) {
+        handle.abort();
+      }
     }
   }
 }
@@ -2757,6 +2763,12 @@ impl SessionManager {
     let Some(session) = self.sessions.get_mut(session_id) else {
       return;
     };
+    // The live event and a status answer can both report the same takeover. The
+    // first one told the person; its write may have failed.
+    if session.phase.taken_over() {
+      self.persist_sessions().await;
+      return;
+    }
 
     session.cancel_timers();
     session.generation = uuid::Uuid::new_v4();
