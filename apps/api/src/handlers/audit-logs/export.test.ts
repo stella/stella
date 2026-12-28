@@ -167,7 +167,8 @@ test("an export past the row limit is refused whole and records no download", as
   expect(full).toHaveLength(LIMITS.exportRowLimit + 1);
 
   // That download is itself an entry, one more than an export holds.
-  expect(await download()).toEqual({
+  const refused = await download();
+  expect(typeof refused === "string" ? "exported" : refused).toEqual({
     code: 413,
     response: {
       message: `The export exceeds ${LIMITS.exportRowLimit} rows. Narrow the filters and try again.`,
