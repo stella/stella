@@ -109,6 +109,8 @@ const createPerson = (server: Server, name: PersonId) => {
   /** By typed-in file: the stored text last seen, and all that was typed. */
   const seen = new Map<symbol, string>();
   const words = new Map<symbol, Set<string>>();
+  /** What the server held at a path when a refusal was looked into. */
+  const lastRead = new Map<string, StoredFile | null>();
   const pauses = new Set<() => void>();
   const failures: string[] = [];
   const found: string[] = [];
@@ -134,12 +136,14 @@ const createPerson = (server: Server, name: PersonId) => {
     isConflict: (error) => error === CONFLICT,
     onFailed: (path, error) => {
       failures.push(path);
-      const current = server.at(path);
       const file = owner.getSnapshot().get(path)?.file;
-      if (error === CONFLICT && current !== undefined && file !== undefined) {
-        // Refused for good only over text this person has not seen.
-        expect(current.writer).not.toBe(name);
-        expect(current.content).not.toBe(seen.get(file));
+      if (error === CONFLICT && file !== undefined) {
+        // Refused for good only over text this person has not seen, or where
+        // the file was gone: a discard may have put it back since.
+        const met = lastRead.get(path);
+        expect(met).toBeDefined();
+        expect(met?.writer).not.toBe(name);
+        expect(met?.content).not.toBe(seen.get(file));
       }
     },
     onFound: ({ content, path }, copyVersion) => {
@@ -165,6 +169,7 @@ const createPerson = (server: Server, name: PersonId) => {
     },
     readStored: async (path) => {
       const file = server.at(path);
+      lastRead.set(path, file ?? null);
       return await Promise.resolve(
         file === undefined
           ? null
@@ -599,6 +604,36 @@ test("another person's text is no answer to a lost save", async () => {
   expect(eva.owner.getSnapshot().get("context")).toMatchObject({
     content: "typed",
     failure: "conflict",
+  });
+});
+
+test("text refused while its file was moved away is saved on the next try", async () => {
+  const { people, run, running, server } = createSession();
+  const { eva } = people;
+  const steps: Step[] = [
+    { ids: ["instructions"], links: false, type: "move", who: "petr" },
+    { ids: ["instructions"], links: false, type: "move", who: "petr" },
+    { ids: ["instructions"], links: false, type: "move", who: "eva" },
+    { content: "b", id: "instructions", type: "type", who: "eva" },
+    { type: "discard", who: "petr" },
+  ];
+  for (const action of steps) {
+    run(action);
+    await settleTurns();
+  }
+  server.answerAtOnce();
+  expect(await eva.owner.settle()).toBe(false);
+  await Promise.all(running);
+  expect(eva.owner.getSnapshot().get("instructions")).toMatchObject({
+    content: "b",
+    failure: "conflict",
+  });
+
+  expect(await eva.owner.settle()).toBe(true);
+  expect(server.file("instructions")).toMatchObject({
+    content: "b",
+    path: "instructions",
+    writer: "eva",
   });
 });
 
