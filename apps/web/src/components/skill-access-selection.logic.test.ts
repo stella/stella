@@ -8,8 +8,10 @@ import type {
 import { toSafeId } from "@/lib/safe-id";
 
 import {
+  changedSkillAccess,
   groupSkillReview,
   pendingSkillAccess,
+  reconcileSkillAccess,
   stageSkillAccess,
 } from "./skill-access-selection.logic";
 
@@ -36,6 +38,65 @@ const inherited = {
 const set = (tier: SkillGrant["tier"]) =>
   ({ type: "set", grant: { ...group, tier } }) as const;
 const remove = { type: "remove", target: group } as const;
+
+test("another admin changes the direct level without replacing the staged choice", () => {
+  const planned = stageSkillAccess([], [direct, inherited], set("admin"));
+  const changed = [{ ...direct, tier: "edit" as const }, inherited];
+  const conflict = changedSkillAccess(planned, changed).at(0);
+  expect(conflict).toMatchObject({
+    current: "edit",
+    change: { previous: "view", tier: "admin" },
+  });
+  if (!conflict) {
+    throw new Error("Expected a changed grant");
+  }
+  expect(planned.at(0)?.previous).toBe("view");
+  expect(reconcileSkillAccess(planned, conflict, "mine")).toEqual([
+    { ...conflict.change, previous: "edit" },
+  ]);
+  expect(reconcileSkillAccess(planned, conflict, "current")).toEqual([]);
+  expect(changedSkillAccess(planned, [direct, inherited])).toEqual([]);
+});
+
+test("confirming one changed recipient leaves the others unresolved", () => {
+  const person = {
+    ...direct,
+    granteeType: "user" as const,
+    granteeUserId: "lucie",
+    granteeGroupId: null,
+  };
+  const saved = [direct, person];
+  const changes = stageSkillAccess(stageSkillAccess([], saved, remove), saved, {
+    type: "remove",
+    target: person,
+  });
+  const latest = saved.map((row) => ({ ...row, tier: "edit" as const }));
+  const conflicts = changedSkillAccess(changes, latest);
+  expect(conflicts).toHaveLength(2);
+  const first = conflicts.at(0);
+  if (!first) {
+    throw new Error("Expected two changed grants");
+  }
+  const kept = reconcileSkillAccess(changes, first, "mine");
+  expect(changedSkillAccess(kept, latest)).toEqual(conflicts.slice(1));
+  expect(kept.at(0)).toMatchObject({ previous: "edit", tier: null });
+});
+
+test("a removed direct grant needs a new review even with an inherited level", () => {
+  const planned = stageSkillAccess(
+    [],
+    [{ ...direct, tier: "edit" }],
+    set("view"),
+  );
+  const conflict = changedSkillAccess(planned, [inherited]).at(0);
+  expect(conflict).toMatchObject({ current: null });
+  if (!conflict) {
+    throw new Error("Expected a removed grant");
+  }
+  expect(reconcileSkillAccess(planned, conflict, "mine")).toEqual([
+    { ...conflict.change, previous: null },
+  ]);
+});
 
 test("group settings review additions and increases on just the selected skill", () => {
   const other = {

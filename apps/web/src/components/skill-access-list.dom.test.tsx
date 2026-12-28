@@ -56,7 +56,10 @@ const mount = ({
   staged = false,
   implicitAdmin = false,
   organizationManager = false,
+  currentUserId,
+  resolution,
 }: {
+  resolution?: Parameters<typeof SkillAccessList>[0]["resolution"];
   grants: (SkillGrant &
     Partial<Pick<ListedGrant, "granteeName" | "skillName">>)[];
   mode?: "group" | "skill";
@@ -64,13 +67,16 @@ const mount = ({
   staged?: boolean;
   implicitAdmin?: boolean;
   organizationManager?: boolean;
+  currentUserId?: string;
 }) => {
   const commands: GrantCommand[] = [];
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <TooltipProvider>
         <SkillAccessList
+          resolution={resolution}
           mode={mode}
+          {...(currentUserId ? { currentUserId } : {})}
           groups={[{ id: groupId, name: groupName, userIds: ["lucie"] }]}
           grants={grants.map((grant) => ({
             granteeName: null,
@@ -219,6 +225,71 @@ test("the sharing menu shows effective access and edits the direct level", async
   );
   expect(commands).toEqual([{ type: "remove", target: person }]);
 });
+test("the current person comes before a group with the same level", () => {
+  mount({
+    currentUserId: "lucie",
+    staged: true,
+    grants: [
+      { ...group, tier: "admin" },
+      { ...person, tier: "admin" },
+    ],
+  });
+  expect(screen.getAllByRole("listitem").at(0)?.textContent).toContain(
+    "Lucie Vlčková",
+  );
+});
+
+test("each changed recipient has separate choices, including removal", () => {
+  const choices: string[] = [];
+  mount({
+    grants: [],
+    resolution: {
+      projected: [{ ...all, tier: "admin" }],
+      conflicts: [
+        {
+          change: { ...person, previous: "view", tier: null },
+          current: "edit",
+          name: null,
+        },
+        {
+          change: { ...group, previous: "admin", tier: "edit" },
+          current: "view",
+          name: null,
+        },
+      ],
+      choose: (item, choice) => {
+        choices.push(`${item.change.granteeType} ${choice}`);
+      },
+    },
+  });
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByText("lucie@advokati.example")).toBeDefined();
+  expect(
+    screen.getByText(/Admin also applies through All skills/u),
+  ).toBeDefined();
+  expect(
+    screen.getByText(/Admin also applies through Litigation committee/u),
+  ).toBeDefined();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.removeAccess }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Leave Can see" }));
+  expect(choices).toEqual(["user mine", "group current"]);
+});
+
+test("matching direct and inherited levels need no explanation", () => {
+  mount({
+    staged: true,
+    implicitAdmin: true,
+    organizationManager: true,
+    grants: [{ ...person, tier: "admin" }],
+  });
+  expect(screen.queryByText(/Own access:/u)).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Lucie Vlčková" }).textContent,
+  ).toContain(messages.organization.roles.admin);
+});
+
 test("a manager keeps implicit Admin when the explicit grant is removed", async () => {
   const commands = mount({
     staged: true,

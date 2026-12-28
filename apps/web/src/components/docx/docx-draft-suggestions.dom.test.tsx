@@ -165,9 +165,11 @@ test("undoing an accepted change opens it again and leaves the saved set", async
 
   replace("30", "45");
   const apply =
-    noteDraftApply(editor(), [
-      { id: "term", persisted: true, appliedMode: "direct" },
-    ]) ?? panic("The accept was not noted");
+    noteDraftApply(
+      editor(),
+      [{ id: "term", persisted: true, appliedMode: "direct" }],
+      "inserted",
+    ) ?? panic("The accept was not noted");
   useReviewStore.setState({
     sessions: { [ENTITY_ID]: [{ ...acceptedRow("term"), draftApply: apply }] },
   });
@@ -335,7 +337,12 @@ test("only a saved answer stores the edits of the copy it is for", async () => {
 test("a step moves its own changes only, back and forth", () => {
   const history = createDraftHistory();
   const draft = openDraft();
-  const change = (): DraftApply => ({ draft, suggestions: [], takenOut: null });
+  const change = (): DraftApply => ({
+    draft,
+    placement: "inserted",
+    suggestions: [],
+    takenOut: null,
+  });
   const first = change();
   const second = change();
   history.follow("opened");

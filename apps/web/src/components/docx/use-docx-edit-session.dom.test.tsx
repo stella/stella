@@ -1792,7 +1792,7 @@ const draftOf = (session: OpenedSession) =>
 const accept = (session: OpenedSession, id: string) => {
   const draft = draftOf(session);
   const { noteApply } = createDraftHistoryFollower(() => draft);
-  const draftApply = noteApply([acceptedDirectly(id)]);
+  const draftApply = noteApply([acceptedDirectly(id)], "inserted");
   showRows(reviewRow(id, { status: "accepted", draftApply }));
 };
 const sentSuggestions = async (

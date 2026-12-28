@@ -20,7 +20,11 @@ import { useTranslations } from "use-intl";
 
 import { documentAuthorName } from "@stll/api-contract/document-comment";
 import { sleep } from "@stll/concurrency/sleep";
-import type { DocxEditorRef, FolioAIEditApplyMode } from "@stll/folio-react";
+import type {
+  DocxEditorRef,
+  FolioAIEditApplyMode,
+  FolioAIEditOperation,
+} from "@stll/folio-react";
 import { useLatest, useLatestCallback } from "@stll/ui/effects";
 
 import {
@@ -39,6 +43,7 @@ import {
 import {
   applyReviewChange,
   captureReviewEditor,
+  readStanding,
   skipEveryMember,
   undoAcceptedMembers,
 } from "@/components/ai-suggestions/review-change-apply.logic";
@@ -68,6 +73,7 @@ import {
   serializeSuggestionWrite,
   trackReviewSessionWrite,
 } from "@/components/ai-suggestions/review-session-writes";
+import { createStandingRound } from "@/components/ai-suggestions/review-standing-clause.logic";
 import {
   findLiveSuggestion,
   getReviewApplyMode,
@@ -94,6 +100,17 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
+
+const EMPTY_SUGGESTIONS: readonly ReviewSuggestion[] = [];
+const EMPTY_OPERATIONS: readonly FolioAIEditOperation[] = [];
+
+type ApplyMembersOptions = {
+  /** The mode it was first accepted with, when it goes in again. */
+  applyMode?: FolioAIEditApplyMode | undefined;
+  /** Whether it is a clause that stands in its place already, when the action
+   *  has asked for all its changes at once. */
+  isStanding?: boolean;
+};
 
 export type UseReviewActionsOptions = {
   entityId: string;
@@ -134,6 +151,9 @@ type AppliedChange = {
   /** Its place in the open edit session; undefined outside one. */
   draftApply: DraftApply | undefined;
 };
+
+const isAlreadyThere = ({ outcome }: MemberApplyOutcomes[number]) =>
+  outcome.status === "accepted" && outcome.placement === "already-there";
 
 /** The change is gone from the review, or already back in it. */
 const revertStands = (result: DocxWriteResult) =>
@@ -221,6 +241,24 @@ export const useReviewActions = ({
     notifyEditModeBlocked(editMode.reason, t);
     return false;
   });
+
+  const readListed = () =>
+    useReviewStore.getState().sessions[entityId] ?? EMPTY_SUGGESTIONS;
+
+  const readStandingNow = (changes: readonly ReviewChangeMembers[]) => {
+    const editor = docxEditorRef.current;
+    return editor === null
+      ? new Set<string>()
+      : readStanding({ editor, changes, listed: readListed() });
+  };
+
+  /** Says so when a clause no longer accepted stands in the document. It stays:
+   *  it can be the person's own. */
+  const reportStanding = (members: ReviewChangeMembers) => {
+    if (readStandingNow([members]).size > 0) {
+      notifyReviewFeedback(["still-there"], t);
+    }
+  };
 
   // Read the CURRENT store row for an id captured before an await. Follows a
   // `reconcileServerIds` rename (client ref -> server id) so an in-flight
@@ -313,7 +351,10 @@ export const useReviewActions = ({
    */
   const applyMembers = (
     members: ReviewChangeMembers,
-    applyModeOverride?: FolioAIEditApplyMode,
+    {
+      applyMode: applyModeOverride,
+      isStanding: knownStanding,
+    }: ApplyMembersOptions = {},
   ): MemberApplyOutcomes => {
     // Default to the currently selected mode; the revert-recovery path passes
     // the mode the change was originally accepted with so a re-apply can't
@@ -323,6 +364,8 @@ export const useReviewActions = ({
     if (!editor) {
       return skipEveryMember(members, mode, "documentNotEditable");
     }
+    const isStanding =
+      knownStanding ?? readStandingNow([members]).has(members[0].id);
     const [only, ...rest] = members;
     const suggestionId = only.pendingOperation?.id;
     const staged =
@@ -336,7 +379,8 @@ export const useReviewActions = ({
       staged !== undefined &&
       mode === "tracked-changes" &&
       staged.appliedAs === "tracked" &&
-      only.revisionIds !== null
+      only.revisionIds !== null &&
+      !isStanding
     ) {
       const accepted = editor.acceptSuggestion(suggestionId, {
         ...(wordAuthor.length > 0 && { author: wordAuthor }),
@@ -344,6 +388,7 @@ export const useReviewActions = ({
       const outcome: ApplyOutcome = accepted.accepted
         ? {
             status: "accepted",
+            placement: "inserted",
             revisionIds: only.revisionIds,
             undoHandle: null,
             appliedMode: "tracked-changes",
@@ -366,6 +411,7 @@ export const useReviewActions = ({
     return applyReviewChange({
       editor,
       members,
+      isStanding,
       mode,
       author: wordAuthor,
     });
@@ -390,11 +436,14 @@ export const useReviewActions = ({
           ]
         : [],
     );
+    const placement = outcomes.some(isAlreadyThere)
+      ? "already-there"
+      : "inserted";
     return {
       outcomes,
       draftApply:
         accepted.length > 0
-          ? noteDraftApply(docxEditorRef.current, accepted)
+          ? noteDraftApply(docxEditorRef.current, accepted, placement)
           : undefined,
     };
   };
@@ -568,6 +617,9 @@ export const useReviewActions = ({
       } else {
         const readEditor = recordOutcomes(applied);
         persisting.push(persistAccepted(applied, readEditor));
+        if (outcomes.some(isAlreadyThere)) {
+          persisting.push(Promise.resolve(["already-there"]));
+        }
       }
     }
     if (skipped.length > 0) {
@@ -674,6 +726,13 @@ export const useReviewActions = ({
       }
       const earlierWrites = earlierReviewSessionWrites(entityId);
       const applied: AppliedChange[] = [];
+      const standing = readStandingNow(
+        changes.flatMap((change) => {
+          const live = readLiveMembers(change, "pending");
+          return live === null ? [] : [live];
+        }),
+      );
+      const round = createStandingRound(docxEditorRef.current, standing);
       for (const change of changes) {
         // Claim each change from the LIVE store as we reach it: the captured
         // array is stale after the unlock await (a concurrent Accept-all from
@@ -686,7 +745,23 @@ export const useReviewActions = ({
         if (claimed === null) {
           continue;
         }
-        applied.push(applyByReview(claimed));
+        const [{ id, pendingOperation }] = claimed;
+        applied.push(
+          applyByReview(
+            claimed,
+            round.isStillKnown(id, pendingOperation)
+              ? { isStanding: standing.has(id) }
+              : {},
+          ),
+        );
+        round.noteApplied(
+          claimed.flatMap((member) => [
+            ...(member.pendingOperation === null
+              ? []
+              : [member.pendingOperation]),
+            ...(member.reviewBatch ?? EMPTY_OPERATIONS),
+          ]),
+        );
       }
       if (applied.length === 0) {
         return;
@@ -748,6 +823,7 @@ export const useReviewActions = ({
         });
       }
     }
+    reportStanding(claimed);
     // Same reason as accept: don't drop pendingOperation, so the user can
     // revert the rejection and the change goes back to actionable.
     const resolutions = claimed
@@ -824,6 +900,7 @@ export const useReviewActions = ({
         notifyUserProblem("docx-review", t("errors.actionFailed"));
         return;
       }
+      reportStanding(members);
     }
     const drafted = members.some(({ draftApply }) => draftApply !== undefined);
     noteDraftRevert(members.map(({ draftApply }) => draftApply));
@@ -904,10 +981,9 @@ export const useReviewActions = ({
                 return;
               }
               if (status === "accepted" && readEditor() !== null) {
-                const applied = applyByReview(
-                  live,
-                  members[0].applyMode ?? undefined,
-                );
+                const applied = applyByReview(live, {
+                  applyMode: members[0].applyMode ?? undefined,
+                });
                 const { outcomes, draftApply } = applied;
                 if (
                   outcomes.every(({ outcome }) => outcome.status === "accepted")

@@ -54,20 +54,23 @@ import {
   hasColumnConflict,
   linkedDestinationsReady,
   MATTER_FIELDS,
+  type MatterChoice,
   type MatterMapping,
   type MatterPreview,
   type MatterResult,
   previewMatters,
+  retainedLinks,
   UNMAPPED,
 } from "./matter-import.logic";
 import {
-  loadProfile,
   MATTER_SOURCE_ACCEPT,
   matterReport,
+  profileReview,
   readMappingFile,
   readMatterSource,
   restoreMatterReport,
 } from "./matter-source";
+import { MigrationCenter } from "./migration-center";
 import type { MigrationPackage } from "./migration-package";
 import { useMatterBatch } from "./use-matter-batch";
 
@@ -96,15 +99,26 @@ type Spreadsheet = Parameters<typeof previewMatters>[0] & {
   sourceIds: string[];
   inputFingerprint: string;
   workspaceIds: Set<string>;
+  activeIds: Set<string>;
 };
 
 const reviewSheet = (sheet: Spreadsheet) => {
   const preview = previewMatters(sheet);
   const ready = preview.filter((row) => row.status === "ready").length;
+  const reused = preview.filter(
+    (row) =>
+      row.status === "reusing" || (row.status === "created" && row.reused),
+  ).length;
+  const linked = sheet.linked && retainedLinks(sheet.linked, preview);
   const blocked = Boolean(
     sheet.linked && !linkedDestinationsReady(preview, sheet.linked.records),
   );
-  return { sheet, preview, ready, skipped: preview.length - ready, blocked };
+  const skipped =
+    preview.length -
+    ready -
+    reused -
+    preview.filter((row) => row.status === "created" && !row.reused).length;
+  return { sheet, preview, ready, reused, skipped, blocked, linked };
 };
 
 const ImportDialog = ({
@@ -112,15 +126,12 @@ const ImportDialog = ({
   onOpenChange,
 }: Pick<MatterImportProps, "onOpenChange"> & { organizationId: string }) => {
   const t = matterImportCatalog.useTranslations();
-  const common = useTranslations("common");
 
   const review = useImportReview(organizationId);
-  const { sheet, ready, reading, error, blocked } = review;
+  const { sheet, blocked, linked } = review;
   const { handoff, reviewLinked } = usePackageHandoff(sheet, organizationId);
   const batch = useMatterBatch(review.preview, reviewLinked);
-  const { running, results, start } = batch;
-  const resumeLinked =
-    sheet?.linked && ready === 0 && Boolean(sheet.imported?.size);
+  const { running, results } = batch;
   const [saved, setSaved] = useState(false);
   const blocker = useUnsavedWork({
     surface: "import-report",
@@ -152,52 +163,95 @@ const ImportDialog = ({
           {blocked && !results && (
             <p role="alert">{t("linked.packageBlocked")}</p>
           )}
-          {results && sheet?.linked && !handoff && (
+          {results && Boolean(linked?.records.length) && !handoff && (
             <p role="alert">{t("linked.destination")}</p>
           )}
         </DialogPanel>
         {!running && (
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {results ? t("matterImport.done") : t("matterImport.cancel")}
-            </DialogClose>
-            {results && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  if (!sheet) {
-                    return;
-                  }
-                  const report = matterReport(results, {
-                    organizationId,
-                    inputFingerprint: sheet.inputFingerprint,
-                    mapping: sheet.mapping,
-                  });
-                  downloadFile(
-                    new Blob([JSON.stringify(report)], {
-                      type: "application/json",
-                    }),
-                    "matter-import-results.json",
-                  );
-                  setSaved(true);
-                }}
-              >
-                {common("download")} <bdi>JSON</bdi>
-              </Button>
-            )}
-            {results && handoff && <LinkedImport handoff={handoff} />}
-            {!results && !reading && !error && !blocked && resumeLinked && (
-              <Button onClick={start}>{t("linked.title")}</Button>
-            )}
-            {!results && !reading && !error && !blocked && ready > 0 && (
-              <Button onClick={start}>
-                {t("matterImport.start", { count: ready })}
-              </Button>
-            )}
-          </DialogFooter>
+          <ImportActions
+            organizationId={organizationId}
+            review={review}
+            batch={batch}
+            handoff={handoff}
+            onSave={() => setSaved(true)}
+          />
         )}
       </DialogPopup>
     </Dialog>
+  );
+};
+
+type ImportActionsProps = {
+  organizationId: string;
+  review: ReviewState;
+  batch: BatchState;
+  handoff: LinkedHandoff | null;
+  onSave: () => void;
+};
+const ImportActions = ({
+  organizationId,
+  review,
+  batch,
+  handoff,
+  onSave,
+}: ImportActionsProps) => {
+  const t = matterImportCatalog.useTranslations();
+  const common = useTranslations("common");
+  const { sheet, ready, reading, error, blocked, linked, reused } = review;
+  const { results, start } = batch;
+  const canStart = !results && !reading && !error && !blocked;
+  const resumeLinked =
+    Boolean(linked?.records.length) &&
+    ready === 0 &&
+    (reused > 0 || Boolean(sheet?.imported?.size));
+  const reportOnly =
+    !ready &&
+    !resumeLinked &&
+    review.preview.some(
+      (row) => row.status === "excluded" || row.status === "reusing",
+    );
+  return (
+    <DialogFooter>
+      <DialogClose render={<Button variant="outline" />}>
+        {results ? t("matterImport.done") : t("matterImport.cancel")}
+      </DialogClose>
+      {results && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            if (!sheet) {
+              return;
+            }
+            const report = matterReport(results, {
+              organizationId,
+              inputFingerprint: sheet.inputFingerprint,
+              mapping: sheet.mapping,
+            });
+            downloadFile(
+              new Blob([JSON.stringify(report)], {
+                type: "application/json",
+              }),
+              "matter-import-results.json",
+            );
+            onSave();
+          }}
+        >
+          {common("download")} <bdi>JSON</bdi>
+        </Button>
+      )}
+      {results && handoff && <LinkedImport handoff={handoff} />}
+      {canStart && resumeLinked && (
+        <Button onClick={start}>{t("linked.title")}</Button>
+      )}
+      {canStart && reportOnly && (
+        <Button onClick={start}>{t("linked.report")}</Button>
+      )}
+      {canStart && ready > 0 && (
+        <Button onClick={start}>
+          {t("matterImport.start", { count: ready })}
+        </Button>
+      )}
+    </DialogFooter>
   );
 };
 
@@ -214,8 +268,12 @@ const usePackageHandoff = (
     ) {
       return;
     }
+    const included = retainedLinks(sheet.linked, results);
+    if (!included.records.length) {
+      return;
+    }
     const sources = {
-      ...sheet.linked,
+      ...included,
       report: matterReport(results, {
         organizationId,
         inputFingerprint: sheet.inputFingerprint,
@@ -287,7 +345,27 @@ const loadImportContext = async (
     capacity,
     inputFingerprint,
     workspaceIds: new Set(existing.map((matter) => matter.id)),
+    activeIds: new Set<string>(active.workspaces.map((matter) => matter.id)),
   };
+};
+
+const restoredSettings = (
+  sheet: Spreadsheet,
+  input: unknown,
+  organizationId: string,
+) => {
+  if (!Array.isArray(input)) {
+    return profileReview(input, sheet.headers);
+  }
+  return restoreMatterReport({
+    input,
+    sourceIds: sheet.sourceIds,
+    headers: sheet.headers,
+    organizationId,
+    inputFingerprint: sheet.inputFingerprint,
+    workspaceIds: sheet.workspaceIds,
+    activeIds: sheet.activeIds,
+  });
 };
 
 const useImportReview = (organizationId: string) => {
@@ -329,13 +407,21 @@ const useImportReview = (organizationId: string) => {
       setError("lookupError");
       return;
     }
-    setReview(reviewSheet({ ...parsed.value, ...context }));
+    setReview(
+      reviewSheet({
+        ...parsed.value,
+        ...context,
+        linkedSource: Boolean(parsed.value.linked),
+      }),
+    );
   };
 
   const {
     sheet,
     preview = [],
     ready = 0,
+    reused = 0,
+    linked,
     skipped = 0,
     blocked = false,
   } = review ?? {};
@@ -353,28 +439,12 @@ const useImportReview = (organizationId: string) => {
       return;
     }
     const input = parsed.value;
-    const restored = Array.isArray(input)
-      ? restoreMatterReport({
-          input,
-          sourceIds: sheet.sourceIds,
-          headers: sheet.headers,
-          organizationId,
-          inputFingerprint: sheet.inputFingerprint,
-          workspaceIds: sheet.workspaceIds,
-        })
-      : null;
-    const mapping = restored?.mapping ?? loadProfile(input, sheet.headers);
-    if (!mapping) {
+    const settings = restoredSettings(sheet, input, organizationId);
+    if (!settings) {
       setError("profileError");
       return;
     }
-    setReview(
-      reviewSheet({
-        ...sheet,
-        mapping,
-        ...(restored && { imported: restored.imported, held: restored.held }),
-      }),
-    );
+    setReview(reviewSheet({ ...sheet, ...settings }));
     setPage(0);
   };
 
@@ -384,16 +454,32 @@ const useImportReview = (organizationId: string) => {
     }
     setError(null);
     setProfile(null);
-    setReview(reviewSheet({ ...sheet, mapping }));
+    setReview(reviewSheet({ ...sheet, mapping, choices: new Map() }));
     setPage(0);
+  };
+  const decide = (sourceId: string, choice: MatterChoice | null) => {
+    if (!sheet) {
+      return;
+    }
+    const choices = new Map(sheet.choices);
+    if (choice) {
+      choices.set(sourceId, choice);
+    } else {
+      choices.delete(sourceId);
+    }
+    setReview(reviewSheet({ ...sheet, choices }));
   };
   return {
     sheet,
     preview,
     blocked,
+    reused,
+    linked,
+    decide,
     ready,
     skipped,
     profile,
+    organizationId,
     reading,
     error,
     file,
@@ -429,10 +515,15 @@ const ImportInputs = ({
   } = review;
   return (
     <>
-      {!file && <LinkedImport />}
-      {sheet?.linked && !results && (
+      {!file && (
+        <>
+          <LinkedImport />
+          <MigrationCenter organizationId={review.organizationId} />
+        </>
+      )}
+      {review.linked && !results && (
         <p role="status">
-          {t("linked.packageReady", { count: sheet.linked.records.length })}
+          {t("linked.packageReady", { count: review.linked.records.length })}
         </p>
       )}
       {!results && (
@@ -513,16 +604,35 @@ const ReviewRows = ({
   batch: BatchState;
 }) => {
   const t = matterImportCatalog.useTranslations();
-  const { ready, preview, skipped, page, setPage } = review;
+  const { ready, preview, skipped, page, setPage, decide, reused } = review;
   const { results, interrupted, progress, running, cancel } = batch;
   const [resultPage, setResultPage] = useState(0);
   return (
     <>
+      {preview.some(
+        (row) => row.status === "duplicate" || row.status === "reusing",
+      ) &&
+        !results && (
+          <p className="text-muted-foreground text-sm">
+            {t("matterImport.reviewMatches")}
+          </p>
+        )}
+      {reused > 0 && (
+        <p role="status">
+          {t("matterImport.reuseCount", {
+            count:
+              results?.filter((row) => row.status === "created" && row.reused)
+                .length ?? reused,
+          })}
+        </p>
+      )}
       {interrupted && <p role="alert">{t("matterImport.stopped")}</p>}
       {results && (
         <p role="status">
           {t("matterImport.result", {
-            created: results.filter((row) => row.status === "created").length,
+            created: results.filter(
+              (row) => row.status === "created" && !row.reused,
+            ).length,
             failed: results.filter(
               (row) => row.status === "failed" || row.status === "unconfirmed",
             ).length,
@@ -555,6 +665,7 @@ const ReviewRows = ({
           )}
           <Rows
             rows={results ?? preview}
+            onChoice={results || review.reading ? undefined : decide}
             page={results ? resultPage : page}
             onPageChange={results ? setResultPage : setPage}
           />
@@ -640,11 +751,12 @@ const PAGE_SIZE = 10;
 
 type RowsProps = {
   rows: (MatterPreview | MatterResult)[];
+  onChoice?: ReviewState["decide"] | undefined;
   page: number;
   onPageChange: (page: number) => void;
 };
 
-const Rows = ({ rows, page, onPageChange }: RowsProps) => {
+const Rows = ({ rows, page, onPageChange, onChoice }: RowsProps) => {
   const t = matterImportCatalog.useTranslations();
   const pages = Math.ceil(rows.length / PAGE_SIZE);
   return (
@@ -668,7 +780,9 @@ const Rows = ({ rows, page, onPageChange }: RowsProps) => {
                   <bdi>{row[field]}</bdi>
                 </TableCell>
               ))}
-              <TableCell>{t(`matterImport.${row.status}`)}</TableCell>
+              <TableCell>
+                <RowDecision row={row} onChoice={onChoice} />
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -703,5 +817,80 @@ const Rows = ({ rows, page, onPageChange }: RowsProps) => {
         </div>
       )}
     </>
+  );
+};
+
+const RowDecision = ({
+  row,
+  onChoice,
+}: {
+  row: MatterPreview | MatterResult;
+  onChoice: RowsProps["onChoice"];
+}) => {
+  const t = matterImportCatalog.useTranslations();
+  const match = row.match;
+  const rowLabel =
+    row.status === "created" && row.reused
+      ? t("matterImport.reused")
+      : t(`matterImport.${row.status}`);
+  if (!onChoice || row.status === "created" || row.status === "unconfirmed") {
+    return rowLabel;
+  }
+  if (row.status === "reusing" || row.status === "excluded") {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        {rowLabel}
+        {match && (
+          <bdi>
+            {match.name} {match.reference}
+          </bdi>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => onChoice(row.sourceId, null)}
+        >
+          {t("matterImport.resetMatch")}
+        </Button>
+      </div>
+    );
+  }
+  if (row.status !== "duplicate") {
+    return rowLabel;
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <span>{rowLabel}</span>
+      {match && (
+        <bdi className="max-w-60 text-sm wrap-anywhere whitespace-normal">
+          {match.kind === "incoming" && (
+            <>
+              {t("matterImport.row")} {match.row} ·{" "}
+            </>
+          )}
+          {match.name} {match.reference}
+        </bdi>
+      )}
+      <div className="flex gap-2">
+        {match && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              onChoice(row.sourceId, { kind: "reuse", target: match })
+            }
+          >
+            {t("matterImport.reuse")}
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onChoice(row.sourceId, { kind: "skip" })}
+        >
+          {t("matterImport.exclude")}
+        </Button>
+      </div>
+    </div>
   );
 };

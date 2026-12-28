@@ -2,9 +2,7 @@ import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
 
 import { isBlockDirectiveKind } from "@stll/template-conditions";
-import { cn } from "@stll/ui/utils";
 
-import { CONDITIONAL_KINDS } from "@/features/knowledge/views/templates/directive-kinds";
 import { DirectiveLabel } from "@/features/knowledge/views/templates/paragraph-rendering";
 
 export const ClauseDirectiveNodeView = ({ node }: NodeViewProps) => {
@@ -15,16 +13,10 @@ export const ClauseDirectiveNodeView = ({ node }: NodeViewProps) => {
     typeof node.attrs["expression"] === "string"
       ? node.attrs["expression"]
       : "";
-  const isConditional = CONDITIONAL_KINDS.includes(kind);
 
   return (
     <NodeViewWrapper
-      className={cn(
-        "clause-directive my-0.5 cursor-grab rounded-sm border-s-[3px] py-1.5 ps-3 pe-2 select-none",
-        isConditional
-          ? "border-foreground-disabled bg-accent/50 dark:border-foreground-disabled dark:bg-accent/30"
-          : "border-success/40 bg-success/10 dark:border-success/40 dark:bg-success/10",
-      )}
+      className="clause-directive my-0.5 cursor-grab py-1.5 ps-3 select-none"
       contentEditable={false}
       data-drag-handle
     >

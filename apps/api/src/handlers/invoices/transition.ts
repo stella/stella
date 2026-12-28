@@ -34,9 +34,14 @@ import {
   liveDeductedAmount,
 } from "@/api/lib/billing/invoice-advance-deductions";
 import {
-  creditNoteIsFinal,
+  creditNoteReplacedRefusal,
+  mixedCreditNoteRefusal,
+  replacementIssueRefusal,
+} from "@/api/lib/billing/invoice-correction-order";
+import {
   LIVE_REPLACEMENT_STEP,
   readCreditNoteEntryIds,
+  readFinalCreditNotes,
   readLiveReplacement,
   readReplacedEntryIds,
   releaseCreditedWork,
@@ -494,14 +499,16 @@ const linkedRecordsRefusal = async (
   {
     action,
     invoiceId,
+    originalInvoiceId,
     workspaceId,
   }: {
     action: "void" | "revert_to_draft";
     invoiceId: SafeId<"invoice">;
+    originalInvoiceId: SafeId<"invoice"> | null;
     workspaceId: SafeId<"workspace">;
   },
 ): Promise<HandlerError | null> => {
-  if (await creditNoteIsFinal(tx, invoiceId)) {
+  if ((await readFinalCreditNotes(tx, [invoiceId])).has(invoiceId)) {
     return new HandlerError({
       status: 409,
       code: "credit_note_released_work",
@@ -511,6 +518,13 @@ const linkedRecordsRefusal = async (
           : "A credit note that credits whole lines, or whose work is billable again, cannot be reverted to draft",
       hint: "Bill the credited work on a new invoice instead. While an invoice replaces the original, the work is billable again once that invoice is deleted or voided.",
     });
+  }
+  const replaced = await creditNoteReplacedRefusal(tx, {
+    action,
+    originalInvoiceId,
+  });
+  if (replaced !== null) {
+    return replaced;
   }
   const replacement = await readLiveReplacement(tx, invoiceId);
   if (replacement !== null) {
@@ -749,6 +763,7 @@ const applyTransition = async (
     const linked = await linkedRecordsRefusal(tx, {
       action: options.action,
       invoiceId: existing.id,
+      originalInvoiceId: existing.originalInvoiceId,
       workspaceId: options.workspaceId,
     });
     if (linked !== null) {
@@ -768,6 +783,12 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
+    const early =
+      (await replacementIssueRefusal(tx, existing, options.workspaceId)) ??
+      (await mixedCreditNoteRefusal(tx, existing));
+    if (early !== null) {
+      return Result.err(early);
+    }
     const issue = await readInvoiceIssueBlockers(tx, existing, {
       organizationId: options.organizationId,
       workspaceId: options.workspaceId,
@@ -952,7 +973,12 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
         "makes the work its credited_line lines bill billable again (approved, unbilled), or, while " +
         "an invoice replaces the original, once that one is deleted or voided; such a credit note " +
         "can be neither voided nor reverted (credit_note_released_work), nor can an invoice " +
-        "that a live one replaces (invoice_replacement_live). Voiding releases " +
+        "that a live one replaces (invoice_replacement_live). After invoices.corrections.create, " +
+        "finalize the credit note first: the replacement is refused with correction_credit_note_first " +
+        "until issued credit notes credit its original in full or the original is voided; until then " +
+        "one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed). Once " +
+        "the replacement was issued the credit note can be neither voided nor reverted " +
+        "(credit_note_replacement_issued) until the replacement is voided. Voiding releases " +
         "attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work " +
         "billed on the invoice it corrects; voiding and reverting are refused while unvoided payments remain. An advance " +
         "a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the " +

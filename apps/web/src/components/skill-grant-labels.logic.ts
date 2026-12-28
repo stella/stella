@@ -55,22 +55,25 @@ export const skillGrantLabels = (
       }
     }
   }
-  return (grant: SkillGrant): DisplayTier => {
+  return (grant: SkillGrant, includeEqual = false): DisplayTier => {
+    const applies = (candidate: Tier, current: Tier) =>
+      RANK[candidate] > RANK[current] ||
+      (includeEqual && candidate === current);
     let result: DisplayTier = { tier: grant.tier };
     const global = allSkills.get(recipient(grant));
-    if (global && RANK[global] > RANK[result.tier]) {
+    if (global && applies(global, result.tier)) {
       result = { tier: global, source: { kind: "allSkills" } };
     }
     if (grant.granteeUserId) {
       const fromGroup = inherited.get(grant.granteeUserId);
-      if (fromGroup && RANK[fromGroup.tier] > RANK[result.tier]) {
+      if (fromGroup && applies(fromGroup.tier, result.tier)) {
         result = fromGroup;
       }
     }
     if (
       team &&
       grant.granteeType !== "organization" &&
-      RANK[team.tier] > RANK[result.tier]
+      applies(team.tier, result.tier)
     ) {
       result = team;
     }

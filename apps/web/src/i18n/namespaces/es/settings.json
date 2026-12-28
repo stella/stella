@@ -719,6 +719,8 @@
       "yourFirm": "Tu despacho"
     },
     "organization": {
+      "accessSummary": "Tu acceso",
+      "activityLog": "Registro de actividad",
       "aiClientsAllMembers": "Todos los miembros",
       "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
       "aiClientsAllMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Los miembros seleccionados conservarán sus conexiones al limitar el acceso.",
@@ -758,6 +760,7 @@
         "termAddedToast": "«{value}» se anonimizará siempre para todo el equipo.",
         "title": "Anonimización"
       },
+      "archiveSummary": "También se borrará el registro. Descarga primero la exportación en el plazo de una hora.",
       "auditLogs": "Registro de actividad",
       "auditLogsActionCreate": "Crear",
       "auditLogsActionDelete": "Eliminar",
@@ -1034,8 +1037,9 @@
         "description": "Los mensajes enviados desde estos buzones se archivan como salientes; los enviados a ellos, como entrantes. Los cambios también se aplican a los mensajes ya archivados.",
         "invalid": "Un ID de buzón de datos tiene siete letras o dígitos.",
         "remove": "Quitar el buzón de datos {address}",
-        "title": "Buzones de datos de la organización"
+        "title": "Buzones de datos"
       },
+      "deleteSummary": "Elimina definitivamente todos los datos del despacho.",
       "desktopAIActions": {
         "adminOnly": "Solo un administrador de la organización puede cambiar esta configuración.",
         "description": "Las acciones de IA se ejecutan en el ordenador conectado de un miembro cuando puede asumirlas, mediante la suscripción de Codex o Claude Code iniciada en él, y en la nube de stella en caso contrario. Esto incluye los chats que un miembro ejecuta en su ordenador. En el ordenador, lo que la acción necesita se envía a ese proveedor según las condiciones de la suscripción del miembro, no las de stella. Desactívalo para que ninguna acción de IA, tampoco los chats, se ejecute en los ordenadores de los miembros.",
@@ -1097,6 +1101,7 @@
         "reorder": "Reordenar tipo de documento",
         "title": "Tipos de documentos"
       },
+      "handleAndId": "Nombre corto e ID",
       "knowhowGroupNameTaken": "Ya existe un grupo con este nombre.",
       "knowhowGroups": "Grupos de conocimiento",
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
@@ -1108,6 +1113,9 @@
         "unavailable": "Añade la clave de IA propia de tu organización o permite las acciones de IA en los ordenadores de los miembros.",
         "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
       },
+      "leaveOnly": "Salir de la organización",
+      "leaveOrDelete": "Salir de la organización o eliminarla",
+      "leaveSummary": "Perderás el acceso a los datos del despacho y tus tareas abiertas quedarán sin asignar.",
       "legalPractice": "Práctica jurídica",
       "localRuns": {
         "description": "Lo máximo que puede hacer el chat sin preguntar: un agente de programación que ejecuta un chat en el ordenador de un miembro y los pasos en el navegador de un miembro. Un límite más bajo se aplica a partir del siguiente mensaje de cada miembro; una ejecución ya en curso conserva sus permisos.",
@@ -1124,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "Los correos de notificación y las notificaciones push solo dicen qué pasó, no a qué tarea, asunto o persona se refiere.",
-        "title": "Sin detalles en los correos"
+        "title": "Ocultar detalles en las alertas"
       },
+      "organizationData": "Datos del despacho",
       "organizationIdHint": "Nunca cambia. Sirve para el soporte y las integraciones.",
       "pastInvitations": "Invitaciones anteriores",
       "pendingInvitations": "Invitaciones pendientes",
       "practiceJurisdictions": "Jurisdicciones",
       "practiceJurisdictionsDescription": "El principal aparece primero.",
+      "privacyAndDetails": "Privacidad y datos",
       "promptCaching": {
         "description": "Esto se conoce como caché de prompts. Cuando está activado, stella añade marcadores de caché para que las solicitudes de IA repetidas sobre el mismo documento o chat cuesten ~10× menos y terminen más rápido. Los prompts en caché permanecen con el proveedor de IA hasta 5 minutos, limitados a tu organización. Al desactivarlo, stella deja de enviar marcadores de caché, pero los proveedores pueden seguir cacheando oportunísticamente; solo un contrato de Zero Data Retention con el proveedor desactiva por completo el cacheo del lado del servidor.",
         "summary": "Las preguntas repetidas sobre un mismo documento cuestan menos y terminan antes. Tu proveedor de IA conserva el contexto hasta 5 minutos.",

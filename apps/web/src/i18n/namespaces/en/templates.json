@@ -55,7 +55,7 @@
     "exportAsCsv": "Export as CSV",
     "exportAsJson": "Export as JSON",
     "exportFailed": "Failed to export clauses",
-    "formattingPreviewHint": "Numbering and styling here is a preview. The generated document applies its own list formatting, so don't type numbers by hand.",
+    "formattingPreviewHint": "The document numbers the list itself. Use the list button instead of typing numbers.",
     "importFailed": "Failed to import clauses",
     "importResult": "{created, plural, one {# created} other {# created}}, {skipped, plural, one {# skipped} other {# skipped}}",
     "importSuccess": "{count, plural, one {# clause imported} other {# clauses imported}}",
@@ -178,6 +178,8 @@
     "severityUnspecified": "Unspecified",
     "skipped": "Could not apply: {reason}",
     "staleResolution": "This suggestion was already resolved elsewhere.",
+    "standingClauseKept": "This clause is already in the document, so it was not inserted again.",
+    "standingClauseStays": "The text of this suggestion is still in the document. Delete it there if you do not want it.",
     "suggestionOutOfDate": "The text changed after this suggestion was made.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Comment on a paragraph} other {Comment on paragraph {label}}}",

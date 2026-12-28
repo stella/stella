@@ -10,7 +10,7 @@ import { GUIDE_ANCHORS } from "../../src/features/guides/guide-anchors";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDelete, apiGet, apiPost, apiStatus } from "../helpers/api";
 import { readOrganizationSession, test } from "../helpers/member-test";
-import type { ApiOk } from "../helpers/route-mock";
+import { apiJson, type ApiOk, respond } from "../helpers/route-mock";
 import { openSkillText } from "../helpers/skill-page";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
@@ -587,7 +587,126 @@ test(
   },
 );
 
+for (const publish of [false, true]) {
+  test(`two admins changing the same person must reconcile before saving ${publish ? "with a new publication" : "with the same publication"}`, async ({
+    page,
+    request,
+    browserErrors,
+    member: { api: memberApi, userId },
+  }) => {
+    const { user: colleague } = await readOrganizationSession(memberApi);
+    const { id } = await apiPost<{ id: string }>(request, "/skills", {
+      name: `Lease notice ${randomUUID().slice(0, 8)}`,
+      description: "Check notice dates.",
+      body: "Read the notice period.",
+      scope: "private",
+    });
+    const skill = `/skills/${id}`;
+    const target = {
+      granteeType: "user",
+      granteeGroupId: null,
+      granteeUserId: userId,
+    };
+    try {
+      const { copyVersion } = await apiGet<SkillPayload>(
+        request,
+        `${skill}?state=draft`,
+      );
+      await apiPost(request, `${skill}/publish`, {
+        expectedCopyVersion: copyVersion,
+      });
+      const { reviewId } = await apiGet<
+        ApiOk<"v1/skills/:skillId/share", "get">
+      >(request, `${skill}/share`);
+      await apiPost(request, `${skill}/share`, {
+        reviewId,
+        acknowledged: [],
+        changes: [{ ...target, previous: null, tier: "admin" }],
+      });
+      await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
+      await openSkillSettings(page);
+      await showAccess(page);
+      const dialog = page.getByRole("dialog", { name: /^Share /u });
+      await dialog
+        .getByRole("button", { name: colleague.name, exact: true })
+        .click();
+      await page.getByRole("menuitemradio", { name: /Can see/u }).click();
+      const save = dialog.getByRole("button", { name: "Save", exact: true });
+      const stored = async () =>
+        (
+          await apiGet<SkillGrants>(
+            request,
+            `/skills/access/list?skillId=${id}`,
+          )
+        ).grants.find((g) => g.granteeUserId === userId)?.tier;
+      if (publish) {
+        await dialog.getByRole("combobox").fill("Everyone");
+        await page
+          .getByRole("option", { name: /Everyone in the team/u })
+          .click();
+        await expect(save).toBeEnabled();
+      }
+      // The second admin saves first, while the first admin's request is in flight.
+      await page.route(
+        `**/v1/skills/${id}/share`,
+        async (route) => {
+          expect(route.request().method()).toBe("POST");
+          if (publish) {
+            const version = async () =>
+              (await apiGet<SkillPayload>(memberApi, `${skill}?state=draft`))
+                .copyVersion;
+            await apiPost(memberApi, `${skill}/resources`, {
+              path: "references/dates.md",
+              content: "Check the end date.",
+              expectedCopyVersion: await version(),
+            });
+            await apiPost(memberApi, `${skill}/publish`, {
+              expectedCopyVersion: await version(),
+            });
+          }
+          await apiPost(memberApi, `${skill}/share`, {
+            reviewId: null,
+            acknowledged: [],
+            changes: [{ ...target, previous: "admin", tier: "edit" }],
+          });
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      browserErrors.expectCaptured(
+        /Failed to load resource:.*409.*skills\/[^/]+\/share/u,
+      );
+      await save.click();
+      await expect(dialog.getByRole("alert")).toContainText(colleague.name);
+      await expect(dialog.getByRole("alert")).toContainText(
+        "access was changed elsewhere from Admin to Can edit. You chose Can see.",
+      );
+      await expect(dialog.getByRole("alert")).toContainText("Can see");
+      await expect(save).toHaveCount(0);
+      await expect(
+        dialog.getByRole("button", { name: "Leave Can edit" }),
+      ).toBeVisible();
+      expect(await stored()).toBe("edit");
+      await dialog.getByRole("button", { name: "Change to Can see" }).click();
+      expect(await stored()).toBe("edit");
+      if (publish) {
+        await expect(dialog.getByRole("alert")).toHaveText(
+          "The review was updated. No files need review.",
+        );
+      } else {
+        await expect(dialog.getByRole("alert")).toHaveCount(0);
+      }
+      await save.click();
+      await expect(dialog).toHaveCount(0);
+      expect(await stored()).toBe("view");
+    } finally {
+      await apiDelete(request, skill);
+    }
+  });
+}
+
 test("reviewing a file preserves the chosen recipient until the author shares", async ({
+  browserErrors,
   page,
   request,
   member: { api: memberApi },
@@ -611,6 +730,28 @@ test("reviewing a file preserves the chosen recipient until the author shares", 
     });
     await apiPost(request, `${skill}/publish`, {
       expectedCopyVersion: (await draft()).copyVersion,
+    });
+    // Keep an earlier review open while a new version is published.
+    const previous = await apiGet<ApiOk<"v1/skills/:skillId/share", "get">>(
+      request,
+      `${skill}/share`,
+    );
+    const changedFile = "references/dates.md";
+    await apiPost(request, `${skill}/resources`, {
+      path: changedFile,
+      content: "Check notice. <!-- sample note -->",
+      expectedCopyVersion: (await draft()).copyVersion,
+    });
+    await apiPost(request, `${skill}/publish`, {
+      expectedCopyVersion: (await draft()).copyVersion,
+    });
+    const previewRoute = `**/v1/skills/${id}/share`;
+    await page.route(previewRoute, async (route) => {
+      expect(route.request().method()).toBe("GET");
+      await respond(
+        route,
+        apiJson("v1/skills/:skillId/share", "get", previous),
+      );
     });
     await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
     const share = { name: "Share", exact: true };
@@ -657,6 +798,27 @@ test("reviewing a file preserves the chosen recipient until the author shares", 
     await dialog
       .getByRole("button", { name: "Share as it is", exact: true })
       .click();
+    await page.unroute(previewRoute);
+    browserErrors.expectCaptured(
+      /Failed to load resource:.*409.*skills\/[^/]+\/share/u,
+    );
+    await dialog.getByRole("button", share).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "Review the files again. Something changed.",
+    );
+    await expect(
+      dialog.getByText("Review 2 files first").filter({ visible: true }),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", share)).toBeDisabled();
+    await expect(level).toContainText("Can edit");
+    expect(await apiStatus(memberApi, skill)).toBe(404);
+    for (const path of [file, changedFile]) {
+      const row = dialog.getByRole("listitem").filter({ hasText: path });
+      await row.getByRole("button", { name: "Review", exact: true }).click();
+      await row
+        .getByRole("button", { name: "Share as it is", exact: true })
+        .click();
+    }
     await dialog.getByRole("button", share).click();
     await expect(dialog).toHaveCount(0);
     expect(await apiGet<SkillPayload>(memberApi, skill)).toMatchObject({

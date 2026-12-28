@@ -55,7 +55,7 @@
     "exportAsCsv": "Eksportēt CSV formātā",
     "exportAsJson": "Eksportēt JSON formātā",
     "exportFailed": "Neizdevās eksportēt klauzulas",
-    "formattingPreviewHint": "Numerācija un formatējums šeit ir priekšskatījums. Ģenerētais dokuments piemēro savu sarakstu formatējumu, tāpēc neievadiet numurus manuāli.",
+    "formattingPreviewHint": "Dokumentā saraksts tiek numurēts automātiski. Tā vietā, lai rakstītu numurus, izmantojiet saraksta pogu.",
     "importFailed": "Neizdevās importēt klauzulas",
     "importResult": "{created, plural, zero {# izveidotu} one {# izveidota} other {# izveidotas}}, {skipped, plural, zero {# izlaisto} one {# izlaista} other {# izlaistas}}",
     "importSuccess": "{count, plural, zero {# klauzulu importētas} one {# klauzula importēta} other {# klauzulas importētas}}",
@@ -178,6 +178,8 @@
     "severityUnspecified": "Nenorādīta",
     "skipped": "Neizdevās lietot: {reason}",
     "staleResolution": "Šis ieteikums jau ir atrisināts citur.",
+    "standingClauseKept": "Šis noteikums jau ir dokumentā, tāpēc tas netika ievietots vēlreiz.",
+    "standingClauseStays": "Šī ieteikuma teksts joprojām ir dokumentā. Ja to nevēlaties, izdzēsiet to tur.",
     "suggestionOutOfDate": "Teksts ir mainījies kopš šī ieteikuma izveides.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Pievienot komentāru rindkopai} other {Pievienot komentāru rindkopai {label}}}",

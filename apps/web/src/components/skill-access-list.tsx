@@ -13,6 +13,7 @@ import {
 } from "@stll/ui/combobox";
 import {
   ChevronDownIcon,
+  SearchIcon,
   SharedWithOrganizationIcon,
   SkillIcon,
   UsersIcon,
@@ -39,7 +40,8 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
-import { SkillAccessRow } from "@/components/skill-access-row";
+import { SharingRows, SkillAccessRow } from "@/components/skill-access-row";
+import type { AccessConflict } from "@/components/skill-access-selection.logic";
 import {
   type SkillAccessGroup,
   skillGrantLabels,
@@ -283,6 +285,8 @@ const AddAccess = ({
             placeholder={prompt}
             showClear={selected !== null}
             clearLabel={t("common.clearSelection")}
+            startAddon={management.staged ? <SearchIcon /> : undefined}
+            showTrigger={!management.staged}
             triggerLabel={t("common.showOptions")}
           />
           <ComboboxPopup>
@@ -383,13 +387,86 @@ export const SkillAccessPending = ({ mode }: { mode: Mode }) => {
   );
 };
 
+type Resolution = {
+  conflicts: AccessConflict[];
+  projected: readonly SkillGrant[];
+  choose: (item: AccessConflict, choice: "mine" | "current") => void;
+};
+
+const AccessDecision = ({
+  conflict,
+  choose,
+  name,
+  detail,
+  inherited,
+}: {
+  detail: string | undefined;
+  inherited: string | null;
+  conflict: AccessConflict;
+  choose: Resolution["choose"];
+  name: string;
+}) => {
+  const t = useTranslations();
+  const label = (tier: Tier | null) =>
+    tier === null
+      ? t("knowledge.agentSkills.share.noDirect")
+      : t(TIER_LABELS[tier]);
+  const { change, current } = conflict;
+  const choice =
+    change.tier === null ? t("common.removeAccess") : label(change.tier);
+  return (
+    <li className="flex flex-col gap-3 py-3 text-sm first:pt-0 last:pb-0">
+      <p role="alert" className="wrap-anywhere">
+        {t("knowledge.agentSkills.share.directChanged", {
+          name,
+          before: label(change.previous),
+          current: label(current),
+          choice,
+        })}
+      </p>
+      {detail && (
+        <bdi className="text-muted-foreground text-xs wrap-anywhere">
+          {detail}
+        </bdi>
+      )}
+      {inherited && (
+        <p className="text-muted-foreground text-sm wrap-anywhere">
+          {inherited}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => choose(conflict, "current")}
+        >
+          {t("knowledge.agentSkills.share.useCurrent", {
+            level: label(current),
+          })}
+        </Button>
+        {current !== change.tier && (
+          <Button size="sm" onClick={() => choose(conflict, "mine")}>
+            {change.tier === null
+              ? choice
+              : t("knowledge.agentSkills.share.keepChange", { level: choice })}
+          </Button>
+        )}
+      </div>
+    </li>
+  );
+};
+
 export const SkillAccessList = ({
   mode,
   grants,
   groups = NO_GROUPS,
   options,
   management,
+  currentUserId,
+  resolution,
 }: {
+  resolution?: Resolution | undefined;
+  currentUserId?: string;
   mode: Mode;
   grants: readonly ListedGrant[];
   groups?: readonly SkillAccessGroup[];
@@ -400,6 +477,52 @@ export const SkillAccessList = ({
   const candidates = new Map(
     options.map((option) => [optionKey(option.target, mode), option]),
   );
+  if (resolution) {
+    // Include a parallel Can see grant even when it equals the lowest level.
+    const display = skillGrantLabels(resolution.projected, groups);
+    return (
+      <SharingRows>
+        {resolution.conflicts.map((conflict) => {
+          const target = { ...conflict.change, skillId: null };
+          const key = optionKey(target, mode);
+          const option = candidates.get(key);
+          const other = display({ ...target, tier: "view" }, true);
+          const source = other.source;
+          let via = null;
+          if (option?.implicitAdmin) {
+            via = t("knowledge.agentSkills.accessOwners");
+          } else if (source?.kind === "group") {
+            via = source.name;
+          } else if (source?.kind === "allSkills") {
+            via = t("knowledge.agentSkills.accessAll");
+          } else if (source?.kind === "organization") {
+            via = t("knowledge.skills.form.scopeTeam");
+          }
+          return (
+            <AccessDecision
+              key={key}
+              conflict={conflict}
+              choose={resolution.choose}
+              detail={option?.description}
+              inherited={
+                via
+                  ? t("knowledge.agentSkills.share.parallelAccess", {
+                      source: via,
+                      level: t(
+                        TIER_LABELS[
+                          option?.implicitAdmin ? "admin" : other.tier
+                        ],
+                      ),
+                    })
+                  : null
+              }
+              name={option?.name ?? conflict.name ?? t("common.unknownUser")}
+            />
+          );
+        })}
+      </SharingRows>
+    );
+  }
   // A grant covering every skill remains a separate, read-only row here.
   // A group can still receive a higher tier for this particular skill.
   const inherited = (grant: SkillGrant) =>
@@ -415,10 +538,11 @@ export const SkillAccessList = ({
       !option.implicitAdmin &&
       !assigned.has(optionKey(option.target, mode)),
   );
-  // On a skill, whoever administers it comes first: they are the ones to ask.
+  // Show the current person first, then the people to ask about access.
   // In a group, the grant on all skills comes before the single ones.
   const place = (grant: SkillGrant) =>
-    mode === "group" && grant.skillId === null
+    (mode === "group" && grant.skillId === null) ||
+    (currentUserId !== undefined && grant.granteeUserId === currentUserId)
       ? -1
       : TIERS_FROM_HIGHEST.indexOf(grant.tier);
   const display = skillGrantLabels(grants, groups);
@@ -438,14 +562,16 @@ export const SkillAccessList = ({
     }
     return option?.description;
   };
+  const owners = currentUserId !== undefined;
+  const GrantList = owners ? SharingRows : List;
   const shown = grants.toSorted((a, b) => place(a) - place(b));
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-3">
       {management?.staged && available.length > 0 && (
         <AddAccess mode={mode} options={available} management={management} />
       )}
-      {shown.length > 0 && (
-        <List>
+      {(shown.length > 0 || owners) && (
+        <GrantList>
           {shown.map((grant) => {
             const { tier, granteeName, skillName, ...target } = grant;
             const key = optionKey(target, mode);
@@ -456,6 +582,9 @@ export const SkillAccessList = ({
               (mode === "group" ? skillName : granteeName) ||
               t("common.unknownUser");
             const effective = mode === "skill" ? display(grant) : undefined;
+            const level = option?.implicitAdmin
+              ? "admin"
+              : (effective?.tier ?? tier);
             const via = effective?.source;
             let source = null;
             if (option?.implicitAdmin && !readOnly) {
@@ -470,10 +599,11 @@ export const SkillAccessList = ({
             const detail = grantDetail(grant, option);
             return (
               <SkillAccessRow
+                flush={owners}
                 key={JSON.stringify([key, target.skillId])}
                 name={name}
                 detail={
-                  source
+                  source && level !== tier
                     ? t("knowledge.agentSkills.accessThrough", {
                         source,
                         level: t(TIER_LABELS[tier]),
@@ -489,15 +619,26 @@ export const SkillAccessList = ({
                 <AccessControl
                   name={name}
                   grant={{ ...target, tier }}
-                  effective={
-                    option?.implicitAdmin ? "admin" : (effective?.tier ?? tier)
-                  }
+                  effective={level}
                   management={readOnly ? null : management}
                 />
               </SkillAccessRow>
             );
           })}
-        </List>
+          {owners && (
+            <SkillAccessRow
+              flush
+              media={
+                <ListItemMedia>
+                  <UsersIcon />
+                </ListItemMedia>
+              }
+              name={t("knowledge.agentSkills.accessOwners")}
+            >
+              <span className="text-sm">{t("organization.roles.admin")}</span>
+            </SkillAccessRow>
+          )}
+        </GrantList>
       )}
       {management && !management.staged && available.length > 0 && (
         <AddAccess mode={mode} options={available} management={management} />

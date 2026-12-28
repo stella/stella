@@ -719,6 +719,8 @@
       "yourFirm": "Jūsu birojs"
     },
     "organization": {
+      "accessSummary": "Jūsu piekļuve",
+      "activityLog": "Darbību žurnāls",
       "aiClientsAllMembers": "Visi dalībnieki",
       "aiClientsAllMembersHint": "Dalībnieki, kuriem atļausiet kolonnā AI asistenti tabulā augstāk, saglabās savienojumus arī pēc piekļuves ierobežošanas.",
       "aiClientsAllMembersMenuHint": "Dalībnieka izvēlnē … augstāk atlasiet “Var pievienot AI asistentus”. Ierobežojot piekļuvi, atlasītie dalībnieki saglabās savienojumus.",
@@ -758,6 +760,7 @@
         "termAddedToast": "„{value}” turpmāk vienmēr tiks anonimizēts visai komandai.",
         "title": "Anonimizācija"
       },
+      "archiveSummary": "Tiks dzēsts arī žurnāls. Vispirms stundas laikā lejupielādējiet eksportēto failu.",
       "auditLogs": "Darbību žurnāls",
       "auditLogsActionCreate": "Izveidot",
       "auditLogsActionDelete": "Dzēst",
@@ -1034,8 +1037,9 @@
         "description": "Ziņas, kas nosūtītas no šīm pastkastēm, tiek reģistrētas kā izejošās, bet uz tām nosūtītās – kā ienākošās. Izmaiņas attiecas arī uz jau reģistrētajām ziņām.",
         "invalid": "Datu pastkastes ID ir septiņi burti vai cipari.",
         "remove": "Noņemt datu pastkasti {address}",
-        "title": "Organizācijas datu pastkastes"
+        "title": "Datu pastkastes"
       },
+      "deleteSummary": "Neatgriezeniski dzēš visus biroja datus.",
       "desktopAIActions": {
         "adminOnly": "Šo iestatījumu var mainīt tikai organizācijas administrators.",
         "description": "AI darbības tiek izpildītas dalībnieka pievienotajā datorā, ja tas var tās pārņemt, izmantojot tajā pierakstīto Codex vai Claude Code abonementu, citādi – stella mākonī. Tas attiecas arī uz tērzēšanām, ko dalībnieks palaiž savā datorā. Datorā darbībai nepieciešamais tiek nosūtīts šim pakalpojumu sniedzējam saskaņā ar dalībnieka abonementa noteikumiem, nevis stella noteikumiem. Izslēdziet, lai neviena AI darbība, arī tērzēšana, netiktu izpildīta dalībnieku datoros.",
@@ -1097,6 +1101,7 @@
         "reorder": "Pārkārtot dokumenta tipu",
         "title": "Dokumentu tipi"
       },
+      "handleAndId": "Īsais nosaukums un ID",
       "knowhowGroupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
       "knowhowGroups": "Zināšanu apmaiņas grupas",
       "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
@@ -1108,6 +1113,9 @@
         "unavailable": "Pievienojiet savas organizācijas AI atslēgu vai atļaujiet AI darbības dalībnieku datoros.",
         "usedUpToday": "Šodienas {limit} ieteikumi ir izmantoti. Nākamie būs rīt."
       },
+      "leaveOnly": "Pamest organizāciju",
+      "leaveOrDelete": "Izstāties no organizācijas vai dzēst to",
+      "leaveSummary": "Zaudēsiet piekļuvi biroja datiem, un jūsu atvērtie uzdevumi paliks bez atbildīgā.",
       "legalPractice": "Juridiskā prakse",
       "localRuns": {
         "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
@@ -1124,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "Paziņojumu e-pasti un push paziņojumi norāda tikai to, kas notika, nevis kuru uzdevumu, lietu vai personu tas skar.",
-        "title": "Bez detaļām e-pastos"
+        "title": "Slēpt informāciju paziņojumos"
       },
+      "organizationData": "Biroja dati",
       "organizationIdHint": "Nekad nemainās. Vajadzīgs atbalstam un integrācijām.",
       "pastInvitations": "Iepriekšējie uzaicinājumi",
       "pendingInvitations": "Gaidošie uzaicinājumi",
       "practiceJurisdictions": "Jurisdikcijas",
       "practiceJurisdictionsDescription": "Galvenā norādīta pirmā.",
+      "privacyAndDetails": "Privātums un informācija",
       "promptCaching": {
         "description": "Tehniskais nosaukums ir uzvedņu kešošana. Ja ieslēgts, stella pievieno kešatmiņas iezīmes, lai atkārtoti AI pieprasījumi par to pašu dokumentu vai tērzēšanu izmaksātu ~10× lētāk un beigtos ātrāk. Kešotie pieprasījumi paliek pie AI pakalpojumu sniedzēja līdz 5 minūtēm un ir ierobežoti uz jūsu organizāciju. Izslēdzot stella vairs nesūta kešatmiņas iezīmes, taču pakalpojumu sniedzēji joprojām var kešot oportūnistiski; tikai Zero Data Retention līgums ar pakalpojumu sniedzēju pilnībā izslēdz servera puses kešošanu.",
         "summary": "Atkārtoti jautājumi par vienu dokumentu maksā mazāk un tiek atbildēti ātrāk. AI pakalpojumu sniedzējs glabā kontekstu līdz 5 minūtēm.",

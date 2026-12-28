@@ -719,6 +719,8 @@
       "yourFirm": "Il tuo studio"
     },
     "organization": {
+      "accessSummary": "Il tuo accesso",
+      "activityLog": "Registro attività",
       "aiClientsAllMembers": "Tutti i membri",
       "aiClientsAllMembersHint": "I membri che abiliti nella colonna Assistenti AI della tabella qui sopra mantengono le loro connessioni quando limiti l’accesso.",
       "aiClientsAllMembersMenuHint": "Scegli “Può collegare assistenti AI” nel menu … del membro qui sopra. Quando limiti l’accesso, i membri selezionati mantengono le connessioni.",
@@ -758,6 +760,7 @@
         "termAddedToast": "«{value}» ora verrà sempre anonimizzato per tutto il team.",
         "title": "Anonimizzazione"
       },
+      "archiveSummary": "Verrà eliminato anche il registro. Prima di procedere, scarica l’esportazione entro un’ora.",
       "auditLogs": "Registri attività",
       "auditLogsActionCreate": "Creazione",
       "auditLogsActionDelete": "Eliminazione",
@@ -1034,8 +1037,9 @@
         "description": "I messaggi inviati da queste caselle vengono archiviati come in uscita, quelli inviati a queste caselle come in entrata. Le modifiche si applicano anche ai messaggi già archiviati.",
         "invalid": "Un ID data box è composto da sette lettere o cifre.",
         "remove": "Rimuovi la data box {address}",
-        "title": "Data box dell’organizzazione"
+        "title": "Data box"
       },
+      "deleteSummary": "Elimina definitivamente tutti i dati dello studio.",
       "desktopAIActions": {
         "adminOnly": "Solo un amministratore dell’organizzazione può modificare questa impostazione.",
         "description": "Le azioni AI vengono eseguite sul computer connesso di un membro quando può gestirle, tramite l’abbonamento Codex o Claude Code con cui si è effettuato l’accesso lì, e altrimenti nel cloud di stella. Sono incluse le chat che un membro esegue sul proprio computer. Sul computer, ciò che serve all’azione viene inviato a quel provider alle condizioni dell’abbonamento del membro, non a quelle di stella. Disattiva questa opzione per tenere ogni azione AI, chat incluse, lontana dai computer dei membri.",
@@ -1097,6 +1101,7 @@
         "reorder": "Riordina il tipo di documento",
         "title": "Tipi di documento"
       },
+      "handleAndId": "Identificativo e ID",
       "knowhowGroupNameTaken": "Esiste già un gruppo con questo nome.",
       "knowhowGroups": "Gruppi di condivisione delle conoscenze",
       "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
@@ -1108,6 +1113,9 @@
         "unavailable": "Aggiungi la chiave AI della tua organizzazione o consenti le azioni AI sui computer dei membri.",
         "usedUpToday": "I {limit} suggerimenti di oggi sono esauriti. I prossimi arriveranno domani."
       },
+      "leaveOnly": "Lascia l’organizzazione",
+      "leaveOrDelete": "Lascia o elimina l’organizzazione",
+      "leaveSummary": "Perderai l’accesso ai dati dello studio e le tue attività aperte resteranno senza assegnatario.",
       "legalPractice": "Attività legale",
       "localRuns": {
         "description": "Il massimo che la chat può fare senza chiedere: un agente di programmazione che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",
@@ -1124,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "Le email di notifica e le notifiche push dicono solo cosa è successo, non quale attività, pratica o persona riguarda.",
-        "title": "Nessun dettaglio nelle email"
+        "title": "Nascondi i dettagli negli avvisi"
       },
+      "organizationData": "Dati dello studio",
       "organizationIdHint": "Non cambia mai. Serve per l’assistenza e le integrazioni.",
       "pastInvitations": "Inviti passati",
       "pendingInvitations": "Inviti in sospeso",
       "practiceJurisdictions": "Giurisdizioni di esercizio",
       "practiceJurisdictionsDescription": "Il principale compare per primo.",
+      "privacyAndDetails": "Privacy e dettagli",
       "promptCaching": {
         "description": "Il termine tecnico è cache dei prompt. Quando è attiva, stella aggiunge marcatori di cache così le richieste AI ripetute sullo stesso documento o sulla stessa chat costano circa 10 volte meno e finiscono più velocemente. I prompt in cache restano presso il provider AI per un massimo di 5 minuti, limitati alla tua organizzazione. Disattivandola, stella smette di inviare marcatori di cache, ma i provider potrebbero comunque usare la cache in modo opportunistico; solo un contratto di Zero Data Retention con il provider disabilita completamente la cache lato server.",
         "summary": "Le domande ripetute sullo stesso documento costano meno e finiscono prima. Il provider AI conserva il contesto fino a 5 minuti.",

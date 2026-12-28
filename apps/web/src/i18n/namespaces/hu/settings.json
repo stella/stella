@@ -719,6 +719,8 @@
       "yourFirm": "Az Ön irodája"
     },
     "organization": {
+      "accessSummary": "Az Ön hozzáférése",
+      "activityLog": "Tevékenységnapló",
       "aiClientsAllMembers": "Minden tag",
       "aiClientsAllMembersHint": "Azok a tagok, akiknek a fenti táblázat AI-asszisztensek oszlopában engedélyt ad, a hozzáférés korlátozása után is megtartják a kapcsolataikat.",
       "aiClientsAllMembersMenuHint": "A tag fenti … menüjében válassza az „AI-asszisztenseket csatlakoztathat” lehetőséget. A hozzáférés korlátozásakor a kiválasztott tagok kapcsolatai megmaradnak.",
@@ -758,6 +760,7 @@
         "termAddedToast": "„{value}” mostantól az egész csapat számára mindig anonimizálva lesz.",
         "title": "Anonimizálás"
       },
+      "archiveSummary": "A napló is törlődik. Előbb töltse le az exportált fájlt egy órán belül.",
       "auditLogs": "Tevékenységnapló",
       "auditLogsActionCreate": "Létrehozás",
       "auditLogsActionDelete": "Törlés",
@@ -1034,8 +1037,9 @@
         "description": "Az ezekből az adatfiókokból küldött üzenetek kimenőként, a nekik küldöttek bejövőként kerülnek iktatásra. A módosítások a már iktatott üzenetekre is vonatkoznak.",
         "invalid": "Az adatfiók-azonosító hét betűből vagy számjegyből áll.",
         "remove": "{address} adatfiók eltávolítása",
-        "title": "A szervezet adatfiókjai"
+        "title": "Adatfiókok"
       },
+      "deleteSummary": "Végleg törli az iroda összes adatát.",
       "desktopAIActions": {
         "adminOnly": "Ezt a beállítást csak szervezeti rendszergazda módosíthatja.",
         "description": "Az AI-műveletek a tag csatlakoztatott számítógépén futnak, ha az át tudja venni őket, az ott bejelentkezett Codex- vagy Claude Code-előfizetéssel, egyébként a stella alkalmazás felhőjében. Ide tartoznak a tag által a saját számítógépén futtatott csevegések is. A számítógépen a művelethez szükséges adatok a tag előfizetésének feltételei szerint jutnak el az adott szolgáltatóhoz, nem a stella alkalmazás feltételei szerint. Kapcsolja ki, ha a tagok számítógépein egyetlen AI-művelet, csevegés sem futhat.",
@@ -1097,6 +1101,7 @@
         "reorder": "Dokumentumtípus átrendezése",
         "title": "Dokumentumtípusok"
       },
+      "handleAndId": "Rövid név és azonosító",
       "knowhowGroupNameTaken": "Már létezik ilyen nevű csoport.",
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
@@ -1108,6 +1113,9 @@
         "unavailable": "Adja hozzá a szervezet saját AI-kulcsát, vagy engedélyezze az AI-műveleteket a tagok számítógépein.",
         "usedUpToday": "A mai {limit} javaslat elfogyott. A következők holnap érkeznek."
       },
+      "leaveOnly": "Kilépés a szervezetből",
+      "leaveOrDelete": "Kilépés a szervezetből vagy a szervezet törlése",
+      "leaveSummary": "Elveszíti a hozzáférést az iroda adataihoz, nyitott feladatai felelős nélkül maradnak.",
       "legalPractice": "Joggyakorlat",
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
@@ -1124,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "Az értesítő e-mailek és a push értesítések csak azt mondják el, mi történt, azt nem, hogy melyik feladatról, ügyről vagy személyről van szó.",
-        "title": "Nincsenek részletek az e-mailekben"
+        "title": "Részletek elrejtése az értesítésekben"
       },
+      "organizationData": "Az iroda adatai",
       "organizationIdHint": "Soha nem változik. Az ügyfélszolgálathoz és az integrációkhoz kell.",
       "pastInvitations": "Korábbi meghívók",
       "pendingInvitations": "Függőben lévő meghívók",
       "practiceJurisdictions": "Joghatóságok",
       "practiceJurisdictionsDescription": "Az elsődleges áll az első helyen.",
+      "privacyAndDetails": "Adatvédelem és részletek",
       "promptCaching": {
         "description": "Ennek szakmai neve prompt-gyorsítótárazás. Bekapcsolva a stella gyorsítótár-jelzőket ad hozzá, így az ugyanazon dokumentumra vagy csevegésre vonatkozó ismételt AI-kérések ~10× kevesebbe kerülnek és gyorsabban befejeződnek. A gyorsítótárazott promptok legfeljebb 5 percig maradnak az AI-szolgáltatónál, a szervezetére korlátozva. Kikapcsolás esetén a stella nem küld többé gyorsítótár-jelzőket, de a szolgáltatók továbbra is opportunista módon gyorsítótárazhatnak; csak az AI-szolgáltatóval kötött Zero Data Retention szerződés tiltja le teljesen a szerveroldali gyorsítótárazást.",
         "summary": "Az egy dokumentumról ismételten feltett kérdések kevesebbe kerülnek és gyorsabbak. Az AI-szolgáltató legfeljebb 5 percig őrzi meg a kontextust.",
