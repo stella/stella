@@ -15641,14 +15641,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/style-sets/storage-integrity.test.ts": {
-      "peakMb": 347,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/style-sets/storage.db.test.ts": {
       "peakMb": 808,
       "baselineMb": 218,
