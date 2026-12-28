@@ -743,10 +743,10 @@ shipping — flipping `documentElement.dir` is not enough on its own.
 - **Document surfaces stay LTR-based.** The editor/document canvas (folio)
   keeps an LTR base direction even under an RTL UI; only the app chrome
   mirrors. [review]
-- **Keep the symbol unmirrored.** Use the approved `StellaWordmarkArabic`
-  in the Arabic interface and the Latin wordmark elsewhere. The interface
-  language chooses the artwork so the same brand appears on every surface.
-  Never mirror the lettering or make another version. [review]
+- **Use the shared `StellaWordmark`.** It selects the official Arabic
+  wordmark for the Arabic interface and the Latin wordmark elsewhere so
+  every surface uses the same artwork. Never mirror the symbol or lettering.
+  Never type the wordmark as text. [review]
 
 ## Look at the Render
 
