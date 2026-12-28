@@ -202,7 +202,7 @@
       "externalMcpToolQuestion": "A stella pode executar “{tool}” em {provider}?",
       "memory": {
         "noMatter": "Não será salvo: este chat não tem caso",
-        "onlyYou": "Minhas notas, visíveis só para você",
+        "onlyYou": "Sua memória, visível só para você",
         "replaces": "Substitui",
         "savedIn": "Salvo em"
       },
@@ -1304,7 +1304,7 @@
     "workedFor": "Tempo de processamento: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Adicione uma nota para o assistente lembrar…",
+    "addPlaceholder": "Adicionar à memória",
     "alreadyExistsToast": "Esta memória já está salva",
     "archivedEmpty": "Nenhuma memória arquivada.",
     "archivedToast": "Memória arquivada",
@@ -1317,11 +1317,11 @@
     "enterMemory": "Insira o texto que deseja guardar na memória.",
     "everywhere": {
       "action": "Usar em todos os meus casos",
-      "alreadySaved": "A mesma nota já está salva para todos os seus casos. Exclua esta cópia ou restaure a outra, se estiver arquivada.",
-      "changed": "Esta nota mudou nesse meio-tempo. Verifique-a e tente novamente.",
-      "description": "O assistente poderá usar esta nota em todos os casos em que você trabalha. Só você pode vê-la. Verifique se ela não contém nada confidencial de um caso específico.",
-      "doneToast": "A nota agora vale em todos os seus casos",
-      "title": "Usar esta nota em todos os seus casos?"
+      "alreadySaved": "A mesma informação já está salva para todos os seus casos. Exclua esta cópia ou restaure a outra, se estiver arquivada.",
+      "changed": "Esta informação mudou nesse meio-tempo. Verifique-a e tente novamente.",
+      "description": "O assistente poderá usar esta informação em todos os casos em que você trabalha. Só você pode vê-la. Verifique se ela não contém nada confidencial de um caso específico.",
+      "doneToast": "A informação agora vale em todos os seus casos",
+      "title": "Usar esta informação em todos os seus casos?"
     },
     "kinds": {
       "decision": "Decisão",
@@ -1350,8 +1350,7 @@
     "suggestionsTitle": "Sugestões",
     "tabs": {
       "firm": "Biblioteca da equipe",
-      "matter": "Este caso",
-      "mine": "Minhas notas"
+      "matter": "Este caso"
     },
     "useInAnswers": "Usar a memória nas respostas",
     "useInAnswersDescription": "O assistente se apoia na memória salva e pode salvar ou sugerir novas memórias. Desativado, não faz nenhuma das duas coisas, mas continua seguindo as instruções do seu escritório.",

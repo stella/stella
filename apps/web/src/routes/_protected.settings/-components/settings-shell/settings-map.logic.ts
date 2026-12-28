@@ -606,9 +606,14 @@ export const settingAt = ({
 }: {
   hash: string;
   pathname: string;
-}): SettingsLabelKey | undefined =>
-  SETTINGS_FINDS.get(pathname)?.find(({ labelKey }) => labelKey === hash)
+}): SettingsLabelKey | undefined => {
+  // Bookmarks made before Memory reused the shared scope labels.
+  if (pathname === "/settings/account/memory" && hash === "memory.tabs.mine") {
+    return "common.you";
+  }
+  return SETTINGS_FINDS.get(pathname)?.find(({ labelKey }) => labelKey === hash)
     ?.labelKey;
+};
 
 /** Every name the page may show a setting by. */
 export const settingTitles = ({
