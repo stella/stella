@@ -34,6 +34,11 @@ import type { TauriInvocation } from "./tauri-ipc";
 /** The drafts consent's own text: it names the provider a draft goes to. */
 const AI_DRAFT_CONSENT_TEXT = enMessages.activity.disclosure.aiDraftProvider;
 
+const retryTimeEntries = [
+  enMessages.activity.retry,
+  enMessages.activity.timeEntries,
+].join(" · ");
+
 const SNAPSHOT = {
   date: "2026-10-07",
   draftedEntries: [],
@@ -1164,7 +1169,7 @@ test("a rejected acceptance stays editable and the next acceptance uses a new ba
   );
   await expect(
     page.getByRole("button", {
-      name: enMessages.activity.pendingRetry,
+      name: retryTimeEntries,
       exact: true,
     }),
   ).toHaveCount(0);
@@ -1232,9 +1237,12 @@ test("unresolved draft creation offers no deletion and retains its batch key", a
     reject();
   });
   const retry = page.getByRole("button", {
-    name: enMessages.activity.pendingRetry,
+    name: retryTimeEntries,
     exact: true,
   });
+  await expect(page.getByRole("alert")).toContainText(
+    enMessages.activity.batchUnconfirmed,
+  );
   await expect(retry).toBeEnabled();
   const before = await tauriInvocations(page);
   await retry.click();
@@ -1288,7 +1296,7 @@ for (const recoveryState of ["empty", "unreadable", "off"] as const) {
     });
     await page
       .getByRole("button", {
-        name: enMessages.activity.pendingRetry,
+        name: retryTimeEntries,
         exact: true,
       })
       .click();
@@ -1387,7 +1395,7 @@ test("stored pending drafts stay immutable after a rejected retry until cancella
     },
   });
   const retry = page.getByRole("button", {
-    name: enMessages.activity.pendingRetry,
+    name: retryTimeEntries,
     exact: true,
   });
   await retry.click();
@@ -1556,14 +1564,14 @@ test("empty recovery keeps its saved receipt visible until navigating to another
   });
   await page
     .getByRole("button", {
-      name: enMessages.activity.pendingRetry,
+      name: retryTimeEntries,
       exact: true,
     })
     .click();
   await expect(page.getByRole("status")).toContainText("1 draft created");
   await expect(
     page.getByRole("button", {
-      name: enMessages.activity.pendingRetry,
+      name: retryTimeEntries,
       exact: true,
     }),
   ).toHaveCount(0);
@@ -1590,14 +1598,14 @@ test("a saved draft receipt remains saved while its snapshot refresh is pending"
   });
   await page
     .getByRole("button", {
-      name: enMessages.activity.pendingRetry,
+      name: retryTimeEntries,
       exact: true,
     })
     .click();
   await expect(page.getByRole("status")).toContainText("1 draft created");
   await expect(
     page.getByRole("button", {
-      name: enMessages.activity.pendingRetry,
+      name: retryTimeEntries,
       exact: true,
     }),
   ).toHaveCount(0);
@@ -1619,7 +1627,7 @@ test("a failed draft receipt remains retryable with the same stored batch key", 
     },
   });
   const retry = page.getByRole("button", {
-    name: enMessages.activity.pendingRetry,
+    name: retryTimeEntries,
     exact: true,
   });
   await retry.click();
@@ -1743,7 +1751,7 @@ test("pending drafts dated after today remain reachable after the clock moves ba
   await next.click();
   await expect(
     page.getByRole("button", {
-      name: enMessages.activity.pendingRetry,
+      name: retryTimeEntries,
       exact: true,
     }),
   ).toBeEnabled();
@@ -1768,7 +1776,7 @@ test("stored pending retry over unreadable activity stays retryable", async ({
   await installNativeBoundary({ page, snapshot: UNREADABLE_PENDING_SNAPSHOT });
   await expect(
     page.getByRole("button", {
-      name: enMessages.activity.pendingRetry,
+      name: retryTimeEntries,
       exact: true,
     }),
   ).toBeVisible();
@@ -3259,11 +3267,40 @@ test("suggestions render as dashed blocks and the day is triaged from the keyboa
 });
 
 for (const language of ["en", "ar"] as const) {
-  test(`${language}: selecting a range in Time entries opens a card for that range`, async ({
+  const platform = language === "en" ? "mac" : "windows";
+  test(`${language} on ${platform}: selecting a range in Time entries keeps the full hour across a saved entry`, async ({
     page,
   }) => {
     const messages = language === "ar" ? arMessages : enMessages;
-    await installNativeBoundary({ page, language });
+    await page.addInitScript((userAgent) => {
+      Object.defineProperty(navigator, "userAgent", { get: () => userAgent });
+    }, DESKTOP_USER_AGENTS[platform]);
+    await installNativeBoundary({
+      page,
+      language,
+      snapshot: {
+        ...SNAPSHOT,
+        draftedEntries: [
+          {
+            entryId: "earlier",
+            start: "2026-10-07T09:40:00Z",
+            end: "2026-10-07T09:50:00Z",
+          },
+        ],
+      },
+      dayEntries: [
+        {
+          id: "earlier",
+          matterId: "matter-2",
+          matterName: "Other matter",
+          matterReference: "A/1",
+          narrative: "Call",
+          durationMinutes: 10,
+          billedMinutes: 10,
+          splitFrom: null,
+        },
+      ],
+    });
     // Activity is the record and takes no drag; entries are drawn where
     // they are kept.
     await expect(
@@ -3289,8 +3326,14 @@ for (const language of ["en", "ar"] as const) {
     await page.mouse.up();
     const card = suggestionCard(page, "Example matter");
     await expect(card).toBeFocused();
+    const dayReads = async () =>
+      (await tauriInvocations(page)).filter(
+        ({ command }) => command === "time_entry_day_entries",
+      ).length;
+    const beforeSave = await dayReads();
     await card.getByRole("button", { name: acceptName(messages) }).click();
     await expect(page.getByRole("status")).toBeVisible();
+    await expect.poll(dayReads).toBeGreaterThan(beforeSave);
     // The selected range is the entry: the whole hour the drag snapped to, not
     // only the half hour recorded inside it.
     expect(batchRequests(await tauriInvocations(page))).toEqual([
@@ -4949,9 +4992,12 @@ test("Review offers a stored batch's retry and saves it under the same key", asy
     },
     windowView: "review",
   });
+  await expect(page.getByRole("alert")).toContainText(
+    enMessages.activity.batchUnconfirmed,
+  );
   await page
     .getByRole("button", {
-      name: enMessages.activity.pendingRetry,
+      name: retryTimeEntries,
       exact: true,
     })
     .click();

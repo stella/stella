@@ -391,11 +391,14 @@ export const SubmissionFeedback = ({
   onRetry,
 }: SubmissionFeedbackProps) => {
   const t = useTranslations("activity");
+  const message =
+    errorMessage ??
+    (submission.type === "retry" ? t("batchUnconfirmed") : null);
   return (
     <>
-      {errorMessage ? (
+      {message ? (
         <p role="alert" className="text-destructive text-sm">
-          {errorMessage}
+          {message}
         </p>
       ) : null}
       {submission.type === "saved" ? (
@@ -411,7 +414,8 @@ export const SubmissionFeedback = ({
             disabledReason={t("creatingDrafts")}
             onClick={onRetry}
           >
-            {t("pendingRetry")}
+            {t("retry")}
+            <span className="sr-only"> · {t("timeEntries")}</span>
           </Button>
         </div>
       ) : null}
@@ -558,12 +562,22 @@ export function useActivityDaySession({
   const t = useTranslations("activity");
   const nowMs = Temporal.Now.instant().epochMilliseconds;
   const [localDrafts, setLocalDrafts] = useState<DraftedEntries>([]);
+  /** What the member already recorded on the day, on any device. An entry
+   * this computer created that the day no longer holds lets its recorded
+   * work be reviewed again. */
+  const elsewhere = useRecordedElsewhere(
+    snapshot,
+    onOpenDayTime,
+    setLocalDrafts,
+  );
   const { submission, submitBatch, errorMessage } = useBatchSubmission({
     date: snapshot.date,
     pendingBatch: snapshot.pendingBatch,
     onReviewStatusChange,
-    onDrafted: (drafted) =>
-      setLocalDrafts((current) => [...current, ...drafted]),
+    onDrafted: (drafted) => {
+      setLocalDrafts((current) => [...current, ...drafted]);
+      elsewhere.onRetry();
+    },
   });
   const skips = useSkippedRows(snapshot);
   /** Matters the member chose from search, whose billing default is read
@@ -612,14 +626,6 @@ export function useActivityDaySession({
       skips.set(suggestion.id, true);
     }
   };
-  /** What the member already recorded on the day, on any device. An entry
-   * this computer created that the day no longer holds lets its recorded
-   * work be reviewed again. */
-  const elsewhere = useRecordedElsewhere(
-    snapshot,
-    onOpenDayTime,
-    setLocalDrafts,
-  );
   const restore = (id: string) => skips.set(id, false);
   /** Files the entry under `matter`. Codes follow the matter's billing
    * format, so a new matter drops them until it is drafted again. Billing
@@ -727,7 +733,6 @@ export const ActivityDayCalendar = ({
 
   const rangeSuggestion = ({ id, range }: RangeCard) =>
     manualSuggestion({
-      drafted: review.draftedEntries,
       id,
       range,
       segments: day.segments,
@@ -770,6 +775,8 @@ export const ActivityDayCalendar = ({
     sourceAppVisuals: snapshot.sourceAppVisuals,
     rangeSelection: editable,
     draftedEntries: review.draftedEntries,
+    dayEntries: elsewhere.dayEntries,
+    openMatters: day.openMatters,
     suggestions,
     narrativeFor: (suggestion) => narratives.editFor(suggestion).narrative,
     onActivate: (suggestion) => open({ id: suggestion.id, type: "suggestion" }),
@@ -1346,6 +1353,8 @@ type CalendarColumnsOptions = {
   sourceAppVisuals: ActivityDaySnapshot["sourceAppVisuals"];
   rangeSelection: boolean;
   draftedEntries: DraftedEntries;
+  dayEntries: DayEntriesRead;
+  openMatters: ReadonlyMap<string, DesktopTimeEntryMatterCandidate>;
   suggestions: readonly ActivitySuggestion[];
   narrativeFor: (suggestion: ActivitySuggestion) => string;
   onActivate: (suggestion: ActivitySuggestion) => void;
@@ -1370,6 +1379,8 @@ function useCalendarColumns({
   sourceAppVisuals,
   rangeSelection,
   draftedEntries,
+  dayEntries,
+  openMatters,
   suggestions,
   narrativeFor,
   onActivate,
@@ -1554,7 +1565,8 @@ function useCalendarColumns({
 
   const entries: DayCalendarBlock[] = draftedBlocks(
     draftedEntries,
-    segments,
+    dayEntries.type === "ready" ? dayEntries.entries : [],
+    openMatters,
   ).map((block) => {
     const name = block.matter?.name ?? t("draftedEntry");
     const caption = t("draftedRange", {
@@ -2435,7 +2447,7 @@ function useBatchSubmission({
             items: pending.items,
           });
         }
-        setError(t(batchFailureKey(error)));
+        setError(rejected ? t(batchFailureKey(error)) : null);
       })
       .finally(() => {
         sending.current = false;

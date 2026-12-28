@@ -907,7 +907,6 @@ const ManualEntry = ({
     }),
   );
   const suggestion = manualSuggestion({
-    drafted: session.review.draftedEntries,
     id,
     range,
     segments: session.review.day.segments,

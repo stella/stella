@@ -634,6 +634,13 @@ const MAX_SKIPPED_ID_BYTES: usize = 2048;
 const MAX_BATCH_KEY_BYTES: usize = 128;
 
 #[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BatchReceipt {
+  Saved,
+  PendingWrite,
+  ConflictingReplay,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BatchReservationError {
   NotWritable(String),
   PendingStateUnavailable(String),
@@ -1172,7 +1179,6 @@ fn validate_draftable_range<T: TimeZone>(
   date: NaiveDate,
   start: &str,
   end: &str,
-  drafted: &[ActivityInterval],
 ) -> Result<ActivityInterval, String> {
   let start = DateTime::parse_from_rfc3339(start)
     .map_err(with_cause_logged("invalid activity range"))?
@@ -1188,12 +1194,6 @@ fn validate_draftable_range<T: TimeZone>(
       != date
   {
     return Err("invalid activity range".to_string());
-  }
-  if drafted
-    .iter()
-    .any(|(saved_start, saved_end)| start < *saved_end && end > *saved_start)
-  {
-    return Err("activity range already drafted".to_string());
   }
   Ok((start, end))
 }
@@ -3095,7 +3095,7 @@ impl ActivityManager {
     {
       return Err(BatchReservationError::InvalidKey);
     }
-    let range_count = pending
+    pending
       .ranges
       .iter()
       .try_fold(0usize, |count, ranges| {
@@ -3107,22 +3107,27 @@ impl ActivityManager {
           .filter(|count| *count <= MAX_BATCH_RANGES)
       })
       .ok_or(BatchReservationError::InvalidRangeCount)?;
-    let drafted = self
+    self
       .drafted_intervals(date)
       .map_err(BatchReservationError::PendingStateUnavailable)?;
-    let mut intervals = Vec::with_capacity(range_count);
-    for range in pending.ranges.iter().flatten() {
-      intervals.push(
-        validate_draftable_range(zone, date, &range.start, &range.end, &drafted)
-          .map_err(crate::logging::replaced_logged(
-            "activity range cannot be drafted",
-            BatchReservationError::InvalidRange,
-          ))?,
-      );
-    }
-    intervals.sort_by_key(|(start, _)| *start);
-    if intervals.windows(2).any(|pair| pair[0].1 > pair[1].0) {
-      return Err(BatchReservationError::OverlappingRanges);
+    // Different entries may claim the same minutes. Within one entry each
+    // piece of recorded evidence must still be represented only once.
+    for ranges in &pending.ranges {
+      let mut intervals = Vec::with_capacity(ranges.len());
+      for range in ranges {
+        intervals.push(
+          validate_draftable_range(zone, date, &range.start, &range.end).map_err(
+            crate::logging::replaced_logged(
+              "activity range cannot be drafted",
+              BatchReservationError::InvalidRange,
+            ),
+          )?,
+        );
+      }
+      intervals.sort_by_key(|(start, _)| *start);
+      if intervals.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+        return Err(BatchReservationError::OverlappingRanges);
+      }
     }
     if let ActivityPersistence::Encrypted(store) = &self.persistence {
       store
@@ -3164,7 +3169,7 @@ impl ActivityManager {
     &mut self,
     date: NaiveDate,
     markers: Vec<ActivityDraftedEntry>,
-  ) -> Result<(), String> {
+  ) -> Result<BatchReceipt, String> {
     self.require_writable()?;
     let pending = self
       .pending_for_day(date)?
@@ -3185,9 +3190,29 @@ impl ActivityManager {
     // The stored day and exact ranges were validated at reservation. Rechecking
     // their local dates here would strand receipts after a timezone change.
     let mut entries = self.drafted_for_day(date)?;
+    // After a lost acknowledgement the server may return a saved batch.
+    // Only the submission endpoint checks its payload. The local ranges
+    // are never sent, so also require every receipt to match exactly.
+    let ids: BTreeSet<_> = markers.iter().map(|m| &m.entry_id).collect();
+    let saved: Vec<_> = entries
+      .iter()
+      .filter(|m| ids.contains(&m.entry_id))
+      .collect();
+    if !saved.is_empty() {
+      let exact = saved.into_iter().eq(markers.iter());
+      self.cancel_pending_batch(date, &pending.idempotency_key)?;
+      return Ok(if exact {
+        BatchReceipt::Saved
+      } else {
+        BatchReceipt::ConflictingReplay
+      });
+    }
     entries.extend(markers);
     if let ActivityPersistence::Encrypted(store) = &self.persistence {
-      store.finish_batch(date, &entries)?;
+      if let Err(cause) = store.finish_batch(date, &entries) {
+        crate::logging::log_cause(&cause, "activity receipts await persistence");
+        return Ok(BatchReceipt::PendingWrite);
+      }
     } else {
       self.drafted_entries.insert(date, entries);
       self.pending_batches.remove(&date);
@@ -3195,7 +3220,7 @@ impl ActivityManager {
     if let Ok(dates) = &mut self.cached_pending_dates {
       dates.remove(&date);
     }
-    Ok(())
+    Ok(BatchReceipt::Saved)
   }
 
   pub(crate) fn assign_ranges(
@@ -3365,8 +3390,17 @@ impl ActivityManager {
     end: &str,
   ) -> Result<(), String> {
     self.require_writable()?;
-    validate_draftable_range(&Local, date, start, end, &self.drafted_intervals(date)?)
-      .map(|_| ())
+    // Assignments change the underlying recording. Only new time entries
+    // can overlap a receipt, never a reassignment of its evidence.
+    let (start, end) = validate_draftable_range(&Local, date, start, end)?;
+    if self
+      .drafted_intervals(date)?
+      .iter()
+      .any(|(saved_start, saved_end)| start < *saved_end && end > *saved_start)
+    {
+      return Err("activity range already drafted".to_string());
+    }
+    Ok(())
   }
 
   #[cfg(test)]
@@ -3470,17 +3504,22 @@ impl ActivityManager {
   }
 
   pub fn tray_snapshot(&self, now: DateTime<Utc>) -> Option<TrayActivitySnapshot> {
-    let (segments, unreadable) = self.day_segments(local_date(now));
+    let (mut segments, unreadable) = self.day_segments(local_date(now));
     if unreadable {
       return None;
     }
-    let total_ms = segments
-      .iter()
-      .map(|segment| {
-        u64::try_from((segment.end - segment.start).num_milliseconds().max(0))
-          .expect("nonnegative activity duration fits")
-      })
-      .sum();
+    // Count each recorded instant once, as in the day review.
+    segments.sort_by_key(|segment| segment.start);
+    let mut through = DateTime::<Utc>::MIN_UTC;
+    let mut total_ms = 0;
+    for segment in segments {
+      let start = segment.start.max(through);
+      if segment.end > start {
+        total_ms += u64::try_from((segment.end - start).num_milliseconds())
+          .expect("nonnegative activity duration fits");
+        through = segment.end;
+      }
+    }
     let current = self.open.as_ref().filter(|open| {
       self.is_recording()
         && !is_excluded(
@@ -5717,7 +5756,7 @@ mod tests {
   }
 
   #[test]
-  fn reservation_rejects_overlapping_ranges_without_creating_pending_state() {
+  fn reservation_rejects_overlapping_ranges_inside_one_entry() {
     let mut manager = recording_manager();
     let date = local_date(at(0));
     let mut pending = review_batch();
@@ -5905,7 +5944,7 @@ mod tests {
             start: range.start.clone(),
             end: at(30).to_rfc3339(),
             entry_id: "entry".into()
-          }]
+          }],
         )
         .is_err()
     );
@@ -5937,6 +5976,91 @@ mod tests {
         .require_draftable_range(date, &at(60).to_rfc3339(), &at(90).to_rfc3339())
         .is_ok()
     );
+  }
+
+  #[test]
+  fn overlapping_entries_survive_replay_and_reopening_the_encrypted_day() {
+    let root =
+      std::env::temp_dir().join(format!("stella-overlap-{}", uuid::Uuid::new_v4()));
+    let start = Utc.with_ymd_and_hms(2026, 1, 2, 9, 0, 0).unwrap();
+    let date = start.date_naive();
+    let open = || {
+      let mut manager = ActivityManager::new();
+      manager.install(
+        ActivityPersistence::Encrypted(ActivityStore::new([9; 32], root.clone())),
+        ActivitySettings::default(),
+        start,
+      );
+      manager
+    };
+    let marker = |from, to, id: &str| ActivityDraftedEntry {
+      start: (start + chrono::Duration::minutes(from)).to_rfc3339(),
+      end: (start + chrono::Duration::minutes(to)).to_rfc3339(),
+      entry_id: id.into(),
+    };
+    let first = marker(0, 42, "first");
+    let later = vec![
+      marker(32, 80, "second"),
+      marker(90, 105, "third"),
+      marker(90, 105, "fourth"),
+    ];
+    let mut manager = open();
+    for (key, markers) in [
+      ("one", vec![first.clone()]),
+      ("two", later.clone()),
+      ("one", vec![first.clone()]),
+    ] {
+      let pending = ActivityPendingBatch {
+        idempotency_key: key.into(),
+        entries: serde_json::Value::Array(
+          markers
+            .iter()
+            .map(|m| serde_json::json!({"matterId":m.entry_id}))
+            .collect(),
+        ),
+        ranges: markers
+          .iter()
+          .map(|m| {
+            vec![ActivityRange {
+              start: m.start.clone(),
+              end: m.end.clone(),
+            }]
+          })
+          .collect(),
+      };
+      manager.reserve_batch_in(&Utc, date, pending).unwrap();
+      assert_eq!(
+        manager.finish_batch(date, markers).unwrap(),
+        BatchReceipt::Saved
+      );
+      assert!(manager.pending_for_day(date).unwrap().is_none());
+    }
+    let changed = marker(5, 47, "first");
+    manager
+      .reserve_batch_in(
+        &Utc,
+        date,
+        ActivityPendingBatch {
+          idempotency_key: "one".into(),
+          entries: serde_json::json!([{"matterId":"first"}]),
+          ranges: vec![vec![ActivityRange {
+            start: changed.start.clone(),
+            end: changed.end.clone(),
+          }]],
+        },
+      )
+      .unwrap();
+    assert_eq!(
+      manager.finish_batch(date, vec![changed]).unwrap(),
+      BatchReceipt::ConflictingReplay
+    );
+    assert!(manager.pending_for_day(date).unwrap().is_none());
+    drop(manager);
+    // The existing store reader must open the day without a migration.
+    let mut expected = vec![first];
+    expected.extend(later);
+    assert_eq!(open().drafted_for_day(date).unwrap(), expected);
+    std::fs::remove_dir_all(root).unwrap();
   }
 
   #[test]
@@ -5989,7 +6113,7 @@ mod tests {
           );
         }
         assert!(
-          validate_draftable_range(&retry_zone, date, &range.start, &range.end, &[])
+          validate_draftable_range(&retry_zone, date, &range.start, &range.end)
             .is_err()
         );
         manager
@@ -6618,6 +6742,22 @@ mod tests {
         .window_title
         .is_some()
     );
+  }
+
+  #[test]
+  fn tray_counts_overlapping_recordings_once() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), active("word"));
+    manager.observe(at(5), active("word"));
+    let date = local_date(at(0));
+    let mut samples = manager.day_segments(date).0;
+    let mut later = samples[0].clone();
+    later.start = at(3);
+    later.end = at(8);
+    samples.insert(0, later);
+    manager.open = None;
+    manager.days.insert(date, samples);
+    assert_eq!(manager.tray_snapshot(at(8)).unwrap().total_ms, 8000);
   }
 
   #[test]

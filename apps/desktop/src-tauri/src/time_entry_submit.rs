@@ -561,7 +561,10 @@ fn validate_created_batch(
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum BatchStatus {
-  Committed { entries: Vec<CreatedEntry> },
+  Committed {
+    #[serde(rename = "entries")]
+    _entries: Vec<CreatedEntry>,
+  },
   Cancelled,
 }
 
@@ -599,12 +602,9 @@ pub async fn submit_batch_with_recovery(
         SubmitFailure::Uncertain
       })?;
       match status {
-        BatchStatus::Committed { entries } => {
-          validate_created_batch(CreatedBatch { entries }, batch).map_err(|failure| {
-            tracing::warn!(?failure, "recovered time entry batch does not match");
-            SubmitFailure::Uncertain
-          })
-        }
+        // Status checks only the key. It cannot confirm this payload after
+        // a refusal, so retain the pending request for a verified retry.
+        BatchStatus::Committed { .. } => Err(SubmitFailure::Uncertain),
         BatchStatus::Cancelled => Err(SubmitFailure::Cancelled(reason)),
       }
     }
@@ -844,6 +844,10 @@ mod tests {
           async move {
             if attempt == 0 {
               (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({})))
+            } else if attempt == 2 {
+              (StatusCode::OK, Json(serde_json::json!({"entries": [{"id":"original_entry","matterId":"workspace_fixture"}]})))
+            } else if status == "committed" {
+              (StatusCode::FORBIDDEN, Json(serde_json::json!({})))
             } else {
               (StatusCode::BAD_REQUEST, Json(serde_json::json!({"code": RATE_ADMIN_REQUIRED_CODE, "message": "refused"})))
             }
@@ -879,7 +883,6 @@ mod tests {
       ));
       assert_eq!(recoveries.load(Ordering::SeqCst), 0);
       let outcome = submit_batch_with_recovery(&account, &batch).await;
-      drop(account);
       match status {
         "cancelled" => assert!(matches!(
           outcome,
@@ -887,12 +890,18 @@ mod tests {
             RefusalReason::MissingRateAskAdministrator
           ))
         )),
-        "committed" => assert_eq!(outcome.unwrap().entries[0].id, "original_entry"),
+        "committed" => {
+          assert!(matches!(outcome, Err(SubmitFailure::Uncertain)));
+          let confirmed = submit_batch_with_recovery(&account, &batch).await.unwrap();
+          assert_eq!(confirmed.entries[0].id, "original_entry");
+        }
         _ => assert!(matches!(outcome, Err(SubmitFailure::Uncertain))),
       }
-      assert_eq!(attempts.load(Ordering::SeqCst), 2);
+      drop(account);
+      let expected = if status == "committed" { 3 } else { 2 };
+      assert_eq!(attempts.load(Ordering::SeqCst), expected);
       assert_eq!(recoveries.load(Ordering::SeqCst), 1);
-      assert_eq!(proofs.lock().unwrap().len(), 3);
+      assert_eq!(proofs.lock().unwrap().len(), expected + 1);
       server.abort();
     }
   }

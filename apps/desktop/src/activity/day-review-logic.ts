@@ -777,6 +777,11 @@ export const unresolvedMatterIds = ({
     .sort();
 };
 
+const reviewEdges = (ranges: readonly { startMs: number; endMs: number }[]) =>
+  [...new Set(ranges.flatMap(({ startMs, endMs }) => [startMs, endMs]))].sort(
+    (left, right) => left - right,
+  );
+
 /** Splitting at every review boundary prevents assignments or receipts from
  * claiming time beyond the exact range the user selected. A matter recorded
  * under {@link BRIEF_MS} is listed among the brief touches instead of the
@@ -809,23 +814,23 @@ export const matchDay = ({
     startMs: Temporal.Instant.from(range.start).epochMilliseconds,
     endMs: Temporal.Instant.from(range.end).epochMilliseconds,
   }));
-  const edges = [
-    ...new Set(
-      [...assignments, ...drafted].flatMap(({ startMs, endMs }) => [
-        startMs,
-        endMs,
-      ]),
-    ),
-  ].sort((left, right) => left - right);
+  const edges = reviewEdges([...assignments, ...drafted]);
   let edgeIndex = 0;
   const matchedSegments: MatchedSegment[] = [];
+  // The recorder normally produces a single timeline. If two samples
+  // overlap, retain the first source for their shared minutes and only
+  // match the second source's uncovered tail. Saved entries are independent.
+  let recordedUntil = Number.NEGATIVE_INFINITY;
   for (const original of segments) {
-    while (
-      (edges.at(edgeIndex) ?? Number.POSITIVE_INFINITY) <= original.startMs
-    ) {
+    const from = Math.max(original.startMs, recordedUntil);
+    if (original.endMs <= from) {
+      continue;
+    }
+    recordedUntil = original.endMs;
+    while ((edges.at(edgeIndex) ?? Number.POSITIVE_INFINITY) <= from) {
       edgeIndex++;
     }
-    const boundaries = [original.startMs];
+    const boundaries = [from];
     while ((edges.at(edgeIndex) ?? Number.POSITIVE_INFINITY) < original.endMs) {
       const edge = edges.at(edgeIndex);
       if (edge !== undefined) {
@@ -1325,13 +1330,9 @@ export const dayLine = ({
   outages,
   dayEntries,
 }: DayLineOptions): DayLine => {
-  let recordedMs = 0;
-  let unassignedMs = 0;
-  for (const segment of segments) {
-    const durationMs = segment.endMs - segment.startMs;
-    recordedMs += durationMs;
-    unassignedMs += segment.drafted ? 0 : durationMs;
-  }
+  const recordedMs = coveredMs(segments);
+  const unassignedMs =
+    recordedMs - coveredMs(segments.filter((segment) => segment.drafted));
   let timesheet: DayLineTimesheet;
   switch (dayEntries.type) {
     case "loading":

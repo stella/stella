@@ -88,7 +88,6 @@ const SelectedRangeCard = ({
     endMs: wall("10:30"),
   });
   const suggestion = manualSuggestion({
-    drafted: [],
     id: "manual:grid",
     range,
     segments: [],
@@ -359,7 +358,6 @@ const ConsentCard = ({
     titlesNotice={null}
     structure={null}
     suggestion={manualSuggestion({
-      drafted: [],
       id: "manual:consent",
       range: { startMs: wall("10:00"), endMs: wall("10:30") },
       segments: [],
@@ -563,7 +561,6 @@ const renderAssist = async (
         titlesNotice={null}
         structure={null}
         suggestion={manualSuggestion({
-          drafted: [],
           id: "manual:assist",
           range: { startMs: wall("10:00"), endMs: wall("10:30") },
           segments: [],

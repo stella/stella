@@ -6,7 +6,7 @@ use crate::{
   account::{self, AccountRequest, AccountState, LinkedAccount},
   activity::{
     self, ActivityAppState, ActivityDraftedEntry, ActivityPendingBatch, ActivityRange,
-    BatchReservationError,
+    BatchReceipt, BatchReservationError,
   },
   feature_gate::{DesktopFeature, FeatureGates},
   local_window::{ActivityAccountFeature, ActivityCaller, LocalCaller},
@@ -327,17 +327,23 @@ pub async fn time_entry_submit_batch_confirmed(
       })
     })
     .collect();
-  let marker_saved = {
+  let receipt = {
     let mut manager = state.lock().map_err(uncertain)?;
     manager.require_caller(&caller).map_err(uncertain)?;
-    manager.finish_batch(day, markers).is_ok()
+    manager.finish_batch(day, markers)
   };
   // The account request lease covers the submission and its marker.
   drop(account);
   activity::emit_changed(&app);
+  let receipt = receipt.map_err(uncertain)?;
+  if receipt == BatchReceipt::ConflictingReplay {
+    return Err(SubmitError::Rejected {
+      reason: RefusalReason::Other,
+    });
+  }
   Ok(SubmitResult {
     entries: created.entries,
-    marker_saved,
+    marker_saved: receipt == BatchReceipt::Saved,
   })
 }
 
