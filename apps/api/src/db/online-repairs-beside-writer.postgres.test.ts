@@ -574,10 +574,7 @@ const skillBindingNoRowSeed = (constraint: string): NoRowSeed => ({
       async (scoped) => await snapshotRows(scoped, ["agent_skills"]),
     ),
   seed: async (client) => {
-    await exec(client, [
-      "INSERT INTO organization (id, name, slug, created_at) VALUES ('org', 'Org', 'org', now())",
-      `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`,
-    ]);
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
     await invalidateConstraint(client, "agent_skills", constraint, async () => {
       await withFixtureAuthor(client, async (scoped) => {
         await scoped.unsafe(
@@ -630,7 +627,7 @@ const libraryUsageOrganizationKeySeed = (
   snapshot: async (client) =>
     await snapshotRows(client, ["library_usage_items"]),
   seed: async (client) => {
-    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
     await writeItem(client);
     await exec(client, [
       `INSERT INTO library_usage_items (organization_id, item_kind, item_id, ${column}) VALUES ('org', '${itemKind}', '${ID}', '${ID}')`,
@@ -1123,7 +1120,11 @@ const proposalSeed = (constraint: string) =>
     {
       scoped: true,
       parents: async (client) => {
-        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await exec(client, [
+          FIXTURE_ORGANIZATION,
+          FIXTURE_USER,
+          FIXTURE_MEMBER,
+        ]);
         await withFixtureAuthor(client, async (scoped) => {
           await scoped.unsafe(LIBRARY_ITEM_INSERTS.agent_skills);
         });
@@ -1190,9 +1191,11 @@ const SEEDS = {
     ),
     seed: async (client) => {
       await seedTeamSkill(client);
-      await client.unsafe(
+      // Defaults are owed only while no policy lets anybody take a grant away.
+      await exec(client, [
+        "DROP POLICY skill_grant_delete ON agent_skill_grants",
         `DELETE FROM agent_skill_grants WHERE skill_id = '${ID}'`,
-      );
+      ]);
     },
     writerLock: { id: ID, table: "agent_skills" },
   },

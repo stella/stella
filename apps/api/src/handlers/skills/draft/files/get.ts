@@ -7,7 +7,9 @@ import { readDraftFileTexts } from "@/api/lib/agent-skills/draft-comparison";
 import {
   readSkillCopy,
   requireReadableSkill,
+  skillNotFound,
 } from "@/api/lib/agent-skills/skill-folder";
+import { permitsSkillDrafts } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -38,7 +40,16 @@ const config = {
 
 const getSkillDraftFile = createSafeRootHandler(
   config,
-  async function* ({ params: { fileId, skillId }, safeDb, session, user }) {
+  async function* ({
+    memberRole,
+    params: { fileId, skillId },
+    safeDb,
+    session,
+    user,
+  }) {
+    if (!permitsSkillDrafts(memberRole)) {
+      return Result.err(skillNotFound());
+    }
     const read = yield* Result.await(
       safeDb(
         async (tx) =>

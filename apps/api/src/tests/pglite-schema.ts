@@ -461,6 +461,20 @@ export const installPgliteSchemaPrerequisites = async (
   // they must exist before the push creates the policies; their bodies name
   // tables the push creates afterwards, so body validation waits for first use.
   await db.execute(sql.raw("SET check_function_bodies = off"));
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION agent_skill_has_tier(",
+      ),
+    ),
+  );
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE OR REPLACE FUNCTION public.agent_skill_sharing_source(",
+      ),
+    ),
+  );
   for (const name of READER_ANNOTATION_MATTER_ROW_FUNCTIONS) {
     await db.execute(
       sql.raw(
@@ -579,6 +593,10 @@ export const installPgliteAgentSkillRevisionTrigger = async (
     ),
   ).filter((statement) => {
     const source = executableSql(statement);
+    // The policies name it, so it exists before the push creates them.
+    if (source.startsWith("CREATE FUNCTION agent_skill_has_tier(")) {
+      return false;
+    }
     return (
       source.startsWith("GRANT EXECUTE ON FUNCTION") ||
       AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
@@ -588,6 +606,19 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   });
   for (const statement of grants) {
     await db.execute(sql.raw(statement));
+  }
+  for (const prefix of [
+    "CREATE OR REPLACE FUNCTION public.agent_skill_capacity(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_capacity(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_capacity(",
+    "CREATE OR REPLACE FUNCTION public.agent_skill_admin_reachable(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_admin_reachable(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_admin_reachable(",
+    "CREATE OR REPLACE FUNCTION public.seed_agent_skill_grants(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_sharing_source(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_sharing_source(",
+  ]) {
+    await db.execute(sql.raw(latestMigrationStatementContaining(prefix)));
   }
   // The anchor lock migration holds only its function and grants.
   await installPgliteMigration({
