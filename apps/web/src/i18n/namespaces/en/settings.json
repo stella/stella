@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "No suggestions are being written: your organization has no AI key of its own and no member has agreed to use their computer.",
         "summary": "When a provision cited in a skill changes, stella suggests new wording. Nothing changes until someone approves it.",
         "title": "Suggest edits when the law changes",
-        "unavailable": "Add your organization's own AI key, or allow AI actions on members' computers.",
+        "unavailable": "Add your firm's AI key or allow AI actions on members' computers.",
         "usedUpToday": "Today's {limit} suggestions have been used. The next ones will follow tomorrow."
       },
       "legalPractice": "Legal practice",

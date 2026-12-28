@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Es entstehen keine Vorschläge: Ihre Organisation hat keinen eigenen KI-Schlüssel, und kein Mitglied hat der Nutzung seines Computers zugestimmt.",
         "summary": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor. Nichts ändert sich, bis jemand den Vorschlag genehmigt.",
         "title": "Bei Gesetzesänderungen Anpassungen vorschlagen",
-        "unavailable": "Fügen Sie den eigenen KI-Schlüssel Ihrer Organisation hinzu oder erlauben Sie KI-Aktionen auf den Computern der Mitglieder.",
+        "unavailable": "Fügen Sie den KI-Schlüssel Ihrer Kanzlei hinzu oder erlauben Sie KI-Aktionen auf den Computern der Mitglieder.",
         "usedUpToday": "Die heutigen {limit} Vorschläge sind aufgebraucht. Die nächsten folgen morgen."
       },
       "legalPractice": "Rechtspraxis",

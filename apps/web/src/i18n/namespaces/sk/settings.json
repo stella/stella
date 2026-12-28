@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Návrhy nevznikajú: vaša organizácia nemá vlastný AI kľúč a žiadny člen nesúhlasil s použitím svojho počítača.",
         "summary": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie. Nič sa nezmení, kým návrh niekto neschváli.",
         "title": "Navrhovať úpravy pri zmene zákona",
-        "unavailable": "Pridajte vlastný AI kľúč vašej organizácie alebo povoľte akcie AI na počítačoch členov.",
+        "unavailable": "Pridajte AI kľúč kancelárie alebo povoľte akcie AI na počítačoch členov.",
         "usedUpToday": "Dnešných {limit} návrhov je vyčerpaných. Ďalšie prídu zajtra."
       },
       "legalPractice": "Právna prax",

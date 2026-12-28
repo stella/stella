@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Nenhuma sugestão está sendo escrita: sua organização não tem uma chave de IA própria e nenhum membro concordou com o uso do próprio computador.",
         "summary": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação. Nada muda até que alguém aprove a sugestão.",
         "title": "Sugerir edições quando a lei mudar",
-        "unavailable": "Adicione a chave de IA própria da sua organização ou permita ações de IA nos computadores dos membros.",
+        "unavailable": "Adicione a chave de IA do seu escritório ou permita ações de IA nos computadores dos membros.",
         "usedUpToday": "As {limit} sugestões de hoje foram usadas. As próximas virão amanhã."
       },
       "legalPractice": "Prática jurídica",

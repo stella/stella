@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "No se redacta ninguna sugerencia: tu organización no tiene clave de IA propia y ningún miembro ha aceptado que se use su ordenador.",
         "summary": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción. Nada cambia hasta que alguien aprueba la sugerencia.",
         "title": "Sugerir cambios cuando cambie la ley",
-        "unavailable": "Añade la clave de IA propia de tu organización o permite las acciones de IA en los ordenadores de los miembros.",
+        "unavailable": "Añade la clave de IA de tu despacho o permite las acciones de IA en los ordenadores de los miembros.",
         "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
       },
       "legalPractice": "Práctica jurídica",

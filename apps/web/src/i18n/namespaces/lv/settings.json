@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Ieteikumi netiek rakstīti: jūsu organizācijai nav savas AI atslēgas, un neviens dalībnieks nav piekritis sava datora izmantošanai.",
         "summary": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu. Nekas nemainās, kamēr kāds ieteikumu neapstiprina.",
         "title": "Ieteikt labojumus, ja mainās likums",
-        "unavailable": "Pievienojiet savas organizācijas AI atslēgu vai atļaujiet AI darbības dalībnieku datoros.",
+        "unavailable": "Pievienojiet sava biroja AI atslēgu vai atļaujiet AI darbības dalībnieku datoros.",
         "usedUpToday": "Šodienas {limit} ieteikumi ir izmantoti. Nākamie būs rīt."
       },
       "legalPractice": "Juridiskā prakse",

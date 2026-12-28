@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Pasiūlymai nerašomi: jūsų organizacija neturi savo DI rakto ir nė vienas narys nesutiko, kad būtų naudojamas jo kompiuteris.",
         "summary": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo.",
         "title": "Siūlyti pataisas pasikeitus įstatymui",
-        "unavailable": "Pridėkite savo organizacijos DI raktą arba leiskite DI veiksmus narių kompiuteriuose.",
+        "unavailable": "Pridėkite savo kontoros DI raktą arba leiskite DI veiksmus narių kompiuteriuose.",
         "usedUpToday": "Šiandienos {limit} pasiūlymai išnaudoti. Kiti bus pateikti rytoj."
       },
       "legalPractice": "Teisinė praktika",

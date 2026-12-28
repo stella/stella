@@ -7290,7 +7290,7 @@
   "settings.organization.lawSuggestions.nobodyAgreed": "No suggestions are being written: your organization has no AI key of its own and no member has agreed to use their computer.",
   "settings.organization.lawSuggestions.summary": "When a provision cited in a skill changes, stella suggests new wording. Nothing changes until someone approves it.",
   "settings.organization.lawSuggestions.title": "Suggest edits when the law changes",
-  "settings.organization.lawSuggestions.unavailable": "Add your organization's own AI key, or allow AI actions on members' computers.",
+  "settings.organization.lawSuggestions.unavailable": "Add your firm's AI key or allow AI actions on members' computers.",
   "settings.organization.lawSuggestions.usedUpToday": "Today's {limit} suggestions have been used. The next ones will follow tomorrow.",
   "settings.organization.legalPractice": "Legal practice",
   "settings.organization.localRuns.description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",

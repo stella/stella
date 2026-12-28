@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Sugestie nie powstają: Twoja organizacja nie ma własnego klucza AI, a żaden członek nie zgodził się na użycie swojego komputera.",
         "summary": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii.",
         "title": "Proponuj zmiany po zmianie prawa",
-        "unavailable": "Dodaj własny klucz AI swojej organizacji albo zezwól na działania AI na komputerach członków.",
+        "unavailable": "Dodaj klucz AI swojej kancelarii lub zezwól na działania AI na komputerach członków.",
         "usedUpToday": "Dzisiejsze {limit} sugestii zostało wykorzystane. Kolejne pojawią się jutro."
       },
       "legalPractice": "Praktyka prawna",

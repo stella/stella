@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Non viene scritto alcun suggerimento: la tua organizzazione non ha una propria chiave AI e nessun membro ha acconsentito all’uso del proprio computer.",
         "summary": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione. Nulla cambia finché qualcuno non approva il suggerimento.",
         "title": "Suggerisci modifiche quando cambia la legge",
-        "unavailable": "Aggiungi la chiave AI della tua organizzazione o consenti le azioni AI sui computer dei membri.",
+        "unavailable": "Aggiungi la chiave AI del tuo studio o consenti le azioni AI sui computer dei membri.",
         "usedUpToday": "I {limit} suggerimenti di oggi sono esauriti. I prossimi arriveranno domani."
       },
       "legalPractice": "Attività legale",

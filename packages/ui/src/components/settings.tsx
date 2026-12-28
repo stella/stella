@@ -40,7 +40,7 @@ export const SettingsSelectionMark = ({
       className="grid size-5 shrink-0 place-items-center"
     >
       {selected ? (
-        <span className="bg-foreground grid size-4 place-items-center rounded-full">
+        <span className="border-foreground bg-foreground grid size-4 place-items-center rounded-full border-4">
           <span className="bg-background size-1.5 rounded-full" />
         </span>
       ) : (

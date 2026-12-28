@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Nem készülnek javaslatok: a szervezetnek nincs saját AI-kulcsa, és egyetlen tag sem járult hozzá a számítógépe használatához.",
         "summary": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot.",
         "title": "Módosítások javaslata jogszabályváltozáskor",
-        "unavailable": "Adja hozzá a szervezet saját AI-kulcsát, vagy engedélyezze az AI-műveleteket a tagok számítógépein.",
+        "unavailable": "Adja hozzá az iroda AI-kulcsát, vagy engedélyezze az AI-műveleteket a tagok számítógépein.",
         "usedUpToday": "A mai {limit} javaslat elfogyott. A következők holnap érkeznek."
       },
       "legalPractice": "Joggyakorlat",

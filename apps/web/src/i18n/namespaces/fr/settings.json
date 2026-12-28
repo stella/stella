@@ -1117,7 +1117,7 @@
         "nobodyAgreed": "Aucune suggestion n’est rédigée : votre organisation n’a pas de clé d’IA propre et aucun membre n’a accepté l’utilisation de son ordinateur.",
         "summary": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation. Rien ne change tant que personne n’a approuvé la suggestion.",
         "title": "Suggérer des modifications si la loi change",
-        "unavailable": "Ajoutez la clé d’IA propre à votre organisation ou autorisez les actions d’IA sur les ordinateurs des membres.",
+        "unavailable": "Ajoutez la clé d’IA de votre cabinet ou autorisez les actions d’IA sur les ordinateurs des membres.",
         "usedUpToday": "Les {limit} suggestions du jour sont épuisées. Les prochaines arriveront demain."
       },
       "legalPractice": "Pratique juridique",
