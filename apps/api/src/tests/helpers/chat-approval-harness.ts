@@ -237,7 +237,7 @@ const CORS_SAFELISTED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
   "pragma",
 ]);
 /** The conversation the runtime gives a thread's browsing sub-agent. */
-const browsingThreadIdOf = (threadId: SafeId<"chatThread">) =>
+export const browsingThreadIdOf = (threadId: SafeId<"chatThread">) =>
   `${threadId}:${BROWSE_WEB_TOOL_NAME}`;
 
 /** The API origin the web modules call, which `setup-env.ts` sets. */
