@@ -60,7 +60,7 @@
     "importResult": "{created, plural, one {# létrehozva} other {# létrehozva}}, {skipped, plural, one {# kihagyva} other {# kihagyva}}",
     "importSuccess": "{count, plural, one {# záradék importálva} other {# záradék importálva}}",
     "importing": "Importálás folyamatban…",
-    "keepAndShare": "Saját szöveg megtartása és megosztása",
+    "keepAndShare": "A saját szövegem megtartása és megosztása",
     "keepMyText": "A saját szövegem megtartása",
     "languagePlaceholder": "pl. hu",
     "leaveAndDiscard": "Kilépés a nem mentett módosítások elvetésével",

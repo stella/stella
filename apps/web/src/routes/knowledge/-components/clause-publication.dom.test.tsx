@@ -799,6 +799,14 @@ describe("clause detail with the real editor", () => {
     expect(save.requests).toHaveLength(0);
   });
 
+  test("a blank replacement is distinct from an identical clause", async () => {
+    const save = mountDetail();
+    await save.edit(B);
+    await save.rerenderBody([{ text: "" }], "2026-01-01T00:01:00Z");
+    expect(save.view.getByRole("alert").textContent).toContain(
+      englishMessages.common.empty,
+    );
+  });
   test("Keep my text uses the revision that raised the alert and asks again after a third edit", async () => {
     const save = mountDetail();
     const second = "2026-01-01T00:01:00Z";

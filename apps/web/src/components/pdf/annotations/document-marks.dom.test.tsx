@@ -426,7 +426,14 @@ test("a PDF comment keeps its panel and passage until the write succeeds", async
 test.each([...READER_ANNOTATION_VISIBILITIES])(
   "a PDF draft can stay private after the other comment becomes %s",
   async (visibility) => {
-    const mark = markOn({});
+    const mark = markOn({ groupId: "private-group" });
+    const detached = markOn({
+      id: toSafeId<"legalReaderAnnotation">("lost-page"),
+      pageNumber: 2,
+      groupId: mark.groupId,
+      body: null,
+      placement: { type: "detached", reason: DETACHED_REASON.textChanged },
+    });
     const created: unknown[] = [];
     const updates: unknown[] = [];
     const panel = (current: DocumentMark) => (
@@ -439,7 +446,7 @@ test.each([...READER_ANNOTATION_VISIBILITIES])(
           onComposed={() => undefined}
           marks={{
             available: true,
-            marks: [current],
+            marks: [current, detached],
             create: async (input) => created.push(input),
             update: async (input) => updates.push(input),
             remove: async () => undefined,

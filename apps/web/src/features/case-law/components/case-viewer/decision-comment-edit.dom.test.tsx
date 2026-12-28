@@ -436,7 +436,25 @@ test.each([
       expect(screen.getByRole("alert").textContent).toContain(
         "This comment is now shared with your organization",
       );
+      const actions = screen.getByRole("alert").querySelectorAll("button");
+      expect([...actions].map((button) => button.textContent)).toEqual([
+        messages.clauses.takeTheirs,
+        messages.clauses.keepAndShare,
+        messages.clauses.savePrivateComment,
+      ]);
+      const shareButton = screen.getByRole("button", {
+        name: messages.clauses.keepAndShare,
+      });
+      expect(shareButton.ownerDocument.activeElement === shareButton).toBe(
+        false,
+      );
       fireEvent.keyDown(editor(), { key: "Enter" });
+      expect(shareButton.tabIndex).toBe(0);
+      shareButton.focus();
+      for (const key of ["Enter", " "]) {
+        expect(fireEvent.keyDown(shareButton, { key })).toBe(true);
+        fireEvent.keyUp(shareButton, { key });
+      }
       expect(requests).toHaveLength(2);
     }
     if (before === "shared" && after === "private") {
@@ -462,6 +480,41 @@ test.each([
     ]);
   },
 );
+test("choosing shared before a conflict still needs an explicit sharing decision", async () => {
+  mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "Private at first" } });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.knowledge.agentSkills.scopePrivate,
+    }),
+  );
+  const remote = {
+    ...own,
+    body: "New",
+    visibility: "shared" as const,
+    updatedAt: "2026-09-01T10:05:00.000Z",
+  };
+  answers.push(
+    Response.json(
+      { code: "version_conflict", message: "Changed" },
+      { status: 409 },
+    ),
+    page([remote]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  await screen.findByText("New");
+  expect(
+    screen.queryByRole("button", { name: messages.clauses.keepMyText }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("button", { name: messages.clauses.keepAndShare }),
+  ).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain(
+    messages.clauses.commentNowOrganization,
+  );
+  expect(requests).toHaveLength(2);
+});
 test("A private copy makes a new comment on the same passage without touching shared text", async () => {
   mount([own]);
   fireEvent.click(screen.getByRole("button", { name: EDIT }));

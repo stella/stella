@@ -112,6 +112,7 @@ const otherClauseText = (
   mine: ClauseParagraph[],
   saved: ClauseParagraph[],
   removed: string,
+  empty: string,
 ) => {
   const keys = (body: ClauseParagraph[]) => body.map((p) => bodyKey([p]));
   const parts = diffArrays(keys(mine), keys(saved));
@@ -130,7 +131,9 @@ const otherClauseText = (
     if (part.added) {
       pushEach(
         changed,
-        saved.slice(offset, offset + part.value.length).map((p) => p.text),
+        saved
+          .slice(offset, offset + part.value.length)
+          .map((p) => p.text.trim() || empty),
       );
     }
     offset += part.value.length;
@@ -562,6 +565,7 @@ export const DetailContent = ({
               bodySave.body,
               bodySave.conflict.head.body,
               t("clauses.paragraphRemoved"),
+              t("common.empty"),
             ) || t("clauses.noChanges")
           }
 

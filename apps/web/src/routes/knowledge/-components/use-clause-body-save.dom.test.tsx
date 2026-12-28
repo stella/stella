@@ -475,6 +475,24 @@ describe("clause body publication", () => {
       expect(save.result.current.body).toEqual(B);
     },
   );
+  test("typing while Keep is in flight gets its own autosave", async () => {
+    const save = mountSave();
+    await save.change(B);
+    act(() => save.rerender({ initialBody: REMOTE }));
+    const { outcome } = await save.start(async () =>
+      save.result.current.keepMine(),
+    );
+    await save.change(C);
+    await save.tick();
+    expect(save.requests).toHaveLength(1);
+    await save.settle(0, outcome);
+    await save.tick();
+    expect(save.requests.at(1)?.write).toMatchObject({
+      body: C,
+      expectedBody: B,
+    });
+    await save.settle(1);
+  });
   test("Keep checks the pinned revision even when both writers chose the same words", async () => {
     const save = mountSave({ readHead: async () => C });
     await save.change(B);

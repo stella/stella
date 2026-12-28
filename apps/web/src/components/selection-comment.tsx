@@ -99,10 +99,18 @@ export const SelectionCommentComposer = ({
   const t = useTranslations();
   const position = notePlacementPresentation(placement);
   const [body, setBody] = useState(draft.type === "edit" ? draft.body : "");
-  const [visibility, setVisibility] = useState<"private" | "shared">(
+  const [openedVisibility] = useState<"private" | "shared">(
     draft.type === "edit" ? draft.visibility : "private",
   );
-  const conflict = draft.type === "edit" && draft.changed;
+  const [visibility, setVisibility] = useState(openedVisibility);
+  const startedPrivate =
+    openedVisibility === "private" || visibility === "private";
+  const conflict =
+    draft.type === "edit" &&
+    draft.changed &&
+    (draft.body !== body.trim() ||
+      draft.visibility !== visibility ||
+      draft.visibility !== openedVisibility);
   const empty = body.trim() === "";
   const words =
     item.targetType === "skill"
@@ -221,6 +229,7 @@ export const SelectionCommentComposer = ({
                 body={body}
                 draft={draft}
                 targetType={item.targetType}
+                startedPrivate={startedPrivate}
                 localVisibility={visibility}
                 onTake={item.onClose}
                 onKeep={submission.submit}
@@ -240,6 +249,7 @@ const CommentChoice = ({
   draft,
   targetType,
   localVisibility,
+  startedPrivate,
   onKeep,
   onTake,
   onCopy,
@@ -249,6 +259,7 @@ const CommentChoice = ({
   draft: Extract<ComposerDraft, { type: "edit" }>;
   targetType: ComposerMarginItem["targetType"] | "skill";
   localVisibility: "private" | "shared";
+  startedPrivate: boolean;
   onTake: () => void;
   onKeep: ReturnType<typeof useCommentSubmission>["submit"];
   onCopy: ReturnType<typeof useCommentSubmission>["submit"] | undefined;
@@ -258,7 +269,7 @@ const CommentChoice = ({
   const matter =
     targetType === "matter-document" || targetType === "verification-claim";
   const shared = draft.visibility === "shared";
-  const sharing = shared && localVisibility === "private";
+  const sharing = shared && startedPrivate;
   const separateOnly = matter && !shared;
   const unchanged = draft.body === body.trim();
   const audience = shared
@@ -267,9 +278,12 @@ const CommentChoice = ({
   return (
     <EditConflict
       title={t("clauses.commentConflictTitle")}
-      text={unchanged ? t("clauses.noChanges") : draft.body}
+      text={unchanged ? "" : draft.body}
       note={
-        localVisibility !== draft.visibility || separateOnly
+        sharing ||
+        localVisibility !== draft.visibility ||
+        separateOnly ||
+        unchanged
           ? audience
           : undefined
       }

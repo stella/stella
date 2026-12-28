@@ -207,7 +207,7 @@ export const isSameDraftReference = (
   a.positions === b.positions;
 
 const ruleLines = (position: Position | undefined) => {
-  const byId = new Map<string, string>();
+  const byId = new Map<string, { tier: string; value: string }>();
   if (position?.mode === "graded" && position.standard.source === "tiers") {
     const { acceptable, notAcceptable, fallback } = position.standard.tiers;
     for (const [tier, lines] of [
@@ -216,7 +216,7 @@ const ruleLines = (position: Position | undefined) => {
       ["fallback", fallback.entries],
     ] as const) {
       for (const line of lines) {
-        byId.set(line.id, stableStringify({ tier, line }));
+        byId.set(line.id, { tier, value: stableStringify(line) });
       }
     }
   }
@@ -229,15 +229,19 @@ const countRuleEdits = (
 ) => {
   const prior = ruleLines(before);
   const next = ruleLines(after);
-  const order = [...prior.keys()].filter((id) => next.has(id));
+  const order = [...prior.keys()].filter(
+    (id) => next.get(id)?.tier === prior.get(id)?.tier,
+  );
   let index = 0;
   let count = 0;
-  for (const [id, value] of next) {
-    if (!prior.has(id)) {
+  for (const [id, { tier, value }] of next) {
+    const stored = prior.get(id);
+    if (stored?.tier !== tier) {
+      prior.delete(id);
       count += 1;
       continue;
     }
-    if (order[index] !== id || prior.get(id) !== value) {
+    if (order[index] !== id || stored.value !== value) {
       count += 1;
     }
     prior.delete(id);

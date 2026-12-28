@@ -438,10 +438,7 @@ export const useClauseBodySave = ({
       (saved) => saved && bodyKey(live.current.body) === bodyKey(captured),
     );
   });
-  const debouncedSave = useTimedSave({
-    save: flush,
-    waitMs: 1200,
-  });
+  const debouncedSave = useTimedSave({ save: flush, waitMs: 1200 });
   const change = (next: ClauseParagraph[]) => {
     if (bodyKey(next) === bodyKey(live.current.body)) {
       return;
@@ -527,8 +524,14 @@ export const useClauseBodySave = ({
   const keepMine = async () =>
     keep(async (pinned) => {
       debouncedSave.cancel();
-      const captured = live.current.body;
-      return enqueue(async () => write(captured, false, pinned));
+      const captured = live.current;
+      const saved = await enqueue(async () =>
+        write(captured.body, false, pinned),
+      );
+      if (saved && captured.revision !== live.current.revision) {
+        debouncedSave();
+      }
+      return saved;
     });
   const takeTheirs = () =>
     take((head) => {

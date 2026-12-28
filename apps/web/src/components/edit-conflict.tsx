@@ -56,17 +56,22 @@ export const EditConflict = ({
       <p className="text-muted-foreground">
         {t("clauses.saveConflictDescription")}
       </p>
-      <p className="text-muted-foreground text-xs font-medium">
-        {t("clauses.theirText")}
-      </p>
-      <ScrollArea className="max-h-48" axis="vertical">
-        <blockquote
-          dir="auto"
-          className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap"
-        >
-          {long && !expanded ? `${short}…` : text}
-        </blockquote>
-      </ScrollArea>
+      {text !== "" && (
+        <>
+          {" "}
+          <p className="text-muted-foreground text-xs font-medium">
+            {t("clauses.theirText")}
+          </p>
+          <ScrollArea className="max-h-48" axis="vertical">
+            <blockquote
+              dir="auto"
+              className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap"
+            >
+              {long && !expanded ? `${short}…` : text}
+            </blockquote>
+          </ScrollArea>
+        </>
+      )}
       {long && (
         <Button
           type="button"
@@ -91,19 +96,6 @@ export const EditConflict = ({
         >
           {t("clauses.takeTheirs")}
         </Button>
-        {onCopy && (
-          <Button
-            type="button"
-            className={actionClass}
-            variant={hideKeep ? "default" : "outline"}
-            size="sm"
-            onClick={onCopy}
-            disabled={busy || Boolean(empty)}
-            disabledReason={reason}
-          >
-            {t("clauses.savePrivateComment")}
-          </Button>
-        )}
         {!hideKeep && (
           <Button
             type="button"
@@ -111,9 +103,22 @@ export const EditConflict = ({
             size="sm"
             disabled={busy || !canKeep || Boolean(empty)}
             disabledReason={canKeep ? reason : t("errors.api.forbidden")}
+            variant={keepLabel ? "outline" : "default"}
             onClick={onKeep}
           >
             {keepLabel ?? t("clauses.keepMyText")}
+          </Button>
+        )}
+        {onCopy && (
+          <Button
+            type="button"
+            className={actionClass}
+            size="sm"
+            onClick={onCopy}
+            disabled={busy || Boolean(empty)}
+            disabledReason={reason}
+          >
+            {t("clauses.savePrivateComment")}
           </Button>
         )}
       </div>
